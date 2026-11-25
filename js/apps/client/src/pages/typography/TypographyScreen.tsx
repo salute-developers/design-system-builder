@@ -34,6 +34,7 @@ import {
     useTokenPlatform,
     type TokenPlatform,
 } from '../../components/tokenWorkspace';
+import { useReportEditorFocus } from '../../features/aiChat/EditorFocusContext';
 
 export interface TypographyScreenProps {
     context: TypographyContext;
@@ -197,6 +198,17 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
         current.find((style) => styleKey(style) === DEFAULT_STYLE_KEY) ??
         current[0] ??
         null;
+    const selectedTokenId = selected?.variants[variant]?.tokenId;
+    useReportEditorFocus(
+        selected && selectedTokenId
+            ? {
+                  token: {
+                      id: selectedTokenId,
+                      name: `${selected.screen}.${selected.group}.${selected.size}.${variant}`,
+                  },
+              }
+            : undefined,
+    );
 
     /** Стиль, которого нет на новом экране, сменяется на Body M. */
     const changeScreen = (next: Screen) => {
@@ -430,8 +442,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /** Что удаляется: стиль на всех экранах или своя группа со всеми стилями. */
 type DeleteTarget =
-    | { kind: 'style'; style: TypographyStyle }
-    | { kind: 'group'; group: string; styles: TypographyStyle[] };
+    { kind: 'style'; style: TypographyStyle } | { kind: 'group'; group: string; styles: TypographyStyle[] };
 
 /** Подтверждение удаления стиля или своей группы со списком компонентов, которые их используют. */
 const DeleteTypographyDialog = ({
