@@ -247,7 +247,7 @@ services:
     ports:
     - "${BACKEND_HTTP_PORT:-8080}:8080"
     volumes:
-    - "../authorization/policy.json:/app/authorization/policy.json:ro"
+    - "./authorization/policy.json:/app/authorization/policy.json:ro"
     depends_on:
       keycloak:
         condition: service_healthy

@@ -3,7 +3,7 @@
 FROM gradle:9.1.0-jdk17 AS builder
 USER root
 WORKDIR /workspace
-COPY ./authorization ./authorization
+COPY ./backend-kt/authorization ./backend-kt/authorization
 COPY ./backend-kt/gradle ./backend-kt/gradle
 COPY ./backend-kt/build-system ./backend-kt/build-system
 COPY ./backend-kt/authorization-core ./backend-kt/authorization-core
@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install --yes --no-install-recommends curl && \
     groupadd --system dsservice && useradd --system --gid dsservice --home /app dsservice && \
     mkdir -p /app/authorization && chown -R dsservice:dsservice /app
 COPY --from=builder --chown=dsservice:dsservice /workspace/backend-kt/ds-service/app/build/libs/*-all.jar /app/ds-service.jar
-COPY --from=builder --chown=dsservice:dsservice /workspace/authorization /app/authorization
+COPY --from=builder --chown=dsservice:dsservice /workspace/backend-kt/authorization /app/authorization
 ENV AUTHORIZATION_POLICY_PATH=/app/authorization/policy.json
 USER dsservice
 EXPOSE 8085

@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && \
     chown -R dsbuilder:dsbuilder /app /var/tmp/documentation
 WORKDIR /app
 COPY --chown=dsbuilder:dsbuilder backend-kt/app/build/libs/*-all.jar /app/backend.jar
-COPY --chown=dsbuilder:dsbuilder authorization /app/authorization
+COPY --chown=dsbuilder:dsbuilder backend-kt/authorization /app/authorization
 COPY --chown=dsbuilder:dsbuilder backend-kt/app/certs /app/certs
 ENV AUTHORIZATION_POLICY_PATH=/app/authorization/policy.json
 ENV PROJECT_AUTHORIZATION_POLICY_PATH=/app/authorization/policy.json

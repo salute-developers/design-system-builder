@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Синхронизация коммита backend в управляемую копию другого репозитория."""
+
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path, PurePosixPath
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURE = "backend-kt/test-fixtures/palette/palette-golden.json"
+EXCLUDED = {".git", ".idea", ".gradle", ".kotlin", "build", "node_modules", ".sdds"}
+MANIFEST = ".backend-sync.json"
+
+
+def git(*args):
+    return subprocess.check_output(["git", "-C", str(ROOT), *args], stderr=subprocess.PIPE)
+
+
+def allowed(name):
+    path = PurePosixPath(name)
+    if path.is_absolute() or ".." in path.parts or set(path.parts) & EXCLUDED:
+        return False
+    if any(part.startswith(".env") and not part.endswith(".example") for part in path.parts):
+        return False
+    return path.parts[0] == "backend-kt"
+
+
+def inventory(directory):
+    result = {}
+    if directory.is_symlink():
+        raise ValueError(f"Символьная ссылка вместо каталога: {directory}")
+    if not directory.exists():
+        return result
+    if not directory.is_dir():
+        raise ValueError(f"Ожидался каталог: {directory}")
+    for path in sorted(directory.rglob("*")):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError(f"Недопустимый тип файла: {path}")
+        if path.is_file():
+            result[path.relative_to(directory).as_posix()] = {
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "executable": bool(path.stat().st_mode & 0o111),
+            }
+    return result
+
+
+def export(commit, destination):
+    archive = git("archive", "--format=tar", commit, "backend-kt")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as stream:
+        for member in stream:
+            if not allowed(member.name):
+                continue
+            if member.isdir():
+                continue
+            if not member.isfile():
+                raise ValueError(f"Экспорт ссылок и специальных файлов запрещён: {member.name}")
+            path = destination / member.name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with stream.extractfile(member) as source, path.open("wb") as output:
+                shutil.copyfileobj(source, output)
+            path.chmod(0o755 if member.mode & 0o111 else 0o644)
+    for required in ("backend-kt/gradlew", "backend-kt/authorization/policy.json", FIXTURE):
+        if not (destination / required).is_file():
+            raise ValueError(f"В выбранном коммите отсутствует обязательный файл: {required}")
+
+
+def verify_previous(target):
+    source = target / "source"
+    manifest = target / MANIFEST
+    actual = inventory(source)
+    if manifest.is_symlink():
+        raise ValueError("Манифест не может быть символьной ссылкой")
+    if not manifest.exists():
+        if source.exists():
+            raise ValueError("Каталог source уже существует без манифеста; переносите его вручную")
+        return actual
+    previous = json.loads(manifest.read_text())
+    if previous.get("schemaVersion") != 1 or not isinstance(previous.get("files"), dict):
+        raise ValueError("Неизвестный формат манифеста")
+    if actual != previous["files"]:
+        conflicts = sorted(key for key in actual.keys() | previous["files"].keys()
+                           if actual.get(key) != previous["files"].get(key))
+        raise ValueError("Копия изменена вручную; синхронизация отменена:\n" + "\n".join(conflicts))
+    return actual
+
+
+def replace(target, staged_source, manifest_text):
+    # Блокировка защищает только применение, просмотр не создаёт целевых файлов.
+    lock = target / ".backend-sync-lock"
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise ValueError(f"Обнаружена блокировка {lock}; см. инструкцию восстановления") from None
+    try:
+        verify_previous(target)
+        with tempfile.TemporaryDirectory(prefix=".backend-sync-", dir=target) as temporary:
+            temporary = Path(temporary)
+            incoming = temporary / "incoming"
+            shutil.copytree(staged_source, incoming)
+            (temporary / "manifest").write_text(manifest_text)
+            source = target / "source"
+            manifest = target / MANIFEST
+            old_source = source.exists()
+            old_manifest = manifest.exists()
+            if old_source:
+                source.rename(lock / "source")
+            if old_manifest:
+                manifest.rename(lock / "manifest")
+            try:
+                incoming.rename(source)
+                (temporary / "manifest").rename(manifest)
+            except BaseException:
+                if source.exists():
+                    shutil.rmtree(source)
+                if old_source:
+                    (lock / "source").rename(source)
+                if manifest.exists():
+                    manifest.unlink()
+                if old_manifest:
+                    (lock / "manifest").rename(manifest)
+                raise
+    except BaseException:
+        # При ошибке до/во время сохранения старой копии оставляем резервные файлы.
+        if not any(lock.iterdir()):
+            lock.rmdir()
+        raise
+    else:
+        shutil.rmtree(lock)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", type=Path, required=True,
+                        help="Корень checkout sdds-ds-builder (не services/backend)")
+    parser.add_argument("--ref", default="HEAD", help="Git-коммит или ссылка, по умолчанию HEAD")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--dry-run", action="store_true", help="Показать изменения без записи")
+    mode.add_argument("--apply", action="store_true", help="Применить синхронизацию")
+    mode.add_argument("--check", action="store_true", help="Проверить соответствие, код 1 при различиях")
+    args = parser.parse_args()
+    # Системные алиасы /tmp и /var на macOS допустимы; внутри checkout ссылки запрещены.
+    requested = args.target.absolute()
+    if requested.is_symlink():
+        raise ValueError(f"Корень назначения является символьной ссылкой: {requested}")
+    checkout = requested.resolve()
+    top = Path(subprocess.check_output(
+        ["git", "-C", str(checkout), "rev-parse", "--show-toplevel"], stderr=subprocess.PIPE
+    ).decode().strip()).resolve()
+    if top != checkout:
+        raise ValueError("--target должен указывать на корень Git checkout")
+    if checkout == ROOT or checkout in ROOT.parents or ROOT in checkout.parents:
+        raise ValueError("Источник и получатель не должны пересекаться")
+    target = checkout / "services" / "backend"
+    for path in (target.parent, target):
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise ValueError(f"Недопустимый каталог назначения: {path}")
+    if (target / ".backend-sync-lock").exists():
+        raise ValueError("Предыдущая операция не завершена или ещё выполняется; см. инструкцию")
+    commit = git("rev-parse", "--verify", "--end-of-options", args.ref + "^{commit}").decode().strip()
+    with tempfile.TemporaryDirectory(prefix="dsbuilder-backend-") as temporary:
+        staged = Path(temporary)
+        export(commit, staged)
+        files = inventory(staged)
+        manifest_text = json.dumps({"schemaVersion": 1, "exportRulesVersion": 2,
+                                    "sourceCommit": commit, "files": files},
+                                   ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        previous = verify_previous(target)
+        changes = 0
+        for name in sorted(previous.keys() | files.keys()):
+            if previous.get(name) != files.get(name):
+                action = "ADD" if name not in previous else "DELETE" if name not in files else "UPDATE"
+                print(f"{action} source/{name}")
+                changes += 1
+        manifest = target / MANIFEST
+        if not manifest.exists() or manifest.read_text() != manifest_text:
+            print(f"UPDATE {MANIFEST}")
+            changes += 1
+        print(f"Источник: {commit}; файлов: {len(files)}; изменений: {changes}")
+        if args.check:
+            return int(bool(changes))
+        if args.apply and changes:
+            target.mkdir(parents=True, exist_ok=True)
+            replace(target, staged, manifest_text)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        # Не печатаем stderr Git: он может содержать конфиденциальные пути/данные.
+        print(f"sync-backend: {error}", file=sys.stderr)
+        sys.exit(2)
