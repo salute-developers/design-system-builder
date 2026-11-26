@@ -15,9 +15,9 @@ dependencies {
 }
 
 tasks.processResources {
-    from("../../authorization") { into("authorization") }
+    from("../authorization") { into("authorization") }
 }
 
 tasks.processTestResources {
-    from("../../authorization") { into("authorization") }
+    from("../authorization") { into("authorization") }
 }

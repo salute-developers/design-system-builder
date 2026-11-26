@@ -56,7 +56,7 @@ Internal API:
 
 - User authorization остается role-based: `owner`, `maintainer`, `editor`, `viewer`.
 - Project access key authorization использует scope-based модель.
-- Допустимые scope читаются из canonical `authorization/policy.json`.
+- Допустимые scope читаются из canonical `backend-kt/authorization/policy.json`.
 - Сейчас для самой сущности `projects` доступен только `projects:read`.
 - Machine actor не может изменять metadata проекта, архивировать/восстанавливать проект и не может управлять участниками проекта.
 
