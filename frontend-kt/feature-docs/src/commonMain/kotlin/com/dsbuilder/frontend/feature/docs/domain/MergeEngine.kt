@@ -30,118 +30,77 @@ public object MergeEngine {
         coreStructure: Structure,
         userStructure: Structure,
     ): ResolvedDocs {
-        val resolvedNodes =
-            mergeNodes(coreStructure.navigation, userStructure.navigation, inheritedSubjects = emptyList())
-        return ResolvedDocs(resolvedNodes)
+        return merge(coreStructure, userStructure, allowLegacyTitleMatch = true)
     }
 
-    private fun mergeNodes(
-        coreNodes: List<NavigationNode>,
-        userNodes: List<NavigationNode>,
-        inheritedSubjects: List<String>,
-    ): List<ResolvedNavigationNode> {
-        val userByTitle = userNodes.filter { it.path == null }.associateBy { it.title }
+    internal fun merge(
+        coreStructure: Structure,
+        userStructure: Structure,
+        allowLegacyTitleMatch: Boolean,
+    ): ResolvedDocs {
+        val corePaths = pagesByPath(coreStructure.navigation).keys
+        val overrides = pagesByPath(userStructure.navigation).filterKeys { it in corePaths }
+        val merger = NavigationMerger(overrides, allowLegacyTitleMatch)
+        return ResolvedDocs(merger.mergeNodes(coreStructure.navigation, userStructure.navigation, emptyList()))
+    }
 
-        val result = mutableListOf<ResolvedNavigationNode>()
-
-        for (coreNode in coreNodes) {
-            val mergedNode = buildMergedNode(coreNode, userNodes, userByTitle, inheritedSubjects)
-            if (mergedNode.hidden != true) {
-                result.add(mergedNode)
+    private fun pagesByPath(nodes: List<NavigationNode>): Map<String, NavigationNode> = buildMap {
+        fun collect(node: NavigationNode) {
+            node.path?.let { path ->
+                require(put(path, node) == null) { "Duplicate page path in documentation structure: $path" }
             }
+            if (node.hidden != true) node.items.forEach(::collect)
         }
-
-        // Add new user nodes that are not in core
-        val coreTitles = coreNodes.map { it.title }
-        for (userNode in userNodes) {
-            if (userNode.title !in coreTitles) {
-                addUserOnlyNode(userNode, inheritedSubjects, result)
-            }
-        }
-
-        return result
+        nodes.forEach(::collect)
     }
 
-    private fun buildMergedNode(
-        coreNode: NavigationNode,
-        userNodes: List<NavigationNode>,
-        userByTitle: Map<String, NavigationNode>,
-        inheritedSubjects: List<String>,
-    ): ResolvedNavigationNode {
-        val userMatch = userNodes.firstOrNull { it.title == coreNode.title }
-
-        return if (userMatch != null) {
-            mergeNodeByContent(coreNode, userMatch, inheritedSubjects)
-        } else if (coreNode.path != null) {
-            buildResolvedLeaf(
-                coreNode = coreNode,
-                userNode = null,
-                subjects = resolveSubjects(coreNode, inheritedSubjects),
-            )
-        } else {
-            buildMergedGroup(coreNode, userByTitle, inheritedSubjects)
-        }
-    }
-
-    private fun buildMergedGroup(
-        coreNode: NavigationNode,
-        userByTitle: Map<String, NavigationNode>,
-        inheritedSubjects: List<String>,
-    ): ResolvedNavigationNode {
-        val userGroup = userByTitle[coreNode.title]
-        val childSubjects = resolveSubjects(coreNode, inheritedSubjects)
-        val userChildren = if (userGroup != null && userGroup.items.isNotEmpty()) {
-            userGroup.items
-        } else {
-            emptyList()
-        }
-        val mergedChildren = mergeNodes(coreNode.items, userChildren, childSubjects)
-        return buildResolvedGroup(coreNode, mergedChildren, childSubjects)
-    }
-
-    private fun addUserOnlyNode(
-        userNode: NavigationNode,
-        inheritedSubjects: List<String>,
-        result: MutableList<ResolvedNavigationNode>,
+    private class NavigationMerger(
+        private val overrides: Map<String, NavigationNode>,
+        private val allowLegacyTitleMatch: Boolean,
     ) {
-        if (userNode.path != null) {
-            val userSubjects = userNode.subjects ?: inheritedSubjects
-            if (userNode.hidden != true) {
-                result.add(buildResolvedLeaf(null, userNode, userSubjects))
+        fun mergeNodes(
+            coreNodes: List<NavigationNode>,
+            userNodes: List<NavigationNode>,
+            inheritedSubjects: List<String>,
+        ): List<ResolvedNavigationNode> = buildList {
+            // Совпавшие по path страницы выводятся в позиции Core, даже если вертикаль
+            // изменила их заголовок или поместила в другую группу.
+            val additions = userNodes.filter { it.path !in overrides }.toMutableList()
+            for (core in coreNodes) {
+                val user = overrides[core.path] ?: additions.firstOrNull {
+                    matchesByTitle(core, it)
+                }?.also(additions::remove)
+                resolve(core, user, inheritedSubjects)?.let(::add)
             }
-        } else {
-            val userSubjects = userNode.subjects ?: inheritedSubjects
-            val mergedChildren = mergeNodes(emptyList(), userNode.items, userSubjects)
-            val resolvedGroup = buildResolvedGroup(userNode, mergedChildren, userSubjects)
-            if (resolvedGroup.hidden != true) {
-                result.add(resolvedGroup)
+            additions.mapNotNullTo(this) { resolve(null, it, inheritedSubjects) }
+        }
+
+        private fun matchesByTitle(core: NavigationNode, user: NavigationNode): Boolean {
+            if (core.title != user.title) return false
+            return when {
+                core.path == null -> user.path == null
+                user.path == null -> allowLegacyTitleMatch && user.hidden == true && user.items.isEmpty()
+                else -> allowLegacyTitleMatch
             }
         }
-    }
 
-    private fun mergeNodeByContent(
-        coreNode: NavigationNode,
-        userNode: NavigationNode,
-        inheritedSubjects: List<String>,
-    ): ResolvedNavigationNode {
-        val userSubjects = userNode.subjects ?: inheritedSubjects
-        val coreSubjects = coreNode.subjects ?: inheritedSubjects
-
-        if (coreNode.path != null && userNode.path == null && userNode.items.isEmpty()) {
-            // User node targets a core page but is defined as group — merge children
-            val childSubjects = userSubjects.ifEmpty { coreSubjects }
-            val mergedChildren = mergeNodes(coreNode.items, userNode.items, childSubjects)
-            return buildResolvedGroup(userNode, mergedChildren, childSubjects)
+        private fun resolve(
+            core: NavigationNode?,
+            user: NavigationNode?,
+            inheritedSubjects: List<String>,
+        ): ResolvedNavigationNode? {
+            val node = user ?: requireNotNull(core)
+            if (node.hidden == true || (node.hidden == null && core?.hidden == true)) return null
+            val subjects = node.subjects ?: core?.subjects ?: inheritedSubjects
+            return when {
+                core?.path != null && user?.path != null -> buildResolvedMergedLeaf(core, user, subjects)
+                node.path != null -> buildResolvedLeaf(node, if (user == null) Source.Core else Source.User, subjects)
+                else -> {
+                    val children = mergeNodes(core?.items.orEmpty(), user?.items.orEmpty(), subjects)
+                    if (children.isEmpty()) null else buildResolvedGroup(node, children, subjects)
+                }
+            }
         }
-
-        if (coreNode.path != null && userNode.path != null) {
-            // Both are pages — merge contentRefs
-            return buildResolvedMergedLeaf(coreNode, userNode, userSubjects)
-        }
-
-        // Fallback: treat as group
-        val mergedChildren = mergeNodes(coreNode.items, userNode.items, userSubjects)
-        return buildResolvedGroup(userNode, mergedChildren, userSubjects)
     }
 
     private fun buildResolvedMergedLeaf(
@@ -179,27 +138,12 @@ public object MergeEngine {
     }
 
     private fun buildResolvedLeaf(
-        coreNode: NavigationNode?,
-        userNode: NavigationNode?,
+        targetNode: NavigationNode,
+        source: Source,
         subjects: List<String>,
     ): ResolvedNavigationNode {
-        val targetNode = userNode ?: coreNode
-            ?: error("Both coreNode and userNode are null")
-
-        val effectivePath = targetNode.path
-            ?: error("NavigationNode must have a path when buildResolvedLeaf is called")
-
-        val source = if (coreNode != null && userNode != null) {
-            // This case should not be reached; leaf merging is done by buildResolvedMergedLeaf
-            Source.Core
-        } else if (coreNode != null) {
-            Source.Core
-        } else {
-            Source.User
-        }
-
+        val effectivePath = requireNotNull(targetNode.path)
         val contentPath = resolveContentPath(effectivePath, source.name.lowercase())
-
         return ResolvedNavigationNode(
             title = targetNode.title,
             subjects = subjects,
@@ -222,10 +166,6 @@ public object MergeEngine {
             items = items,
             path = null,
         )
-    }
-
-    private fun resolveSubjects(node: NavigationNode, inherited: List<String>): List<String> {
-        return node.subjects ?: inherited
     }
 
     private fun resolveContentPath(relativePath: String, sourcePrefix: String): String {

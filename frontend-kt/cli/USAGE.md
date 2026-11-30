@@ -969,6 +969,61 @@ dsbuilder docs publish \
 
 Опция ранней placeholder-реализации `--api-base-url` больше не поддерживается; используйте `DSBUILDER_API_URL`.
 
+### Сборка документации React из Plasma
+
+В Plasma у каждой вертикали свой сайт в `website/<вертикаль>-docs`. Для SDDS SERV
+команды подготовки из корня настроенного монорепозитория выглядят так:
+
+```bash
+npm --prefix website/sdds-serv-docs run build
+npm --prefix website/sdds-serv-docs run generate-index
+npm --prefix website/sdds-serv-docs run generate-mcp-data
+```
+
+Генератор читает собранные страницы Docusaurus из `build/`. Таблицы свойств, которые
+на сайте подгружаются в браузере, берутся из паспортов компонентов в `mcpData/`.
+Последние две команды нужны для включения этих таблиц. Версия `mcpData/manifest.json`
+должна совпадать с версией пакета вертикали.
+
+Из инициализированной рабочей копии `design-systems/<вертикаль>` выполните:
+
+```bash
+dsbuilder docs generate --platform react
+dsbuilder docs publish
+```
+
+Для этой команды нужен web-генератор с подкомандой `docs` (с версии `0.2.2`).
+При работе из исходников укажите `--tool /путь/к/design-system-builder/js/cli` у
+`docs generate`. CLI определит сайт по имени каталога вертикали, прочитает имя и
+версию библиотеки из `packages/<вертикаль>/package.json` и соберёт
+`.sdds/temp/docs-bundle.tar.gz`. Для другой структуры каталогов задайте
+`DSBUILDER_REACT_DOCS_SITE` (каталог сайта с `build/`) и
+`DSBUILDER_REACT_DOCS_PACKAGE` (путь к `package.json` библиотеки).
+Один шаг агрегации можно запустить отдельно:
+
+```bash
+dsbuilder-web-generator docs --sdds .sdds --site ../site --package-json ../library/package.json
+```
+
+Пути страниц в bundle соответствуют маршрутам сайта. Например, для
+`/components/button/` путь в структуре — `components/button.md`.
+Чтобы добавить к этой странице особенности вертикали, положите текст в
+`docs/components/button.md` рабочей копии и опишите его в `docs/structure.json`:
+
+```json
+{
+  "schemaVersion": "1.0",
+  "navigation": [
+    { "title": "Кнопка", "path": "components/button.md", "merge": "append" }
+  ]
+}
+```
+
+`append` (по умолчанию) добавляет текст после основной страницы, `prepend` — перед ней,
+`replace` заменяет содержимое. Флаг `hidden` скрывает страницу или группу в навигации.
+Новый путь добавляет страницу. Относительные ссылки на изображения разрешаются от файла
+Markdown. При отсутствии пользовательской структуры в bundle попадают страницы сайта.
+
 ## Публикация Node CLI и web-генератора
 
 Текущий GitHub Actions workflow `publish-cli-release.yml` запускается по `cli-vX.Y.Z` либо вручную

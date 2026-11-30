@@ -32,7 +32,10 @@ class WebNpmDelegateTest {
 
         assertEquals(ToolchainId("web"), delegate.toolchain)
         assertEquals(setOf(TargetPlatform.REACT), delegate.platforms)
-        assertEquals(setOf(Capability.THEME, Capability.COMPONENTS, Capability.DESIGN_SYSTEM), delegate.capabilities)
+        assertEquals(
+            setOf(Capability.THEME, Capability.COMPONENTS, Capability.DESIGN_SYSTEM, Capability.DOCS_AGGREGATE),
+            delegate.capabilities,
+        )
     }
 
     @Test
@@ -81,12 +84,12 @@ class WebNpmDelegateTest {
     }
 
     @Test
-    fun docsAggregateIsUnsupportedAndNothingIsStarted() = runTest {
+    fun docsAggregateUsesTheWorkspaceTree() = runTest {
         val requests = mutableListOf<ProcessRequest>()
         val delegate = delegate(runner = recording(requests))
 
-        assertIs<DelegateResult.Unsupported>(delegate.run(invocation(Capability.DOCS_AGGREGATE)))
-        assertTrue(requests.isEmpty())
+        assertIs<DelegateResult.Completed>(delegate.run(invocation(Capability.DOCS_AGGREGATE)))
+        assertEquals(listOf("run", "generate:docs", "--", "--sdds", "/project/.sdds"), requests.single().args)
     }
 
     @Test
@@ -126,6 +129,8 @@ class WebNpmDelegateTest {
         assertEquals(arguments("theme"), requests[0].args)
         assertEquals(arguments("components"), requests[1].args)
         assertEquals(arguments("ds") + listOf("--package", "--name", "base"), requests[2].args)
+        delegate.run(invocation(Capability.DOCS_AGGREGATE))
+        assertEquals(listOf("docs", "--sdds", "/project/.sdds"), requests.last().args)
         assertEquals(globalGenerator, requests[0].executable)
         assertEquals("/project", requests[0].workingDirectory)
         assertTrue(requests[0].inheritStdio)

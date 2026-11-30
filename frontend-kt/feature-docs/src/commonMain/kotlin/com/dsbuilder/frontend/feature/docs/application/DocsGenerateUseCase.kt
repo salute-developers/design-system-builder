@@ -50,7 +50,7 @@ public class DocsGenerateUseCase internal constructor(
         }
 
         // 1. Read and merge structures
-        val resolvedDocs = when (val result = readResolvedDocs(docsDir)) {
+        val resolvedDocs = when (val result = readResolvedDocs(docsDir, platform)) {
             is ResolvedDocsRead.Failure -> return DocsGenerateResult.Failed(result.message)
             is ResolvedDocsRead.Read -> result.docs
         }
@@ -104,7 +104,7 @@ public class DocsGenerateUseCase internal constructor(
         return PlatformContextRead.Read(context)
     }
 
-    private fun readResolvedDocs(docsDir: String): ResolvedDocsRead {
+    private fun readResolvedDocs(docsDir: String, platform: DocumentationPlatform): ResolvedDocsRead {
         val coreStructure: Structure
         val userStructure: Structure
         try {
@@ -116,7 +116,13 @@ public class DocsGenerateUseCase internal constructor(
         }
 
         return try {
-            ResolvedDocsRead.Read(MergeEngine.merge(coreStructure, userStructure))
+            ResolvedDocsRead.Read(
+                MergeEngine.merge(
+                    coreStructure,
+                    userStructure,
+                    allowLegacyTitleMatch = platform != DocumentationPlatform.REACT,
+                ),
+            )
         } catch (error: IllegalArgumentException) {
             ResolvedDocsRead.Failure("Merge failed: ${error.message}")
         }

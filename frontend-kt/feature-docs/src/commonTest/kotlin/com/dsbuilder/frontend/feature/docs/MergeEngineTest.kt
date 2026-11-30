@@ -12,6 +12,43 @@ import kotlin.test.assertTrue
 class MergeEngineTest {
 
     @Test
+    fun hiddenUserGroupDoesNotOverridePagesOutsideTheGroup() {
+        val page = NavigationNode(title = "Button", path = "components/button.md")
+        val core = Structure("1.0", listOf(page))
+        val user = Structure("1.0", listOf(NavigationNode(title = "Drafts", hidden = true, items = listOf(page))))
+        val visible = MergeEngine.merge(core, user, allowLegacyTitleMatch = false).navigation.single()
+        assertEquals(listOf(Source.Core), visible.contentRefs.map { it.source })
+    }
+
+    @Test
+    fun designOverridesFollowPathsAcrossGroupsAndKeepUnrelatedPagesWithTheSameTitle() {
+        val core = Structure(
+            "1.0",
+            listOf(
+                NavigationNode(
+                    title = "Core",
+                    items = listOf(
+                        NavigationNode(title = "Button", path = "button.md"),
+                    ),
+                ),
+            ),
+        )
+        val user = Structure(
+            "1.0",
+            listOf(
+                NavigationNode(title = "Updates", items = listOf(NavigationNode(title = "Кнопка", path = "button.md"))),
+                NavigationNode(title = "Core", items = listOf(NavigationNode(title = "Button", path = "example.md"))),
+            ),
+        )
+
+        val resolved = MergeEngine.merge(core, user, allowLegacyTitleMatch = false).navigation
+        val pages = resolved.single().items
+        assertEquals(listOf("Кнопка", "Button"), pages.map { it.title })
+        assertEquals(listOf(Source.Core, Source.User), pages.first().contentRefs.map { it.source })
+        assertEquals("content/user/example.md", pages.last().contentRefs.single().path)
+    }
+
+    @Test
     fun coreLeafWithoutUserOverrideKeepsCoreSource() {
         val core = Structure(
             schemaVersion = "1.0",
