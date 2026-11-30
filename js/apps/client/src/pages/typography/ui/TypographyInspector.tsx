@@ -40,6 +40,7 @@ import {
     type TypographyStyleChange,
     type TypographyVariant,
 } from '../../../modules/typographyTokens';
+import type { TypographyFieldError } from '../useTypographyEditor';
 
 interface TypographyInspectorProps {
     style: TypographyStyle;
@@ -65,7 +66,7 @@ interface TypographyInspectorProps {
     /** Сброс изменений стиля в черновике: кнопку подключает экран, когда действие задано. */
     onReset?: () => void;
     resetDisabled?: boolean;
-    error: (field: TypographyField, platform?: TypographyOverridePlatform) => string | null;
+    error: (field: TypographyField, platform?: TypographyOverridePlatform) => TypographyFieldError | null;
     onChange: (change: TypographyStyleChange) => void;
     onOpenComponent: (name: string) => void;
     /** Платформа предпросмотра: поля показывают и правят значения этой платформы. */
@@ -307,6 +308,7 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
     const variant = styleVariant(style, props.variant);
     const variantLabel = TYPOGRAPHY_VARIANTS.find(({ id }) => id === variant)?.label ?? variant;
     const weight = style.variants[variant]?.weight;
+    const activePlatform = props.platform === 'web' ? undefined : props.platform;
 
     const baseOf = (field: OverridableField) => (field === 'weight' ? weight : style[OVERRIDE_PROPS[field]]);
     const overrideOf = (platform: TypographyOverridePlatform, field: OverridableField) =>
@@ -331,16 +333,15 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
         const lineHeight = (platform && overrideOf(platform, 'lineHeight')) ?? style.lineHeightPx;
         return lineHeightWarning(size, lineHeight);
     };
-    const toneOf = (field: OverridableField, platform?: TypographyOverridePlatform): Tone =>
-        error(errorKey(field), platform) ? 'error' : warningOf(field, platform) ? 'warning' : null;
-    /** Сообщения поля и его своих значений. */
-    const messagesOf = (field: OverridableField): RowMessage[] =>
-        [undefined, ...platformsWith(field).map(({ id }) => id)].flatMap((platform): RowMessage[] => {
-            const text = error(errorKey(field), platform);
-            if (text) return [{ tone: 'error' as const, text }];
-            const warning = warningOf(field, platform);
-            return warning ? [{ tone: 'warning' as const, text: warning }] : [];
-        });
+    const toneOf = (field: OverridableField): Tone =>
+        error(errorKey(field), activePlatform) ? 'error' : warningOf(field, activePlatform) ? 'warning' : null;
+    /** Ошибки относятся к выбранной платформе даже до появления первого своего значения. */
+    const messagesOf = (field: OverridableField): RowMessage[] => {
+        const invalid = error(errorKey(field), activePlatform);
+        if (invalid) return [{ tone: 'error', text: invalid.message }];
+        const warning = warningOf(field, activePlatform);
+        return warning ? [{ tone: 'warning', text: warning }] : [];
+    };
 
     /**
      * Поле платформы предпросмотра: у Web — значение стиля; у iOS и Android — своё значение платформы, а без него
@@ -382,7 +383,7 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
                                     value={String(value)}
                                     display={String(value)}
                                     disabled={disabled}
-                                    tone={toneOf(field, id)}
+                                    tone={toneOf(field)}
                                     options={weightOptions(value)}
                                     onChange={(next) => commitOverride(id, field, Number(next))}
                                 />
@@ -393,8 +394,8 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
                                     lead={lead}
                                     trailing={remove}
                                     label={`${FIELD_LABELS[field]} ${label}`}
-                                    value={value}
-                                    tone={toneOf(field, id)}
+                                    value={error(field, id)?.rejected?.[field] ?? value}
+                                    tone={toneOf(field)}
                                     disabled={disabled}
                                     onCommit={(next) => commitOverride(id, field, next)}
                                 />
@@ -408,10 +409,10 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
 
     const numberField = (field: Exclude<OverridableField, 'weight'>, onCommit: (value: number) => void) => (
         <NumberField
-            key={`${field}:${style.screen}:${style.group}.${style.size}`}
+            key={`${props.platform}:${field}:${style.screen}:${style.group}.${style.size}`}
             icon={field}
             label={FIELD_LABELS[field]}
-            value={style[OVERRIDE_PROPS[field]]}
+            value={error(field, activePlatform)?.rejected?.[field] ?? style[OVERRIDE_PROPS[field]]}
             tone={toneOf(field)}
             disabled={disabled}
             onCommit={onCommit}
@@ -515,7 +516,7 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
                         }))}
                         onChange={(fontFamily) => onChange({ fontFamily })}
                     />
-                    {familyError && <FieldMessage>{familyError}</FieldMessage>}
+                    {familyError && <FieldMessage>{familyError.message}</FieldMessage>}
                     <div className="typography-field-row">
                         {overridable(
                             'size',

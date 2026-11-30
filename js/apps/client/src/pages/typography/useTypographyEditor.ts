@@ -42,6 +42,11 @@ export const queueKey = (screen: TypographyScreen, key: string, platform?: Typog
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+export interface TypographyFieldError {
+    message: string;
+    rejected?: TypographyStyleChange;
+}
+
 /**
  * Сессия типографии темы: живёт дольше экрана, чтобы очередь сохранения пережила перемонтирование (перезагрузку
  * темы, уход в другой раздел и возврат).
@@ -60,8 +65,8 @@ interface TypographySession {
     loading?: Promise<void>;
     readController?: AbortController;
     unsubscribe: () => void;
-    /** Ошибки значений у полей: `<экран>|<стиль>|<поле>` → текст. */
-    fieldErrors: Record<string, string>;
+    /** Ошибка и отклонённый ввод поля для конкретного экрана, стиля и платформы. */
+    fieldErrors: Record<string, TypographyFieldError>;
     /** Описания, сохранённые с экрана, по имени токена: показываются до перечитывания модели темы. */
     descriptions: Record<string, string>;
     /** Тема и перерисовка открытого экрана. */
@@ -218,7 +223,10 @@ const typographySession = (context: TypographyContext): TypographySession => {
             applySaved(session, result, change);
         },
         onRejected: (key, error) => {
-            session.fieldErrors = { ...session.fieldErrors, [`${key}|${error.field ?? 'size'}`]: error.message };
+            session.fieldErrors = {
+                ...session.fieldErrors,
+                [`${key}|${error.field ?? 'size'}`]: { message: error.message },
+            };
         },
     });
     sessions.set(id, session);
@@ -308,7 +316,7 @@ export const useTypographyEditor = ({ context, theme, rerender, readOnly }: Edit
         const violation = validateChange(change);
         const next = { ...session.fieldErrors };
         fields.forEach((field) => delete next[`${key}|${field}`]);
-        if (violation) next[`${key}|${violation.field}`] = violation.message;
+        if (violation) next[`${key}|${violation.field}`] = { message: violation.message, rejected: change };
         session.fieldErrors = next;
         const tokenId = Object.values(style.variants).find(Boolean)?.tokenId;
         if (!violation && tokenId) {

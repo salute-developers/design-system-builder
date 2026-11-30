@@ -518,6 +518,43 @@ describe('экран «Типографика»', () => {
         expect(inspector().queryByLabelText('Line Height Android')).toBeNull();
     });
 
+    it.each([
+        ['iOS', 'Size', 'size'],
+        ['iOS', 'Line Height', 'lineHeight'],
+        ['Android', 'Size', 'size'],
+        ['Android', 'Line Height', 'lineHeight'],
+    ] as const)('проверяет %s / %s до первого своего значения', async (platform, label, field) => {
+        const { repository } = setup();
+        await screen.findByText('Body / M Regular', { selector: TITLE });
+        choosePlatform(platform);
+        const input = inspector().getByLabelText(label);
+        fireEvent.change(input, { target: { value: '-5' } });
+        fireEvent.blur(input);
+        expect(input).toHaveAttribute('aria-invalid', 'true');
+        expect(inspector().getByRole('alert')).toHaveTextContent(
+            'Размер и межстрочный интервал должны быть положительными числами.',
+        );
+        expect(treeRow('M Regular')).toHaveTextContent('16/20');
+        await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+        expect(repository.update).not.toHaveBeenCalled();
+
+        choosePlatform('Web');
+        expect(inspector().getByLabelText(label)).toHaveValue(field === 'size' ? '16' : '20');
+        expect(inspector().queryByRole('alert')).toBeNull();
+
+        choosePlatform(platform);
+        const correction = inspector().getByLabelText(label);
+        expect(correction).toHaveValue('-5');
+        fireEvent.change(correction, { target: { value: '21' } });
+        fireEvent.blur(correction);
+        expect(inspector().queryByRole('alert')).toBeNull();
+        await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({
+            platform: platform.toLowerCase(),
+            [field]: 21,
+        });
+    });
+
     it('показывает ошибку значения у поля и не отправляет его', async () => {
         const { repository } = setup();
         await screen.findByText('Body / M Regular', { selector: TITLE });
