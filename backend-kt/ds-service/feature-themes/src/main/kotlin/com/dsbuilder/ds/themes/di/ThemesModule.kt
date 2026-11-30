@@ -29,6 +29,7 @@ import com.dsbuilder.ds.themes.application.colortokens.ColorTokenValueWritePolic
 import com.dsbuilder.ds.themes.application.colortokens.CreateColorTokenUseCase
 import com.dsbuilder.ds.themes.application.colortokens.DeleteColorTokenStateUseCase
 import com.dsbuilder.ds.themes.application.colortokens.DeleteColorTokenUseCase
+import com.dsbuilder.ds.themes.application.colortokens.GetColorTokenUsagesUseCase
 import com.dsbuilder.ds.themes.application.colortokens.MoveColorTokenUseCase
 import com.dsbuilder.ds.themes.application.colortokens.UpdateColorTokenValuesUseCase
 import com.dsbuilder.ds.themes.application.palette.AddTenantPaletteRampUseCase
@@ -171,6 +172,7 @@ val themesModule = module {
     factory { MoveColorTokenUseCase(get(), get(), get(), get()) }
     factory { AddColorTokenStateUseCase(get(), get(), get(), get(), get()) }
     factory { DeleteColorTokenStateUseCase(get(), get(), get()) }
+    factory { GetColorTokenUsagesUseCase(get(), get(), get(), get(), get()) }
     factory { ColorTokenUseCases(get(), get(), get(), get(), get(), get()) }
     factory { ListTokenGroupsUseCase(get(), get(), get()) }
     factory { CreateTokenGroupUseCase(get(), get(), get(), get()) }

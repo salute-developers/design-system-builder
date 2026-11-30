@@ -119,9 +119,11 @@ import com.dsbuilder.ds.components.data.ExposedPropertyValueRepository
 import com.dsbuilder.ds.components.data.ExposedStateRepository
 import com.dsbuilder.ds.components.data.ExposedStyleCombinationRepository
 import com.dsbuilder.ds.components.data.ExposedStyleRepository
+import com.dsbuilder.ds.components.data.ExposedTokenComponentUsageReader
 import com.dsbuilder.ds.components.data.ExposedTokenReferenceBinder
 import com.dsbuilder.ds.components.data.VariationRevertDependencyValidator
 import com.dsbuilder.ds.core.application.DraftChangeDependencyValidator
+import com.dsbuilder.ds.core.application.TokenComponentUsageReader
 import com.dsbuilder.ds.core.application.TokenReferenceBinder
 import com.dsbuilder.ds.core.application.TokenReferenceCleaner
 import org.koin.core.qualifier.named
@@ -133,6 +135,7 @@ val componentModelModule = module {
     single<AppearanceRepository> { ExposedAppearanceRepository() }
     single<StyleRepository> { ExposedStyleRepository() }
     single<PropertyValueRepository> { ExposedPropertyValueRepository() }
+    single<TokenComponentUsageReader> { ExposedTokenComponentUsageReader() }
     single<TokenReferenceCleaner> { get<PropertyValueRepository>() as ExposedPropertyValueRepository }
     single<TokenReferenceBinder> { ExposedTokenReferenceBinder() }
     single<DraftChangeDependencyValidator>(
