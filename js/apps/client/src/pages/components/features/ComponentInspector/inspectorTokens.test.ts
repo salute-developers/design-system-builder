@@ -55,6 +55,14 @@ describe('token hints', () => {
         expect(options.map((option) => option.hint)).toEqual(['12 px', '16 px']);
     });
 
+    it('labels round.circle as full rounding regardless of the stored CSS radius', () => {
+        const options = getShapeTokenOptions(
+            tokens('shape', [{ name: 'round.circle', tag: 'round', value: '10000px' }]),
+        );
+
+        expect(options).toEqual([{ value: 'round.circle', label: 'round.circle', hint: 'Full' }]);
+    });
+
     it('shows the font size of a typography style in px', () => {
         const options = getTypographyTokenOptions(
             tokens('typography', [{ name: 'screen-s.body.m.normal', tag: 'screen-s', value: { fontSize: '1rem' } }]),
