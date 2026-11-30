@@ -96,8 +96,25 @@ class PlatformCommandsCliTest {
         val result = cli().execute(listOf("docs", "generate", "--help"))
 
         assertEquals(0, result.exitCode, result.output)
-        listOf("--docs-dir", "--no-aggregate", "--platform", "--tool")
+        listOf(
+            "--docs-dir",
+            "--no-aggregate",
+            "--platform",
+            "--tool",
+            "--design-core",
+            "--design-layer",
+            "--artifact-version",
+        )
             .forEach { assertTrue(result.output.contains(it), "$it отсутствует в help:\n${result.output}") }
+    }
+
+    @Test
+    fun docsGenerateRejectsDesignOptionsForCompose() = runTest {
+        for (option in listOf("--design-core", "--design-layer", "--artifact-version")) {
+            val result = cli().execute(listOf("docs", "generate", "--platform", "compose", option, "value"))
+            assertEquals(1, result.exitCode, result.output)
+            assertTrue(result.output.contains("$option requires --platform design"), result.output)
+        }
     }
 
     @Test
