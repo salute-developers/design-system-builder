@@ -344,6 +344,30 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
             return description;
         });
     }, []);
+    const onComposeExampleChange = useCallback(
+        (change: import('../../../../composePreview/types').PreviewExampleChange) => {
+            if (!composeDescription) return;
+            const known = new Map(composeDescription.properties.map((property) => [property.name, property]));
+            const changes = Object.fromEntries(
+                Object.entries(change.props).filter(([name, value]) => {
+                    const property = known.get(name);
+                    if (!property) return false;
+                    if (property.type === 'singleChoice')
+                        return typeof value === 'string' && property.variants.includes(value);
+                    return (
+                        typeof value ===
+                        (property.type === 'int' || property.type === 'float' ? 'number' : property.type)
+                    );
+                }),
+            );
+            setComposeExampleProps((current) =>
+                Object.entries(changes).every(([name, value]) => current[name] === value)
+                    ? current
+                    : { ...current, ...changes },
+            );
+        },
+        [composeDescription],
+    );
     const onComposeDescriptionError = useCallback((error: Error) => {
         setComposeDescription(undefined);
         setComposeExampleProps({});
@@ -435,6 +459,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
                             pluginUrl={composePluginUrl}
                             owner={composeOwner}
                             payload={currentComposePayload}
+                            onExampleChange={onComposeExampleChange}
                             onDescription={onComposeDescription}
                             onDescriptionError={onComposeDescriptionError}
                         />

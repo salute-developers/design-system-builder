@@ -74,12 +74,26 @@ export const resolveSelectedProps = (config: Config, styleIDs: Iterable<string>)
             ?.getList()
             .forEach((prop) => apply(prop, { kind: 'style', variation, style }));
     }
-    config
-        .getCombinations()
+    const combinations = config.getCombinations();
+    const matching = combinations
         .filter(({ styleIDs: ids }) => ids.length > 0 && ids.every((id) => selected.has(id)))
-        .sort((a, b) => a.styleIDs.length - b.styleIDs.length)
-        .forEach((combination) =>
-            combination.props.getList().forEach((prop) => apply(prop, { kind: 'combination', combination })),
-        );
+        .sort((a, b) => a.styleIDs.length - b.styleIDs.length);
+    // Native-вариация наследует самый длинный существующий префикс authoredId. Её родитель может
+    // содержать другие значения служебных осей (xs + none + none), но задаёт базовую форму и размеры
+    // для дочернего xs.required-start. Эти значения не копируются в сохранённые свойства пересечения.
+    const ancestry = (id: string | undefined): Combination[] => {
+        if (config.getPlatform() !== 'compose' || !id) return [];
+        return combinations
+            .filter((item) => item.authoredId && id.startsWith(`${item.authoredId}.`))
+            .sort((a, b) => a.authoredId!.length - b.authoredId!.length);
+    };
+    const applied = new Set<Combination>();
+    for (const combination of matching) {
+        for (const inherited of [...ancestry(combination.authoredId), combination]) {
+            if (applied.has(inherited)) continue;
+            inherited.props.getList().forEach((prop) => apply(prop, { kind: 'combination', combination: inherited }));
+            applied.add(inherited);
+        }
+    }
     return byID;
 };

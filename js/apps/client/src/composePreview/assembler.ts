@@ -59,7 +59,7 @@ const sourceFor = (
         if (['value', 'icon'].includes(property.type)) return { type: 'literal', value: raw };
         if (typeof raw === 'string') {
             // Web-строка, которая не является именем токена, передаётся литералом; цвет нормализуется.
-            if (web && !isTokenName(raw)) {
+            if ((property.type === 'color' && parseWebColor(raw)) || (web && !isTokenName(raw))) {
                 return { type: 'literal', value: (property.type === 'color' && parseWebColor(raw)) || raw };
             }
             if (!unitlessNumericPropertyTypes.has(property.type)) return { type: 'tokenRef', tokenId: raw };
@@ -202,7 +202,7 @@ const assemble = (draft: ComponentPreviewDraft): AssemblyResult => {
     const web = draft.rendererPlatform === 'WEB';
     const properties: Record<string, PreviewPropertyValue> = {};
     const propertySources: Record<string, string> = {};
-    for (const property of [...draft.selectedStyleProperties, ...draft.invariantProperties]) {
+    for (const property of [...draft.invariantProperties, ...draft.selectedStyleProperties]) {
         if (isEmptyIcon(property)) continue;
         const mapping = platformMapping(property, web);
         if (!mapping.parameters.length) {

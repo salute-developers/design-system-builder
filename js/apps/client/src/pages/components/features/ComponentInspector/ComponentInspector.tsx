@@ -1,3 +1,4 @@
+import { useComposeStyleApi } from '../../../../composePreview/styleOptions';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ComponentProblems } from '../../../../features/coreCompatibility/ComponentProblems';
 import { InspectorCompatibilityContext } from '../../../../features/coreCompatibility/InspectorCompatibility';
@@ -203,7 +204,8 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
             });
     };
     const panel = usePanelWidth(INSPECTOR_PANEL);
-    const api = useMemo(() => designSystem.getComponentData(config)?.sources.api ?? [], [config, designSystem]);
+    const storedApi = useMemo(() => designSystem.getComponentData(config)?.sources.api ?? [], [config, designSystem]);
+    const api = useComposeStyleApi(storedApi, config.getName(), config.getPlatform() === 'compose');
     const tokens = useMemo<InspectorTokenLists>(
         () => ({
             colors: getColorTokenOptions(theme, themeMode),
