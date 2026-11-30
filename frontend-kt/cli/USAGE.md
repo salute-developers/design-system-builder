@@ -999,7 +999,9 @@ dsbuilder docs publish
 `.sdds/temp/docs-bundle.tar.gz`. Для другой структуры каталогов задайте
 `DSBUILDER_REACT_DOCS_SITE` (каталог сайта с `build/`) и
 `DSBUILDER_REACT_DOCS_PACKAGE` (путь к `package.json` библиотеки).
-Один шаг агрегации можно запустить отдельно:
+У `dsbuilder docs generate` флаг `--output` задаёт путь к архиву. Дерево для сборки
+генератор пишет в `.sdds/temp/docs`. Чтобы задать источники флагами `--site`
+и `--package-json`, запустите генератор напрямую:
 
 ```bash
 dsbuilder-web-generator docs --sdds .sdds --site ../site --package-json ../library/package.json

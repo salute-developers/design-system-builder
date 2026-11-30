@@ -8,6 +8,7 @@ import com.dsbuilder.frontend.feature.docs.domain.DocumentationPlatform
 import com.dsbuilder.frontend.feature.docs.domain.DocumentationPlatformContext
 import com.dsbuilder.frontend.feature.docs.domain.Manifest
 import com.dsbuilder.frontend.feature.docs.domain.MergeEngine
+import com.dsbuilder.frontend.feature.docs.domain.PathBasedDocsMerger
 import com.dsbuilder.frontend.feature.docs.domain.ResolvedDocs
 import com.dsbuilder.frontend.feature.docs.domain.Structure
 
@@ -116,13 +117,11 @@ public class DocsGenerateUseCase internal constructor(
         }
 
         return try {
-            ResolvedDocsRead.Read(
-                MergeEngine.merge(
-                    coreStructure,
-                    userStructure,
-                    allowLegacyTitleMatch = platform != DocumentationPlatform.REACT,
-                ),
-            )
+            val docs = when (platform) {
+                DocumentationPlatform.REACT -> PathBasedDocsMerger.merge(coreStructure, userStructure)
+                else -> MergeEngine.merge(coreStructure, userStructure)
+            }
+            ResolvedDocsRead.Read(docs)
         } catch (error: IllegalArgumentException) {
             ResolvedDocsRead.Failure("Merge failed: ${error.message}")
         }

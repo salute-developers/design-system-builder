@@ -12,12 +12,19 @@ installed `dsbuilder-web-generator`: the managed installation or the one from gl
 - **THEN** the registry MUST resolve `react` to the `web` toolchain
 - **THEN** the `web` toolchain MUST declare the capabilities `THEME`, `COMPONENTS`, `DESIGN_SYSTEM` and `DOCS_AGGREGATE`
 
-
 #### Scenario: Агрегация React-документации
 
 - **WHEN** the developer runs `dsbuilder docs generate --platform react`
 - **THEN** the web delegate MUST run `npm run generate:docs -- --sdds <workspace .sdds>` for a generator directory or `dsbuilder-web-generator docs --sdds <workspace .sdds>` for an installed generator
 - **AND** the shared CLI MUST use the generated tree in `.sdds/temp/docs` for its normal packaging and publishing workflow
+
+#### Scenario: Пути источников и архива при DOCS_AGGREGATE
+
+- **WHEN** `dsbuilder docs generate --platform react --output <archive>` запускает агрегацию
+- **THEN** аргументами подкоманды генератора MUST быть только `--sdds <workspace .sdds>`; дополнительные аргументы делегата и путь архива в команду генератора не передаются
+- **AND** генератор MUST записать дерево в `<workspace .sdds>/temp/docs`, а Kotlin CLI MUST записать итоговый архив в `<archive>`
+- **AND** при нестандартной раскладке генератор MUST получить пути к сайту и манифесту библиотеки из окружения процесса (`DSBUILDER_REACT_DOCS_SITE` и `DSBUILDER_REACT_DOCS_PACKAGE`)
+- **AND** флаги `--site` и `--package-json` доступны при прямом вызове `dsbuilder-web-generator docs`
 
 #### Scenario: Тема и компоненты генерируются раздельно
 

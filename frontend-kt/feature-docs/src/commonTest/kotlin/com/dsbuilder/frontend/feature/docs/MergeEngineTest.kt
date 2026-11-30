@@ -12,58 +12,23 @@ import kotlin.test.assertTrue
 class MergeEngineTest {
 
     @Test
-    fun userGroupSubjectsTakePriorityForMergedPagesEvenAcrossGroups() {
-        val coreSubjects = listOf("components.button")
-        val groupSubjects = listOf("components.special")
-        val page = NavigationNode(title = "Button", path = "button.md", subjects = coreSubjects)
-        val sibling = page.copy(title = "Other", path = "other.md")
-        val core = Structure("1.0", listOf(NavigationNode(title = "Group", items = listOf(page, sibling))))
-        fun merge(userGroup: String, groupTags: List<String>?, pageTags: List<String>?): List<List<String>> {
-            val userPage = page.copy(subjects = pageTags)
-            val user = Structure("1.0", listOf(NavigationNode(userGroup, groupTags, items = listOf(userPage))))
-            return MergeEngine.merge(core, user).navigation.single().items.map { it.subjects }
-        }
-        assertEquals(listOf(groupSubjects, coreSubjects), merge("Group", groupSubjects, null))
-        assertEquals(listOf(groupSubjects, coreSubjects), merge("Moved", groupSubjects, null))
-        assertEquals(listOf(emptyList(), coreSubjects), merge("Moved", groupSubjects, emptyList()))
-        assertEquals(listOf(coreSubjects, coreSubjects), merge("Group", null, null))
+    fun hiddenSiblingWithDuplicateInputPathKeepsTheVisiblePage() {
+        val page = NavigationNode(title = "Button", path = "button.md", subjects = listOf("components.button"))
+        val core = Structure("1.0", listOf(page, page.copy(title = "Draft")))
+        val user = Structure("1.0", listOf(NavigationNode("Draft", hidden = true)))
+
+        val visible = MergeEngine.merge(core, user).navigation.single()
+        assertEquals("Button", visible.title)
+        assertEquals(page.subjects, visible.subjects)
     }
 
     @Test
-    fun hiddenUserGroupDoesNotOverridePagesOutsideTheGroup() {
-        val page = NavigationNode(title = "Button", path = "components/button.md")
-        val core = Structure("1.0", listOf(page))
-        val user = Structure("1.0", listOf(NavigationNode(title = "Drafts", hidden = true, items = listOf(page))))
-        val visible = MergeEngine.merge(core, user, allowLegacyTitleMatch = false).navigation.single()
-        assertEquals(listOf(Source.Core), visible.contentRefs.map { it.source })
-    }
+    fun matchedMobilePageInheritsTheGroupWhenUserSubjectsAreAbsent() {
+        val page = NavigationNode("Button", subjects = listOf("components.button"), path = "button.md")
+        val core = Structure("1.0", listOf(NavigationNode("Group", items = listOf(page))))
+        val user = Structure("1.0", listOf(NavigationNode("Group", items = listOf(page.copy(subjects = null)))))
 
-    @Test
-    fun designOverridesFollowPathsAcrossGroupsAndKeepUnrelatedPagesWithTheSameTitle() {
-        val core = Structure(
-            "1.0",
-            listOf(
-                NavigationNode(
-                    title = "Core",
-                    items = listOf(
-                        NavigationNode(title = "Button", path = "button.md"),
-                    ),
-                ),
-            ),
-        )
-        val user = Structure(
-            "1.0",
-            listOf(
-                NavigationNode(title = "Updates", items = listOf(NavigationNode(title = "Кнопка", path = "button.md"))),
-                NavigationNode(title = "Core", items = listOf(NavigationNode(title = "Button", path = "example.md"))),
-            ),
-        )
-
-        val resolved = MergeEngine.merge(core, user, allowLegacyTitleMatch = false).navigation
-        val pages = resolved.single().items
-        assertEquals(listOf("Кнопка", "Button"), pages.map { it.title })
-        assertEquals(listOf(Source.Core, Source.User), pages.first().contentRefs.map { it.source })
-        assertEquals("content/user/example.md", pages.last().contentRefs.single().path)
+        assertTrue(MergeEngine.merge(core, user).navigation.single().items.single().subjects.isEmpty())
     }
 
     @Test

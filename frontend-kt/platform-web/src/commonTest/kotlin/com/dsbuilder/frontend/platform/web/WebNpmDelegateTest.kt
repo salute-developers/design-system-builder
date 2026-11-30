@@ -88,7 +88,12 @@ class WebNpmDelegateTest {
         val requests = mutableListOf<ProcessRequest>()
         val delegate = delegate(runner = recording(requests))
 
-        assertIs<DelegateResult.Completed>(delegate.run(invocation(Capability.DOCS_AGGREGATE)))
+        val docs = invocation(
+            Capability.DOCS_AGGREGATE,
+            output = "/exports/bundle.tar.gz",
+            passthrough = listOf("--site", "another-site", "--package-json", "another-package.json"),
+        )
+        assertIs<DelegateResult.Completed>(delegate.run(docs))
         assertEquals(listOf("run", "generate:docs", "--", "--sdds", "/project/.sdds"), requests.single().args)
     }
 
