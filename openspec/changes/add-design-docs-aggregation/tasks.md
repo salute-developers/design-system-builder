@@ -38,7 +38,7 @@
 ## 5. Проверка
 
 - [x] 5.1 Выполнить `tools/verify fast --change add-design-docs-aggregation`
-- [ ] 5.2 Выполнить `tools/verify full --change add-design-docs-aggregation`
+- [x] 5.2 Выполнить `tools/verify full --change add-design-docs-aggregation`
 - [x] 5.3 [внешняя проверка] Собрать локальный `dsbuilder` и в учебной копии раскладки `sdds-design-docs` с одной
   вертикалью выполнить `dsbuilder docs generate --platform design --artifact-version 0.0.1-test`: архив создан,
   `docs.json` содержит страницы обоих слоёв, в архиве нет ссылок на отсутствующие файлы
