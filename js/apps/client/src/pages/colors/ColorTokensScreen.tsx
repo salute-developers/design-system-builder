@@ -60,7 +60,7 @@ import { ColorTokenBoard } from './ui/ColorTokenBoard';
 import { ColorTokenInspector, PLATFORM_LABELS, type PickerTarget } from './ui/ColorTokenInspector';
 import { ColorTokenTree } from './ui/ColorTokenTree';
 import { DeleteTokenDialog } from './ui/DeleteTokenDialog';
-import { useDeletionComponents } from './deletionComponents';
+import { useDeletionComponents, type DeletionTarget } from './deletionComponents';
 
 export interface ColorTokensScreenProps {
     context: ColorTokenContext;
@@ -256,12 +256,13 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
         view: ColorTokenView | null;
         group: TokenGroupDto | null;
         tokens: ColorTokenView[];
+        target: DeletionTarget | null;
         busy: boolean;
         error: string | null;
     } | null>(null);
     const [removing, setRemoving] = useState(false);
     // Окно удаления проверяет ссылки по всем компонентам: экран мог загрузить их не полностью.
-    const usages = useDeletionComponents(context, components, Boolean(deleting));
+    const usages = useDeletionComponents(session.context, deleting?.target ?? null);
     const [legacy, setLegacy] = useState(() => editor.legacyDraft());
     const legacyFamilies = useMemo(() => legacyDraftFamilies(legacy).length, [legacy]);
     const [legacyBusy, setLegacyBusy] = useState(false);
@@ -506,7 +507,14 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
 
     /** Группа, даже пустая, удаляется после подтверждения: случайный щелчок по корзине её не удаляет. */
     const requestGroupDelete = (group: TokenGroupDto) =>
-        setDeleting({ view: null, group, tokens: groupTokens(group), busy: false, error: null });
+        setDeleting({
+            view: null,
+            group,
+            tokens: groupTokens(group),
+            target: { groupId: group.id },
+            busy: false,
+            error: null,
+        });
 
     const removeGroup = async (group: TokenGroupDto) => {
         setDeleting((current) => current && { ...current, busy: true, error: null });
@@ -557,7 +565,16 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
 
     /** Удаление всегда подтверждается; окно перечисляет компоненты, которые используют токен. */
     const requestDelete = (view: ColorTokenView | null = selected) => {
-        if (view) setDeleting({ view, group: null, tokens: [view], busy: false, error: null });
+        if (!view) return;
+        const id = session.definitions.get(`${view.key.group}.default.${view.key.name}`)?.id;
+        setDeleting({
+            view,
+            group: null,
+            tokens: [view],
+            target: id ? { tokenId: id, state: view.state } : null,
+            busy: false,
+            error: id ? null : 'Токен ещё не сохранён на сервере',
+        });
     };
 
     /** Адрес отказа `<tokenId>:<platform>:<mode>` в терминах инспектора: подтема, платформа, режим. */
@@ -925,18 +942,22 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
                     group={deleting.group ? { tokens: deleting.tokens.length } : null}
                     state={Boolean(deleting.view?.state)}
                     components={
-                        usages.configs && [
-                            ...new Set(
-                                deleting.tokens.flatMap((view) =>
-                                    componentsUsingToken(usages.configs!, view.key, view.state),
+                        usages.names && [
+                            ...new Set([
+                                ...usages.names,
+                                ...deleting.tokens.flatMap((view) =>
+                                    componentsUsingToken(components, view.key, view.state),
                                 ),
-                            ),
+                            ]),
                         ]
                     }
+                    incomplete={usages.failed}
                     busy={deleting.busy}
                     error={
                         deleting.error ??
-                        (usages.failed ? 'Не удалось загрузить все компоненты: список может быть неполным.' : null)
+                        (usages.failed
+                            ? 'Не удалось проверить все ссылки компонентов. Список может быть неполным.'
+                            : null)
                     }
                     onCancel={() => setDeleting(null)}
                     onConfirm={() => {

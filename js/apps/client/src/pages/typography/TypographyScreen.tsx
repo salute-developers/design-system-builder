@@ -275,7 +275,9 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
         <>
             {status.state === 'error' && status.error && (
                 <div className="ty-banner" role="alert" data-testid="typography-save-error">
-                    {status.error.retryable ? `${status.error.message}. Повторим автоматически.` : status.error.message}
+                    {status.error.retryable
+                        ? `${status.error.message}. Редактор попробует сохранить изменения ещё раз.`
+                        : status.error.message}
                     <button type="button" className="ty-inline-action" onClick={editor.retry}>
                         Повторить
                     </button>

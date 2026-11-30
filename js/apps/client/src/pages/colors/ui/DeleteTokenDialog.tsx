@@ -8,6 +8,7 @@ interface DeleteTokenDialogProps {
     state?: boolean;
     /** Компоненты со ссылками; `null` — полный список компонентов ещё читается, удаление недоступно. */
     components: string[] | null;
+    incomplete: boolean;
     busy: boolean;
     error: string | null;
     onCancel: () => void;
@@ -28,6 +29,7 @@ export const DeleteTokenDialog = ({
     group = null,
     state = false,
     components,
+    incomplete,
     busy,
     error,
     onCancel,
@@ -64,12 +66,14 @@ export const DeleteTokenDialog = ({
             </p>
         )}
         {components === null ? (
-            <p>Проверяем, используется ли {group ? 'группа' : state ? 'состояние' : 'токен'} в компонентах…</p>
+            error ? null : (
+                <p>Проверяем, используется ли {group ? 'группа' : state ? 'состояние' : 'токен'} в компонентах…</p>
+            )
         ) : components.length > 0 ? (
             <p data-testid="delete-token-components">
                 Используется в компонентах: {components.join(', ')}. Ссылки компонентов на токен будут сброшены.
             </p>
-        ) : (
+        ) : incomplete ? null : (
             <p>
                 {group
                     ? 'Токены группы не используются'

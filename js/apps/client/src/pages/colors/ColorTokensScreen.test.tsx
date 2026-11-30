@@ -1387,9 +1387,33 @@ describe('ColorTokensScreen: состояния токена', () => {
         expect(await screen.findByText('Состояние уже есть')).toBeInTheDocument();
     });
 
+    it('предупреждает о неполном списке при ошибке и показывает известные связи перед подтверждением', async () => {
+        vi.mocked(deletionReads.load).mockRejectedValueOnce(new Error('offline'));
+        await renderScreen('maintainer', [], [componentUsing('Button', 'text.default.accent')]);
+        await screen.findByTestId('color-token-row-text.accent');
+        fireEvent.click(screen.getByRole('button', { name: 'Удалить токен textAccent' }));
+        const dialog = screen.getByRole('dialog');
+        await within(dialog).findByText(/Список может быть неполным/);
+        expect(within(dialog).getByTestId('delete-token-components')).toHaveTextContent('Button');
+        const confirm = within(dialog).getByRole('button', { name: 'Удалить токен' });
+        expect(confirm).toBeEnabled();
+        expect(repository.delete).not.toHaveBeenCalled();
+    });
+
+    it('не сообщает об отсутствии связей при отказе проверки с пустым локальным списком', async () => {
+        vi.mocked(deletionReads.load).mockRejectedValueOnce(new Error('offline'));
+        await renderScreen('maintainer');
+        await screen.findByTestId('color-token-row-text.accent');
+        fireEvent.click(screen.getByRole('button', { name: 'Удалить токен textAccent' }));
+        const dialog = screen.getByRole('dialog');
+        await within(dialog).findByText(/Список может быть неполным/);
+        expect(dialog).not.toHaveTextContent('не используется');
+        expect(within(dialog).getByRole('button', { name: 'Удалить токен' })).toBeEnabled();
+    });
+
     it('окно удаления состояния проверяет ссылки по полному списку компонентов', async () => {
         accentStates = ['hover'];
-        vi.mocked(deletionReads.load).mockResolvedValue([componentUsing('Chip', 'text.default.accent-hover')]);
+        vi.mocked(deletionReads.load).mockResolvedValue(['Chip']);
         await renderScreen('maintainer', [], [], { entry: '/?tokenId=accent-hover-0' });
         await waitFor(() => expect(headerTitle()).toHaveTextContent('textAccentHover'));
 
@@ -1398,6 +1422,10 @@ describe('ColorTokensScreen: состояния токена', () => {
         expect(loading).toHaveTextContent('Проверяем, используется ли состояние в компонентах…');
         expect(within(loading).getByRole('button', { name: 'Удалить состояние' })).toBeDisabled();
 
+        expect(deletionReads.load).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+            tokenId: 'accent-0',
+            state: 'hover',
+        });
         const dialog = await deleteDialog();
         expect(within(dialog).getByTestId('delete-token-components')).toHaveTextContent('Chip');
         expect(within(dialog).getByRole('button', { name: 'Удалить состояние' })).toBeEnabled();

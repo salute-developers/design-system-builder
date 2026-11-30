@@ -533,6 +533,10 @@
 }
 
 @media (max-width: 900px) {
+    .typography-screen {
+        overflow: auto;
+    }
+
     .typography-workbench,
     .typography-workbench.is-failed {
         grid-template-columns: minmax(0, 1fr);

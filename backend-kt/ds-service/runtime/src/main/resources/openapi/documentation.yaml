@@ -2275,6 +2275,46 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-permission: tenants:write
+  "/api/design-systems/{designSystemId}/color-token-usages":
+    get:
+      tags:
+        - Color tokens
+      summary: List components using a color token family, state or group
+      description: Supply tokenId with an optional state, or groupId including its subgroups. Requires both components:variations:read and tokens:read.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: tokenId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: state
+          in: query
+          schema: { type: string, enum: [hover, active, brightness] }
+        - name: groupId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/VersionId'
+      responses:
+        '200':
+          description: Distinct names of linked components across all platforms.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [components]
+                properties:
+                  components:
+                    type: array
+                    items: { type: string }
+        '400':
+          description: Invalid target or version selector.
+        '403':
+          description: Missing scope.
+        '404':
+          description: Design system, version, group, family or state unavailable.
+      x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/tenants/{tenantId}/color-tokens":
     post:
       tags:

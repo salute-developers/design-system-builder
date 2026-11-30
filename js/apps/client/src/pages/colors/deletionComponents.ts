@@ -1,30 +1,39 @@
 import { useEffect, useState } from 'react';
 
-import { componentRepository } from '../../api/componentRepository';
 import type { EditorContextKey } from '../../api/editorContracts';
-import { Config } from '../../controllers';
+import { apiRoot, readRequest } from '../../api/editorHttp';
+import { readEditor } from '../../api/editorReads';
+import type { ColorState } from '../../modules/colorTokens';
+
+export type DeletionTarget = { tokenId: string; state?: ColorState } | { groupId: string };
 
 export const deletionReads = {
-    /** Конфигурации всех web-компонентов дизайн-системы: раздел «Цвета» мог загрузить их не полностью. */
-    load: async (context: EditorContextKey, signal: AbortSignal) =>
-        (await componentRepository.loadComponentData(context, signal)).map((meta) => new Config(meta)),
+    async load(context: EditorContextKey, signal: AbortSignal, target: DeletionTarget): Promise<string[]> {
+        const request = readRequest(context, signal);
+        const response = await readEditor<{ components: string[] }>(
+            `${apiRoot(context.projectId, context.designSystemId)}/color-token-usages`,
+            { ...request, params: { ...request.params, ...target } },
+        );
+        return response.data.components;
+    },
 };
 
-/**
- * Компоненты для проверки ссылок перед удалением: загруженные экраном и полный список дизайн-системы. Пока полный
- * список читается — `null`; при ошибке чтения остаются загруженные экраном и признак `failed`.
- */
-export const useDeletionComponents = (context: EditorContextKey, loaded: readonly Config[], active: boolean) => {
-    const [state, setState] = useState<{ configs: Config[] | null; failed: boolean }>({ configs: null, failed: false });
+/** Результат относится только к открытому окну и контексту. При ошибке экран предупреждает о неполном списке. */
+export const useDeletionComponents = (context: EditorContextKey, target: DeletionTarget | null) => {
+    const [state, setState] = useState<{
+        context: EditorContextKey;
+        target: DeletionTarget;
+        names: string[] | null;
+    } | null>(null);
     useEffect(() => {
-        if (!active) return;
+        if (!target) return;
         const controller = new AbortController();
-        setState({ configs: null, failed: false });
-        deletionReads.load(context, controller.signal).then(
-            (configs) => controller.signal.aborted || setState({ configs, failed: false }),
-            () => controller.signal.aborted || setState({ configs: [], failed: true }),
+        deletionReads.load(context, controller.signal, target).then(
+            (names) => controller.signal.aborted || setState({ context, target, names }),
+            () => controller.signal.aborted || setState({ context, target, names: null }),
         );
         return () => controller.abort();
-    }, [active, context]);
-    return { configs: state.configs && [...loaded, ...state.configs], failed: state.failed };
+    }, [context, target]);
+    const current = state?.context === context && state.target === target ? state : null;
+    return { names: current && (current.names ?? []), failed: current?.names === null };
 };

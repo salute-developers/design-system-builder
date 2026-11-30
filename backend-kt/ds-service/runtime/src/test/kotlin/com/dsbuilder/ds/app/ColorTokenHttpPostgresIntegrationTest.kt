@@ -37,6 +37,8 @@ class ColorTokenHttpPostgresIntegrationTest {
             postgres.start()
             integrationTestApplication {
                 application { module(configuration(postgres)) }
+                startApplication()
+                ComponentSeedFixture.seed(postgres)
                 val api = Api(client)
                 val designSystem = """{"name":"alpha","projectName":"alpha"}"""
                 val designSystemId = api.create("/api/design-systems", OWNER, designSystem)
@@ -108,6 +110,8 @@ class ColorTokenHttpPostgresIntegrationTest {
                 val assignment = tokens.single { it.text("tokenId") == members.getValue("text.default.highlight") }
                 assertEquals("explicit", assignment.text("assignment"))
                 assertEquals(accent, assignment.text("groupId"))
+
+                checkComponentUsage(api, designSystemId, primary, members.getValue("text.default.highlight"))
 
                 // Повторное имя и неполное семейство.
                 val revision = revisionA
@@ -234,6 +238,33 @@ class ColorTokenHttpPostgresIntegrationTest {
             assertEquals(status, response.status, "$method $path: ${response.bodyAsText()}")
             return body(response).jsonObject.also { error -> code?.let { assertEquals(it, error.text("code")) } }
         }
+    }
+
+    private suspend fun checkComponentUsage(api: Api, designSystemId: String, primary: String, unused: String) {
+        val url = "/api/design-systems/$designSystemId/color-token-usages"
+        suspend fun usage(query: String): List<String> =
+            api.read("$url?$query").array("components").map { it.jsonPrimitive.content }
+        assertEquals(emptyList(), usage("tokenId=$unused"))
+        assertEquals(emptyList(), usage("tokenId=$unused&state=hover"))
+        assertEquals(HttpStatusCode.NotFound, api.call("GET", "$url?tokenId=$unused&state=active", VIEWER).status)
+        val components = usage("tokenId=$primary")
+        assertTrue("Accordion" in components && "Button" in components, components.toString())
+        assertEquals(components.distinct(), components)
+        val hover = usage("tokenId=$primary&state=hover")
+        assertTrue("Link" in hover && "Accordion" !in hover, hover.toString())
+        assertTrue(components.containsAll(hover))
+
+        val groups = api.body(api.call("GET", "/api/design-systems/$designSystemId/token-groups?kind=color", VIEWER))
+        val textGroup = groups.jsonArray.first { it.jsonObject["code"]?.jsonPrimitive?.content == "text" }.text("id")
+        assertTrue(usage("groupId=$textGroup").containsAll(components))
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            api.call("GET", "$url?tokenId=$primary&groupId=$textGroup", VIEWER).status,
+        )
+        assertEquals(
+            HttpStatusCode.NotFound,
+            api.call("GET", "$url?tokenId=$primary", Actor("other-project", "owner")).status,
+        )
     }
 
     private data class Actor(val projectId: String, val role: String)

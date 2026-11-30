@@ -1,5 +1,6 @@
 import { Theme } from '../../../../controllers';
 import { restorePaletteColor } from '../../../../palette/activePalette';
+import { FULL_ROUNDING_NAME } from '../../../../modules/sizeTokens/domain/names';
 import { cssPx } from '../../../../modules/sizeTokens/domain/platformValues';
 
 import type { ColorTokenOption, TokenOption } from '../../../../features/InspectorControls';
@@ -60,7 +61,7 @@ export const getShapeTokenOptions = (theme: Theme): TokenOption[] =>
         .map((item) => ({
             value: item.getName(),
             label: item.getName(),
-            hint: pxHint(item.getValue('web'), ' px'),
+            hint: item.getName() === FULL_ROUNDING_NAME ? 'Full' : pxHint(item.getValue('web'), ' px'),
         }));
 
 export const getShadowTokenOptions = (theme: Theme): TokenOption[] =>

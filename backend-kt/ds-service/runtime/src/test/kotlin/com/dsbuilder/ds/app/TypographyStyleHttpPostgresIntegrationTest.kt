@@ -37,6 +37,37 @@ class TypographyStyleHttpPostgresIntegrationTest {
     private val json = Json { ignoreUnknownKeys = false }
 
     @Test
+    fun `journal keeps the original iOS size through repeated edits in a new and a published theme`() {
+        IsolatedPostgresDatabase.create().use { postgres ->
+            integrationTestApplication {
+                application { module(configuration(postgres)) }
+                val api = Api(client)
+                val system = api.create("/api/design-systems", OWNER, """{"name":"journal","projectName":"journal"}""")
+                val tenant = api.createTenant(system, "theme")
+                val base = "/api/design-systems/$system/tenants/$tenant/typography-styles"
+                val bodyM = style(api.read(base, EDITOR), "screen-l", "body", "m")
+                val normal = bodyM.obj("variants").obj("normal")
+                val iosId = normal.array("valueRevisions").single { it.text("platform") == "ios" }.text("valueId")
+                val path = "$base/${normal.text("tokenId")}"
+
+                suspend fun editSize(size: Int, expectedBefore: Int) {
+                    api.patch(path, EDITOR, """{"platform":"ios","size":$size}""")
+                    val row = api.changes(system).single { it.text("entityId") == iosId }
+                    assertEquals("updated", row.text("operation"))
+                    assertEquals(expectedBefore, row.obj("previousValue").array("value").single().number("size"))
+                    assertEquals(size, row.obj("currentValue").array("value").single().number("size"))
+                }
+
+                editSize(18, 16)
+                editSize(20, 16)
+                api.publish(system)
+                editSize(22, 20)
+                editSize(24, 20)
+            }
+        }
+    }
+
+    @Test
     fun `typography style is read in px and edited per screen and per style`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {

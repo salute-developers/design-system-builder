@@ -220,12 +220,14 @@ import com.dsbuilder.ds.themes.application.ListTenantsUseCase
 import com.dsbuilder.ds.themes.application.SaveTenantTokenValuesUseCase
 import com.dsbuilder.ds.themes.application.UpdateTenantUseCase
 import com.dsbuilder.ds.themes.application.colortokens.ColorTokenUseCases
+import com.dsbuilder.ds.themes.application.colortokens.GetColorTokenUsagesUseCase
 import com.dsbuilder.ds.themes.application.palette.TenantPaletteUseCases
 import com.dsbuilder.ds.themes.application.sizetokens.SizeTokenUseCases
 import com.dsbuilder.ds.themes.application.tokengroups.TokenGroupUseCases
 import com.dsbuilder.ds.themes.application.typography.TypographyStyleUseCases
 import com.dsbuilder.ds.themes.di.themesModule
 import com.dsbuilder.ds.themes.presentation.colortokens.colorTokenRoutes
+import com.dsbuilder.ds.themes.presentation.colortokens.colorTokenUsagesRoute
 import com.dsbuilder.ds.themes.presentation.palette.tenantPaletteRoutes
 import com.dsbuilder.ds.themes.presentation.sizetokens.sizeTokenRoutes
 import com.dsbuilder.ds.themes.presentation.tenantRoutes
@@ -762,6 +764,7 @@ private fun Route.registerThemesFeature(runtime: DsRuntime, json: Json, koin: Ko
         json,
     )
     tenantPaletteRoutes(runtime.evaluator, koin.get<TenantPaletteUseCases>())
+    colorTokenUsagesRoute(runtime.evaluator, koin.get<GetColorTokenUsagesUseCase>())
     colorTokenRoutes(runtime.evaluator, koin.get<ColorTokenUseCases>())
     tokenGroupRoutes(runtime.evaluator, koin.get<TokenGroupUseCases>())
     sizeTokenRoutes(runtime.evaluator, koin.get<SizeTokenUseCases>())

@@ -54,18 +54,20 @@ class ExposedColorTokenRepository(
         return ColorTokenLock.Locked(owner, tenants, 0)
     }
 
-    override suspend fun family(designSystemId: UUID, tokenId: UUID): ColorTokenLookup {
-        val rows = currentThemeTokenRows(designSystemId)
-        if (rows.none { it[ThemeTokensTable.id] == tokenId }) return ColorTokenLookup.Missing
-        return familyOf(rows, tokenId)?.let(ColorTokenLookup::Found) ?: ColorTokenLookup.OutsideFamily
-    }
+    override suspend fun family(designSystemId: UUID, tokenId: UUID): ColorTokenLookup =
+        lookupFamily(designSystemId, tokenId)
 
-    override fun familyInDraft(designSystemId: UUID, tokenId: UUID): StoredColorTokenFamily? {
-        val token = currentThemeTokenRows(designSystemId, setOf(tokenId)).singleOrNull() ?: return null
+    override fun familyInDraft(designSystemId: UUID, tokenId: UUID): StoredColorTokenFamily? =
+        (lookupFamily(designSystemId, tokenId) as? ColorTokenLookup.Found)?.stored
+
+    private fun lookupFamily(designSystemId: UUID, tokenId: UUID): ColorTokenLookup {
+        val token = currentThemeTokenRows(designSystemId, setOf(tokenId)).singleOrNull()
+            ?: return ColorTokenLookup.Missing
         val family = token[ThemeTokenRevisionsTable.type]?.let {
             ColorTokenFamily.of(it, token[ThemeTokenRevisionsTable.name])
-        } ?: return null
-        return familyOf(currentThemeTokenRows(designSystemId, names = family.candidateNames()), tokenId)
+        } ?: return ColorTokenLookup.OutsideFamily
+        val members = currentThemeTokenRows(designSystemId, names = family.candidateNames())
+        return familyOf(members, tokenId)?.let(ColorTokenLookup::Found) ?: ColorTokenLookup.Missing
     }
 
     override fun familiesInDraft(designSystemId: UUID, tokenIds: Collection<UUID>): Map<UUID, StoredColorTokenFamily> {

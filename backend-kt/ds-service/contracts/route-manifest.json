@@ -81,6 +81,7 @@
       "included": true,
       "ownership": "via-design-system",
       "operations": [
+        ["GET", "/{designSystemId}/color-token-usages", "ColorTokenUsagesQuery", "ColorTokenUsages", 200, "components:variations:read", "via-design-system"],
         ["POST", "/{designSystemId}/tenants/{tenantId}/color-tokens", "CreateColorTokenRequest", "ColorTokenMutation", 201, "tenants:write", "tenant-edit-revision"],
         ["PUT", "/{designSystemId}/tenants/{tenantId}/color-tokens/{tokenId}/values", "UpdateColorTokenValuesRequest", "ColorTokenRevision", 200, "tenants:write", "tenant-edit-revision"],
         ["DELETE", "/{designSystemId}/tenants/{tenantId}/color-tokens/{tokenId}", "DeleteColorTokenRequest", "ColorTokenRevision", 200, "tenants:write", "tenant-edit-revision"],
