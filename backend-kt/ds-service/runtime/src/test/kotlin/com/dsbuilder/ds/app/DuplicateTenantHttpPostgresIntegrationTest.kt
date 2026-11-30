@@ -13,7 +13,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -40,7 +39,7 @@ class DuplicateTenantHttpPostgresIntegrationTest {
     @Test
     fun `copy repeats the source values and palette and then lives on its own`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            testApplication {
+            integrationTestApplication {
                 application { module(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create(
@@ -156,7 +155,7 @@ class DuplicateTenantHttpPostgresIntegrationTest {
     @Test
     fun `duplicate is checked, idempotent and atomic`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            testApplication {
+            integrationTestApplication {
                 application { module(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create(
@@ -231,7 +230,7 @@ class DuplicateTenantHttpPostgresIntegrationTest {
     @Test
     fun `token values of the design system are filtered by token ids across themes`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            testApplication {
+            integrationTestApplication {
                 application { module(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create(

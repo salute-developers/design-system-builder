@@ -23,7 +23,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
@@ -49,7 +48,7 @@ class ExpectedDraftPostgresIntegrationTest {
     @Test
     fun `write with expected draft is rejected after publication and keeps idempotent replay`() {
         IsolatedPostgresDatabase.create().use { database ->
-            testApplication {
+            integrationTestApplication {
                 lateinit var koin: Koin
                 application {
                     module(configuration(database))
@@ -104,7 +103,7 @@ class ExpectedDraftPostgresIntegrationTest {
     @Test
     fun `concurrent publication and expected draft write never lands in the next draft`() {
         IsolatedPostgresDatabase.create().use { database ->
-            testApplication {
+            integrationTestApplication {
                 lateinit var koin: Koin
                 application {
                     module(configuration(database))
