@@ -26,9 +26,8 @@ internal class DocsTarWriter(private val fileSystem: WorkspaceFileSystem) {
     private fun walk(root: String, current: String, out: MutableList<TarEntry>, excludedPath: String) {
         val children = fileSystem.listFiles(current).sorted()
         for (child in children) {
-            val name = fileName(child)
             val relPath = relativePath(root, child)
-            if (name in EXCLUDED_FROM_ARCHIVE || fileSystem.absolutePath(child) == excludedPath) continue
+            if (relPath in EXCLUDED_FROM_ARCHIVE || fileSystem.absolutePath(child) == excludedPath) continue
 
             if (fileSystem.isDirectory(child)) {
                 out.add(TarEntry(name = "$relPath/", size = 0, isDir = true))
@@ -100,8 +99,6 @@ internal class DocsTarWriter(private val fileSystem: WorkspaceFileSystem) {
         bytes.copyInto(buf, offset, 0, bytes.size)
         buf[offset + length - 1] = 0
     }
-
-    private fun fileName(path: String): String = path.replace('\\', '/').substringAfterLast('/')
 
     private fun relativePath(root: String, child: String): String {
         val prefix = root.replace('\\', '/').trimEnd('/') + "/"

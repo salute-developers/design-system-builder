@@ -31,6 +31,17 @@ public interface WorkspaceFileSystem {
      */
     public fun absolutePath(path: String): String
 
+    /** Возвращает абсолютный путь существующего файла после разрешения символических ссылок. */
+    public fun canonicalPath(path: String): String = absolutePath(path)
+
+    /** Удаляет дерево, не переходя по символическим ссылкам. */
+    public fun deleteRecursively(path: String) {
+        if (isDirectory(path) && canonicalPath(path) == absolutePath(path)) {
+            listFiles(path).forEach(::deleteRecursively)
+        }
+        deleteFile(path)
+    }
+
     /**
      * Проверяет существование пути.
      */

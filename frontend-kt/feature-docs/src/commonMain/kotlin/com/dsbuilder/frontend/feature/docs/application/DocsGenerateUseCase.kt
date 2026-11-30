@@ -22,11 +22,12 @@ public class DocsGenerateUseCase internal constructor(
     private val codec: DocsCodec,
     private val fileSystem: DocsFileSystem,
     private val validationEngine: DocsValidationEngine,
-    private val platformAggregator: DocsPlatformAggregator = DocsPlatformAggregator { _, _ ->
+    designAggregator: DesignDocsAggregator,
+    platformAggregator: DocsPlatformAggregator = DocsPlatformAggregator { _, _ ->
         DocsAggregationResult.Skipped
     },
 ) {
-    private val source = DocsGenerationSource(projectContextReader, platformAggregator)
+    private val source = DocsGenerationSource(projectContextReader, platformAggregator, designAggregator)
 
     /**
      * Собирает пакет документации: при необходимости запускает платформенный шаг, затем мержит
@@ -39,7 +40,7 @@ public class DocsGenerateUseCase internal constructor(
             is PlatformSelection.Selected -> result
         }
         val platform = selection.documentation
-        val tree = when (val result = source.selectDocsTree(command, selection.target)) {
+        val tree = when (val result = source.selectDocsTree(command, selection)) {
             is DocsTreeSelection.Failure -> return DocsGenerateResult.Failed(result.message)
             is DocsTreeSelection.Selected -> result
         }
@@ -119,6 +120,9 @@ public class DocsGenerateUseCase internal constructor(
         return try {
             val docs = when (platform) {
                 DocumentationPlatform.REACT -> PathBasedDocsMerger.merge(coreStructure, userStructure)
+                DocumentationPlatform.DESIGN -> PathBasedDocsMerger.merge(
+                    coreStructure, userStructure, hidePagesByTitle = true,
+                )
                 else -> MergeEngine.merge(coreStructure, userStructure)
             }
             ResolvedDocsRead.Read(docs)

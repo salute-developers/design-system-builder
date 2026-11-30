@@ -3,7 +3,7 @@
 Документация в DS Builder собирается двумя шагами (ADR-0003). Сначала инструмент платформы раскладывает дерево
 `.sdds/temp/docs`: общую документацию (`structure-core.json`, `content/core/**`), слой темы (`structure-user.json`,
 `content/user/**`), картинки и `meta/platform-context.json`. Затем `dsbuilder docs generate` сливает две структуры
-`MergeEngine` по `path` страницы, пишет `docs.json` и `manifest.json` и упаковывает архив. На iOS дерево собирает
+по `path` страницы для React и дизайна, пишет `docs.json` и `manifest.json` и упаковывает архив. На iOS дерево собирает
 `dsbuilder-ios docs aggregate` из `docs-template/swiftui-template` и `Themes/<Тема>Theme/docs/override-docs`, на Android —
 Gradle-задача `documentationAggregate`. CLI вызывает их через делегат платформы.
 
@@ -76,7 +76,7 @@ sdds-design-docs/
 - `meta/platform-context.json` — `{"artifact": {"id": "sdds-design-docs", "version": "<--artifact-version>"},
   "platform": "design"}`.
 
-Дальше работает существующая сборка: `MergeEngine` с `append`, `prepend`, `replace` и `hidden`, проверка
+Дальше работает существующая сборка: `PathBasedDocsMerger` с `append`, `prepend`, `replace` и `hidden`, проверка
 `contentRefs`, `manifest.json` и архив. Ограничения iOS (`+`-префикс для `append`, запрет `prepend`) не переносятся: они
 следуют из устройства iOS-рендера, а не из модели слияния.
 
@@ -88,7 +88,7 @@ flowchart LR
     Core["core/\nstructure.json, md, assets"] --> Agg["Агрегатор design\nfeature-docs"]
     Layer["verticals/<в>/docs/\nstructure.json, md, assets"] --> Agg
     Agg --> Tree[".sdds/temp/docs\nstructure-core/user, content/core|user,\nassets/core|user, meta/platform-context.json"]
-    Tree --> Merge["MergeEngine\ndocs.json + manifest.json"]
+    Tree --> Merge["PathBasedDocsMerger\ndocs.json + manifest.json"]
     Merge --> Archive["tar.gz"] --> Publish["docs publish"]
 ```
 

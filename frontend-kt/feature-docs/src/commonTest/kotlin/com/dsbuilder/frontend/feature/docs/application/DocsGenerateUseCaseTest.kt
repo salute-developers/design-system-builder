@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 
 class DocsGenerateUseCaseTest {
     @Test
-    fun `only React resolves a page override across groups and drops empty groups`() = runTest {
+    fun `React and design resolve a page override across groups and drops empty groups`() = runTest {
         val page = NavigationNode(title = "Button", path = "button.md")
         val core = Structure("1.0", listOf(NavigationNode("Components", items = listOf(page))))
         val hiddenPage = page.copy(title = "Кнопка", hidden = true)
@@ -31,7 +31,7 @@ class DocsGenerateUseCaseTest {
                 generator.execute(DocsGenerateCommand("/docs", "/out.tar.gz", platform)),
             )
             val nodes = requireNotNull(codec.docs).navigation
-            if (platform == "react") {
+            if (platform in setOf("react", "design")) {
                 assertTrue(nodes.isEmpty())
             } else {
                 assertEquals(listOf("Components", "Vertical"), nodes.map { it.title }, platform)
@@ -46,6 +46,7 @@ class DocsGenerateUseCaseTest {
         val fileSystem = RecordingDocsFileSystem()
         val codec = RecordingDocsCodec()
         val useCase = DocsGenerateUseCase(
+            designAggregator = DesignDocsAggregator { error("Unexpected design aggregation") },
             structureReader = object : DocsStructureReader {
                 override fun readStructure(path: String) = Structure("1.0", emptyList())
             },
@@ -108,6 +109,7 @@ class DocsGenerateUseCaseTest {
             navigation = listOf(NavigationNode(title = "Button", path = "components/Button.md")),
         )
         val useCase = DocsGenerateUseCase(
+            designAggregator = DesignDocsAggregator { error("Unexpected design aggregation") },
             structureReader = object : DocsStructureReader {
                 override fun readStructure(path: String) = coreStructure
 
@@ -159,6 +161,7 @@ class DocsGenerateUseCaseTest {
         core: Structure = Structure("1.0", emptyList()),
         user: Structure? = null,
     ) = DocsGenerateUseCase(
+        designAggregator = DesignDocsAggregator { error("Unexpected design aggregation") },
         structureReader = object : DocsStructureReader {
             override fun readStructure(path: String) = core
 
