@@ -57,6 +57,14 @@ describe('Docusaurus React documentation', () => {
         assert.match(md, /\| `size` \| `S \\\| M`<br\s*\/>See \[API\]\(\.\/api\) \|/);
     });
 
+    it('keeps backslashes beside table pipes without changing other Markdown escapes', () => {
+        const md = render(String.raw`<table><tr><th>Text</th><th>Code</th></tr>
+            <tr><td>one\|two and <strong>bold</strong></td><td><code>one\|two</code></td></tr>
+            <tr><td>one\\|two</td><td><code>C:\dir</code></td></tr></table>`);
+        assert.ok(md.includes('| one&#92;&#124;two and **bold** | <code>one&#92;&#124;two</code> |'));
+        assert.ok(md.includes(String.raw`| one&#92;&#92;&#124;two | ` + '`C:\\dir` |'));
+    });
+
     it('retains admonition titles and all tabs including inactive content', () => {
         const md = render(`<div class="theme-admonition theme-admonition-caution alert alert--warning">
             <div class="admonitionHeading_ab">Custom warning</div><div><p>Keep <code>value</code>.</p></div></div>

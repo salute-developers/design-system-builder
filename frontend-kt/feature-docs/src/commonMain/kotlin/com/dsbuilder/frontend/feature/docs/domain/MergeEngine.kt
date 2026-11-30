@@ -39,10 +39,18 @@ public object MergeEngine {
         allowLegacyTitleMatch: Boolean,
     ): ResolvedDocs {
         val corePaths = pagesByPath(coreStructure.navigation).keys
-        val overrides = pagesByPath(userStructure.navigation).filterKeys { it in corePaths }
+        // A path override stays at the Core location but inherits subjects from its authored location.
+        val userNodes = inheritUserSubjects(userStructure.navigation, null)
+        val overrides = pagesByPath(userNodes).filterKeys { it in corePaths }
         val merger = NavigationMerger(overrides, allowLegacyTitleMatch)
-        return ResolvedDocs(merger.mergeNodes(coreStructure.navigation, userStructure.navigation, emptyList()))
+        return ResolvedDocs(merger.mergeNodes(coreStructure.navigation, userNodes, emptyList()))
     }
+
+    private fun inheritUserSubjects(nodes: List<NavigationNode>, inherited: List<String>?): List<NavigationNode> =
+        nodes.map { node ->
+            val subjects = node.subjects ?: inherited
+            node.copy(subjects = subjects, items = inheritUserSubjects(node.items, subjects))
+        }
 
     private fun pagesByPath(nodes: List<NavigationNode>): Map<String, NavigationNode> = buildMap {
         fun collect(node: NavigationNode) {

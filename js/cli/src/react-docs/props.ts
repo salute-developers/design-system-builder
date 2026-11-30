@@ -3,6 +3,7 @@ import { realpath } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
 import { componentIndex, mcpManifest, passport, readJson, type ComponentProp } from './schema.ts';
+import { escapeTablePipes, literalTableCode } from './table.ts';
 
 type PropsLookup = (title: string, pagePath: string) => string;
 
@@ -50,8 +51,11 @@ export async function readReactProps(siteDir: string, packageVersion: string): P
 function propsTable(name: string, props: ComponentProp[]): string {
     // Types frequently contain unions, JSX, generics and backticks. Code spans
     // keep those literal when the server parses the GFM table to build search chunks.
-    const cell = (value: string) => value.replace(/\s+/g, ' ').trim().replaceAll('|', '\\|');
+    const cell = (value: string) => escapeTablePipes(value.replace(/\s+/g, ' ').trim());
     const code = (value: string) => {
+        if (value.includes('\\|')) {
+            return literalTableCode(value);
+        }
         const runs = Array.from(value.matchAll(/`+/g), ([ticks]) => ticks.length);
         const fence = '`'.repeat(1 + Math.max(0, ...runs));
         return value ? fence + ' ' + value + ' ' + fence : '';

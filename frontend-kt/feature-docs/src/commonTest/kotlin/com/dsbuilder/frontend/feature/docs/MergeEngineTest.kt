@@ -12,6 +12,24 @@ import kotlin.test.assertTrue
 class MergeEngineTest {
 
     @Test
+    fun userGroupSubjectsTakePriorityForMergedPagesEvenAcrossGroups() {
+        val coreSubjects = listOf("components.button")
+        val groupSubjects = listOf("components.special")
+        val page = NavigationNode(title = "Button", path = "button.md", subjects = coreSubjects)
+        val sibling = page.copy(title = "Other", path = "other.md")
+        val core = Structure("1.0", listOf(NavigationNode(title = "Group", items = listOf(page, sibling))))
+        fun merge(userGroup: String, groupTags: List<String>?, pageTags: List<String>?): List<List<String>> {
+            val userPage = page.copy(subjects = pageTags)
+            val user = Structure("1.0", listOf(NavigationNode(userGroup, groupTags, items = listOf(userPage))))
+            return MergeEngine.merge(core, user).navigation.single().items.map { it.subjects }
+        }
+        assertEquals(listOf(groupSubjects, coreSubjects), merge("Group", groupSubjects, null))
+        assertEquals(listOf(groupSubjects, coreSubjects), merge("Moved", groupSubjects, null))
+        assertEquals(listOf(emptyList(), coreSubjects), merge("Moved", groupSubjects, emptyList()))
+        assertEquals(listOf(coreSubjects, coreSubjects), merge("Group", null, null))
+    }
+
+    @Test
     fun hiddenUserGroupDoesNotOverridePagesOutsideTheGroup() {
         val page = NavigationNode(title = "Button", path = "components/button.md")
         val core = Structure("1.0", listOf(page))

@@ -2,6 +2,7 @@ import { parseHTML } from 'linkedom';
 import LZString from 'lz-string';
 import TurndownService from 'turndown';
 import { sandbox } from './schema.ts';
+import { escapeTablePipes, literalTableCode } from './table.ts';
 
 type Resolve = (destination: string, kind: 'link' | 'image') => string;
 
@@ -117,6 +118,11 @@ function markdownRenderer() {
             return `\n\n> [!${alertTypes[type] ?? 'NOTE'}]\n${content.trim().replace(/^/gm, '> ')}\n\n`;
         },
     });
+    renderer.addRule('literalTableCode', {
+        filter: (node) =>
+            node.nodeName === 'CODE' && node.closest('th, td') !== null && node.textContent.includes('\\|'),
+        replacement: (_content, node) => literalTableCode(node.textContent),
+    });
     renderer.addRule('table', {
         filter: 'table',
         replacement: (_content, table) => {
@@ -126,10 +132,7 @@ function markdownRenderer() {
             }
             const cells = rows.map((row) =>
                 Array.from(row.children, (cell) =>
-                    renderer
-                        .turndown(cell as HTMLElement)
-                        .replace(/\|/g, '\\|')
-                        .replace(/ *\n+ */g, '<br />'),
+                    escapeTablePipes(renderer.turndown(cell as HTMLElement)).replace(/ *\n+ */g, '<br />'),
                 ),
             );
             const width = Math.max(...cells.map((row) => row.length));
