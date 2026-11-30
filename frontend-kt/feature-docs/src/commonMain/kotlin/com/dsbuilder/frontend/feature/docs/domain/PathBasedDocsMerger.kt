@@ -1,16 +1,17 @@
 package com.dsbuilder.frontend.feature.docs.domain
 
-/** Сопоставляет страницы React по пути в документации, даже если вертикаль меняет группу или заголовок. */
+/** Сопоставляет страницы React и дизайна по пути в документации, даже если вертикаль меняет группу или заголовок. */
 internal object PathBasedDocsMerger {
     fun merge(
         coreStructure: Structure,
         userStructure: Structure,
+        hidePagesByTitle: Boolean = false,
     ): ResolvedDocs {
         val corePaths = pagesByPath(coreStructure.navigation).keys
         // A path override stays at the Core location but inherits subjects from its authored location.
         val userNodes = inheritUserSubjects(userStructure.navigation, null)
         val overrides = pagesByPath(userNodes).filterKeys { it in corePaths }
-        val merger = NavigationMerger(overrides)
+        val merger = NavigationMerger(overrides, hidePagesByTitle)
         return ResolvedDocs(merger.mergeNodes(coreStructure.navigation, userNodes, emptyList()))
     }
 
@@ -32,6 +33,7 @@ internal object PathBasedDocsMerger {
 
     private class NavigationMerger(
         private val overrides: Map<String, NavigationNode>,
+        private val hidePagesByTitle: Boolean,
     ) {
         fun mergeNodes(
             coreNodes: List<NavigationNode>,
@@ -43,7 +45,8 @@ internal object PathBasedDocsMerger {
             val additions = userNodes.filter { it.path !in overrides }.toMutableList()
             for (core in coreNodes) {
                 val user = overrides[core.path] ?: additions.firstOrNull {
-                    core.path == null && it.path == null && it.title == core.title
+                    it.path == null && it.title == core.title &&
+                        (core.path == null || (hidePagesByTitle && it.hidden == true && it.items.isEmpty()))
                 }?.also(additions::remove)
                 resolve(core, user, inheritedSubjects)?.let(::add)
             }

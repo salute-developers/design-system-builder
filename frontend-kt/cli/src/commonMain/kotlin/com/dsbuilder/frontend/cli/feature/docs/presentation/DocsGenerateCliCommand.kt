@@ -38,6 +38,15 @@ internal class DocsGenerateCliCommand(
     private val tool: String? by option("--tool")
         .help("Path to the platform tool used by the aggregation step.")
 
+    private val designCore: String? by option("--design-core")
+        .help("Design core directory (default: nearest ancestor containing core/structure.json).")
+
+    private val designLayer: String? by option("--design-layer")
+        .help("Vertical design documentation directory (default: docs/ in the working directory).")
+
+    private val artifactVersion: String? by option("--artifact-version")
+        .help("Version to publish. Required when aggregating design documentation.")
+
     override suspend fun runOperation() {
         val result = generateUseCase.execute(
             DocsGenerateCommand(
@@ -46,6 +55,9 @@ internal class DocsGenerateCliCommand(
                 platform = platform,
                 aggregate = !noAggregate,
                 toolOverride = tool,
+                designCoreDir = designCore,
+                designLayerDir = designLayer,
+                artifactVersion = artifactVersion,
             ),
         )
 
