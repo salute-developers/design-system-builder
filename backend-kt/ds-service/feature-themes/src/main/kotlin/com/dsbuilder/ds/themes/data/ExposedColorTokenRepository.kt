@@ -54,18 +54,20 @@ class ExposedColorTokenRepository(
         return ColorTokenLock.Locked(owner, tenants, 0)
     }
 
-    override suspend fun family(designSystemId: UUID, tokenId: UUID): ColorTokenLookup {
-        val rows = currentThemeTokenRows(designSystemId)
-        if (rows.none { it[ThemeTokensTable.id] == tokenId }) return ColorTokenLookup.Missing
-        return familyOf(rows, tokenId)?.let(ColorTokenLookup::Found) ?: ColorTokenLookup.OutsideFamily
-    }
+    override suspend fun family(designSystemId: UUID, tokenId: UUID): ColorTokenLookup =
+        lookupFamily(designSystemId, tokenId)
 
-    override fun familyInDraft(designSystemId: UUID, tokenId: UUID): StoredColorTokenFamily? {
-        val token = currentThemeTokenRows(designSystemId, setOf(tokenId)).singleOrNull() ?: return null
+    override fun familyInDraft(designSystemId: UUID, tokenId: UUID): StoredColorTokenFamily? =
+        (lookupFamily(designSystemId, tokenId) as? ColorTokenLookup.Found)?.stored
+
+    private fun lookupFamily(designSystemId: UUID, tokenId: UUID): ColorTokenLookup {
+        val token = currentThemeTokenRows(designSystemId, setOf(tokenId)).singleOrNull()
+            ?: return ColorTokenLookup.Missing
         val family = token[ThemeTokenRevisionsTable.type]?.let {
             ColorTokenFamily.of(it, token[ThemeTokenRevisionsTable.name])
-        } ?: return null
-        return familyOf(currentThemeTokenRows(designSystemId, names = family.candidateNames()), tokenId)
+        } ?: return ColorTokenLookup.OutsideFamily
+        val members = currentThemeTokenRows(designSystemId, names = family.candidateNames())
+        return familyOf(members, tokenId)?.let(ColorTokenLookup::Found) ?: ColorTokenLookup.Missing
     }
 
     override fun familiesInDraft(designSystemId: UUID, tokenIds: Collection<UUID>): Map<UUID, StoredColorTokenFamily> {
@@ -119,6 +121,8 @@ class ExposedColorTokenRepository(
     override fun confirmedValues(designSystemId: UUID, tenantId: UUID, tokenIds: Collection<UUID>):
         List<com.dsbuilder.ds.themes.domain.TenantTokenValue> {
         if (tokenIds.isEmpty()) return emptyList()
+        val definitions = currentThemeTokenRows(designSystemId, tokenIds.toSet())
+            .associateBy { it[ThemeTokensTable.id] }
         val rows = currentThemeTokenValueRows(designSystemId, tenantIds = setOf(tenantId), tokenIds = tokenIds.toSet())
         val draft = requireNotNull(themeDraft(designSystemId))[ThemeVersionBoundariesTable.id]
         val revisions =
@@ -131,11 +135,13 @@ class ExposedColorTokenRepository(
                 paletteId = row[ThemeTokenValueRevisionsTable.paletteId],
                 platform = row[ThemeTokenValuesTable.platform]?.wireValue,
                 mode = row[ThemeTokenValuesTable.mode]?.wireValue,
-                valueJson = row[ThemeTokenValueRevisionsTable.value]?.toString(),
+                value = row[ThemeTokenValueRevisionsTable.value],
                 editRevision = revisions[row[ThemeTokenValuesTable.id]] ?: 0,
                 overridden = row[ThemeTokenValueRevisionsTable.overridden],
+                detached = row[ThemeTokenValueRevisionsTable.detached],
                 createdAt = row[ThemeTokenValuesTable.createdAt],
                 updatedAt = row[ThemeTokenValueRevisionsTable.updatedAt],
+                tokenName = definitions[row[ThemeTokenValuesTable.tokenId]]?.get(ThemeTokenRevisionsTable.name),
             )
         }
     }
@@ -221,6 +227,7 @@ class ExposedColorTokenRepository(
         description: String?,
         groupId: UUID?,
         position: Int,
+        enabled: Boolean,
     ): Map<String, UUID> = names.associateWith { name ->
         val entity = UUID.randomUUID()
         ThemeTokensTable.insert {
@@ -237,7 +244,7 @@ class ExposedColorTokenRepository(
                 family.type,
                 displayName.takeIf { isDefault },
                 description.takeIf { isDefault },
-                true,
+                enabled,
                 groupId,
                 position,
             ),
@@ -282,6 +289,7 @@ class ExposedColorTokenRepository(
         requireNotNull(row[ThemeTokenRevisionsTable.type]),
         row[ThemeTokenRevisionsTable.groupId],
         row[ThemeTokenRevisionsTable.position],
+        row[ThemeTokenRevisionsTable.enabled],
     )
 
     override suspend fun insertValues(tenantIds: Collection<UUID>, values: Map<UUID, List<ColorTokenValue>>) {
@@ -291,7 +299,7 @@ class ExposedColorTokenRepository(
     }
 
     override suspend fun replaceValues(tenantId: UUID, values: Map<UUID, List<ColorTokenValue>>) {
-        values.toSortedMap().forEach { (token, items) -> saveValues(tenantId, token, items) }
+        replaceColorValues(tenantId, values)
     }
 
     override suspend fun deleteDefinitions(tokenIds: Collection<UUID>, primaryTokenId: UUID?) {
@@ -344,7 +352,8 @@ class ExposedColorTokenRepository(
                 }
             }
             val before = existing.firstOrNull { it[ThemeTokenValuesTable.id] == entity }
-            val paths = changedValuePaths(before, item)
+            val kept = item.keepingDetached(before)
+            val paths = changedValuePaths(before, kept)
             if (paths.isNotEmpty()) {
                 writeThemeValueRevision(
                     entity,
@@ -352,6 +361,7 @@ class ExposedColorTokenRepository(
                     item.paletteId,
                     item.value,
                     item.overridden,
+                    detached = kept.detached == true,
                     paths = paths,
                     baseRevision = item.baseRevision,
                 )
@@ -359,12 +369,13 @@ class ExposedColorTokenRepository(
         }
     }
 
-    /** Изменённые пути значения: `/palette_id` и `/value` вместе, как прежде, и `/overridden` отдельно. */
+    /** Изменённые пути значения: `/palette_id` и `/value` вместе, как прежде, `/overridden` и `/detached` отдельно. */
     private fun changedValuePaths(before: ResultRow?, item: ColorTokenValue): Set<String> = buildSet {
         val valueChanged = before == null || before[ThemeTokenValueRevisionsTable.paletteId] != item.paletteId ||
             before[ThemeTokenValueRevisionsTable.value] != item.value
         if (valueChanged) addAll(listOf("/palette_id", "/value"))
         if (before == null || before[ThemeTokenValueRevisionsTable.overridden] != item.overridden) add("/overridden")
+        if (before == null || before[ThemeTokenValueRevisionsTable.detached] != item.detached) add("/detached")
     }
 
     private companion object {

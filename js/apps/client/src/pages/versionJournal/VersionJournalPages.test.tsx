@@ -225,6 +225,32 @@ describe('DesignSystemChangesPage', () => {
         expect(operations.revertChange).toHaveBeenCalledWith(context, ios, ['/value']);
     });
 
+    it('показывает прежнее и текущее значение в строке после первого и повторного изменения своего радиуса', async () => {
+        const radius = { ...token, type: 'shape', name: 'round.m', displayName: 'Round M' };
+        const address = { token_id: radius.id, platform: 'ios', mode: null };
+        operations.listJournalTokens.mockResolvedValue([radius]);
+        for (const current of [12, 16]) {
+            operations.listChanges.mockResolvedValueOnce([
+                {
+                    ...change,
+                    entityType: 'token-value',
+                    changedPaths: ['/overridden', '/value'],
+                    previousValue: { ...address, value: [8], overridden: false },
+                    currentValue: { ...address, value: current, overridden: true },
+                },
+            ]);
+            const page = renderPage('changes');
+            const row = await screen.findByRole('button', { name: /^Радиус: Round M/ });
+            expect(within(row).getByText('8')).toBeVisible();
+            expect(within(row).getByText(String(current))).toBeVisible();
+            expect(row).toHaveAccessibleName(new RegExp(`Значение 8 → ${current}$`));
+            const details = screen.getByRole('complementary', { name: 'Подробности изменения' });
+            expect(within(details).getByText('Нет')).toBeVisible();
+            expect(within(details).getByText('Да')).toBeVisible();
+            page.unmount();
+        }
+    });
+
     it('показывает значения цветового токена свотчами и подписями редактора, а не CSS и путями слоёв', async () => {
         const color = { ...token, id: 'color-1', name: 'text.default.accent', type: 'gradient' as const };
         color.displayName = 'Акцент';
@@ -308,11 +334,11 @@ describe('DesignSystemChangesPage', () => {
             ...change,
             entityType: 'token-value',
             changedPaths: ['/value'],
-            previousValue: { token_id: token.id, platform: 'web', value: { fontSize: '1rem', lineHeight: '1.5rem' } },
+            previousValue: { token_id: token.id, platform: 'web', value: [{ fontSize: '1rem', lineHeight: '1.5rem' }] },
             currentValue: {
                 token_id: token.id,
                 platform: 'web',
-                value: { fontSize: '1.125rem', lineHeight: '1.75rem' },
+                value: [{ fontSize: '1.125rem', lineHeight: '1.75rem' }],
             },
         };
         operations.listChanges.mockResolvedValue([typography]);
@@ -320,6 +346,9 @@ describe('DesignSystemChangesPage', () => {
         const undo = await screen.findByRole('button', {
             name: 'Отменить изменение: Типографика: Размер текста · Font size · Web',
         });
+        const row = screen.getByRole('button', { name: /^Типографика:.*Font size · Web/ });
+        expect(within(row).getByText('16')).toBeVisible();
+        expect(within(row).getByText('18')).toBeVisible();
         expect(
             screen.getByRole('button', { name: 'Отменить изменение: Типографика: Размер текста · Line height · Web' }),
         ).toBeInTheDocument();

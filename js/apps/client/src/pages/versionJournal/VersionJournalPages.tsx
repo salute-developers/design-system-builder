@@ -1,3 +1,4 @@
+import type { DraftRefreshOptions } from '../../api/editorContracts';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 
@@ -65,7 +66,7 @@ interface VersionJournalOutletContext {
     updated: object;
     reload: () => void | Promise<void>;
     editorJournal?: ReturnType<typeof useJournal>;
-    refreshChanges?: (changes: DraftChangeDto[]) => Promise<void>;
+    refreshChanges?: (changes: DraftChangeDto[], options?: DraftRefreshOptions) => Promise<void>;
 }
 
 const sectionLabels: Record<JournalSection | 'all', string> = {
@@ -187,15 +188,24 @@ const PaletteChanges = ({ steps }: { steps: JournalPaletteStep[] }) => {
 };
 
 const ChangePreview = ({ action }: { action: JournalActionViewModel }) => {
-    if (action.structural || action.paletteSteps || action.changedFields.length > 1) return null;
-    const field = action.changedFields[0];
+    if (action.structural || action.paletteSteps) return null;
+    const multiple = action.changedFields.length > 1;
+    if (multiple && action.operation !== 'updated') return null;
+    const field = action.changedFields.find(({ path }) => /^\/value(?:\/|$)/.test(path)) ?? action.changedFields[0];
     if (!field) return <small>{operationLabels[action.operation]}</small>;
-    return (
-        <DiffPreview aria-hidden="true">
+    const comparison = (
+        <DiffPreview aria-hidden={!multiple}>
             <PreviewValue value={field.before} fieldLabel={field.label} />
             <i>→</i>
             <PreviewValue value={field.after} fieldLabel={field.label} />
         </DiffPreview>
+    );
+    if (!multiple) return comparison;
+    return (
+        <span>
+            <small>{field.label}</small>
+            {comparison}
+        </span>
     );
 };
 

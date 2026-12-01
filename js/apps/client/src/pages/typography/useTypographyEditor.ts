@@ -2,6 +2,7 @@ import { useEffect, useMemo, useReducer } from 'react';
 
 import type { DesignSystem, Theme } from '../../controllers';
 import { subscribeEditorDataInvalidation } from '../../api/draftInvalidationStream';
+import { saveTokenEnabled } from '../../api/tokenEnabled';
 import { authService } from '../../api/authService';
 import { reloadWhenDraftAutosaveIsIdle, setDraftAutosaveActivity } from '../../api/draftAutosaveActivity';
 import { tokenValueKey } from '../../api/editorHttp';
@@ -25,6 +26,7 @@ import {
     type TypographyOverridePlatform,
     type TypographyScreen,
     type TypographyStyle,
+    type TypographyVariant,
     type TypographyStyleChange,
     type TypographyStyleRepository,
     type TypographyStyles,
@@ -39,6 +41,11 @@ export const queueKey = (screen: TypographyScreen, key: string, platform?: Typog
     platform ? `${screen}|${key}|${platform}` : `${screen}|${key}`;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export interface TypographyFieldError {
+    message: string;
+    rejected?: TypographyStyleChange;
+}
 
 /**
  * Сессия типографии темы: живёт дольше экрана, чтобы очередь сохранения пережила перемонтирование (перезагрузку
@@ -58,8 +65,8 @@ interface TypographySession {
     loading?: Promise<void>;
     readController?: AbortController;
     unsubscribe: () => void;
-    /** Ошибки значений у полей: `<экран>|<стиль>|<поле>` → текст. */
-    fieldErrors: Record<string, string>;
+    /** Ошибка и отклонённый ввод поля для конкретного экрана, стиля и платформы. */
+    fieldErrors: Record<string, TypographyFieldError>;
     /** Описания, сохранённые с экрана, по имени токена: показываются до перечитывания модели темы. */
     descriptions: Record<string, string>;
     /** Тема и перерисовка открытого экрана. */
@@ -216,7 +223,10 @@ const typographySession = (context: TypographyContext): TypographySession => {
             applySaved(session, result, change);
         },
         onRejected: (key, error) => {
-            session.fieldErrors = { ...session.fieldErrors, [`${key}|${error.field ?? 'size'}`]: error.message };
+            session.fieldErrors = {
+                ...session.fieldErrors,
+                [`${key}|${error.field ?? 'size'}`]: { message: error.message },
+            };
         },
     });
     sessions.set(id, session);
@@ -306,7 +316,7 @@ export const useTypographyEditor = ({ context, theme, rerender, readOnly }: Edit
         const violation = validateChange(change);
         const next = { ...session.fieldErrors };
         fields.forEach((field) => delete next[`${key}|${field}`]);
-        if (violation) next[`${key}|${violation.field}`] = violation.message;
+        if (violation) next[`${key}|${violation.field}`] = { message: violation.message, rejected: change };
         session.fieldErrors = next;
         const tokenId = Object.values(style.variants).find(Boolean)?.tokenId;
         if (!violation && tokenId) {
@@ -351,6 +361,24 @@ export const useTypographyEditor = ({ context, theme, rerender, readOnly }: Edit
         notify(session);
     };
 
+    /** Признак `enabled` токена начертания [variant] на экране стиля. */
+    const enabled = (style: TypographyStyle, variant: TypographyVariant) =>
+        theme.getToken(tokenName(style, variant), 'typography')?.getEnabled?.() ?? true;
+
+    /** Начертание включается и отключается как самостоятельный токен: его определения на всех экранах. */
+    const setEnabled = async (style: TypographyStyle, variant: TypographyVariant, value: boolean) => {
+        const tokens = styleTokens(style).filter(({ name }) => name.endsWith(`.${variant}`));
+        await saveTokenEnabled(
+            session.context,
+            tokens.map(({ tokenId }) => tokenId),
+            value,
+            ['typography'],
+        );
+        tokens.forEach(({ name }) => session.live.theme?.getToken(name, 'typography')?.setEnabled?.(value));
+        session.live.rerender();
+        notify(session);
+    };
+
     /** Все стили темы на всех экранах: проверка занятого имени при создании и переименовании. */
     const allStyles = () => (session.saved?.screens ?? []).flatMap((item) => item.styles);
 
@@ -381,6 +409,8 @@ export const useTypographyEditor = ({ context, theme, rerender, readOnly }: Edit
         styles,
         description,
         describe,
+        enabled,
+        setEnabled,
         /** Создаёт стиль группы [group] с именем из ввода [input]; новая группа появляется с ним. Результат — ключ стиля. */
         create: async (group: string, input: string) => {
             const size = sizeOf(group, input);
