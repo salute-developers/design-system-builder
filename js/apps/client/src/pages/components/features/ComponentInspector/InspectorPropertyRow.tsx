@@ -1,6 +1,6 @@
 import { numericPropertyTypes } from '../../../../controllers/componentBuilder/propertyTypes';
 import { useInspectorCompatibility } from '../../../../features/coreCompatibility/InspectorCompatibility';
-import { coreIssueMessages, issueMatchesSource, issueNodeId } from '../../../../features/coreCompatibility/model';
+import { coreIssueText, issueMatchesSource, issueNodeId } from '../../../../features/coreCompatibility/model';
 import { useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 
@@ -11,6 +11,7 @@ import {
     bindableStates,
     isStateSetAllowed,
     stateKey,
+    EnumProp,
     type ComponentAPI,
     type Config,
     type PropUnion,
@@ -61,6 +62,10 @@ interface InspectorPropertyRowProps {
     /** Значение унаследовано пересечением от этого источника (`size: m`): без сброса собственной базы. */
     inheritedFrom?: string;
     inheritedStateSources?: Record<string, string>;
+    /** Только у `enum`: значение, которое применится при выбранном сочетании; подсказка пустого списка. */
+    appliedValue?: string;
+    /** В превью значение пришло из пересечения со стилем невыбранной вариации: текст предупреждения. */
+    previewWarning?: string;
 }
 
 /** Подпись набора состояний в порядке пунктов меню: `pressed + hovered`. */
@@ -109,6 +114,59 @@ const IconControl = ({
     const catalog = useIconCatalog(projectId);
 
     return <IconPicker label={label} value={value} catalog={catalog.data} onChange={onChange} onClear={onClear} />;
+};
+
+/**
+ * Рантайм-проп (`enum`): выбор из списка ядра. Пустой список — значение не задано, подсказка называет значение, которое
+ * применится. Сохранённое значение вне списка видно с пометкой и заменяется выбором допустимого.
+ */
+const EnumControl = ({
+    label,
+    value,
+    values,
+    applied,
+    disabled,
+    onChange,
+}: {
+    label: string;
+    value: string;
+    values: readonly string[];
+    applied?: string;
+    disabled?: boolean;
+    onChange: (next: string) => void;
+}) => {
+    const invalid = value !== '' && !values.includes(value);
+    const hint = invalid
+        ? `Значение «${value}» не входит в список допустимых`
+        : !value && applied
+          ? `Применится: ${applied}`
+          : undefined;
+    return (
+        <div
+            className={`component-number-control component-enum-control${invalid ? ' is-invalid' : ''}${value ? '' : ' is-empty'}`}
+            data-tooltip={hint}
+            data-enum-invalid={invalid ? 'true' : undefined}
+        >
+            <select
+                aria-label={label}
+                value={value}
+                disabled={disabled}
+                onChange={(event) => onChange(event.target.value)}
+            >
+                <option value="">{applied ? `Не задано (${applied})` : 'Не задано'}</option>
+                {invalid && (
+                    <option value={value} disabled>
+                        {`${value} — недопустимо`}
+                    </option>
+                )}
+                {values.map((item) => (
+                    <option key={item} value={item}>
+                        {item}
+                    </option>
+                ))}
+            </select>
+        </div>
+    );
 };
 
 /** «Очистить значение»: убирает свойство из источника, строка снова становится пустой. */
@@ -234,7 +292,8 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
 
     const propertyApi = api.find((item) => item.id === id);
     // Состояния предлагаются по признаку свойства из меты; без признака — прежнее правило (цвет без `focus`).
-    const offered = bindableStates(propertyApi, isCombination);
+    // У рантайм-пропа состояний нет.
+    const offered = type === 'enum' ? [] : bindableStates(propertyApi, isCombination);
     const bindingActions = offered.length ? (
         <StateBindingMenu
             label={label}
@@ -349,6 +408,19 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
                     />,
                 ],
             ]);
+            if (prop instanceof EnumProp) {
+                return (
+                    <EnumControl
+                        label={name}
+                        value={current}
+                        values={prop.getValues()}
+                        applied={props.appliedValue}
+                        disabled={props.readOnly}
+                        // Пустой выбор у заданного значения — сброс; у пустой строки он ничего не записывает.
+                        onChange={(next) => (next === '' ? isSet && removeValue() : onChange(next))}
+                    />
+                );
+            }
             return (
                 controls.get(type) ?? (
                     <div className="component-number-control is-raw">
@@ -432,22 +504,28 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
             className={`component-variation-property-group-row ${props.inheritedFrom ? 'is-inherited' : ''}`}
             {...issueAttributes}
             data-core-deprecated={deprecated ? true : undefined}
+            data-preview-warning={props.previewWarning ? true : undefined}
             data-property={prop.getName()}
             data-property-type={type}
         >
             <div className="component-variation-style-row">
                 <span
                     data-tooltip={`${label} · ${props.inheritedFrom ?? sourceLabel(source)}`}
-                    className={`sdds-style-role-label${deprecated || issues.length ? ' has-deprecated-property' : ''}`}
+                    className={`sdds-style-role-label${deprecated || issues.length || props.previewWarning ? ' has-deprecated-property' : ''}`}
                 >
                     {issues.length > 0 ? (
                         <PropertyWarningIndicator
                             blocking
-                            message={issues.map((issue) => coreIssueMessages[issue.code] ?? issue.code).join('\n')}
+                            message={issues.map(coreIssueText).join('\n')}
                         />
-                    ) : deprecated ? (
+                    ) : deprecated || props.previewWarning ? (
                         <PropertyWarningIndicator
-                            message={`Свойство устарело${deprecated.message ? `: ${deprecated.message}` : ''}`}
+                            message={[
+                                deprecated && `Свойство устарело${deprecated.message ? `: ${deprecated.message}` : ''}`,
+                                props.previewWarning,
+                            ]
+                                .filter(Boolean)
+                                .join('\n')}
                         />
                     ) : null}
                     <b>{label}</b>

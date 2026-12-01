@@ -129,8 +129,15 @@ const toLegacyComponentConfig = (
             });
         }),
     );
+    // Роль цветовой схемы указывает на ось выгрузки; модель редактора хранит её ID вариации. Без поля (прежний сервер)
+    // роль остаётся неизвестной, и клиент узнаёт цветовую схему по имени.
+    const colorSchemeAxis =
+        config.colorSchemeVariationId == null
+            ? undefined
+            : variations[config.variations.findIndex((axis) => axis.id === config.colorSchemeVariationId)];
     return {
         combinations,
+        ...(config.colorSchemeVariationId === undefined ? {} : { colorSchemeVariationID: colorSchemeAxis?.id ?? null }),
         defaultVariations: config.defaults.map((item) => {
             const axis = axisByName.get(item.id);
             const variation = variationByName.get(item.id);
@@ -649,6 +656,12 @@ export const componentRepository = {
                                 web: null,
                             },
                             stateSupport: stateSupportOf(property, sources.states),
+                            ...(property.type === 'enum'
+                                ? {
+                                      values: property.values ?? [],
+                                      defaultValue: property.defaultValue ?? undefined,
+                                  }
+                                : {}),
                         })),
                         webParams,
                         variationNamesByProperty(
@@ -961,7 +974,10 @@ export const componentRepository = {
                     }
                     const rawValue = change.value == null ? null : String(change.value).replace(/^\[|\]$/g, '');
                     const tokenName = rawValue?.replace(/^(light|dark)\./, '') ?? '';
-                    const tokenId = tokenIdByName.get(tokenName) ?? null;
+                    // Значение `enum` — литерал из списка ядра, ссылкой на токен оно не бывает.
+                    const isEnum =
+                        meta.sources.api.find((property) => property.id === change.propertyId)?.type === 'enum';
+                    const tokenId = isEnum ? null : (tokenIdByName.get(tokenName) ?? null);
                     // В PATCH `null` — очистка поля: при смене токена на сырое значение (и обратно) прежнее поле должно
                     // быть сброшено явно, поэтому тело правки отправляется целиком.
                     const body = {

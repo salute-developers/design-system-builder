@@ -2,7 +2,7 @@ import { PropertyWarningIndicator } from './PropertyWarningIndicator';
 import { createContext, useContext } from 'react';
 import type { CoreIssue } from '../../api/coreCompatibilityRepository';
 import { useRemoveCoreAssignment, type IssueRepairAccess } from './coreAssignmentRemoval';
-import { coreIssueMessages, issueNodeId, issueValue } from './model';
+import { coreIssueText, issueNodeId, issueValue } from './model';
 import { humanizeName } from '../../utils/text';
 import { TyGlyph } from '../../components/TyGlyph';
 
@@ -34,7 +34,7 @@ const AssignmentField = ({
                 <span className="sdds-style-role-label has-deprecated-property">
                     <PropertyWarningIndicator
                         blocking
-                        message={issues.map((i) => coreIssueMessages[i.code] ?? i.code).join('\n')}
+                        message={issues.map(coreIssueText).join('\n')}
                     />
                     <b>{label}</b>
                 </span>

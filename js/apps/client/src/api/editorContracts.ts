@@ -92,6 +92,10 @@ export interface ComponentPropertyDto {
     description: string | null;
     /** `null` — мета признак ещё не сообщила; поля нет у ответа прежнего сервера. */
     stateSupport?: PropertyStateSupportDto | null;
+    /** Только у `enum`: допустимые значения в порядке ядра; у других типов — `null` или нет поля. */
+    values?: string[] | null;
+    /** Значение по умолчанию; у `enum` — из списка `values`. */
+    defaultValue?: string | null;
 }
 export interface ComponentVariationDto {
     id: string;
@@ -148,6 +152,8 @@ export interface ComponentConfigTargetDto {
     properties: Array<{ id: string; value: unknown }>;
 }
 export interface ComponentConfigDto {
+    /** Ось выгрузки (`variations[].id`) с ролью цветовой схемы оформления; `null` — роль не назначена. */
+    colorSchemeVariationId?: string | null;
     invariants: Record<string, ComponentConfigPropertyDto>;
     defaults: Array<{ id: string; value: unknown }>;
     variations: Array<{

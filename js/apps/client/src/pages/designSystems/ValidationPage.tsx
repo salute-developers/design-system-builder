@@ -4,7 +4,7 @@ import type { DesignSystem } from '../../controllers';
 import { SettingsFrame } from '../../components/BuilderShell/BuilderShell';
 import { CoreIssueList } from '../../components/CoreIssueList';
 import { useCoreCompatibility } from '../../hooks/useCoreCompatibility';
-import { coreIssueMessages, issueEditorHref, issueScope, issueValue } from '../../features/coreCompatibility/model';
+import { coreIssueText, issueEditorHref, issueScope, issueValue } from '../../features/coreCompatibility/model';
 
 /** Общий отчёт использует тот же каркас, что настройки, и сохраняет выбранную границу версии. */
 export const ValidationPage = () => {
@@ -70,7 +70,7 @@ export const ValidationPage = () => {
                             <p className="ps-aside-section">
                                 {selected.location.propertyName ?? selected.location.componentName}
                             </p>
-                            <p className="ps-aside-section">{coreIssueMessages[selected.code] ?? selected.code}</p>
+                            <p className="ps-aside-section">{coreIssueText(selected)}</p>
                             <p className="ps-aside-note">{issueScope(selected)}</p>
                             {selected.storedValue && (
                                 <p className="ps-aside-note core-report-value">
@@ -121,7 +121,9 @@ export const ValidationPage = () => {
                             <>
                                 {issues.length === 0 && <p role="status">Проблем совместимости нет</p>}
                                 {selectedId && !selected && (
-                                    <p role="status">Выбранная проблема больше не найдена. Выберите другую строку отчёта.</p>
+                                    <p role="status">
+                                        Выбранная проблема больше не найдена. Выберите другую строку отчёта.
+                                    </p>
                                 )}
                             </>
                         )}
@@ -155,7 +157,7 @@ export const ValidationPage = () => {
                                                     }
                                                 >
                                                     <strong>{issue.location.propertyName ?? 'Компонент'}</strong>
-                                                    <span>{coreIssueMessages[issue.code] ?? issue.code}</span>
+                                                    <span>{coreIssueText(issue)}</span>
                                                     <small>{issueScope(issue)}</small>
                                                 </button>
                                                 {['web', 'compose'].includes(issue.location.platform) && (
