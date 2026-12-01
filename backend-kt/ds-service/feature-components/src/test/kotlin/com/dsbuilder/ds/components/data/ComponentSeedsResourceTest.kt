@@ -19,7 +19,7 @@ class ComponentSeedsResourceTest {
         val root = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
         val components = root.getValue("components").jsonArray
 
-        assertEquals("9af86fd1f2cf25393e7abad574b64d1ed7292cc51fd0546c7c9b408029d44bbf", bytes.sha256())
+        assertEquals("9246d9cb44cf4a841eeadae079563b3b4ea98a1324b64f122769742df6ef2136", bytes.sha256())
         assertEquals(90, components.size)
         assertEquals(38, root.getValue("dependencies").jsonArray.size)
         assertEquals(104, components.sumOf { it.jsonObject.getValue("appearances").jsonArray.size })

@@ -2,6 +2,7 @@ package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.domain.CoreValueCompatibility
 import com.dsbuilder.ds.components.domain.EditorPropertyValue
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.components.domain.StateSetRule
 import java.util.UUID
 
@@ -16,6 +17,7 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
             },
             tokenProblem(value),
             "CORE_VALUE_TYPE_CONFLICT".takeUnless { valueFits(type, value, componentId) },
+            enumProblem(type, property?.get(PropertiesTable.enumValues), value),
             stateProblem(componentId, value, property?.get(PropertiesTable.stateCombinations)),
             "CORE_PLATFORM_PARAM_REMOVED".takeIf {
                 catalog.adjustments[value.id].orEmpty().any { adjustment ->
@@ -27,6 +29,16 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
         ).map { it to "blocking" }
         val deprecated = value.propertyId in catalog.deprecatedPropertyIds
         return blocking + if (deprecated) listOf("CORE_PROPERTY_DEPRECATED" to "warning") else emptyList()
+    }
+
+    /**
+     * Литерал `enum` вне списка выбранного Core. Токен, `alpha`, поправку и состояния у `enum` отсекает запись, поэтому
+     * отчёт проверяет только вхождение в список.
+     */
+    private fun enumProblem(type: String?, allowed: List<String>?, value: EditorPropertyValue): String? {
+        if (type != EnumPropertyRules.TYPE || value.tokenId != null || value.reference != null) return null
+        val literal = value.value ?: return null
+        return CORE_ENUM_VALUE_UNAVAILABLE.takeIf { literal !in allowed.orEmpty() }
     }
 
     private fun tokenProblem(value: EditorPropertyValue): String? {
@@ -77,3 +89,6 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
         }
     }
 }
+
+/** Код проблемы совместимости: значения `enum` нет в списке выбранного Core. */
+internal const val CORE_ENUM_VALUE_UNAVAILABLE = "CORE_ENUM_VALUE_UNAVAILABLE"

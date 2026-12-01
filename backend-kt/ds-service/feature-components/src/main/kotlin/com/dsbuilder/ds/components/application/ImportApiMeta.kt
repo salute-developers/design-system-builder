@@ -1,6 +1,7 @@
 package com.dsbuilder.ds.components.application
 
 import com.dsbuilder.ds.components.domain.ApiMetaAlias
+import com.dsbuilder.ds.components.domain.CoreProp
 import com.dsbuilder.ds.core.domain.CoreReleaseRef
 
 /** Additive import of an API-meta manifest into the global component layer. */
@@ -38,6 +39,8 @@ data class ImportApiMeta(
         val description: String? = null,
         /** Только объявленная Core вложенность; пользовательские REUSE-связи сюда не входят. */
         val dependencies: List<Dependency> = emptyList(),
+        /** Пропсы корня web-компонента ядра; null — мета их не несёт, вариации по ним не проверяются. */
+        val coreProps: List<CoreProp>? = null,
     )
 
     /** One property of the manifest. */
@@ -56,6 +59,8 @@ data class ImportApiMeta(
         val componentTargets: List<String> = emptyList(),
         /** Признак поддержки состояний; `null` — манифест его не несёт, и признак не меняется. */
         val stateSupport: StateSupport? = null,
+        /** Допустимые значения свойства `enum` в порядке меты; у других типов `null`. */
+        val values: List<String>? = null,
     )
 
     /** Признак поддержки состояний свойства манифеста: имена состояний и допустимость сочетаний. */

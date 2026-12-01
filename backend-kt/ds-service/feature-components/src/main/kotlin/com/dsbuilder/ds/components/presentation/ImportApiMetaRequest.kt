@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import com.dsbuilder.ds.components.domain.CoreProp as DomainCoreProp
 
 /**
  * HTTP body of the API-meta import sent by `dsbuilder components import-api`.
@@ -70,7 +71,23 @@ data class ImportApiMetaRequest(
         val description: String? = null,
         /** Вложенность, определённая Core; не назначения оформлений ДС. */
         val dependencies: List<Dependency> = emptyList(),
+        /** Пропсы корня web-компонента ядра (`coreProps` web API-меты); без поля вариации по ним не проверяются. */
+        val coreProps: List<CoreProp>? = null,
     )
+
+    /** Проп корня ядра: имя, вид (`string`, `literals`, `boolean`, `other`) и у `literals` значения. */
+    @Serializable
+    data class CoreProp(
+        /** Имя пропа. */
+        val name: String,
+        /** Вид типа пропа. */
+        val kind: String,
+        /** Строковые литералы в порядке объявления; только у `literals`. */
+        val values: List<String>? = null,
+    ) {
+        /** Проп приложения или null при неизвестном виде, пустом имени или списке не у `literals`. */
+        fun toDomain(): DomainCoreProp? = DomainCoreProp.of(name, kind, values)
+    }
 
     /** Объявленная Core вложенность. */
     @Serializable
@@ -103,6 +120,8 @@ data class ImportApiMetaRequest(
         val componentTargets: List<String> = emptyList(),
         /** Признак поддержки состояний. */
         val stateSupport: StateSupport? = null,
+        /** Допустимые значения свойства `enum` в порядке меты; значение по умолчанию — в [defaultValue]. */
+        val values: List<String>? = null,
     )
 
     /** Признак поддержки состояний свойства. */
@@ -119,7 +138,11 @@ data class ImportApiMetaRequest(
         interactionStates.orEmpty().none(String::isBlank) &&
         components.flatMap {
             it.properties
-        }.all { it.aliases() != null && it.stateSupport?.states.orEmpty().none(String::isBlank) }
+        }.all { it.aliases() != null && it.stateSupport?.states.orEmpty().none(String::isBlank) } &&
+        components.all { component ->
+            val props = component.coreProps ?: return@all true
+            props.all { it.toDomain() != null } && props.map { it.name }.distinct().size == props.size
+        }
 
     /** Performs the to command operation. */
     fun toCommand() = ImportApiMeta(
@@ -140,11 +163,13 @@ data class ImportApiMetaRequest(
                         stateSupport = it.stateSupport?.let { support ->
                             ImportApiMeta.StateSupport(support.states, support.combinations)
                         },
+                        values = it.values,
                     )
                 },
                 component.states,
                 component.description,
                 component.dependencies.map { ImportApiMeta.Dependency(it.component, it.type, it.order) },
+                component.coreProps?.map { requireNotNull(it.toDomain()) },
             )
         },
         interactionStates,

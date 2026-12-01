@@ -14,4 +14,6 @@ data class CoreCompatibilityIssue(
     val storedValue: CoreProblemValue?,
     /** Допустимые действия; пусто для исторической границы. */
     val allowedActions: List<String>,
+    /** Структурные подробности причины, например `coreProp` у `CORE_VARIATION_PROP_CONFLICT`. */
+    val details: kotlinx.serialization.json.JsonObject? = null,
 )

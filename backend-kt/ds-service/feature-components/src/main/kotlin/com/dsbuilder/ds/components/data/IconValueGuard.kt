@@ -2,7 +2,6 @@ package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.application.EditorRuleViolationException
 import com.dsbuilder.ds.components.domain.LegacyIconValue
-import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
@@ -25,8 +24,7 @@ internal object IconValueGuard {
      */
     fun check(propertyId: UUID, tokenId: UUID?, value: String?, current: String?, present: Boolean = true) {
         val candidate = value?.takeIf { present && tokenId == null && it.isNotEmpty() && it != current } ?: return
-        val isIcon = PropertiesTable.selectAll()
-            .where { (PropertiesTable.id eq propertyId) and (PropertiesTable.type eq PropertyTypeDb.ICON) }.any()
+        val isIcon = PropertyRows.row(propertyId)?.get(PropertiesTable.type) == PropertyTypeDb.ICON
         if (isIcon) verify(candidate)
     }
 

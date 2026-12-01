@@ -15,4 +15,10 @@ class EditorRuleViolationException(
     val conflict: Boolean = false,
     /** Отказ является ошибкой значения запроса (`400`), а не недопустимой операцией (`422`). */
     val invalid: Boolean = false,
+    /** Безопасные подробности отказа `400`, например имя свойства и значение. */
+    val details: Map<String, String> = emptyMap(),
+    /** Списочные подробности отказа `400`, например допустимые значения `allowed`. */
+    val listDetails: Map<String, List<String>> = emptyMap(),
+    /** Структурные подробности отказа `422`; отдаются объектом `details` вместе с полем `code`. */
+    val unprocessableDetails: kotlinx.serialization.json.JsonObject? = null,
 ) : RuntimeException(message)

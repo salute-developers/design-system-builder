@@ -21,6 +21,33 @@ class BootstrapMetadataTest(unittest.TestCase):
             self.assertNotEqual(0, result.returncode)
             self.assertEqual('', result.stdout)
 
+    def test_enum_parameter_carries_values_and_default_value(self):
+        [component] = normalize([{'componentName': 'TextField', 'params': [
+            {'id': 'labelPlacement', 'type': 'enum', 'paramName': 'labelPlacement',
+             'values': ['none', 'outer', 'inner'], 'default': 'outer'},
+            {'id': 'height', 'type': 'dimension', 'paramName': 'height'},
+        ]}])
+        properties = {prop['name']: prop for prop in component['properties']}
+        self.assertEqual(['none', 'outer', 'inner'], properties['labelPlacement']['values'])
+        self.assertEqual('outer', properties['labelPlacement']['defaultValue'])
+        self.assertNotIn('values', properties['height'])
+        self.assertNotIn('defaultValue', properties['height'])
+
+    def test_core_props_are_carried_only_when_the_meta_has_them(self):
+        progress, portal = normalize([
+            {'componentName': 'Progress', 'params': [], 'coreProps': [
+                {'name': 'labelPlacement', 'kind': 'literals', 'values': ['top', 'left', 'none']},
+                {'name': 'title', 'kind': 'other'},
+            ]},
+            {'componentName': 'Portal', 'params': []},
+        ])
+        self.assertEqual(
+            [{'name': 'labelPlacement', 'kind': 'literals', 'values': ['top', 'left', 'none']},
+             {'name': 'title', 'kind': 'other'}],
+            progress['coreProps'],
+        )
+        self.assertNotIn('coreProps', portal)
+
     def test_empty_valid_array_keeps_exact_source_bytes_and_empty_projection(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'meta.json'

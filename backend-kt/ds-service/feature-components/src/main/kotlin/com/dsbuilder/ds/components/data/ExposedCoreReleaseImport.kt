@@ -87,7 +87,7 @@ internal class ExposedCoreReleaseImport {
         tx.exec(
             """
                 INSERT INTO core_release_components
-                SELECT r.id, c.id, item->>'name', item->>'description'
+                SELECT r.id, c.id, item->>'name', item->>'description', item->'coreProps'
                 FROM core_releases r CROSS JOIN LATERAL jsonb_array_elements(r.normalized_meta) item
                 JOIN components c ON c.name = item->>'name' AND c.platform = r.platform WHERE r.id = ?
             """.trimIndent(),
@@ -103,7 +103,10 @@ internal class ExposedCoreReleaseImport {
                 INSERT INTO core_release_properties
                 SELECT r.id, p.id, c.component_id, prop->>'name', (prop->>'type')::property_type,
                     prop->>'defaultValue', prop->>'description', prop->'componentTargets', p.state_combinations,
-                    ARRAY(SELECT state_id FROM property_supported_states WHERE property_id = p.id)
+                    ARRAY(SELECT state_id FROM property_supported_states WHERE property_id = p.id),
+                    CASE WHEN prop->'values' IS NOT NULL THEN ARRAY(
+                        SELECT v FROM jsonb_array_elements_text(prop->'values') WITH ORDINALITY e(v, n) ORDER BY n
+                    ) END
                 FROM core_releases r CROSS JOIN LATERAL jsonb_array_elements(r.normalized_meta) item
                 JOIN core_release_components c ON c.release_id = r.id AND c.name = item->>'name'
                 CROSS JOIN LATERAL jsonb_array_elements(item->'properties') prop

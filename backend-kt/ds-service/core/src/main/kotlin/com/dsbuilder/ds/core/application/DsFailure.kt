@@ -10,6 +10,8 @@ sealed interface DsFailure {
         val transactionFailure: Boolean = false,
         /** Текст для пользователя; передаётся в `message` ответа. */
         val message: String? = null,
+        /** Списочные подробности, например допустимые значения `allowed` у `invalid_enum_value`. */
+        val listDetails: Map<String, List<String>> = emptyMap(),
     ) : DsFailure
 
     /** Authorization policy denied the operation. */
@@ -43,8 +45,15 @@ sealed interface DsFailure {
         val compatibilityPath: String? = null,
     ) : DsFailure
 
-    /** Valid request whose processing failed with stable [code] and safe public [message]. */
-    data class Unprocessable(val code: String, val message: String) : DsFailure
+    /**
+     * Valid request whose processing failed with stable [code] and safe public [message]. Структурные [details]
+     * (например, `coreProp` у `VARIATION_CORE_PROP_CONFLICT`) отдаются объектом вместе с полем `code`.
+     */
+    data class Unprocessable(
+        val code: String,
+        val message: String,
+        val details: kotlinx.serialization.json.JsonObject? = null,
+    ) : DsFailure
 
     /** Required external [dependency] is unavailable. */
     data class DependencyUnavailable(val dependency: String) : DsFailure
