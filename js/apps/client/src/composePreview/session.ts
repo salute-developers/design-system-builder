@@ -10,6 +10,7 @@ import {
     PreviewDescriptionEnvelope,
     PreviewResult,
     PreviewResultEnvelope,
+    PreviewExampleChange,
 } from './types';
 
 export class ComposePreviewError extends Error {}
@@ -62,6 +63,16 @@ export class ComposePreviewSession {
     private rejectReady!: (error: Error) => void;
     private readyTimer: ReturnType<typeof setTimeout>;
     private disposed = false;
+    private latestRenderId?: string;
+    private readonly exampleListeners = new Set<(change: PreviewExampleChange) => void>();
+
+    onExampleChange(listener: (change: PreviewExampleChange) => void): () => void {
+        this.exampleListeners.add(listener);
+        return () => {
+            this.exampleListeners.delete(listener);
+        };
+    }
+
     private isReady = false;
 
     constructor(plugin: LoadedComposePreviewManifest, options: ComposePreviewSessionOptions) {
@@ -96,6 +107,7 @@ export class ComposePreviewSession {
         }
 
         const requestId = this.createRequestId();
+        this.latestRenderId = requestId;
         const result = new Promise<PreviewResult>((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(requestId);
@@ -150,6 +162,7 @@ export class ComposePreviewSession {
     }
 
     reload(): void {
+        this.latestRenderId = undefined;
         if (this.disposed) return;
         this.rejectPending(new ComposePreviewReloadedError('Preview plugin iframe reloaded'));
         this.rejectPendingDescriptions(new ComposePreviewReloadedError('Preview plugin iframe reloaded'));
@@ -160,6 +173,8 @@ export class ComposePreviewSession {
         if (this.disposed) return;
         this.disposed = true;
         this.hostWindow.removeEventListener('message', this.handleMessage);
+        this.exampleListeners.clear();
+        this.latestRenderId = undefined;
         clearTimeout(this.readyTimer);
         const error = new ComposePreviewDisposedError('Preview plugin session is disposed');
         if (!this.isReady) this.rejectReady(error);
@@ -217,6 +232,23 @@ export class ComposePreviewSession {
 
         if (event.data.type === PREVIEW_MESSAGE_TYPES.description) {
             this.handleDescription(event.data as PreviewDescriptionEnvelope);
+            return;
+        }
+        if (event.data.type === PREVIEW_MESSAGE_TYPES.exampleChanged) {
+            if (event.data.protocolVersion !== PREVIEW_PROTOCOL_VERSION) return;
+            const { requestId, props } = event.data;
+            if (requestId !== this.latestRenderId || !props || typeof props !== 'object' || Array.isArray(props))
+                return;
+            if (
+                !Object.values(props).every(
+                    (value) =>
+                        typeof value === 'string' ||
+                        typeof value === 'boolean' ||
+                        (typeof value === 'number' && Number.isFinite(value)),
+                )
+            )
+                return;
+            this.exampleListeners.forEach((listener) => listener({ requestId, props }));
             return;
         }
         if (event.data.type !== PREVIEW_MESSAGE_TYPES.result) return;

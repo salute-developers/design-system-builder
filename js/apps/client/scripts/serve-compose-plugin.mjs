@@ -45,6 +45,7 @@ const server = createServer((request, response) => {
     const candidate = resolve(root, `.${normalize(pathname)}`);
 
     response.setHeader('Access-Control-Allow-Origin', '*');
+    response.setHeader('Cache-Control', 'no-store');
     if (candidate !== root && !candidate.startsWith(`${root}${sep}`)) {
         response.writeHead(403).end('Forbidden');
         return;

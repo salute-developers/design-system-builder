@@ -122,6 +122,7 @@ const toLegacyComponentConfig = (
                 return [
                     {
                         styleIDs: [owner, ...(others as string[])],
+                        authoredId: value.authoredId,
                         props: Object.entries(value.properties).map(([name, item]) => property(name, item)),
                     },
                 ];
@@ -440,7 +441,10 @@ export const componentRepository = {
     /** Краткая навигация без конфигураций и без чтений свойств/осей/стилей: только компоненты, связанные с дизайн-системой. */
     async loadComponentIndex(context: EditorContextKey, signal?: AbortSignal): Promise<Meta[]> {
         if (!isComponentEditorEnabled()) return [];
-        const { components, appearances, linkByComponent, coreSelectionRevision } = await retryComponentCoreRead(() => readComponentCatalog(context, signal), signal);
+        const { components, appearances, linkByComponent, coreSelectionRevision } = await retryComponentCoreRead(
+            () => readComponentCatalog(context, signal),
+            signal,
+        );
         return components
             .filter((component) => linkByComponent.has(component.id))
             .map(
@@ -466,7 +470,10 @@ export const componentRepository = {
     /** Состав дизайн-системы: скрытый компонент сохраняет оформление, но не имеет связи. */
     async loadComponentCatalog(context: EditorContextKey, signal?: AbortSignal): Promise<ComponentCatalogEntry[]> {
         if (!isComponentEditorEnabled()) return [];
-        const { components, dependencies, linkByComponent, coreSelectionRevision } = await retryComponentCoreRead(() => readComponentCatalog(context, signal), signal);
+        const { components, dependencies, linkByComponent, coreSelectionRevision } = await retryComponentCoreRead(
+            () => readComponentCatalog(context, signal),
+            signal,
+        );
         const names = new Map(components.map((component) => [component.id, component.name]));
         return components.map((component) => ({
             ...(coreSelectionRevision == null ? {} : { coreSelectionRevision }),
@@ -564,7 +571,8 @@ export const componentRepository = {
                     linkedIds.has(component.id) &&
                     component.platform === platform &&
                     (!componentId || component.id === componentId) &&
-                    (!componentName || normalizeComponentName(component.name) === normalizeComponentName(componentName)) &&
+                    (!componentName ||
+                        normalizeComponentName(component.name) === normalizeComponentName(componentName)) &&
                     (configuredNames.has(normalizeComponentName(component.name)) ||
                         appearances.some((a) => a.componentId === component.id)),
             );
@@ -591,10 +599,7 @@ export const componentRepository = {
             const variationByName = new Map(variations.map((variation) => [variation.name, variation]));
             const stylesByVariation = new Map<string, ComponentStyleDto[]>();
             styles.forEach((style) =>
-                stylesByVariation.set(style.variationId, [
-                    ...(stylesByVariation.get(style.variationId) ?? []),
-                    style,
-                ]),
+                stylesByVariation.set(style.variationId, [...(stylesByVariation.get(style.variationId) ?? []), style]),
             );
             const componentAppearances = appearances.filter(
                 (appearance) =>
@@ -605,8 +610,7 @@ export const componentRepository = {
             );
             const isDefaultEntry = (entry: { styleName: string }) =>
                 componentAppearances.some(
-                    (candidate) =>
-                        candidate.isDefault === true && (candidate.name ?? 'default') === entry.styleName,
+                    (candidate) => candidate.isDefault === true && (candidate.name ?? 'default') === entry.styleName,
                 );
             const primaryAppearance =
                 componentAppearances.find((candidate) => candidate.isDefault === true) ??

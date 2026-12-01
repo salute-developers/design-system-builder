@@ -159,6 +159,7 @@ export interface ComponentConfigDto {
             name: string;
             /** ID стиля значения: есть в выгрузке для редактора. */
             styleId?: string;
+            authoredId?: string;
             /** Есть у значения-пересечения: те же свойства под сочетанием со стилями других вариаций. */
             targets?: ComponentConfigTargetDto[];
             properties: Record<string, ComponentConfigPropertyDto>;

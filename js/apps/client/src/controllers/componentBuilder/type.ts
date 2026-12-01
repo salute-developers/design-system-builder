@@ -82,6 +82,7 @@ export interface PlatformTokens {
 }
 
 export interface ComponentAPI {
+    valueOptions?: string[];
     deprecated?: { message?: string };
     id: string;
     name: string;
@@ -134,6 +135,7 @@ export interface VariationConfig {
 
 /** Значения свойств под сочетанием стилей нескольких вариаций. */
 export interface CombinationConfig {
+    authoredId?: string;
     styleIDs: string[];
     props: PropConfig[];
 }
