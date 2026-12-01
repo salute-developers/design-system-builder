@@ -130,7 +130,10 @@ function smoke(tarball) {
         assert.equal(argumentsList.at(-1), passthrough);
         if (process.platform === 'win32') {
             fs.unlinkSync(argumentsFile);
-            run(command, ['theme', 'generate', '--', '%DSB_UNSAFE%'],
+            // The test's own batch helper refuses %, so start the installed entry point with node directly
+            // and let the CLI's ProcessRunner reject the argument before it reaches the .cmd tool.
+            const entry = path.join(prefix, 'node_modules', '@sddsjs', 'design-system-builder-cli', 'bin', 'dsbuilder.js');
+            run(process.execPath, [entry, 'theme', 'generate', '--', '%DSB_UNSAFE%'],
                 { env: toolEnv, cwd: temporary, expectedStatus: 1 });
             assert(!fs.existsSync(argumentsFile));
         }
