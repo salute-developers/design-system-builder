@@ -30,6 +30,9 @@ export class Config {
 
     private variationNames = new Map<string, string>();
 
+    /** Роль цветовой схемы из модели оформления; `undefined` — данные без роли, она узнаётся по имени. */
+    private colorSchemeVariationID?: string | null;
+
     private readonly platform: ComponentPlatform;
     private readonly coreReleaseId?: string;
     private readonly coreSelectionRevision?: number;
@@ -63,6 +66,7 @@ export class Config {
 
         // Имя оси в конфигурации важнее имени вариации каталога: ось может быть переименована только здесь.
         this.variationNames = new Map(config.variations.flatMap((item) => (item.name ? [[item.id, item.name]] : [])));
+        this.colorSchemeVariationID = config.colorSchemeVariationID;
         this.variations = config.variations.map((item) => {
             const variation = this.getVariationName(variations, item.id);
 
@@ -104,6 +108,14 @@ export class Config {
     /** Имена вариаций из каталога компонента по ID: не зависят от переименования оси в конфигурации. */
     public getCatalogVariationNames(): ReadonlyMap<string, string> {
         return new Map(this.meta.sources.variations.map(({ id, name }) => [id, name]));
+    }
+
+    /**
+     * ID вариации с ролью цветовой схемы оформления. `null` — роль не назначена, `undefined` — данные о роли не пришли
+     * (прежний сервер, локальные данные).
+     */
+    public getColorSchemeVariationID() {
+        return this.colorSchemeVariationID;
     }
 
     public getCombinations() {

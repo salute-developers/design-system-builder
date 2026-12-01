@@ -2,25 +2,36 @@ import type { CoreIssue } from '../../api/coreCompatibilityRepository';
 import type { PropertySource } from '../../pages/components/features/ComponentInspector/inspectorModel';
 import { toComponentRoute } from '../../composePreview';
 
-export const coreIssueMessages: Record<string, string> = {
+import { variationCorePropText } from './variationCoreProp';
+
+const coreIssueMessages: Record<string, string> = {
     CORE_COMPONENT_REMOVED: 'Компонент отсутствует в выбранной библиотеке',
     CORE_SELECTION_REQUIRED: 'Для платформы не выбрана версия библиотеки',
     CORE_PROPERTY_REMOVED: 'Свойство отсутствует в выбранной версии библиотеки.',
     CORE_STATE_REMOVED: 'Сохранённое состояние недоступно',
     CORE_STATE_SET_UNSUPPORTED: 'Выбранная версия библиотеки не поддерживает этот набор состояний свойства',
     CORE_VALUE_TYPE_CONFLICT: 'Сохранённое значение не подходит типу свойства',
+    CORE_ENUM_VALUE_UNAVAILABLE: 'Значения нет в списке выбранной версии библиотеки',
     CORE_PLATFORM_PARAM_REMOVED: 'Платформенный параметр недоступен',
     CORE_PROPERTY_DEPRECATED: 'Свойство устарело',
     CORE_TOKEN_UNAVAILABLE: 'Токен отсутствует или отключён',
     CORE_COMPONENT_REFERENCE_UNAVAILABLE: 'Вложенное оформление недоступно',
     CORE_COMPONENT_TARGET_CONFLICT: 'Свойство не допускает выбранный вложенный компонент',
+    CORE_VARIATION_PROP_CONFLICT: 'Вариация не подходит свойству компонента в выбранной версии библиотеки',
 };
+/** Текст проблемы: у вариации — с причиной из `details`, у остальных — по коду. */
+export const coreIssueText = (issue: CoreIssue) =>
+    issue.code === 'CORE_VARIATION_PROP_CONFLICT'
+        ? variationCorePropText(issue.details)
+        : (coreIssueMessages[issue.code] ?? issue.code);
 export const issueScope = (issue: CoreIssue) =>
-    [
-        issue.location.appearanceName ?? 'default',
-        issue.location.styleLabels.join(' + ') || 'База',
-        issue.location.states.join(' + ') || 'Без состояния',
-    ].join(' · ');
+    issue.location.variationName
+        ? `Вариация ${issue.location.variationName}`
+        : [
+              issue.location.appearanceName ?? 'default',
+              issue.location.styleLabels.join(' + ') || 'База',
+              issue.location.states.join(' + ') || 'Без состояния',
+          ].join(' · ');
 export const issueValue = (issue: CoreIssue) => {
     const v = issue.storedValue;
     return v?.tokenId

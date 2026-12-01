@@ -56,7 +56,8 @@ const sourceFor = (
             return { type: 'literal', value: numeric };
         }
         // `value` хранит CSS или enum, `icon` — имя иконки; оба значения передаются без токена темы.
-        if (['value', 'icon'].includes(property.type)) return { type: 'literal', value: raw };
+        // Значение `enum` — рантайм-проп ядра: строка из списка, плагин передаёт её в `runtimeProps` сторис.
+        if (['value', 'icon', 'enum'].includes(property.type)) return { type: 'literal', value: raw };
         if (typeof raw === 'string') {
             // Web-строка, которая не является именем токена, передаётся литералом; цвет нормализуется.
             if ((property.type === 'color' && parseWebColor(raw)) || (web && !isTokenName(raw))) {
@@ -148,7 +149,7 @@ const collectStyles = (
                 if (!draftStyle) return diagnostic('invalid_reference', `Style ${id} is missing`, id);
                 const nested: Record<string, PreviewPropertyValue> = {};
                 for (const property of draftStyle.properties) {
-                    if (isEmptyIcon(property)) continue;
+                    if (isEmptyIcon(property) || (!web && property.type === 'enum')) continue;
                     const effective = effectiveProperty(property, web);
                     if ('code' in effective) return effective;
                     nested[property.name] = effective;
@@ -204,8 +205,11 @@ const assemble = (draft: ComponentPreviewDraft): AssemblyResult => {
     const propertySources: Record<string, string> = {};
     for (const property of [...draft.invariantProperties, ...draft.selectedStyleProperties]) {
         if (isEmptyIcon(property)) continue;
+        // Рантайм-проп есть только в вебе: в payload Compose он не попадает.
+        if (property.type === 'enum' && !web) continue;
         const mapping = platformMapping(property, web);
-        if (!mapping.parameters.length) {
+        // Плагин узнаёт рантайм-проп по имени свойства в своей API-мете, web-параметр ему не обязателен.
+        if (!mapping.parameters.length && property.type !== 'enum') {
             if (mapping.other) continue;
             return failure(
                 diagnostic(

@@ -1,4 +1,4 @@
-import { resolveSelectedProps } from '../controllers';
+import { isInvalidEnumValue, resolveSelectedProps, variationOrder } from '../controllers';
 import type { Config, ResolvedStyleReference, Theme } from '../controllers';
 import type { PropType, PropUnion } from '../controllers/componentBuilder/type';
 import type { JsonValue, PreviewAsset, PreviewSurface } from './types';
@@ -176,10 +176,11 @@ const projectWithReferences = (
 };
 
 /**
- * Свойства конфигурации при выбранных стилях: инварианты, значения выбранных стилей и значения сочетаний
- * стилей (`resolveSelectedProps`). Стиль вариации ниже в дереве перекрывает вышестоящие, цветовая схема — последняя;
- * сочетание действует, когда выбраны все его стили; более полное сочетание перекрывает менее полное, а любое
- * сочетание — значение отдельного стиля.
+ * Свойства конфигурации при выбранных стилях в порядке движка ядра (`resolveSelectedProps`): инварианты, поверх них
+ * значения стилей в порядке дерева (цветовая схема последней), поверх них — пересечения, все стили которых выбраны, от
+ * меньших к большим и по ключу членов. `selected` — уже сведённые свойства, которые задают стили или пересечения
+ * (наложены на инвариант); `invariants` — свойства, заданные только инвариантом. Списки не пересекаются, поэтому
+ * порядок их склейки на результат не влияет. Недопустимые значения `enum` отброшены.
  */
 const collectProperties = (
     config: Config,
@@ -189,14 +190,17 @@ const collectProperties = (
 ) => {
     const project = (list: PropUnion[]) => list.flatMap((prop) => projectWithReferences(prop, context, trail) ?? []);
 
-    // Стили выбранных вариаций в порядке дерева (цветовая схема последней), затем пересечения: как в инспекторе.
     const styleIDs = config.getVariations().flatMap((variation) => {
         const styleID = selections[variation.getID()];
         return styleID && variation.getStyle(styleID) ? [styleID] : [];
     });
-    const selected = [...resolveSelectedProps(config, styleIDs).values()].map(({ prop }) => prop);
+    const editable = resolveSelectedProps(config, styleIDs, { invariant: false });
+    const resolved = [...resolveSelectedProps(config, styleIDs).values()].map(({ prop }) => prop);
 
-    return { invariants: project(config.getInvariants().getList()), selected: project(selected) };
+    return {
+        invariants: project(resolved.filter((prop) => !editable.has(prop.getID()))),
+        selected: project(resolved.filter((prop) => editable.has(prop.getID()))),
+    };
 };
 
 const asJsonValue = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value)) as JsonValue;
@@ -221,16 +225,17 @@ const projectThemeValue = (type: string, value: unknown, tokenName: string): Jso
 };
 
 /**
- * Стили связанного компонента для `relatedStyles`: каждый стиль каждой вариации (`<компонент>/<вариация>/<стиль>`,
- * стиль по умолчанию помечен `default`) и инварианты (`<компонент>/invariants`). Ссылки на стили других
- * компонентов в связанных стилях не разворачиваются.
+ * Стили связанного компонента для `relatedStyles` в порядке перекрытия: инварианты (`<компонент>/invariants`), затем
+ * каждый стиль каждой вариации в порядке дерева (`<компонент>/<вариация>/<стиль>`, стиль по умолчанию помечен
+ * `default`). Плагин сохраняет этот порядок. Ссылки на стили других компонентов в связанных стилях не разворачиваются.
  */
 export const projectComponentStyles = (config: Config): PreviewStyleDraft[] => {
     const component = config.getName();
+    // Недопустимое значение `enum` отбрасывается до сведения: плагин его не получает.
     const project = (props: PropUnion[]) =>
-        props.filter((prop) => prop.getType() !== 'component_style').map(projectProperty);
+        props.filter((prop) => prop.getType() !== 'component_style' && !isInvalidEnumValue(prop)).map(projectProperty);
     const defaults = new Set(config.getDefaults().map((item) => `${item.getVariation()}/${item.getStyle()}`));
-    const styles = config.getVariations().flatMap((variation) =>
+    const styles = variationOrder(config).flatMap((variation) =>
         (variation.getStyles() ?? []).map((style): PreviewStyleDraft => {
             const key = `${variation.getName()}/${style.getName()}`;
             return {
@@ -244,13 +249,13 @@ export const projectComponentStyles = (config: Config): PreviewStyleDraft[] => {
         }),
     );
     return [
-        ...styles,
         {
             id: `${component}/invariants`,
             componentId: component,
             invariant: true,
             properties: project(config.getInvariants().getList()),
         },
+        ...styles,
     ];
 };
 
