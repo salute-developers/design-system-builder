@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { componentKebab } from '../src/component-name.ts';
 
 /**
  * Пакет `.sdds/components`: `meta.json` со списком конфигураций и native-конфиг на пару
@@ -55,12 +56,7 @@ export type AppearanceConfigInput = {
 const PAINT = new Set(['color', 'gradient']);
 const NUMERIC = new Set(['dimension', 'float']);
 
-/** Имя компонента в написании пакета: `IconTabItem` → `icon-tab-item`, как у `fetch`. */
-export const componentKebab = (name: string) =>
-    name
-        .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-        .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
-        .toLowerCase();
+export { componentKebab };
 
 /** Имя файла конфига: `<component>_<style>_config.json`, как у `fetch`. */
 export const configFileName = (componentName: string, styleName: string) =>
