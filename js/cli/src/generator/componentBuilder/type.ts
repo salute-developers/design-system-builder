@@ -1,6 +1,8 @@
+import type { RuntimeKey } from '../../web-mapping/index.ts';
 import type {
     ColorProp,
     DimensionProp,
+    EnumProp,
     FloatProp,
     IntegerProp,
     ShadowProp,
@@ -28,7 +30,8 @@ import type {
 
 // ТИПЫ ПО ФАЙЛАМ
 
-export type PropType = 'color' | 'dimension' | 'float' | 'integer' | 'shadow' | 'shape' | 'typography' | 'value';
+/** `enum` — рантайм-проп ядра: значение уходит в `runtimeProps` компонента, а не в CSS-переменную. */
+export type PropType = 'color' | 'dimension' | 'enum' | 'float' | 'integer' | 'shadow' | 'shape' | 'typography' | 'value';
 
 export type PropState = 'hovered' | 'pressed'; //| 'disabled' | 'loading' | 'focused';
 
@@ -41,6 +44,7 @@ export type PropUnion =
     | ShadowProp
     | ShapeProp
     | DimensionProp
+    | EnumProp
     | TypographyProp
     | ValueProp;
 
@@ -110,6 +114,8 @@ export interface ComponentConfig {
     invariantProps: PropConfig[];
     variations: VariationConfig[];
     combinations?: CombinationConfig[];
+    /** Вариация с ролью цветовой схемы (`bindings[].type = 'view'` native-конфигурации): в дереве она последняя. */
+    colorSchemeVariationID?: string;
 }
 
 export interface ComponentDep {
@@ -129,6 +135,8 @@ export interface Sources {
     api: ComponentAPI[];
     variations: ComponentVariation[];
     configs: Config[];
+    /** Рантайм-пропсы компонента из API-меты, независимо от значений в конфигурациях. */
+    runtimeProps?: RuntimeKey[];
 }
 
 export interface Meta {

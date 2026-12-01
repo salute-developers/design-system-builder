@@ -107,7 +107,7 @@ const writeTheme = (sdds: string, name = 'base_default') => {
 };
 
 const run = (sdds: string, plasma: string, ...args: string[]) =>
-    spawnSync(tsx, [join(cliDir, 'src', 'import-plasma-component.ts'), '--component=Chip', `--plasma=${plasma}`, `--sdds=${sdds}`, ...args], {
+    spawnSync(tsx, [join(cliDir, 'local', 'import-plasma-component.ts'), '--component=Chip', `--plasma=${plasma}`, `--sdds=${sdds}`, ...args], {
         encoding: 'utf8',
         env: { ...process.env, PLASMA_DIR: plasma },
     });
@@ -207,6 +207,30 @@ describe('import:plasma', () => {
         const unknown = run(sdds, plasma, '--shape=borderRadius=round.nope');
         assert.notEqual(unknown.status, 0);
         assert.match(unknown.stdout + unknown.stderr, /round.nope/);
+    });
+
+    it('stops when a variation conflicts with a core prop of the web api meta', () => {
+        // Проп ядра size — перечисление без стиля l: вариация отдала бы ядру значение вне списка.
+        mkdirSync(join(sdds, 'web'), { recursive: true });
+        writeFileSync(
+            join(sdds, 'web', 'web-api-meta.json'),
+            JSON.stringify([
+                {
+                    componentName: 'Chip',
+                    params: [],
+                    coreProps: [
+                        { name: 'size', kind: 'literals', values: ['m'] },
+                        { name: 'view', kind: 'string' },
+                    ],
+                },
+            ]),
+        );
+        const templates = join(root, 'templates');
+        const result = run(sdds, plasma, '--apply', `--templates=${templates}`);
+        assert.notEqual(result.status, 0);
+        assert.match(result.stdout + result.stderr, /Component Chip: variation "size" conflicts with core prop "size": styles l/);
+        assert.equal(existsSync(join(sdds, 'components', 'meta.json')), false);
+        assert.equal(existsSync(join(templates, 'Chip', 'component.json')), false);
     });
 
     it('takes a fallback token from var() and a single typography part by the web api meta', () => {

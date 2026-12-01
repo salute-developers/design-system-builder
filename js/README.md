@@ -22,8 +22,8 @@ js/
 ├── apps/
 │   └── client/                 # React DS builder UI (Plasma-based)
 ├── cli/                        # Local generator, plasma import, web API meta
-│   ├── src/generator/          # Theme and component generators, templates and manifests
-│   ├── src/import-plasma-component.ts
+│   ├── src/generator/          # Theme and component generators, templates and manifests (published)
+│   ├── local/                  # Repository-only tools, not published: import:plasma, seeds:update
 │   └── README.md
 ├── docs/                       # component-creation.md
 ├── docker-compose.dev.yml      # Development compose: the client only

@@ -32,8 +32,8 @@ for file in $files; do
     echo $file;
 done;
 
-# plasma-new-hope/styled-components => plasma-new-hope
+# plasma-new-hope/styled-components => plasma-new-hope/css: корень ядра — styled-components-сборка, linaria её вычислить не может.
 # Без файлов `perl -i` читает stdin и ждёт ввода из терминала.
 if [ -n "$files" ]; then
-    perl -p -i -e "s/\/styled-components//g" $files
+    perl -p -i -e "s/\/styled-components/\/css/g" $files
 fi
