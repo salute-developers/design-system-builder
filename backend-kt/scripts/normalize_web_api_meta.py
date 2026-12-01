@@ -33,6 +33,14 @@ def normalize(source: list[dict]) -> list[dict]:
         if not isinstance(name, str) or not name.strip():
             continue
         component = components.setdefault(name, {"name": name, "properties": {}, "states": {}})
+        # Пропсы корня ядра (`generate-api-meta`): по ним сервер проверяет вариации; первая запись компонента выигрывает.
+        core_props = entry.get("coreProps")
+        if isinstance(core_props, list) and "coreProps" not in component:
+            component["coreProps"] = [
+                {key: prop[key] for key in ("name", "kind", "values") if key in prop}
+                for prop in core_props
+                if isinstance(prop, dict)
+            ]
         for param in entry.get("params", []):
             if not isinstance(param, dict) or not isinstance(param.get("paramName"), str):
                 raise ValueError("Web API meta parameter requires a string paramName")
@@ -47,6 +55,12 @@ def normalize(source: list[dict]) -> list[dict]:
             )
             if prop["type"] != prop_type:
                 raise ValueError(f"Conflicting property types for {name}.{prop_id}: {prop['type']} and {prop_type}")
+            # Рантайм-проп ядра (`enum`) несёт список и значение по умолчанию; проверяет их сервер.
+            if prop_type == "enum":
+                if "values" in param:
+                    prop["values"] = param["values"]
+                if "default" in param:
+                    prop["defaultValue"] = param["default"]
             state = param.get("state")
             if isinstance(state, str):
                 canonical = "".join(char for char in state.lower() if char.isalnum())
@@ -76,7 +90,10 @@ def normalize(source: list[dict]) -> list[dict]:
                 prop["platformNames"] = aliases
                 prop["description"] = "token: " + "/".join(alias["name"] for alias in aliases)
                 properties.append(prop)
-        result.append({"name": component["name"], "properties": properties, "states": list(component["states"])})
+        normalized = {"name": component["name"], "properties": properties, "states": list(component["states"])}
+        if "coreProps" in component:
+            normalized["coreProps"] = component["coreProps"]
+        result.append(normalized)
     if source and not result:
         raise ValueError("Nonempty Web API meta has no valid components")
     return result

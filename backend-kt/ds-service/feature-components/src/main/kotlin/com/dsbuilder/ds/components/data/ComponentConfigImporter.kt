@@ -5,8 +5,10 @@ import com.dsbuilder.ds.components.application.ImportComponentConfig
 import com.dsbuilder.ds.components.domain.ComponentConfig
 import com.dsbuilder.ds.components.domain.ConfigurationName
 import com.dsbuilder.ds.components.domain.EditorAxisValue
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.components.domain.RootCandidate
 import com.dsbuilder.ds.components.domain.StateNames
+import com.dsbuilder.ds.components.domain.StoredPropertyValue
 import com.dsbuilder.ds.components.domain.fallbackRoot
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.core.JoinType
@@ -65,9 +67,10 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
     }
 
     /** Причина отклонить запись до записи в базу: неподдержанный тип свойства или корень не из осей. */
-    private fun entryProblem(entry: ImportComponentConfig.Entry): String? =
+    private fun entryProblem(entry: ImportComponentConfig.Entry, context: ComponentConfigImportContext): String? =
         invalidType(entry)?.let { "Unsupported property type '$it'" }
             ?: unknownRoot(entry.config)?.let { "rootVariationId '$it' names no axis of the configuration" }
+            ?: component(entry.componentName, context)?.let { enumProblem(it[ComponentsTable.id], entry, context) }
 
     /**
      * Новая конфигурация получает имя только по правилу kebab-case и не может дать тот же идентификатор в коде, что и
@@ -81,7 +84,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
 
     @Suppress("LongMethod", "ReturnCount")
     private fun importOne(ds: UUID, entry: ImportComponentConfig.Entry, context: ComponentConfigImportContext) {
-        entryProblem(entry)?.let { return context.report.reject(entry, it) }
+        entryProblem(entry, context)?.let { return context.report.reject(entry, it) }
         val component = component(entry.componentName, context) ?: return context.report.reject(
             entry,
             "Component '${entry.componentName}' is not present in the global layer for platform " +
@@ -658,12 +661,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
 
     private fun properties(component: UUID, entry: ImportComponentConfig.Entry, context: ComponentConfigImportContext) =
         propertyNames(entry.config).let { names ->
-            val rows = context.propertyRows.getOrPut(component) {
-                val byName = linkedMapOf<String, ResultRow>()
-                PropertiesTable.selectAll().where { PropertiesTable.componentId eq component }
-                    .forEach { byName.putIfAbsent(it[PropertiesTable.name].canonical(), it) }
-                byName
-            }
+            val rows = propertyRows(component, context)
             val types = propertyTypes(entry.config)
             names.mapNotNull { name -> property(name, rows[name.canonical()], types, entry, context) }.toMap()
         }
@@ -1192,6 +1190,44 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             }
         }
 
+    /** Строки свойств компонента по каноническому имени; читаются один раз на импорт. */
+    private fun propertyRows(component: UUID, context: ComponentConfigImportContext) =
+        context.propertyRows.getOrPut(component) {
+            val byName = linkedMapOf<String, ResultRow>()
+            PropertiesTable.selectAll().where { PropertiesTable.componentId eq component }
+                .forEach { byName.putIfAbsent(it[PropertiesTable.name].canonical(), it) }
+            byName
+        }
+
+    /**
+     * Значение свойства `enum` — только литерал из списка: без токена, `alpha`, поправки и состояний. Проверка идёт до
+     * записи, поэтому отклонённая конфигурация ничего не меняет; сообщение называет компонент, свойство и значение.
+     */
+    private fun enumProblem(
+        componentId: UUID,
+        entry: ImportComponentConfig.Entry,
+        context: ComponentConfigImportContext,
+    ): String? {
+        val enums = propertyRows(componentId, context)
+            .filterValues { it[PropertiesTable.type] == PropertyTypeDb.ENUM }
+            .mapValues { (_, row) -> EnumValueGuard.definition(row) }
+        if (enums.isEmpty()) return null
+        val named = entry.config.invariants.entries +
+            entry.config.variations.flatMap { it.values }.flatMap { it.properties.entries }
+        return named.firstNotNullOfOrNull { (name, property) ->
+            val definition = enums[name.canonical()] ?: return@firstNotNullOfOrNull null
+            val value = StoredPropertyValue(
+                property.value.raw(),
+                alpha = property.alpha?.raw(),
+                adjustment = property.adjustment?.raw(),
+                states = property.states.any { it.state.isNotEmpty() },
+            )
+            EnumPropertyRules.validateValue(definition, value)?.let {
+                "${entry.componentName}.$name: ${EnumPropertyRules.message(it)}"
+            }
+        }
+    }
+
     /** Токен ссылки по правилам [referenceCandidates]; ненайденное имя, кроме литерала CSS, попадает в отчёт. */
     private fun token(name: String?, type: String?, context: ComponentConfigImportContext): UUID? = name?.let {
         referenceCandidates(it, type).firstNotNullOfOrNull(context.tokens::get) ?: run {
@@ -1321,7 +1357,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         val valueTypes =
             setOf(
                 "color", "gradient", "typography", "shape", "shadow", "dimension", "float", "integer",
-                "boolean", "icon", componentStyle, "value",
+                "boolean", "icon", componentStyle, "value", EnumPropertyRules.TYPE,
             )
         val tokenTypes = setOf("color", "gradient", "typography", "shape", "shadow", "dimension")
         val numericTypes = setOf("integer", "float", "dimension", "value")

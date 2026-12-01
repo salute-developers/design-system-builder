@@ -6,6 +6,7 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
 import io.ktor.util.AttributeKey
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -106,7 +107,13 @@ private fun DsFailure.InvalidRequest.isDomainCode() = DOMAIN_CODE.matches(code) 
 private val DOMAIN_CODE = Regex("^[A-Z][A-Z0-9_]+$")
 
 /** Предметные коды каталога иконок, которые публичный контракт задаёт строчными буквами. */
-private val LOWERCASE_DOMAIN_CODES = setOf("unsafe_svg", "legacy_key_collision", "unknown_icon")
+private val LOWERCASE_DOMAIN_CODES = setOf(
+    "unsafe_svg",
+    "legacy_key_collision",
+    "unknown_icon",
+    "invalid_enum_value",
+    "invalid_enum_declaration",
+)
 
 private fun DsFailure.toErrorResponse() = when (this) {
     is DsFailure.Conflict -> ErrorResponse(
@@ -134,9 +141,19 @@ private fun DsFailure.toErrorResponse() = when (this) {
         error = JsonPrimitive(code),
         message = message,
         code = code,
-        details = details.takeIf { it.isNotEmpty() }?.let { values ->
-            buildJsonObject { values.forEach { (name, value) -> put(name, value) } }
+        details = if (details.isEmpty() && listDetails.isEmpty()) {
+            null
+        } else {
+            buildJsonObject {
+                details.forEach { (name, value) -> put(name, value) }
+                listDetails.forEach { (name, values) -> put(name, buildJsonArray { values.forEach { add(it) } }) }
+            }
         },
     )
+    is DsFailure.Unprocessable -> if (details == null) {
+        ErrorResponse(publicMessage(), details())
+    } else {
+        ErrorResponse(error = JsonPrimitive(code), message = message, code = code, details = details)
+    }
     else -> ErrorResponse(publicMessage(), details())
 }

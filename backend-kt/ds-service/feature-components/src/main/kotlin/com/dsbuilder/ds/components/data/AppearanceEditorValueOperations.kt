@@ -8,6 +8,7 @@ import com.dsbuilder.ds.components.domain.AppearanceEditorModel
 import com.dsbuilder.ds.components.domain.CoreValueCompatibility
 import com.dsbuilder.ds.components.domain.EditorPropertyValue
 import com.dsbuilder.ds.components.domain.EditorValueKind
+import com.dsbuilder.ds.components.domain.StoredPropertyValue
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.data.lockDraftSubjects
@@ -53,6 +54,17 @@ internal class AppearanceEditorValueOperations(private val states: StateReposito
         val designSystemId = appearance[ComponentAppearancesTable.designSystemId]
         val componentId = appearance[ComponentAppearancesTable.componentId]
         val scope = scope(appearanceId, componentId, command.scope, preservedStateIds)
+        // Значение `enum` — только литерал из списка: проверка раньше типа, чтобы отказ назвал допустимые значения.
+        EnumValueGuard.check(
+            scope.property,
+            StoredPropertyValue(
+                command.value,
+                tokenReference = command.tokenId != null,
+                alpha = command.alpha,
+                adjustment = command.adjustment,
+                states = scope.stateIds.isNotEmpty(),
+            ),
+        )
         PropertyStateSetGuard.requireAllowed(scope.propertyId, scope.stateIds)
         val propertyType = scope.property[PropertiesTable.type].wireValue
         val tokenType = tokenType(projectId, systemAdmin, designSystemId, command.tokenId)

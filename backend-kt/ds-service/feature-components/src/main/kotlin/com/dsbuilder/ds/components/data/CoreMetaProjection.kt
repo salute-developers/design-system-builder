@@ -26,6 +26,13 @@ internal fun coreMetaProjection(command: ImportApiMeta): String = JsonArray(
                     },
                 ),
             )
+            // Ключ только у меты с пропсами ядра: у прежних релизов проекция не меняется.
+            components.firstNotNullOfOrNull { it.coreProps }?.let { props ->
+                put(
+                    "coreProps",
+                    CorePropRecord.encode(props),
+                )
+            }
             put(
                 "properties",
                 JsonArray(
@@ -45,6 +52,8 @@ private fun propertyProjection(properties: List<ImportApiMeta.Property>) = build
     put("type", property.type)
     put("description", property.description)
     put("defaultValue", property.defaultValue)
+    // Ключ только у `enum` и без сортировки: порядок списка — порядок меты, а у прежних релизов проекция не меняется.
+    property.values?.let { values -> put("values", JsonArray(values.map(::JsonPrimitive))) }
     property.stateSupport?.let { support ->
         put(
             "stateSupport",

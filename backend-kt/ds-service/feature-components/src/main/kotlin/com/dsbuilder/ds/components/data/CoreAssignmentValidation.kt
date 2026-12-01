@@ -20,8 +20,7 @@ internal fun validateCoreAssignment(
         .where { ComponentAppearancesTable.id eq appearanceId }.singleOrNull()
         ?: invalidCoreAssignment("appearance_not_found")
     val componentId = appearance[ComponentAppearancesTable.componentId]
-    val property = PropertiesTable.selectAll().where { PropertiesTable.id eq propertyId }.singleOrNull()
-        ?: invalidCoreAssignment("CORE_PROPERTY_REMOVED")
+    val property = PropertyRows.row(propertyId) ?: invalidCoreAssignment("CORE_PROPERTY_REMOVED")
     if (property[PropertiesTable.componentId] != componentId) invalidCoreAssignment("property_not_found")
     val type = property[PropertiesTable.type].wireValue
     val platform = coreComponentPlatform(componentId)

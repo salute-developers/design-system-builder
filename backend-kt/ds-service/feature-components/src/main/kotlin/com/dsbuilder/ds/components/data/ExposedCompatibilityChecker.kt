@@ -2,6 +2,7 @@ package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.domain.AppearanceEditorModel
 import com.dsbuilder.ds.components.domain.EditorPropertyValue
+import com.dsbuilder.ds.components.domain.VariationCoreRules
 import com.dsbuilder.ds.core.application.CompatibilityChecker
 import com.dsbuilder.ds.core.application.CoreCompatibilityIssue
 import com.dsbuilder.ds.core.application.CoreCompatibilityReport
@@ -15,6 +16,7 @@ import com.dsbuilder.ds.core.data.withCoreReadScope
 import com.dsbuilder.ds.core.domain.ProjectId
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
 
@@ -56,6 +58,7 @@ class ExposedCompatibilityChecker : CompatibilityChecker {
         for (model in AppearanceEditorModelReader.completeCompatibilityDetails(candidates, versionId)) {
             issues += appearanceIssues(model, catalog, versionId != null)
         }
+        issues += variationIssues(designSystemId, catalog)
         val context = context(designSystemId, versionId)
         val selectedPlatforms = context.coreReleases.map { it.ref.platform }.toSet()
         for (componentId in catalog.activeComponents) {
@@ -77,8 +80,37 @@ class ExposedCompatibilityChecker : CompatibilityChecker {
             issues.sortedBy { it.issueId },
             issues.count { it.severity == "blocking" },
             issues.count { it.severity == "warning" },
-            validatorVersion = 2,
+            validatorVersion = 3,
         )
+    }
+
+    /** Вариации, имя или стили которых не принимает проп ядра с тем же именем (`VariationCoreRules`). */
+    private fun variationIssues(designSystemId: UUID, catalog: CoreCompatibilityCatalog): List<CoreCompatibilityIssue> {
+        val active = catalog.activeComponents.intersect(catalog.availableComponents)
+        if (active.isEmpty()) return emptyList()
+        val variations = VariationsTable.selectAll().where {
+            (VariationsTable.designSystemId eq designSystemId) and (VariationsTable.componentId inList active)
+        }.toList()
+        return VariationCoreGuard.problems(variations).map { found ->
+            val componentId = found.componentId
+            val id = found.variationId
+            val name = found.variationName
+            CoreCompatibilityIssue(
+                "variation:$id:${VariationCoreRules.REPORT_CODE}",
+                VariationCoreRules.REPORT_CODE,
+                "blocking",
+                CoreProblemLocation(
+                    componentId, catalog.componentNames[componentId].orEmpty(),
+                    catalog.componentPlatforms.getValue(componentId),
+                    null, null, null, null, null, null,
+                    variationId = id,
+                    variationName = name,
+                ),
+                null,
+                emptyList(),
+                VariationCoreGuard.details(name, found.problem),
+            )
+        }.toList()
     }
 
     private fun appearanceIssues(

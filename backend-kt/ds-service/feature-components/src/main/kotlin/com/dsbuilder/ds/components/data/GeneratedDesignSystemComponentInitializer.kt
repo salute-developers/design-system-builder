@@ -1,6 +1,9 @@
 package com.dsbuilder.ds.components.data
 
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
+import com.dsbuilder.ds.components.domain.PropertyDefinition
 import com.dsbuilder.ds.components.domain.RootCandidate
+import com.dsbuilder.ds.components.domain.StoredPropertyValue
 import com.dsbuilder.ds.components.domain.fallbackRoot
 import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
 import kotlinx.serialization.Serializable
@@ -12,6 +15,8 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import java.util.UUID
 
 /** Заполняет новую дизайн-систему компонентными конфигурациями из ресурса ds-service. */
@@ -25,9 +30,10 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         }
         val context = validate(seeds.components, componentSeedTokens(designSystemId)).context ?: return
         val writer = ComponentSeedBatchWriter.baseline(designSystemId)
-        seeds.components.forEach { seed -> insertComponent(designSystemId, seed, context, writer) }
+        val written = seeds.components.filterNot { it.onlySkippedValues(context) }
+        written.forEach { seed -> insertComponent(designSystemId, seed, context, writer) }
         writer.flush()
-        insertDependencies(context, seeds.components.map(ComponentSeed::name).toSet())
+        insertDependencies(context, written.map(ComponentSeed::name).toSet())
     }
 
     /** Шаблоны web-компонентов: имя компонента и имена компонентов, от которых он зависит по шаблону. */
@@ -52,13 +58,28 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         val validation = validate(selected, tokens)
         val context = validation.context ?: return validation.missing
         val writer = ComponentSeedBatchWriter.draft(designSystemId)
-        selected.forEach { seed -> insertComponent(designSystemId, seed, context, writer, link = seed.name !in linked) }
+        val written = selected.filterNot { it.onlySkippedValues(context) }
+        written.forEach { seed -> insertComponent(designSystemId, seed, context, writer, link = seed.name !in linked) }
         writer.flush()
-        insertDependencies(context, names.toSet())
+        insertDependencies(context, written.map(ComponentSeed::name).toSet())
         return emptyList()
     }
 
     private class SeedValidation(val context: SeedContext?, val missing: List<String>)
+
+    /**
+     * У шаблона есть значения, и все они пропускаются: такой компонент не создаётся пустым. Компонент без значений в
+     * шаблоне создаётся как раньше.
+     */
+    private fun ComponentSeed.onlySkippedValues(context: SeedContext): Boolean {
+        val values = appearances.flatMap { appearance ->
+            appearance.values.values.flatMap { byStyle -> byStyle.values.flatten() } +
+                appearance.invariants + appearance.combinations
+        }
+        val skipped = values.isNotEmpty() && values.all { context.skipReason(name, it) != null }
+        if (skipped) log.warn("Component seed is skipped: {}: every value is skipped", name)
+        return skipped
+    }
 
     private fun validate(selected: List<ComponentSeed>, tokens: Map<String, UUID>): SeedValidation {
         // Seeds describe the web layer: components of other platforms share names but not identity.
@@ -75,11 +96,14 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         val missingComponents = requiredComponents.filterNot(components::containsKey)
         if (missingComponents.isNotEmpty()) return SeedValidation(null, missingComponents.sorted())
 
-        val properties = PropertiesTable.selectAll().mapNotNull { row ->
+        val rows = PropertiesTable.selectAll().mapNotNull { row ->
             row[PropertiesTable.componentId]?.let { componentId ->
-                PropertyKey(componentId, row[PropertiesTable.name]) to row[PropertiesTable.id]
+                PropertyKey(componentId, row[PropertiesTable.name]) to row
             }
-        }.toMap()
+        }
+        val properties = rows.associate { (key, row) -> key to row[PropertiesTable.id] }
+        val enums = rows.filter { (_, row) -> row[PropertiesTable.type] == PropertyTypeDb.ENUM }
+            .associate { (key, row) -> key to EnumValueGuard.definition(row) }
         val states = ComponentStatesTable.selectAll().where { ComponentStatesTable.componentId.isNull() }
             .associate { it[ComponentStatesTable.name] to it[ComponentStatesTable.id] }
         val params = PropertyPlatformParamsTable.selectAll().associate { row ->
@@ -90,19 +114,17 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             ) to row[PropertyPlatformParamsTable.id]
         }
 
+        val context = SeedContext(components, properties, tokens, states, params, enums)
         val missingMetadata = mutableListOf<String>()
         val invalidSeedReferences = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
         selected.forEach { seed ->
             val componentId = components.getValue(seed.name)
             validateSeed(
                 seed,
                 componentId,
-                properties,
-                tokens,
-                states,
-                params,
-                missingMetadata,
-                invalidSeedReferences,
+                context,
+                SeedProblems(missingMetadata, invalidSeedReferences, skipped),
             )
         }
         require(invalidSeedReferences.isEmpty()) {
@@ -110,44 +132,32 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
                 invalidSeedReferences.distinct().sorted().joinToString()
         }
         if (missingMetadata.isNotEmpty()) return SeedValidation(null, missingMetadata.distinct().sorted())
-        return SeedValidation(SeedContext(components, properties, tokens, states, params), emptyList())
+        // Свойство сидов, которого ещё нет в базе (импорт меты не выполнен), не останавливает инициализацию: его
+        // значения и связи пропускаются, остальное записывается.
+        skipped.distinct().sorted().forEach { log.warn("Component seed value is skipped: {}", it) }
+        return SeedValidation(context, emptyList())
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongParameterList", "NestedBlockDepth")
-    private fun validateSeed(
-        seed: ComponentSeed,
-        componentId: UUID,
-        properties: Map<PropertyKey, UUID>,
-        tokens: Map<String, UUID>,
-        states: Map<String, UUID>,
-        params: Map<ParamKey, UUID>,
-        missingMetadata: MutableList<String>,
-        invalidSeedReferences: MutableList<String>,
-    ) {
+    /** Списки проблем проверки сидов: недостающие метаданные, ошибки ресурса и пропускаемые значения. */
+    private class SeedProblems(
+        val missingMetadata: MutableList<String>,
+        val invalidSeedReferences: MutableList<String>,
+        val skipped: MutableList<String>,
+    )
+
+    private fun validateSeed(seed: ComponentSeed, componentId: UUID, context: SeedContext, problems: SeedProblems) {
         val axes = seed.variations.associateBy(VariationSeed::name)
         val styles = seed.variations.flatMap { variation ->
             variation.styles.map { style -> StyleKey(variation.name, style.name) }
         }.toSet()
         seed.propertyVariations.forEach { binding ->
-            if (PropertyKey(componentId, binding.property) !in properties) {
-                missingMetadata += "${seed.name}.${binding.property}"
+            if (PropertyKey(componentId, binding.property) !in context.properties) {
+                problems.skipped += "${seed.name}.${binding.property}: property is not in the database"
             }
-            if (binding.variation !in axes) invalidSeedReferences += "${seed.name}.${binding.variation}"
+            if (binding.variation !in axes) problems.invalidSeedReferences += "${seed.name}.${binding.variation}"
         }
         seed.appearances.forEach { appearance ->
-            validateAppearance(
-                seed,
-                appearance,
-                componentId,
-                axes,
-                styles,
-                properties,
-                tokens,
-                states,
-                params,
-                missingMetadata,
-                invalidSeedReferences,
-            )
+            validateAppearance(seed, appearance, componentId, axes, styles, context, problems)
         }
     }
 
@@ -158,13 +168,10 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         componentId: UUID,
         axes: Map<String, VariationSeed>,
         styles: Set<StyleKey>,
-        properties: Map<PropertyKey, UUID>,
-        tokens: Map<String, UUID>,
-        states: Map<String, UUID>,
-        params: Map<ParamKey, UUID>,
-        missingMetadata: MutableList<String>,
-        invalidSeedReferences: MutableList<String>,
+        context: SeedContext,
+        problems: SeedProblems,
     ) {
+        val invalidSeedReferences = problems.invalidSeedReferences
         val declared = appearance.variations ?: seed.variations.map(VariationSeed::name)
         declared.filterNot(axes::containsKey)
             .forEach { invalidSeedReferences += "${seed.name}.${appearance.name}.$it" }
@@ -178,73 +185,42 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             byStyle.forEach { (style, values) ->
                 if (StyleKey(axis, style) !in styles) invalidSeedReferences += "${seed.name}.$axis.$style"
                 values.forEach {
-                    validateValue(
-                        seed.name,
-                        componentId,
-                        it,
-                        properties,
-                        tokens,
-                        states,
-                        params,
-                        missingMetadata,
-                        invalidSeedReferences,
-                    )
+                    validateValue(seed.name, componentId, it, context, problems)
                 }
             }
         }
         appearance.invariants.forEach {
-            validateValue(
-                seed.name,
-                componentId,
-                it,
-                properties,
-                tokens,
-                states,
-                params,
-                missingMetadata,
-                invalidSeedReferences,
-            )
+            validateValue(seed.name, componentId, it, context, problems)
         }
         appearance.combinations.forEach { combination ->
-            validateValue(
-                seed.name,
-                componentId,
-                combination,
-                properties,
-                tokens,
-                states,
-                params,
-                missingMetadata,
-                invalidSeedReferences,
-            )
+            validateValue(seed.name, componentId, combination, context, problems)
             combination.styles.forEach { (axis, style) ->
                 if (StyleKey(axis, style) !in styles) invalidSeedReferences += "${seed.name}.$axis.$style"
             }
         }
     }
 
-    @Suppress("LongParameterList")
     private fun validateValue(
         component: String,
         componentId: UUID,
         value: ValueSeed,
-        properties: Map<PropertyKey, UUID>,
-        tokens: Map<String, UUID>,
-        states: Map<String, UUID>,
-        params: Map<ParamKey, UUID>,
-        missingMetadata: MutableList<String>,
-        invalidSeedReferences: MutableList<String>,
+        context: SeedContext,
+        problems: SeedProblems,
     ) {
-        val propertyId = properties[PropertyKey(componentId, value.prop)]
-        if (propertyId == null) missingMetadata += "$component.${value.prop}"
-        value.token?.takeUnless(tokens::containsKey)
-            ?.let { invalidSeedReferences += "$component.${value.prop} token '$it'" }
-        value.stateNames().filterNot(states::containsKey)
-            .forEach { invalidSeedReferences += "$component.${value.prop} state '$it'" }
+        val propertyId = context.properties[PropertyKey(componentId, value.prop)]
+        value.token?.takeUnless(context.tokens::containsKey)
+            ?.let { problems.invalidSeedReferences += "$component.${value.prop} token '$it'" }
+        value.stateNames().filterNot(context.states::containsKey)
+            .forEach { problems.invalidSeedReferences += "$component.${value.prop} state '$it'" }
+        context.skipReason(component, value)?.let {
+            problems.skipped += "$component.${value.prop}: $it"
+            return
+        }
         if (propertyId != null) {
             value.adjust.forEach { adjustment ->
-                if (ParamKey(propertyId, adjustment.platform, adjustment.param) !in params) {
-                    missingMetadata += "$component.${value.prop} param '${adjustment.platform}:${adjustment.param}'"
+                if (ParamKey(propertyId, adjustment.platform, adjustment.param) !in context.params) {
+                    problems.missingMetadata +=
+                        "$component.${value.prop} param '${adjustment.platform}:${adjustment.param}'"
                 }
             }
         }
@@ -284,8 +260,8 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             }
             variation.name to id
         }
-        seed.propertyVariations.map { binding ->
-            context.property(seed.name, binding.property) to variations.getValue(binding.variation)
+        seed.propertyVariations.mapNotNull { binding ->
+            context.propertyOrNull(seed.name, binding.property)?.let { it to variations.getValue(binding.variation) }
         }.distinct().forEach { (propertyId, variationId) ->
             writer.stable(
                 StablePropertyVariationsTable,
@@ -413,6 +389,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             byStyle.forEach { (style, values) ->
                 val positions = valuePositions(values)
                 values.forEachIndexed { index, value ->
+                    if (context.skipReason(seed.name, value) != null) return@forEachIndexed
                     val valueId = writer.stable(
                         StableVariationPropertyValuesTable,
                         StableVariationPropertyValuesTable.id,
@@ -442,6 +419,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         }
         val invariantPositions = valuePositions(appearance.invariants)
         appearance.invariants.forEachIndexed { index, value ->
+            if (context.skipReason(seed.name, value) != null) return@forEachIndexed
             val valueId = writer.stable(
                 StableInvariantPropertyValuesTable,
                 StableInvariantPropertyValuesTable.id,
@@ -468,6 +446,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             insertInvariantAdjustments(valueId, designSystemId, seed.name, value, context, writer)
         }
         appearance.combinations.forEach { combination ->
+            if (context.skipReason(seed.name, combination) != null) return@forEach
             val members = combination.styles.map { (axis, style) -> styles.getValue(StyleKey(axis, style)) }
             val rowId = writer.stable(
                 StableStyleCombinationsTable,
@@ -489,7 +468,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
                 statement[alpha] = null
                 statement[adjustment] = null
                 statement[position] = 0
-                statement[stateSetId] = EMPTY_STATE_SET_ID
+                statement[stateSetId] = ComponentStateSetsTable.EMPTY_ID
             }
             members.forEach { styleId ->
                 val memberId = writer.stable(
@@ -601,10 +580,32 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         val tokens: Map<String, UUID>,
         val states: Map<String, UUID>,
         val params: Map<ParamKey, UUID>,
-        val stateSets: MutableMap<List<UUID>, UUID> = mutableMapOf(emptyList<UUID>() to EMPTY_STATE_SET_ID),
+        val enums: Map<PropertyKey, PropertyDefinition>,
+        val stateSets: MutableMap<List<UUID>, UUID> =
+            mutableMapOf(emptyList<UUID>() to ComponentStateSetsTable.EMPTY_ID),
     ) {
         fun property(component: String, property: String): UUID =
             properties.getValue(PropertyKey(components.getValue(component), property))
+
+        fun propertyOrNull(component: String, property: String): UUID? =
+            properties[PropertyKey(components.getValue(component), property)]
+
+        /**
+         * Причина пропустить значение сида: свойства нет в базе или значение `enum` нарушает правила
+         * [EnumPropertyRules] (не из списка стенда, токен, поправка, состояние); `null` — значение записывается.
+         */
+        fun skipReason(component: String, value: ValueSeed): String? {
+            val key = PropertyKey(components.getValue(component), value.prop)
+            if (key !in properties) return "property is not in the database"
+            val definition = enums[key] ?: return null
+            val stored = StoredPropertyValue(
+                value.value.takeIf { value.token == null },
+                tokenReference = value.token != null,
+                adjustment = value.adjust.takeIf { it.isNotEmpty() }?.let { "adjust" },
+                states = value.stateNames().isNotEmpty(),
+            )
+            return EnumPropertyRules.validateValue(definition, stored)?.let(EnumPropertyRules::message)
+        }
 
         fun param(component: String, property: String, adjustment: AdjustmentSeed): UUID = params.getValue(
             ParamKey(property(component, property), adjustment.platform, adjustment.param),
@@ -624,7 +625,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
     }
 
     private companion object {
-        val EMPTY_STATE_SET_ID: UUID = UUID.fromString("00000000-0000-4000-8000-0000000000ff")
+        val log: Logger = LoggerFactory.getLogger(GeneratedDesignSystemComponentInitializer::class.java)
     }
 }
 

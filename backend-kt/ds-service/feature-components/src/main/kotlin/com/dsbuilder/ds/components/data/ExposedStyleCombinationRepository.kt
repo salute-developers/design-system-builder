@@ -37,6 +37,17 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         command: StyleCombinationRepository.Create,
     ): StyleCombination? {
         if (!canWriteReferences(projectId, systemAdmin, command)) return null
+        // Значение `enum` проверяется раньше типа: отказ называет допустимые значения выбранного Core.
+        EnumValueGuard.check(
+            command.propertyId,
+            EnumValueGuard.stored(
+                command.tokenId,
+                command.value,
+                command.alpha,
+                command.adjustment,
+                command.stateSetId,
+            ),
+        )
         validateCoreAssignment(
             command.propertyId,
             command.appearanceId,
@@ -136,6 +147,8 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
     }
 
     private fun validateUpdate(existing: ResultRow, command: StyleCombinationRepository.Update) {
+        // Значение `enum` проверяется раньше типа: отказ называет допустимые значения выбранного Core.
+        checkEnum(existing, command)
         checkIcon(existing, command)
         validateCoreAssignment(
             existing[StyleCombinationsTable.propertyId],
@@ -155,6 +168,21 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         command.value,
         existing[StyleCombinationsTable.value],
     )
+
+    /** Значение свойства `enum` после записи поверх сохранённых полей — только литерал из списка. */
+    private fun checkEnum(existing: ResultRow, command: StyleCombinationRepository.Update) {
+        val token = if (command.tokenIdPresent) command.tokenId else existing[StyleCombinationsTable.tokenId]
+        EnumValueGuard.check(
+            existing[StyleCombinationsTable.propertyId],
+            EnumValueGuard.stored(
+                token,
+                command.value ?: existing[StyleCombinationsTable.value],
+                if (command.alphaPresent) command.alpha else existing[StyleCombinationsTable.alpha],
+                if (command.adjustmentPresent) command.adjustment else existing[StyleCombinationsTable.adjustment],
+                command.stateSetId ?: existing[StyleCombinationsTable.stateSetId],
+            ),
+        )
+    }
 
     override suspend fun delete(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
         if (!lockComponentSubject(

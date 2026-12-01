@@ -146,4 +146,5 @@ private fun property(row: ResultRow) = ComponentPropertySummary(
     row[PropertiesTable.createdAt],
     row[PropertiesTable.updatedAt],
     row[PropertiesTable.stateCombinations]?.let { PropertyStateSupport(emptyList(), it) },
+    row[PropertiesTable.enumValues],
 )

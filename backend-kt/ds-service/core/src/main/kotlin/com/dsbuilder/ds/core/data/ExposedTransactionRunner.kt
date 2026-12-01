@@ -277,7 +277,13 @@ class ExposedTransactionRunner(
                 } else {
                     Connection.TRANSACTION_SERIALIZABLE
                 }
-                val result = runBlocking { block() }
+                val outcome = runBlocking { block() }
+                // Проверки перед фиксацией видят все записи блока; отказ откатывает транзакцию, как отказ блока.
+                val result = if (outcome is DsResult.Success) {
+                    TransactionCommitChecks.run()?.let { DsResult.Failure(it) } ?: outcome
+                } else {
+                    outcome
+                }
                 if (result is DsResult.Failure) rollback()
                 result
             }.also { succeeded = it is DsResult.Success }
