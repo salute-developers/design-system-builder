@@ -19,6 +19,7 @@ kotlin {
             api(libs.koin.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.okio)
+            implementation(libs.jetbrains.markdown)
         }
 
         commonTest.dependencies {
