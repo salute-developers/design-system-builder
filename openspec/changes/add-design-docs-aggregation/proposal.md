@@ -16,8 +16,8 @@
   опциями `--design-core` и `--design-layer`.
 - Новая обязательная для `design` опция `--artifact-version`: версия репозитория документации, обычно его git-тег. Она
   записывается в `meta/platform-context.json` и становится версией публикации, как версия `plasma-ios` на iOS.
-- Слияние слоёв выполняет существующий `MergeEngine`: `append`, `prepend`, `replace` и `hidden` поддерживаются без
-  ограничений iOS.
+- Для дизайна и React Kotlin CLI сопоставляет страницы по пути через `PathBasedDocsMerger`.
+  Вертикаль может дополнить, заменить или скрыть общую страницу.
 - Картинки слоёв попадают в `assets/core/` и `assets/user/`, а относительные ссылки на них в markdown переписываются
   под расположение страниц в архиве, чтобы сервис их разрешил.
 - Сборка останавливается с понятной ошибкой, если страница из `structure.json` не найдена, ссылка в markdown ведёт на
@@ -39,8 +39,8 @@
 
 - `frontend-kt`: модуль `feature-docs` (новый агрегатор дизайна в `application` и `data`, выбор дерева в
   `DocsGenerationSource`, модель команды `DocsGenerateCommand`), модуль `cli` (опции `--design-core`, `--design-layer`,
-  `--artifact-version` в `DocsGenerateCliCommand`, справка и `frontend-kt/cli/USAGE.md`). Новых зависимостей нет: используется
-  `WorkspaceFileSystem`.
+  `--artifact-version` в `DocsGenerateCliCommand`, справка и `frontend-kt/cli/USAGE.md`). Для чтения файлов используется `WorkspaceFileSystem`, для разбора блоков Markdown —
+  мультиплатформенная библиотека `org.jetbrains:markdown`.
 - `backend-kt`: без изменений. Сервис документации уже принимает платформу `design` и версию из манифеста.
 - `js`: без изменений.
 - Внешний репозиторий `salute-developers/sdds-design-docs`: стартовая раскладка `core/`, `verticals/<вертикаль>/` и CI

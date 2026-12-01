@@ -59,6 +59,40 @@ class MarkdownLocalLinksTest {
     }
 
     @Test
+    fun preservesFencesInQuotesAndListsAndRewritesLinksAfterTheContainerEnds() {
+        val source = """
+            > ~~~markdown
+            > [example](missing.md)
+            > ~~~~
+            > [quoted](live.md)
+
+            1. Outer item
+               > > ````markdown
+               > > ```
+               > > ![example](missing.png)
+               > > ````
+               > > [nested](live.md)
+
+            - ~~~
+              [example](missing.md)
+            - [next item](live.md)
+
+            > ~~~
+            > [example](missing.md)
+            [outside](live.md)
+        """.trimIndent()
+        for (markdown in listOf(source, source.replace("\n", "\r\n"))) {
+            assertEquals(
+                markdown.replace("live.md", "updated.md"),
+                MarkdownLocalLinks.rewrite(markdown) { path ->
+                    assertEquals("live.md", path)
+                    LinkRewrite.Replace("updated.md")
+                },
+            )
+        }
+    }
+
+    @Test
     fun ignoresEscapedOpenersAndIncompleteLinksButRewritesAfterUnmatchedBackticks() {
         val source = "\\[literal](code.md) [incomplete](code.md `tick [ok](live.md)"
         assertEquals(

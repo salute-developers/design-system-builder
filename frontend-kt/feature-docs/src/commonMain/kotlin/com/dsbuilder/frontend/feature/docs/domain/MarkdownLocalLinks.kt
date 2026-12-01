@@ -1,5 +1,11 @@
 package com.dsbuilder.frontend.feature.docs.domain
 
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.flavours.commonmark.CommonMarkFlavourDescriptor
+import org.intellij.markdown.parser.CancellationToken
+import org.intellij.markdown.parser.MarkdownParser
+
 internal sealed interface LinkRewrite {
     data object Keep : LinkRewrite
 
@@ -9,7 +15,13 @@ internal sealed interface LinkRewrite {
 }
 
 internal object MarkdownLocalLinks {
-    private val blockBoundary = Regex("^ {0,3}(`{3,}|~{3,})([^\\r\\n]*)|^[ \\t]*\\r?$", RegexOption.MULTILINE)
+    private val containers = setOf(
+        MarkdownElementTypes.MARKDOWN_FILE,
+        MarkdownElementTypes.BLOCK_QUOTE,
+        MarkdownElementTypes.UNORDERED_LIST,
+        MarkdownElementTypes.ORDERED_LIST,
+        MarkdownElementTypes.LIST_ITEM,
+    )
     private val ticks = Regex("`+")
 
     // CommonMark permits a backslash before any ASCII punctuation character.
@@ -23,31 +35,19 @@ internal object MarkdownLocalLinks {
 
     /** The rule sees only local paths. Query strings, fragments and Markdown formatting are retained. */
     fun rewrite(markdown: String, rule: (destination: String) -> LinkRewrite): String = buildString {
-        var start = 0
-        var fence: String? = null
-        for (line in blockBoundary.findAll(markdown)) {
-            val marker = line.groupValues[1]
-            val info = line.groupValues[2]
-            val open = fence
-            if (open != null) {
-                if (marker.startsWith(open) && info.isBlank()) {
-                    append(markdown, start, line.range.last + 1)
-                    start = line.range.last + 1
-                    fence = null
-                }
-            } else if (!marker.startsWith('`') || '`' !in info) {
-                append(rewriteParagraph(markdown.substring(start, line.range.first), rule))
-                start = line.range.first
-                if (marker.isEmpty()) {
-                    append(line.value)
-                    start = line.range.last + 1
-                } else {
-                    fence = marker
-                }
+        val parser = MarkdownParser(CommonMarkFlavourDescriptor(), cancellationToken = CancellationToken.NonCancellable)
+        // The block parser expects LF. Keep offsets aligned with the original text, including CRLF.
+        val blockSource = markdown.replace("\r\n", " \n").replace('\r', '\n')
+        val root = parser.parse(MarkdownElementTypes.MARKDOWN_FILE, blockSource, parseInlines = false, baseOffset = 0)
+        fun appendBlock(node: ASTNode) {
+            when (node.type) {
+                in containers -> node.children.forEach(::appendBlock)
+                MarkdownElementTypes.CODE_FENCE, MarkdownElementTypes.CODE_BLOCK ->
+                    append(markdown, node.startOffset, node.endOffset)
+                else -> append(rewriteParagraph(markdown.substring(node.startOffset, node.endOffset), rule))
             }
         }
-        val remaining = markdown.substring(start)
-        append(if (fence == null) rewriteParagraph(remaining, rule) else remaining)
+        appendBlock(root)
     }
 
     private fun rewriteParagraph(text: String, rule: (String) -> LinkRewrite): String = buildString {
