@@ -32,6 +32,38 @@ class WebApiMetaNormalizerTest {
     }
 
     @Test
+    fun aRuntimePropKeepsItsValuesAndDefault() {
+        val text = """[{"componentName":"TextField","params":[
+            {"paramName":"textFieldHeight","id":"height","type":"dimension"},
+            {"paramName":"labelPlacement","id":"labelPlacement","type":"enum",
+             "values":["none","outer","inner"],"default":"outer"}]}]"""
+        val properties = properties("TextField", text)
+
+        val labelPlacement = properties.getValue("labelPlacement")
+        assertEquals("enum", labelPlacement.type)
+        assertEquals(listOf("none", "outer", "inner"), labelPlacement.values)
+        assertEquals("outer", labelPlacement.default)
+        assertEquals(listOf("labelPlacement"), labelPlacement.platformNames)
+        assertEquals(null, properties.getValue("height").values)
+        assertEquals(null, properties.getValue("height").default)
+    }
+
+    @Test
+    fun corePropsOfTheCoreAreKeptPerComponent() {
+        val text = """[{"componentName":"Progress","params":[],"coreProps":[
+            {"name":"labelPlacement","kind":"literals","values":["top","left","none"]},
+            {"name":"title","kind":"other"}]},
+            {"componentName":"Portal","params":[]}]"""
+        val components = normalized(text).manifest.components.associateBy { it.name }
+
+        val props = assertNotNull(components.getValue("Progress").coreProps)
+        assertEquals(listOf("labelPlacement", "title"), props.map { it.name })
+        assertEquals(listOf("top", "left", "none"), props.first().values)
+        assertEquals("other", props.last().kind)
+        assertEquals(null, components.getValue("Portal").coreProps)
+    }
+
+    @Test
     fun aComponentWithoutTokensIsSentWithoutProperties() {
         // `AvatarGroup` — файл токенов без словаря: компонент в пакете есть, и в базе он нужен.
         val avatarGroup = normalized().manifest.components.single { it.name == "AvatarGroup" }
