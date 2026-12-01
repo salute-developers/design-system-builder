@@ -99,7 +99,12 @@ internal data class ApiMetaImportComponent(
     val properties: List<ApiMetaImportProperty>,
     val states: List<String>,
     val dependencies: List<ApiMetaImportDependency> = emptyList(),
+    val coreProps: List<ApiMetaImportCoreProp>? = null,
 )
+
+/** Проп корня web-компонента ядра в теле запроса. */
+@Serializable
+internal data class ApiMetaImportCoreProp(val name: String, val kind: String, val values: List<String>? = null)
 
 @Serializable
 internal data class ApiMetaImportDependency(val component: String, val type: String = "compose")
@@ -112,6 +117,8 @@ internal data class ApiMetaImportProperty(
     val description: String? = null,
     val componentTargets: List<String> = emptyList(),
     val stateSupport: ApiMetaImportStateSupport? = null,
+    val values: List<String>? = null,
+    val defaultValue: String? = null,
 )
 
 /** Признак поддержки состояний свойства в теле запроса. */
@@ -213,10 +220,13 @@ internal fun ApiMetaManifest.toImportRequest(
                             ApiMetaImportStateSupport(it.states, it.combinations)
                         },
                         componentTargets = property.componentTargets,
+                        values = property.values,
+                        defaultValue = property.default,
                     )
                 },
                 states = component.states,
                 dependencies = component.dependencies.map { ApiMetaImportDependency(it) },
+                coreProps = component.coreProps?.map { ApiMetaImportCoreProp(it.name, it.kind, it.values) },
             )
         },
         interactionStates = interactionStates,
