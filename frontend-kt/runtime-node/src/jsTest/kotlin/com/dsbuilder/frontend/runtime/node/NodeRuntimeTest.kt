@@ -113,8 +113,15 @@ class NodeRuntimeTest {
                 )
             }
             try {
-                while (!(fs.existsSync(pidFile) as Boolean)) delay(10)
-                val pid = (fs.readFileSync(pidFile, "utf8") as String).toInt()
+                // writeFileSync создаёт файл раньше, чем пишет PID: ждём число, а не только файл.
+                var written: Int? = null
+                while (written == null) {
+                    if (fs.existsSync(pidFile) as Boolean) {
+                        written = (fs.readFileSync(pidFile, "utf8") as String).toIntOrNull()
+                    }
+                    if (written == null) delay(10)
+                }
+                val pid: Int = written
                 val ticked = CompletableDeferred<Unit>()
                 val tick = async {
                     delay(20)
