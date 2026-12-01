@@ -19,7 +19,7 @@
 Происхождение текущих файлов:
 
 <!-- provenance:start -->
-- Compose plugin archive: build `local-eff481e0f030` (plasma-android base commit `9d38c726e78831b60deaee7810937cc3868aecb7` plus uncommitted `fix/compose-preview-components` changes), uikit-compose `0.57.0`, protocol 1, sha256 `84c4803355246b9a8592ad206eeed9eb688aaf84d839a20b68341b21f1c5b2a8`. Built locally from the task worktree; Core coordinates retained because `api-meta.json` is byte-identical to the registered Core release.
+- Compose plugin archive: build `eff481e0f030` (plasma-android base commit `9d38c726e78831b60deaee7810937cc3868aecb7` plus uncommitted `fix/compose-preview-components` changes), uikit-compose `0.57.0`, protocol 1, sha256 `27bada59b3f108285724bf13bccdfd92e6962a256de519fa341752776e4d563e`. Built locally from the task worktree; repackaged to use a valid 12-hex build version without changing plugin files; Core coordinates retained because `api-meta.json` is byte-identical to the registered Core release.
 - Compose API meta: sha256 `1457b62d34448f7ab302cb0721c673e4574511c850a033ff54c70932b63f33e1`. All 79 component records include `stateSupport`.
 - Theme (Android values): `sdds_serv` `0.9.0` from theme-converter.
 - Component package: `sdds_serv` `0.18.0`, 144 configurations, from theme-converter.

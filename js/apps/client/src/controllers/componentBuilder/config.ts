@@ -312,6 +312,7 @@ export class Config {
         const newInvariantProps = this.invariants.getList().map((item) => ({
             id: item.getID(),
             value: item.getValue(),
+            alpha: item.getAlpha(),
             states: item.getStates(),
             adjustment: item.getAdjustment(),
         }));
@@ -328,6 +329,7 @@ export class Config {
                     .map((prop) => ({
                         id: prop.getID(),
                         value: prop.getValue(),
+                        alpha: prop.getAlpha(),
                         states: prop.getStates(),
                         adjustment: prop.getAdjustment(),
                     })),

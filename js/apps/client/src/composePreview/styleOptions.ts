@@ -29,7 +29,7 @@ export const parseComposeStyleOptions = (value: unknown): ComposeStyleOptions =>
 };
 
 const cache = new Map<string, Promise<ComposeStyleOptions>>();
-const loadOptions = (pluginUrl: string) => {
+const loadOptions = async (pluginUrl: string) => {
     const existing = cache.get(pluginUrl);
     if (existing) return existing;
     const loading = fetch(new URL('api-meta.json', pluginUrl.endsWith('/') ? pluginUrl : `${pluginUrl}/`))

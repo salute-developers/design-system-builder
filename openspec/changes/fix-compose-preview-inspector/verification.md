@@ -43,3 +43,13 @@
 - Повторно прошли FAST, полный клиентский suite (193 файла, 1829 тестов), SDK/plugin JVM и Spotless.
 - Свежее независимое review обоих diff после rebase: blocking findings отсутствуют.
 - Повторный FULL на `origin/dev` прошёл: `/tmp/compose-pr-full.log`.
+
+## Замечания PR #203 — 2026-12-01
+
+- В ZIP исправлена только версия manifest: `local-eff481e0f030` → `eff481e0f030`. Остальные файлы побайтово неизменны; SHA-256 архива в README обновлён на `27bada59b3f108285724bf13bccdfd92e6962a256de519fa341752776e4d563e`.
+- Базовая `alpha` инвариантов и свойств стиля включена в `getMeta`. Два теста подтверждают замену модели при изменении только alpha вторичной конфигурации.
+- `loadOptions` асинхронна: ошибка построения URL отклоняет Promise и обрабатывается существующим fallback. Тест относительного `/preview` подтверждает, что hook не падает и сохраняет текстовый ввод.
+- Три новые регрессии упали до исправлений (`/tmp/compose-review-red.log`) и прошли после (`/tmp/compose-review-green.log`). Полный клиентский suite: 193 файла,1832 теста (`/tmp/compose-review-client.log`); FAST прошёл (`/tmp/compose-review-fast.log`).
+- Штатная публикация в локальный backend недоступна (`/tmp/compose-review-publish.log`). Фактический bundled ZIP вместо этого проверен настоящими `PluginArchiveReader` и `PluginManifestParser`: временный JVM smoke-тест + 9 тестов парсера прошли (`/tmp/compose-review-parser.log`). Проверка запускалась через временный Gradle init script без изменения backend-исходников.
+- Свежее независимое review diff: blocking findings отсутствуют.
+- FULL прошёл (`/tmp/compose-review-full.log`); первоначальные ограничения полной ручной матрицы сохраняются.

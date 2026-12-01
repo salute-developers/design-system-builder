@@ -84,6 +84,25 @@ describe('keepUnchangedComponents', () => {
         expect(keepUnchangedComponents([current], [next])[0]).toBe(next);
     });
 
+    it.each(['invariant', 'style'] as const)(
+        'replaces a secondary appearance when only its %s base alpha changes', (kind) => {
+            const meta = structuredClone(buttonMeta());
+            meta.sources.api[0].type = 'color';
+            const secondary = structuredClone(meta.sources.configs[0]);
+            secondary.id = 'tight';
+            secondary.name = 'tight';
+            const property = { id: 'height', value: 'text.default.primary', alpha: 0.4 };
+            if (kind === 'invariant') secondary.config.invariantProps = [property];
+            else secondary.config.variations[0].styles![0].props = [property];
+            meta.sources.configs.push(secondary);
+            const current = new Config(structuredClone(meta));
+            property.alpha = 0.8;
+            const next = new Config(structuredClone(meta));
+
+            expect(keepUnchangedComponents([current], [next])[0]).toBe(next);
+        },
+    );
+
     it('заменяет незагруженную заготовку компонента загруженным экземпляром', () => {
         const stub = new Config({
             ...structuredClone(buttonMeta()),
