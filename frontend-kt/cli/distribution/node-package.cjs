@@ -30,7 +30,10 @@ function run(command, args, options = {}) {
     return result.stdout;
 }
 
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+// cmd.exe resolves %~dp0 inside a bare-named npm.cmd to the working directory, so npm then looks for
+// node_modules/npm in the checkout. Call the npm.cmd that ships next to the running node.exe by its full path.
+const bundledNpm = path.join(path.dirname(process.execPath), 'npm.cmd');
+const npm = process.platform !== 'win32' ? 'npm' : fs.existsSync(bundledNpm) ? bundledNpm : 'npm.cmd';
 
 function verify(directory, version) {
     const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'package.json'), 'utf8'));
