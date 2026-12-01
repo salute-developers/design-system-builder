@@ -5,6 +5,7 @@ import { Default } from './default';
 
 /** Значения свойств, действующие, когда выбраны все стили из `styleIDs`. */
 export interface Combination {
+    authoredId?: string;
     styleIDs: string[];
     props: Props;
 }
@@ -71,6 +72,7 @@ export class Config {
         this.invariants = new Props(config.invariantProps, api);
         this.combinations = (config.combinations ?? []).map((item) => ({
             styleIDs: item.styleIDs,
+            authoredId: item.authoredId,
             props: new Props(item.props, api),
         }));
 
@@ -310,6 +312,7 @@ export class Config {
         const newInvariantProps = this.invariants.getList().map((item) => ({
             id: item.getID(),
             value: item.getValue(),
+            alpha: item.getAlpha(),
             states: item.getStates(),
             adjustment: item.getAdjustment(),
         }));
@@ -326,6 +329,7 @@ export class Config {
                     .map((prop) => ({
                         id: prop.getID(),
                         value: prop.getValue(),
+                        alpha: prop.getAlpha(),
                         states: prop.getStates(),
                         adjustment: prop.getAdjustment(),
                     })),

@@ -16,6 +16,7 @@ import type { PreviewPayloadInput, PreviewComponentDescription, PreviewPluginPla
 
 /** Что область превью просит показать в общем iframe плагина. */
 export interface ComposePreviewHostRequest {
+    onExampleChange?: (change: import('./types').PreviewExampleChange) => void;
     /** Получатель кадра: область превью конкретного компонента. Смена получателя скрывает прежний кадр до `success`. */
     owner: string;
     /** Без payload область показывает состояние загрузки. */
@@ -173,6 +174,7 @@ const ComposePreviewHostFrame = ({ platform, pluginUrl, active, ...frameOptions 
                 payload={active?.request.payload}
                 subscriber={active?.request.owner}
                 storyId={active?.request.storyId}
+                onExampleChange={(change) => activeRef.current?.request.onExampleChange?.(change)}
                 onDescription={onDescription}
                 onDescriptionError={onDescriptionError}
                 {...frameOptions}
@@ -247,6 +249,7 @@ const followSlot = (layer: HTMLElement, slot: HTMLElement) => {
 let nextSlotId = 0;
 
 interface ComposePreviewSlotProps {
+    onExampleChange?: (change: import('./types').PreviewExampleChange) => void;
     /** Платформа плагина: область показывает iframe хоста этой платформы. По умолчанию `compose`. */
     platform?: PreviewPluginPlatform;
     pluginUrl: string;
@@ -272,6 +275,7 @@ export const ComposePreviewSlot = ({
     storyId,
     onDescription,
     onDescriptionError,
+    onExampleChange,
 }: ComposePreviewSlotProps) => {
     const host = useComposePreviewHost(platform);
     const slotRef = useRef<HTMLDivElement>(null);
@@ -282,8 +286,8 @@ export const ComposePreviewSlot = ({
     useLayoutEffect(() => {
         const slot = slotRef.current;
         if (!host || !slot) return;
-        host.render({ owner: subscriber, payload, storyId, onDescription, onDescriptionError }, slot);
-    }, [host, subscriber, payload, storyId, onDescription, onDescriptionError]);
+        host.render({ owner: subscriber, payload, storyId, onDescription, onDescriptionError, onExampleChange }, slot);
+    }, [host, subscriber, payload, storyId, onDescription, onDescriptionError, onExampleChange]);
 
     useLayoutEffect(() => {
         if (!host) return;
@@ -298,6 +302,7 @@ export const ComposePreviewSlot = ({
                 payload={payload}
                 subscriber={subscriber}
                 storyId={storyId}
+                onExampleChange={onExampleChange}
                 onDescription={onDescription}
                 onDescriptionError={onDescriptionError}
             />

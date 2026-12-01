@@ -37,7 +37,15 @@ const contentKey = (config: Config) =>
         coreReleaseId: config.getCoreReleaseId(),
         coreSelectionRevision: config.getCoreSelectionRevision(),
         meta: config.getMeta(),
-        configurations: config.getConfigurations(),
+        configurations: config.getConfigurations().map((entry) => {
+            const appearance = entry.id === config.getConfigurationId() ? config : config.withConfiguration(entry.id);
+            return {
+                ...entry,
+                meta: appearance.getMeta(),
+                variations: appearance.getVariations().map((variation) => [variation.getID(), variation.getName()]),
+                combinations: appearance.getCombinations(),
+            };
+        }),
         variations: config.getVariations().map((variation) => [variation.getID(), variation.getName()]),
         catalog: [...config.getCatalogVariationNames()],
         combinations: config.getCombinations(),

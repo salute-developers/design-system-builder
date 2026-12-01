@@ -169,6 +169,24 @@ describe('assembleComposePreviewPayload', () => {
         if (result.ok) expect(result.payload.theme['shape.size']).toBeUndefined();
     });
 
+    it('applies a selected variation over the root invariant', () => {
+        const input = draft();
+        const shape = input.invariantProperties.find((property) => property.id === 'shape')!;
+        input.selectedStyleProperties.push({ ...shape, value: 'shape.selected' });
+        input.themeTokens.push({ id: 'shape.selected', type: 'shape', enabled: true, values: { web: 99 } });
+        const result = assembleComposePreviewPayload(input);
+        expect(result).toMatchObject({
+            ok: true,
+            payload: {
+                component: {
+                    properties: {
+                        shape: { base: { type: 'tokenRef', tokenId: 'shape.selected' } },
+                    },
+                },
+            },
+        });
+    });
+
     it('applies the adjustment of a shape token through a derived theme token', () => {
         const adjusted = draft();
         const shape = adjusted.invariantProperties.find((property) => property.id === 'shape')!;
@@ -632,5 +650,26 @@ describe('assembleComposePreviewPayload', () => {
                 });
             }
         });
+    });
+});
+
+describe('Compose literal colours', () => {
+    it('does not resolve a valid hex colour as a token', () => {
+        const draft = createPreviewDraftFixture();
+        draft.invariantProperties = [
+            {
+                id: 'progress',
+                name: 'progressColor',
+                type: 'color',
+                composeParameters: ['progressColor'],
+                value: '#213E7D',
+                states: [],
+            },
+        ];
+        draft.selectedStyleProperties = [];
+        const result = assembleComposePreviewPayload(draft);
+        expect(result.ok).toBe(true);
+        if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+        expect(result.payload.component.properties.progressColor.base).toEqual({ type: 'literal', value: '#213E7DFF' });
     });
 });

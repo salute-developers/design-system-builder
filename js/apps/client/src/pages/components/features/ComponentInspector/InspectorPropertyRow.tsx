@@ -295,6 +295,30 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
                     />
                 );
             }
+            const options = api.find((item) => item.id === id)?.valueOptions;
+            if (type === 'value' && options?.length) {
+                const selected = options.find((option) => option.toLowerCase() === current.toLowerCase()) ?? current;
+                return (
+                    <select
+                        className="component-style-enum"
+                        aria-label={name}
+                        title={
+                            config.getName() === 'SelectItem' && prop.getName() === 'itemType'
+                                ? 'Тип элемента выбора: Single — одиночный выбор, Multiple — множественный.'
+                                : undefined
+                        }
+                        value={selected}
+                        onChange={(event) => onChange(event.target.value)}
+                    >
+                        {!options.includes(selected) && <option value={selected}>{selected || '—'}</option>}
+                        {options.map((option) => (
+                            <option key={option} value={option}>
+                                {option}
+                            </option>
+                        ))}
+                    </select>
+                );
+            }
             const controls = new Map<typeof type, ReactNode>([
                 ['value', <NumberControl label={name} value={current} unit="" parse={rawValue} onCommit={onChange} />],
                 [

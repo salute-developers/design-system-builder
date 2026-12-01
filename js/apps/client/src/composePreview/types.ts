@@ -11,6 +11,7 @@ export const PREVIEW_MESSAGE_TYPES = {
     result: 'sdds.preview.result',
     describe: 'sdds.preview.describe',
     description: 'sdds.preview.description',
+    exampleChanged: 'sdds.preview.exampleChanged',
 } as const;
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -226,4 +227,10 @@ export interface PreviewDescriptionEnvelope {
     protocolVersion?: number;
     requestId?: string;
     result: PreviewComponentDescriptionResult;
+}
+
+/** Совместимое необязательное событие аргументов текущего Compose-примера. */
+export interface PreviewExampleChange {
+    requestId: string;
+    props: Record<string, string | number | boolean>;
 }
