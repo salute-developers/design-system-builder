@@ -121,7 +121,9 @@ public class DocsGenerateUseCase internal constructor(
             val docs = when (platform) {
                 DocumentationPlatform.REACT -> PathBasedDocsMerger.merge(coreStructure, userStructure)
                 DocumentationPlatform.DESIGN -> PathBasedDocsMerger.merge(
-                    coreStructure, userStructure, hidePagesByTitle = true,
+                    coreStructure,
+                    userStructure,
+                    hidePagesByTitle = true,
                 )
                 else -> MergeEngine.merge(coreStructure, userStructure)
             }
