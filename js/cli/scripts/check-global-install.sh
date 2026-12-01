@@ -18,6 +18,8 @@ GENERATOR="$WORK/prefix/bin/dsbuilder-web-generator"
 [ -x "$GENERATOR" ] || { echo "dsbuilder-web-generator is not installed into $WORK/prefix/bin" >&2; exit 1; }
 printf 'Installed %s %s\n' "$(basename "$ARCHIVE")" "$("$GENERATOR" --version)"
 
+"$GENERATOR" docs --help
+
 PROJECT="$WORK/project"
 mkdir -p "$PROJECT"
 if [ -n "$SDDS" ]; then

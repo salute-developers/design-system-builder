@@ -1,6 +1,6 @@
 {
     "name": "@sddsjs/design-system-builder-generator",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "description": "DS Builder web generator: React design-system package from local .sdds data",
     "license": "MIT",
     "type": "module",
@@ -25,6 +25,7 @@
     "scripts": {
         "generate:theme": "tsx --env-file-if-exists=../.env src/theme.ts",
         "generate:components": "tsx --env-file-if-exists=../.env src/components.ts",
+        "generate:docs": "tsx src/react-docs/index.ts",
         "generate:ds": "tsx --env-file-if-exists=../.env src/ds.ts",
         "generate:api-meta": "tsx src/generate-api-meta.ts",
         "test": "tsx --test 'src/**/*.test.ts'",
@@ -37,10 +38,16 @@
         "@salutejs/plasma-new-hope": "0.391.0-dev.0",
         "@salutejs/plasma-tokens-utils": "0.61.0",
         "fs-extra": "^11.4.1",
+        "linkedom": "^0.18.12",
+        "lz-string": "^1.5.0",
+        "micromark": "^4.0.2",
+        "micromark-util-decode-string": "^2.0.1",
         "react": "18.2.0",
         "react-dom": "18.2.0",
         "tsx": "^4.23.15",
-        "typescript": "^5.9.3"
+        "turndown": "^7.2.1",
+        "typescript": "^5.9.3",
+        "zod": "^4.6.7"
     },
     "devDependencies": {
         "@babel/cli": "^7.29.7",
@@ -57,6 +64,7 @@
         "@types/fs-extra": "^11.0.4",
         "@types/node": "^22.20.5",
         "@types/react": "18.0.28",
+        "@types/turndown": "^5.0.5",
         "babel-plugin-annotate-pure-calls": "^0.4.0",
         "babel-plugin-styled-components": "1.13.2",
         "rollup": "^3.30.0",
