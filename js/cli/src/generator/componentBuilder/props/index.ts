@@ -1,5 +1,6 @@
 export { ColorProp } from './color.ts';
 export { DimensionProp } from './dimension.ts';
+export { EnumProp } from './enum.ts';
 export { FloatProp } from './float.ts';
 export { IntegerProp } from './integer.ts';
 export { ShadowProp } from './shadow.ts';

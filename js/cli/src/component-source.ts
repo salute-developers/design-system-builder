@@ -11,7 +11,13 @@ import type {
 } from './generator/componentBuilder/type.ts';
 import {
     basePropertyParams,
+    colorSchemeVariationName,
     composeOf,
+    RUNTIME_PROP_TYPE,
+    runtimeKeysOf,
+    variationCoreProblem,
+    describeVariationProblem,
+    FLAG_STYLE_NAME,
     toComponentName,
     type ApiMetaComponent,
     type StyleTemplates,
@@ -39,14 +45,15 @@ interface NativeValue {
     states?: Array<{ state: string[]; value: unknown }>;
 }
 
-interface NativeBinding {
+/** Вид вариации: перечисление, флаг или перечисление с ролью цветовой схемы (`view`). */
+export interface NativeBinding {
     name: string;
-    type: 'enum' | 'boolean';
+    type: 'enum' | 'boolean' | 'view';
     values?: Array<string | boolean>;
     defaultValue?: string | boolean;
 }
 
-interface NativeConfig {
+export interface NativeConfig {
     props?: Record<string, NativeValue>;
     bindings?: NativeBinding[];
     variations?: Array<{
@@ -78,7 +85,7 @@ const readJson = async <T>(path: string): Promise<T> => JSON.parse(await readFil
  */
 const stripScreen = (value: string) => value.replace(/^screen-\w+\./, '');
 
-/** Значение в форме генератора: строкой, как его отдавала legacy-выгрузка. */
+/** Значение в форме генератора: строкой, как его отдавала legacy-выгрузка; значение `enum` — литерал как есть. */
 const toValue = (value: unknown, type: string): string | undefined => {
     if (value === undefined || value === null) {
         return undefined;
@@ -113,6 +120,33 @@ const toPropConfig = (id: string, native: NativeValue): PropConfig => {
 const toPropType = (type: string): PropType => (type === 'gradient' ? 'color' : type) as PropType;
 
 const styleId = (variation: string, style: string | boolean) => `${variation}:${String(style)}`;
+
+/** Вариация цветовой схемы: по роли (вид `view`), без роли у всех вариаций — по имени `view`. */
+const colorScheme = (bindings: NativeBinding[]): { colorSchemeVariationID?: string } => {
+    const name = colorSchemeVariationName(bindings.map((item) => ({ name: item.name, colorScheme: item.type === 'view' })));
+    return name ? { colorSchemeVariationID: name } : {};
+};
+
+/**
+ * Отказ до записи файлов, если вариация отдаст ядру значение, которого его проп не принимает: имя вариации — проп
+ * ядра, имя стиля — его значение (`variationCoreProblem`).
+ */
+export const assertVariationsFitCore = (name: string, natives: NativeConfig[], apiMeta: ApiMetaComponent | undefined) => {
+    for (const native of natives) {
+        for (const binding of native.bindings ?? []) {
+            // INFO: Флаговая вариация передаёт ядру true, её стили — только `true`.
+            const styles = binding.type === 'boolean' ? [FLAG_STYLE_NAME] : (binding.values ?? []).map(String);
+            const problem = variationCoreProblem(apiMeta, { name: binding.name, styles });
+            if (problem) {
+                throw new Error(
+                    `Component ${name}: variation "${binding.name}" conflicts with core prop "${problem.coreProp}": ` +
+                        `${describeVariationProblem(problem)}. Rename the variation or its styles, or declare the prop ` +
+                        'in runtimeProps of the core.',
+                );
+            }
+        }
+    }
+};
 
 /** Конфигурация одного appearance в модели генератора. */
 const toConfig = (styleName: string, native: NativeConfig): Config => {
@@ -158,6 +192,7 @@ const toConfig = (styleName: string, native: NativeConfig): Config => {
             invariantProps: Object.entries(native.props ?? {}).map(([name, prop]) => toPropConfig(name, prop)),
             variations,
             ...(combinations.length > 0 ? { combinations } : {}),
+            ...colorScheme(bindings),
         },
     };
 };
@@ -198,15 +233,17 @@ const toApi = (
 
     return [...typeByProperty]
         .map(([name, type]): ComponentAPI | null => {
-            const web = basePropertyParams(apiMeta, name)
-                .map((param) => ({ name: param.paramName, adjustment: templateOf(name, param.paramName) }));
+            const params = basePropertyParams(apiMeta, name);
+            const web = params.map((param) => ({ name: param.paramName, adjustment: templateOf(name, param.paramName) }));
             if (web.length === 0) {
                 return null;
             }
+            // Рантайм-проп определяет мета ядра: его значение в конфиг не пишется при любом типе в выгрузке.
+            const isRuntime = params.some((param) => param.type === RUNTIME_PROP_TYPE);
             return {
                 id: name,
                 name,
-                type: toPropType(type),
+                type: isRuntime ? 'enum' : toPropType(type),
                 variations: null,
                 platformMappings: { xml: null, compose: null, ios: null, web },
             };
@@ -249,6 +286,12 @@ export async function readComponentsMeta({
         const entry = adapter.get(kebab);
         const natives = configsByComponent.get(kebab)!;
         const templates = new Map(Object.entries(entry?.styles ?? {}).map(([style, { templates }]) => [style, templates ?? {}]));
+        assertVariationsFitCore(
+            name,
+            natives.map(({ native }) => native),
+            apiMetaByName.get(name),
+        );
+        const runtimeProps = runtimeKeysOf(apiMetaByName.get(name));
         const bindingNames = [...new Set(natives.flatMap(({ native }) => (native.bindings ?? []).map((item) => item.name)))];
 
         return {
@@ -264,6 +307,7 @@ export async function readComponentsMeta({
                 api: toApi(natives, apiMetaByName.get(name), templates),
                 variations: bindingNames.map((variation) => ({ id: variation, name: variation })),
                 configs: natives.map(({ styleName, native }) => toConfig(styleName, native)),
+                ...(runtimeProps.length > 0 ? { runtimeProps } : {}),
             },
         };
     });

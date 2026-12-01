@@ -3,7 +3,9 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-import type { ApiMetaComponent, ApiMetaParam } from './web-mapping/index.ts';
+import { readComponentManifests } from './component-manifests.ts';
+import { collectCoreProps } from './core-props-collector.ts';
+import { RUNTIME_PROP_TYPE, type ApiMetaComponent, type ApiMetaParam } from './web-mapping/index.ts';
 
 const usage = `Usage:
   generate-api-meta --package <name> [--out <file> | --sdds <dir>]
@@ -36,6 +38,18 @@ Annotations:
                        Button.tokens.ts → Button, Tabs/tokens.ts → Tabs.
   @deprecated {@link <token>}    Marks the token as deprecated in favour of another token.
 
+Runtime props of the core (values passed to the component prop runtimeProps, not CSS variables) are
+declared by the runtimeProps export of the same file:
+
+    export const runtimeProps = {
+        /** @styleType enum @styleValues none outer inner @styleDefault outer */
+        labelPlacement: 'labelPlacement',
+    };
+
+  @styleType enum      Required for every runtimeProps key; allowed only there.
+  @styleValues <a> ... Required, non-empty list of allowed values; allowed only in runtimeProps.
+  @styleDefault <a>    Required default value from @styleValues; allowed only in runtimeProps.
+
 Dictionaries without @styleType tags are not annotated yet and are skipped. Annotations are fully
 validated when the components package is built; the generator only requires @styleType on every token
 of an annotated dictionary and unique component names.`;
@@ -51,6 +65,10 @@ interface Source {
     directory: string;
     name: string;
     version: string;
+    /** Корень пакета ядра: объявления внутри него — пропсы ядра, снаружи (`@types/react`) — нет. */
+    packageDirectory: string;
+    /** Модуль с экспортами конфигов ядра для `coreProps`; без него пропсы ядра не собираются. */
+    entry?: string;
 }
 
 interface Deprecation {
@@ -64,6 +82,8 @@ interface Annotation {
     stylePart?: string;
     styleState?: string;
     styleComponent?: string[];
+    styleValues?: string[];
+    styleDefault?: string;
     deprecated?: Deprecation;
 }
 
@@ -80,6 +100,8 @@ const plainTokenFiles = new Set(['tokens.d.ts', 'tokens.ts']);
 const ignoredDirectories = new Set(['_beta']);
 const ignoredPaths = ['Tour/components/Card'];
 const internalDictionaries = new Set(['privateTokens', 'innerTokens']);
+/** Словарь рантайм-пропсов ядра в файле токенов. */
+const RUNTIME_PROPS_EXPORT = 'runtimeProps';
 
 function parseArgs(argv: string[]): Options {
     const options: Partial<Options> = {};
@@ -155,12 +177,29 @@ async function resolveSource({ source, packageName }: Options, from = process.cw
             throw new Error(`Style API meta: package "${packageName}" has no types directory.`);
         }
         const { name, version } = await readPackageJson(packageDirectory);
-        return { directory: typesDirectory, name, version };
+        const entry = join(typesDirectory, 'index.d.ts');
+        return {
+            directory: typesDirectory,
+            name,
+            version,
+            packageDirectory,
+            entry: (await exists(entry)) ? entry : undefined,
+        };
     }
 
     const directory = resolve(source!);
-    const { name, version } = await readPackageJson(await findOwningPackage(directory));
-    return { directory, name, version };
+    const packageDirectory = await findOwningPackage(directory);
+    const { name, version } = await readPackageJson(packageDirectory);
+    const candidates = [
+        join(packageDirectory, 'src', 'index.ts'),
+        join(directory, 'index.ts'),
+        join(directory, 'index.d.ts'),
+    ];
+    let entry: string | undefined;
+    for (const candidate of candidates) {
+        if (!entry && (await exists(candidate))) entry = candidate;
+    }
+    return { directory, name, version, packageDirectory, entry };
 }
 
 const tokenFileName = (file: string) => tokenFileSuffixes.find((suffix) => file.endsWith(suffix));
@@ -191,14 +230,9 @@ async function findTokenFiles(directory: string): Promise<string[]> {
 
 const isDictionaryName = (name: string) => (name === 'tokens' || name.endsWith('Tokens')) && !internalDictionaries.has(name);
 
-/**
- * Returns members of the exported token dictionary: object literal properties in sources,
- * or type literal members in declaration files (`export declare const tokens: { ... }`).
- * Returns undefined when the file has no dictionary.
- */
-function findDictionaryMembers(sourceFile: ts.SourceFile, location: string): DictionaryMember[] | undefined {
-    const dictionaries = new Map<string, DictionaryMember[]>();
-
+/** Члены экспортированного объекта: свойства литерала в исходниках или члены типа в `.d.ts`. */
+const exportedMembers = (sourceFile: ts.SourceFile, accept: (name: string) => boolean): Map<string, DictionaryMember[]> => {
+    const found = new Map<string, DictionaryMember[]>();
     for (const statement of sourceFile.statements) {
         if (!ts.isVariableStatement(statement)) {
             continue;
@@ -208,17 +242,27 @@ function findDictionaryMembers(sourceFile: ts.SourceFile, location: string): Dic
             continue;
         }
         for (const { name, initializer, type } of statement.declarationList.declarations) {
-            if (!ts.isIdentifier(name) || !isDictionaryName(name.text)) {
+            if (!ts.isIdentifier(name) || !accept(name.text)) {
                 continue;
             }
             const literal = initializer && ts.isAsExpression(initializer) ? initializer.expression : initializer;
             if (literal && ts.isObjectLiteralExpression(literal)) {
-                dictionaries.set(name.text, literal.properties.filter(ts.isPropertyAssignment));
+                found.set(name.text, literal.properties.filter(ts.isPropertyAssignment));
             } else if (type && ts.isTypeLiteralNode(type)) {
-                dictionaries.set(name.text, type.members.filter(ts.isPropertySignature));
+                found.set(name.text, type.members.filter(ts.isPropertySignature));
             }
         }
     }
+    return found;
+};
+
+/**
+ * Returns members of the exported token dictionary: object literal properties in sources,
+ * or type literal members in declaration files (`export declare const tokens: { ... }`).
+ * Returns undefined when the file has no dictionary.
+ */
+function findDictionaryMembers(sourceFile: ts.SourceFile, location: string): DictionaryMember[] | undefined {
+    const dictionaries = exportedMembers(sourceFile, isDictionaryName);
 
     if (dictionaries.has('tokens')) {
         return dictionaries.get('tokens');
@@ -230,6 +274,10 @@ function findDictionaryMembers(sourceFile: ts.SourceFile, location: string): Dic
     }
     return [...dictionaries.values()][0];
 }
+
+/** Члены экспорта `runtimeProps`; без него — пустой список. */
+const findRuntimePropsMembers = (sourceFile: ts.SourceFile): DictionaryMember[] =>
+    exportedMembers(sourceFile, (name) => name === RUNTIME_PROPS_EXPORT).get(RUNTIME_PROPS_EXPORT) ?? [];
 
 function propertyKey(property: DictionaryMember, sourceFile: ts.SourceFile): string {
     const { name } = property;
@@ -256,6 +304,10 @@ function readAnnotation(property: DictionaryMember, key: string): Annotation {
             annotation.deprecated = replacement ? { message: `Используйте вместо ${replacement}` } : {};
         } else if (name === 'styleComponent') {
             annotation.styleComponent = text.split(/\s+/).filter(Boolean);
+        } else if (name === 'styleValues') {
+            annotation.styleValues = text.split(/\s+/).filter(Boolean);
+        } else if (name === 'styleDefault') {
+            annotation.styleDefault = text;
         } else if (isStringTag(name)) {
             annotation[name] = text;
         }
@@ -266,15 +318,47 @@ function readAnnotation(property: DictionaryMember, key: string): Annotation {
 
 const byName = (left: string, right: string) => left.localeCompare(right);
 
-function toParam({ key, styleType, styleProp = key, stylePart, styleState, deprecated }: Annotation): Param {
+function toParam({ key, styleType, styleProp = key, stylePart, styleState, styleValues, styleDefault, deprecated }: Annotation): Param {
     return {
         paramName: key,
         type: styleType!,
         id: styleProp,
         ...(stylePart ? { part: stylePart } : {}),
         ...(styleState ? { state: styleState } : {}),
+        ...(styleValues ? { values: styleValues } : {}),
+        ...(styleDefault !== undefined ? { default: styleDefault } : {}),
         ...(deprecated ? { deprecated } : {}),
     };
+}
+
+/** Токен CSS-переменной не может быть рантайм-пропом: `enum`, `@styleValues` и `@styleDefault` — только в `runtimeProps`. */
+function assertCssToken(annotation: Annotation, location: string) {
+    if (annotation.styleType === RUNTIME_PROP_TYPE || annotation.styleValues || annotation.styleDefault !== undefined) {
+        throw new Error(
+            `${location}: token ${annotation.key}: @styleType ${RUNTIME_PROP_TYPE}, @styleValues and @styleDefault are allowed only in ${RUNTIME_PROPS_EXPORT}.`,
+        );
+    }
+}
+
+/** Рантайм-проп: тип `enum`, непустой список значений без повторов и значение по умолчанию из списка. */
+function assertRuntimeProp(annotation: Annotation, location: string, components: string[]) {
+    const { key, styleType, styleValues, styleDefault } = annotation;
+    const where = `${location}: ${components.join(', ')} ${RUNTIME_PROPS_EXPORT}.${key}`;
+    if (styleType !== RUNTIME_PROP_TYPE) {
+        throw new Error(`${where}: expected @styleType ${RUNTIME_PROP_TYPE}, got ${styleType ? `"${styleType}"` : 'none'}.`);
+    }
+    if (!styleValues || styleValues.length === 0) {
+        throw new Error(`${where}: @styleValues must list at least one value.`);
+    }
+    if (new Set(styleValues).size !== styleValues.length) {
+        throw new Error(`${where}: @styleValues has duplicates: ${styleValues.join(' ')}.`);
+    }
+    if (styleDefault === undefined || styleDefault === '') {
+        throw new Error(`${where}: @styleDefault is required.`);
+    }
+    if (!styleValues.includes(styleDefault)) {
+        throw new Error(`${where}: @styleDefault "${styleDefault}" is not in @styleValues (${styleValues.join(' ')}).`);
+    }
 }
 
 /** Маппинги Style API пакета компонентов и сведения об источнике. */
@@ -282,6 +366,8 @@ export interface ApiMetaResult {
     metadata: ComponentMeta[];
     source: Source;
     skipped: number;
+    /** Предупреждения сборки `coreProps`: компоненты без конфига ядра или пакет без модуля экспортов. */
+    warnings: string[];
 }
 
 /**
@@ -318,11 +404,19 @@ export async function buildApiMeta(options: { packageName?: string; source?: str
         if (unannotated.length > 0) {
             throw new Error(`${location}: tokens without @styleType: ${unannotated.join(', ')}.`);
         }
+        annotations.forEach((annotation) => assertCssToken(annotation, location));
 
         // A token belongs to the components from @styleComponent, otherwise to the component of the file.
         const fallback = defaultComponent(file);
+        const runtimeAnnotations = findRuntimePropsMembers(sourceFile).map((property) =>
+            readAnnotation(property, propertyKey(property, sourceFile)),
+        );
+        runtimeAnnotations.forEach((annotation) =>
+            assertRuntimeProp(annotation, location, annotation.styleComponent ?? [fallback]),
+        );
+
         const paramsByComponent = new Map<string, Param[]>(annotations.length === 0 ? [[fallback, []]] : []);
-        for (const annotation of annotations) {
+        for (const annotation of [...annotations, ...runtimeAnnotations]) {
             for (const componentName of annotation.styleComponent ?? [fallback]) {
                 paramsByComponent.set(componentName, [
                     ...(paramsByComponent.get(componentName) ?? []),
@@ -355,10 +449,31 @@ export async function buildApiMeta(options: { packageName?: string; source?: str
         );
     }
 
+    const warnings: string[] = [];
+    if (source.entry) {
+        const { props, missing } = collectCoreProps({
+            entry: source.entry,
+            packageDirectory: source.packageDirectory,
+            baseUrl: source.packageDirectory,
+            components: components.map(({ componentName }) => componentName),
+            manifests: await readComponentManifests(),
+        });
+        for (const component of components) {
+            const coreProps = props.get(component.componentName);
+            if (coreProps) component.coreProps = coreProps;
+        }
+        if (missing.length > 0) {
+            warnings.push(`core config not found, variations are not checked against core props: ${missing.join(', ')}`);
+        }
+    } else {
+        warnings.push('no index module in the package, variations are not checked against core props');
+    }
+
     return {
         metadata: components.sort((left, right) => byName(left.componentName, right.componentName)),
         source,
         skipped,
+        warnings,
     };
 }
 
@@ -369,7 +484,8 @@ export async function main(argv: string[]) {
         return;
     }
     const options = parseArgs(argv);
-    const { metadata, source, skipped } = await buildApiMeta(options);
+    const { metadata, source, skipped, warnings } = await buildApiMeta(options);
+    warnings.forEach((warning) => process.stderr.write(`Style API meta: ${warning}\n`));
     const summary = `${metadata.length} Style API declarations from ${source.name}@${source.version} (${skipped} token files without annotations skipped)`;
 
     const cliDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');

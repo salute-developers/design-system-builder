@@ -48,7 +48,8 @@ import * as path from 'node:path';
 
 import { fileURLToPath } from 'node:url';
 import { type NativeConfig, componentKebab, removeComponentEntries, toNativeConfig, writeComponentEntries } from './component-package.ts';
-import { colorVariableName, typographyVariableBase } from './web-mapping/index.ts';
+import { assertVariationsFitCore } from '../src/component-source.ts';
+import { colorVariableName, typographyVariableBase, type ApiMetaComponent } from '../src/web-mapping/index.ts';
 
 const cliDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Манифесты генератора; `--templates=<dir>` уводит запись в другую папку (тесты). */
@@ -508,6 +509,14 @@ function readApiMeta(sddsDir: string, component: string): Map<string, ParamAnnot
     );
 }
 
+/** Компонент API-меты из `.sdds/web/web-api-meta.json` целиком (с `coreProps`); без файла или компонента — `undefined`. */
+function readApiMetaComponent(sddsDir: string, component: string): ApiMetaComponent | undefined {
+    const file = path.join(sddsDir, 'web', 'web-api-meta.json');
+    if (!fs.existsSync(file)) return undefined;
+    const meta = JSON.parse(fs.readFileSync(file, 'utf-8')) as ApiMetaComponent[];
+    return meta.find((entry) => entry.componentName === component);
+}
+
 /** Части типографики темы для экрана `screen-s`: `body.l.normal` → `{ fontSize: '1.125rem', … }`. */
 function readTypographyValues(themeDir: string): Map<string, Record<string, string>> {
     const file = path.join(themeDir, 'web', 'web_typography.json');
@@ -868,6 +877,15 @@ function classify(
         note(same ? 'info' : 'decision',
             `${r.prop}: задан и в «${first.variation}», и в «${r.variation}»${same ? ' с одним значением, оставлено одно' : ` с разными значениями (${first.token ?? first.value} / ${r.token ?? r.value}), оставлено из «${first.variation}»`}`);
     }
+    // Инвариант — нижний слой: значение той же переменной из обычной вариации его перекрывает.
+    const variationsByProp = new Map<string, Set<string>>();
+    for (const r of variationRows) variationsByProp.set(r.prop, (variationsByProp.get(r.prop) ?? new Set()).add(r.variation));
+    for (const r of dedupInvariants) {
+        const overriding = variationsByProp.get(r.prop);
+        if (overriding) {
+            note('decision', `${r.prop}: ушёл в инварианты из «${r.variation}», но задан и в вариации ${[...overriding].map((v) => `«${v}»`).join(', ')}; значение вариации перекрывает инвариант`);
+        }
+    }
     for (const axis of Object.keys(parsed.defaults)) {
         if (!parsed.variations[axis]) note('info', `defaults ссылается на вариация «${axis}», которой в конфиге нет: это вариация базового конфига ядра, в сиды не попадает`);
     }
@@ -940,13 +958,6 @@ function emitPackage(
         console.log(`  шаблоны web-параметров — перенесите в js/cli/src/data/web-adapter.json:`);
         console.log(JSON.stringify(entry, null, 4).replace(/^/gm, '    '));
     }
-    writeComponentManifest(patcher, COMP, {
-        ...(coreExports.tokens ? { coreTokensExport: coreExports.tokens } : {}),
-        ...(coreExports.config ? { coreConfigExport: coreExports.config } : {}),
-        ...wrapperShape,
-        ...(reexports ? { reexports } : {}),
-        ...(extras?.appearanceProp ? { appearances: extras.appearanceProp } : {}),
-    });
     // Вариации и стили общие: порядок — по первому появлению в appearance.
     // `data.order` — вариации после разбора: `disabled`/`readOnly` из него уже ушли в инварианты.
     const order: string[] = [];
@@ -972,6 +983,19 @@ function emitPackage(
                   propTypes,
               }),
     }));
+    // Вариация с именем пропа ядра отдаёт ядру имя стиля: импорт останавливается до записи манифеста и пакета.
+    assertVariationsFitCore(
+        COMP,
+        configs.map(({ config }) => config),
+        readApiMetaComponent(args.sdds, COMP),
+    );
+    writeComponentManifest(patcher, COMP, {
+        ...(coreExports.tokens ? { coreTokensExport: coreExports.tokens } : {}),
+        ...(coreExports.config ? { coreConfigExport: coreExports.config } : {}),
+        ...wrapperShape,
+        ...(reexports ? { reexports } : {}),
+        ...(extras?.appearanceProp ? { appearances: extras.appearanceProp } : {}),
+    });
     const files = writeComponentEntries(packageDir, COMP, configs, !args.apply);
     const relPath = path.relative(cliDir, packageDir);
     const rel = relPath.startsWith('..') ? packageDir : relPath;

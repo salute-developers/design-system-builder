@@ -1,4 +1,5 @@
-import { Config } from '../componentBuilder/index.ts';
+import { compareCombinations } from '../../web-mapping/index.ts';
+import { Config, type Props } from '../componentBuilder/index.ts';
 import type { ComponentManifest } from '../types/index.ts';
 import { getPlasmaTokensName, indentedLine } from '../utils/index.ts';
 
@@ -44,6 +45,39 @@ const getVariations = (config: Config): Record<string, any> => {
         };
     }, {});
 };
+
+/** CSS-значения набора свойств: рантайм-пропсы (`enum`) значения не дают и в конфиг не попадают. */
+const cssValuesOf = (props: Props): Record<string, string> =>
+    props.getList().reduce((acc, prop) => ({ ...acc, ...prop.getWebTokenValue() }), {});
+
+/**
+ * Пересечения с CSS-значениями в порядке движка: по числу членов, затем по ключу членов. Пересечение только с
+ * рантайм-пропсами не выводится.
+ */
+const getIntersections = (config: Config) =>
+    config
+        .getCombinations()
+        .map((combination) => ({ when: combination.getWhen(), values: cssValuesOf(combination.getProps()) }))
+        .filter(({ values }) => Object.keys(values).length > 0)
+        .sort((left, right) => compareCombinations(left.when, right.when));
+
+const formatIntersections = (intersections: ReturnType<typeof getIntersections>, tokensName: string) =>
+    intersections
+        .map(({ when, values }) =>
+            [
+                indentedLine('{', 2),
+                ...Object.entries(when).map(([variation, style]) =>
+                    indentedLine(`${variation}: ${style === true ? 'true' : `'${style}'`},`, 3),
+                ),
+                indentedLine('style: css`', 3),
+                ...Object.entries(values).map(([key, value]) =>
+                    indentedLine(`${keyFormat(key, tokensName)}: ${value};`, 4),
+                ),
+                indentedLine('`,', 3),
+                indentedLine('},', 2),
+            ].join('\n'),
+        )
+        .join('\n');
 
 const getInvariants = (config: Config): Record<string, string> => {
     return config
@@ -135,20 +169,31 @@ export const createComponentConfig = (
     const defaults = getDefaults(config);
     const variations = getVariations(config);
     const invariants = getInvariants(config);
+    const intersections = getIntersections(config);
 
-    const configContent = [
-        indentedLine('defaults: {', 1),
-        formatDefaults(defaults),
-        indentedLine('},', 1),
-        indentedLine('variations: {', 1),
-        formatVariations(variations, tokensName, breakpointView),
-        indentedLine('},', 1),
-        indentedLine('invariants: css`', 1),
-        formatInvariants(invariants, tokensName),
-        indentedLine('`', 1),
-    ].join('\n');
+    // Разделы в порядке перекрытия: инвариант, вариации, пересечения. В css-сборках каскад задаёт порядок в исходнике.
+    // Пустой раздел `intersections` не выводится: `mergeConfig` заменяет его целиком.
+    // `options` включает поведение движка ядра, которое конфиги, написанные вручную, не получают.
+    const sections = [
+        [
+            indentedLine('options: {', 1),
+            indentedLine('invariantsFirst: true,', 2),
+            indentedLine('intersectionsByComponentProps: true,', 2),
+            indentedLine('}', 1),
+        ],
+        [indentedLine('defaults: {', 1), formatDefaults(defaults), indentedLine('}', 1)],
+        [indentedLine('invariants: css`', 1), formatInvariants(invariants, tokensName), indentedLine('`', 1)],
+        [indentedLine('variations: {', 1), formatVariations(variations, tokensName, breakpointView), indentedLine('}', 1)],
+        ...(intersections.length > 0
+            ? [[indentedLine('intersections: [', 1), formatIntersections(intersections, tokensName), indentedLine(']', 1)]]
+            : []),
+    ];
+    const configContent = sections.map((lines) => lines.join('\n')).join(',\n');
 
-    const coreImports = ['css', ...(breakpointView ? [breakpointView.function] : []), tokensName].join(', ');
+    // Объект токенов импортируется, только если конфиг на него ссылается: у компонентов без своих стилей
+    // (`Popup`, `Portal`, `Overlay` и т. п.) в ядре нет экспорта `<x>Tokens`, и лишний импорт ломает сборку типов.
+    const usesTokens = configContent.includes(`\${${tokensName}.`);
+    const coreImports = ['css', ...(breakpointView ? [breakpointView.function] : []), ...(usesTokens ? [tokensName] : [])].join(', ');
 
     return `import { ${coreImports} } from '@salutejs/plasma-new-hope/styled-components';
 
