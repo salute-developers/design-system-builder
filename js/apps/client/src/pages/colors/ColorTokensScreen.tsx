@@ -61,6 +61,7 @@ import { ColorTokenInspector, PLATFORM_LABELS, type PickerTarget } from './ui/Co
 import { ColorTokenTree } from './ui/ColorTokenTree';
 import { DeleteTokenDialog } from './ui/DeleteTokenDialog';
 import { useDeletionComponents, type DeletionTarget } from './deletionComponents';
+import { useReportEditorFocus } from '../../features/aiChat/EditorFocusContext';
 
 export interface ColorTokensScreenProps {
     context: ColorTokenContext;
@@ -291,6 +292,12 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
     // Строки дерева: токены и их состояния.
     const rows = useMemo(() => views.flatMap((view) => [view, ...(view.states ?? [])]), [views]);
     const selected = rows.find((view) => view.id === selectedId) ?? firstToken ?? views[0] ?? null;
+    const selectedDefinition = selected
+        ? props.tokenDefinitions.find((definition) => definitionRowId(definition) === selected.id)
+        : undefined;
+    useReportEditorFocus(
+        selectedDefinition ? { token: { id: selectedDefinition.id, name: selectedDefinition.name } } : undefined,
+    );
 
     // Переход из инспектора палитры: выбрать токен, имя определения которого передано в state маршрута.
     const requestedTokenId = searchParams.get('tokenId');
