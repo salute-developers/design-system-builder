@@ -167,6 +167,36 @@ describe('ComposePreviewSession', () => {
         session.dispose();
     });
 
+    it.each([
+        [['Avatar'], true],
+        [[], true],
+        ['Avatar', false],
+        [[''], false],
+        [[1], false],
+    ])('validates described related components %j', async (relatedComponents, valid) => {
+        const { hostWindow, targetWindow, session } = createSession();
+        ready(hostWindow, targetWindow);
+        await session.waitUntilReady();
+        const described = session.describeComponent('AvatarGroup');
+        hostWindow.emit(targetWindow, 'https://plugin.example', {
+            type: PREVIEW_MESSAGE_TYPES.description,
+            result: {
+                type: 'success',
+                requestId: described.requestId,
+                description: {
+                    protocolVersion: 1,
+                    componentId: 'AvatarGroup',
+                    storyId: 'Default',
+                    properties: [],
+                    relatedComponents,
+                },
+            },
+        });
+        if (valid) await expect(described.result).resolves.toMatchObject({ relatedComponents });
+        else await expect(described.result).rejects.toThrow(/malformed related components/);
+        session.dispose();
+    });
+
     it('describes a component independently from render requests', async () => {
         const { hostWindow, targetWindow, session } = createSession();
         ready(hostWindow, targetWindow);

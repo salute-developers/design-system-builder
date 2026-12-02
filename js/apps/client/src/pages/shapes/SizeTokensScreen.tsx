@@ -57,6 +57,7 @@ import {
     useTokenPlatform,
     type TokenPlatform,
 } from '../../components/tokenWorkspace';
+import { useReportEditorFocus } from '../../features/aiChat/EditorFocusContext';
 
 export interface SizeTokensScreenProps {
     context: SizeTokenContext;
@@ -213,6 +214,7 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
         ? null
         : (savedTokens.find((token) => token.tokenId === selectedId) ?? defaultToken(savedTokens));
     const selected = saved ? (tokens.find((token) => token.tokenId === saved.tokenId) ?? saved) : null;
+    useReportEditorFocus(selected ? { token: { id: selected.tokenId, name: selected.name } } : undefined);
     const boardKind = selected?.kind ?? 'radius';
     // Борд показывает значения платформы предпросмотра: свои или построенные из Web числа iOS и Android.
     const board = (buildSections(shown).find((section) => section.kind === boardKind)?.tokens ?? []).map((token) =>

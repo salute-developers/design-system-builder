@@ -330,6 +330,13 @@ const validateDescription = (
             return 'Preview plugin returned malformed component stories';
         }
     }
+    if (
+        description.relatedComponents !== undefined &&
+        (!Array.isArray(description.relatedComponents) ||
+            !description.relatedComponents.every((name) => typeof name === 'string' && name.trim() !== ''))
+    ) {
+        return 'Preview plugin returned malformed related components';
+    }
     const names = new Set<string>();
     for (const property of description.properties) {
         if (!property || typeof property.name !== 'string' || !property.name.trim() || names.has(property.name)) {

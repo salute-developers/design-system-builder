@@ -137,6 +137,11 @@ export interface PreviewComponentDescription {
     properties: PreviewExamplePropertyDescription[];
     /** Story компонента; `storyId` — описанная. Нет у плагина без выбора story. */
     stories?: PreviewStoryDescription[];
+    /**
+     * Компоненты, стили которых нужны story компонента в `styles` (web-плагин): вложенные компоненты story и связи
+     * `compose`. Нет у плагина, который их не объявляет.
+     */
+    relatedComponents?: string[];
 }
 export interface PreviewStoryDescription {
     id: string;

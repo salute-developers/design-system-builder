@@ -29,6 +29,8 @@ export interface WebPreviewPayloadOptions {
     designSystem?: DesignSystem;
     /** Экземпляры `Config` связанных компонентов между пересборками payload. */
     relatedConfigs?: Map<string, Config>;
+    /** Связанные компоненты из описания web-плагина (`relatedComponents`). */
+    describedRelated?: readonly string[];
 }
 
 /**
@@ -46,12 +48,15 @@ export const assembleWebPreviewPayload = ({
     view,
     designSystem,
     relatedConfigs,
+    describedRelated,
 }: WebPreviewPayloadOptions): AssemblyResult => {
     const draft = createComponentPreviewDraft({
         config,
         theme,
         rendererPlatform: 'WEB',
-        relatedConfigs: designSystem ? collectRelatedConfigs(designSystem, config, relatedConfigs) : [config],
+        relatedConfigs: designSystem
+            ? collectRelatedConfigs(designSystem, config, relatedConfigs, describedRelated)
+            : [config],
         previewMetadata: { componentId: config.getName(), storyId },
         args,
         variationSelections: args,

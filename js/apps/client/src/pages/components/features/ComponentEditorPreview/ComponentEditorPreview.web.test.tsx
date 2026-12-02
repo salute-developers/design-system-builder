@@ -33,9 +33,13 @@ const pluginState = vi.hoisted(() => ({
     fetchDescriptor: vi.fn(),
     wasmSupported: true,
     loadManifest: vi.fn(),
-    slots: [] as Array<{ platform?: string; payload?: unknown; storyId?: string }>,
+    slots: [] as Array<{ platform?: string; payload?: unknown; storyId?: string; componentId?: string }>,
     /** Ответ плагина на `describe` с этим `storyId`. */
     describe: undefined as undefined | ((storyId?: string) => PreviewComponentDescription),
+    /** Плагин ещё не ответил на `describe`. */
+    holdDescription: false,
+    /** Плагин ответил на `describe` ошибкой. */
+    describeError: undefined as string | undefined,
     /** Аргументы сборки web-payload: payload собирает общий ассемблер, здесь проверяется вход и путь до плагина. */
     webAssemblies: [] as WebPreviewPayloadOptions[],
     webFailure: undefined as string | undefined,
@@ -69,17 +73,37 @@ vi.mock('../../../../composePreview', async (importOriginal) => {
             platform,
             payload,
             storyId,
+            componentId,
             onDescription,
+            onDescriptionError,
         }: {
             platform?: string;
-            payload?: unknown;
+            payload?: PreviewPayloadInput;
             storyId?: string;
+            componentId?: string;
             onDescription?: (value: PreviewComponentDescription) => void;
+            onDescriptionError?: (error: Error) => void;
         }) => {
-            pluginState.slots.push({ platform, payload, storyId });
+            pluginState.slots.push({ platform, payload, storyId, componentId });
+            // Плагин описывает запрошенный компонент: до payload — `componentId`, затем компонент payload.
+            const described = payload?.component.id ?? componentId;
+            // Ответ на `describe` приходит сообщением после отрисовки, как у настоящего плагина.
             useEffect(() => {
-                onDescription?.(pluginState.describe?.(storyId) ?? description);
-            }, [onDescription, storyId]);
+                if (pluginState.holdDescription) return;
+                let cancelled = false;
+                void Promise.resolve().then(() => {
+                    if (cancelled) return;
+                    if (pluginState.describeError) {
+                        onDescriptionError?.(new Error(pluginState.describeError));
+                        return;
+                    }
+                    const value = pluginState.describe?.(storyId) ?? description;
+                    onDescription?.(described ? { ...value, componentId: described } : value);
+                });
+                return () => {
+                    cancelled = true;
+                };
+            }, [onDescription, onDescriptionError, storyId, described]);
             return <div data-testid={`${platform ?? 'compose'}-frame`} />;
         },
     };
@@ -135,7 +159,16 @@ const theme = {
     getRevision: () => 1,
 };
 
-const designSystem = { getParameters: () => ({ projectId: 'project-1', designSystemId: 'ds-1' }) };
+/** Модель ДС для превью: параметры и данные компонентов (`configs` пусты, пока компонент не прочитан). */
+const designSystemOf = (components: Array<{ name: string; configs: number }> = []) => ({
+    getParameters: () => ({ projectId: 'project-1', designSystemId: 'ds-1' }),
+    getComponentsData: () =>
+        components.map(({ name, configs }) => ({
+            name,
+            sources: { configs: Array.from({ length: configs }, (_, index) => ({ id: `${name}-${index}` })) },
+        })),
+});
+const designSystem = designSystemOf();
 
 const SelectedWebPreview = ({ children, enabled }: { children: ReactNode; enabled: boolean }) => {
     const selected = useCorePreview('web', designSystem.getParameters(), enabled);
@@ -152,14 +185,21 @@ const SelectedWebPreview = ({ children, enabled }: { children: ReactNode; enable
     );
 };
 
-const previewElement = (config = configOf('Button')) => (
+const previewElement = (
+    config = configOf('Button'),
+    options: {
+        designSystem?: ReturnType<typeof designSystemOf>;
+        onLoadComponent?: (route: string) => Promise<void>;
+    } = {},
+) => (
     <MemoryRouter>
         <SelectedWebPreview enabled={config.getPlatform() === 'web'}>
             {withStoryArgs(
                 <ComponentEditorPreview
                     config={config as never}
                     theme={theme as never}
-                    designSystem={designSystem as never}
+                    designSystem={(options.designSystem ?? designSystem) as never}
+                    onLoadComponent={options.onLoadComponent}
                     args={{ view: 'style-accent' }}
                     themeModeList={[{ label: 'Тёмный', value: 'dark' }]}
                     themeMode={{ label: 'Тёмный', value: 'dark' }}
@@ -186,6 +226,8 @@ describe('ComponentEditorPreview web plugin', () => {
         pluginState.loadManifest = vi.fn().mockResolvedValue({ manifest: { platform: 'web', components: ['Button'] } });
         pluginState.slots = [];
         pluginState.describe = undefined;
+        pluginState.holdDescription = false;
+        pluginState.describeError = undefined;
         pluginState.webAssemblies = [];
         pluginState.webFailure = undefined;
     });
@@ -427,6 +469,212 @@ describe('ComponentEditorPreview web plugin', () => {
         expect(await screen.findByTestId('web-frame')).toBeInTheDocument();
         expect(screen.queryByText('React')).not.toBeInTheDocument();
         expect(screen.getByTestId('compose-payload-debug')).toBeInTheDocument();
+    });
+
+    it('describes the component before the first payload and assembles nothing until the description', async () => {
+        pluginState.holdDescription = true;
+
+        render(previewElement());
+
+        expect(await screen.findByTestId('web-frame')).toBeInTheDocument();
+        expect(pluginState.slots.at(-1)).toMatchObject({ platform: 'web', componentId: 'Button', payload: undefined });
+        expect(pluginState.webAssemblies).toEqual([]);
+    });
+
+    it('loads a related component named by the description before the payload', async () => {
+        pluginState.loadManifest = vi
+            .fn()
+            .mockResolvedValue({ manifest: { platform: 'web', components: ['AvatarGroup'] } });
+        pluginState.describe = () => ({ ...description, componentId: 'AvatarGroup', relatedComponents: ['Avatar'] });
+        let finishLoad!: () => void;
+        const onLoadComponent = vi.fn(() => new Promise<void>((resolve) => (finishLoad = resolve)));
+        const config = configOf('AvatarGroup');
+        const unloaded = designSystemOf([{ name: 'Avatar', configs: 0 }]);
+
+        const view = render(previewElement(config, { designSystem: unloaded, onLoadComponent }));
+
+        await waitFor(() => expect(onLoadComponent).toHaveBeenCalledWith('Avatar'));
+        expect(pluginState.webAssemblies).toEqual([]);
+
+        // Чтение влило данные Avatar: модель ДС пересоздана, а затем чтение завершилось.
+        const loaded = designSystemOf([{ name: 'Avatar', configs: 1 }]);
+        view.rerender(previewElement(config, { designSystem: loaded, onLoadComponent }));
+        finishLoad();
+
+        await waitFor(() => expect(lastWebPayload()?.component.id).toBe('AvatarGroup'));
+        expect(pluginState.webAssemblies.at(-1)?.describedRelated).toEqual(['Avatar']);
+        expect(onLoadComponent).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not load a related component that already has configurations', async () => {
+        pluginState.describe = () => ({ ...description, relatedComponents: ['Chip'] });
+        const onLoadComponent = vi.fn().mockResolvedValue(undefined);
+
+        render(
+            previewElement(configOf('Button'), {
+                designSystem: designSystemOf([{ name: 'Chip', configs: 2 }]),
+                onLoadComponent,
+            }),
+        );
+
+        await waitFor(() => expect(pluginState.webAssemblies.at(-1)?.describedRelated).toEqual(['Chip']));
+        expect(onLoadComponent).not.toHaveBeenCalled();
+    });
+
+    it('shows the missing related component instead of sending the payload', async () => {
+        pluginState.describe = () => ({ ...description, relatedComponents: ['Avatar'] });
+        const onLoadComponent = vi.fn().mockResolvedValue(undefined);
+
+        render(previewElement(configOf('Button'), { designSystem: designSystemOf(), onLoadComponent }));
+
+        expect(await screen.findByTestId('preview-unavailable')).toHaveTextContent(
+            'Превью недоступно: для превью нужны компоненты, которых нет в дизайн-системе: Avatar',
+        );
+        expect(pluginState.webAssemblies).toEqual([]);
+        expect(onLoadComponent).not.toHaveBeenCalled();
+    });
+
+    it('treats a related component without configurations after the read as missing', async () => {
+        pluginState.describe = () => ({ ...description, relatedComponents: ['Chip'] });
+        const onLoadComponent = vi.fn().mockResolvedValue(undefined);
+
+        render(
+            previewElement(configOf('Button'), {
+                designSystem: designSystemOf([{ name: 'Chip', configs: 0 }]),
+                onLoadComponent,
+            }),
+        );
+
+        expect(await screen.findByTestId('preview-unavailable')).toHaveTextContent(
+            'для превью нужны компоненты, которых нет в дизайн-системе: Chip',
+        );
+        expect(onLoadComponent).toHaveBeenCalledTimes(1);
+        expect(pluginState.webAssemblies).toEqual([]);
+    });
+
+    it('assembles the payload from the design system when the description fails', async () => {
+        pluginState.describeError = 'Preview plugin returned malformed related components';
+
+        render(previewElement());
+
+        expect(await screen.findByText('Preview plugin returned malformed related components')).toBeInTheDocument();
+        await waitFor(() => expect(lastWebPayload()?.component.id).toBe('Button'));
+        expect(pluginState.webAssemblies.at(-1)?.describedRelated).toBeUndefined();
+    });
+
+    it('does not let a description error of the previous component release the payload of the next one', async () => {
+        pluginState.loadManifest = vi
+            .fn()
+            .mockResolvedValue({ manifest: { platform: 'web', components: ['Button', 'Checkbox'] } });
+        pluginState.describeError = 'Button description failed';
+
+        const view = render(previewElement());
+        expect(await screen.findByText('Button description failed')).toBeInTheDocument();
+
+        pluginState.describeError = undefined;
+        pluginState.holdDescription = true;
+        pluginState.webAssemblies = [];
+        view.rerender(previewElement(configOf('Checkbox')));
+
+        await waitFor(() => expect(pluginState.slots.at(-1)?.componentId).toBe('Checkbox'));
+        expect(screen.queryByText('Button description failed')).not.toBeInTheDocument();
+        expect(pluginState.webAssemblies.filter((options) => options.config.getName() === 'Checkbox')).toEqual([]);
+    });
+
+    it('reports a failed read of a related component apart from a missing one', async () => {
+        pluginState.describe = () => ({ ...description, relatedComponents: ['Chip'] });
+        const onLoadComponent = vi.fn().mockRejectedValue(new Error('Network Error'));
+
+        render(
+            previewElement(configOf('Button'), {
+                designSystem: designSystemOf([{ name: 'Chip', configs: 0 }]),
+                onLoadComponent,
+            }),
+        );
+
+        expect(await screen.findByTestId('preview-unavailable')).toHaveTextContent(
+            'Превью недоступно: не удалось прочитать компоненты, нужные превью: Chip',
+        );
+        expect(screen.queryByText(/нет в дизайн-системе/)).not.toBeInTheDocument();
+        expect(onLoadComponent).toHaveBeenCalledTimes(1);
+        expect(pluginState.webAssemblies).toEqual([]);
+    });
+
+    it('does not read related components again when the story changes', async () => {
+        const stories = [
+            { id: 'Default', name: 'Default' },
+            { id: 'Wrapped', name: 'Wrapped' },
+        ];
+        pluginState.describe = (storyId) => ({
+            ...description,
+            storyId: storyId ?? 'Default',
+            stories,
+            relatedComponents: ['Chip'],
+        });
+        const config = configOf('Button');
+        let finishLoad!: () => void;
+        const onLoadComponent = vi.fn(() => new Promise<void>((resolve) => (finishLoad = resolve)));
+
+        const view = render(
+            previewElement(config, { designSystem: designSystemOf([{ name: 'Chip', configs: 0 }]), onLoadComponent }),
+        );
+        await waitFor(() => expect(onLoadComponent).toHaveBeenCalledWith('Chip'));
+        view.rerender(
+            previewElement(config, { designSystem: designSystemOf([{ name: 'Chip', configs: 1 }]), onLoadComponent }),
+        );
+        finishLoad();
+        await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Default'));
+
+        fireEvent.click(await screen.findByText('Default'));
+        fireEvent.click(await screen.findByText('Wrapped'));
+
+        await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Wrapped'));
+        expect(onLoadComponent).toHaveBeenCalledTimes(1);
+        expect(pluginState.webAssemblies.at(-1)?.describedRelated).toEqual(['Chip']);
+    });
+
+    it('keeps the known related components when another story fails to describe', async () => {
+        const stories = [
+            { id: 'Default', name: 'Default' },
+            { id: 'Wrapped', name: 'Wrapped' },
+        ];
+        pluginState.describe = (storyId) => {
+            if (storyId === 'Wrapped') throw new Error('unused');
+            return { ...description, stories, relatedComponents: ['Chip'] };
+        };
+
+        render(previewElement(configOf('Button'), { designSystem: designSystemOf([{ name: 'Chip', configs: 1 }]) }));
+        await waitFor(() => expect(pluginState.webAssemblies.at(-1)?.describedRelated).toEqual(['Chip']));
+
+        pluginState.describeError = 'Wrapped description failed';
+        fireEvent.click(await screen.findByText('Default'));
+        fireEvent.click(await screen.findByText('Wrapped'));
+
+        expect(await screen.findByText('Wrapped description failed')).toBeInTheDocument();
+        await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Wrapped'));
+        expect(pluginState.webAssemblies.at(-1)?.describedRelated).toEqual(['Chip']);
+    });
+
+    it('ignores a related read of the previous component after switching components', async () => {
+        pluginState.loadManifest = vi
+            .fn()
+            .mockResolvedValue({ manifest: { platform: 'web', components: ['ChipGroup', 'Checkbox'] } });
+        pluginState.describe = () => ({ ...description, relatedComponents: ['Chip'] });
+        let finishLoad!: () => void;
+        const onLoadComponent = vi.fn(() => new Promise<void>((resolve) => (finishLoad = resolve)));
+        const unloaded = designSystemOf([{ name: 'Chip', configs: 0 }]);
+
+        const view = render(previewElement(configOf('ChipGroup'), { designSystem: unloaded, onLoadComponent }));
+        await waitFor(() => expect(onLoadComponent).toHaveBeenCalledWith('Chip'));
+
+        pluginState.describe = () => description;
+        view.rerender(previewElement(configOf('Checkbox'), { designSystem: unloaded, onLoadComponent }));
+        await waitFor(() => expect(lastWebPayload()?.component.id).toBe('Checkbox'));
+        finishLoad();
+
+        await waitFor(() => expect(pluginState.webAssemblies.at(-1)?.config.getName()).toBe('Checkbox'));
+        expect(pluginState.webAssemblies.at(-1)?.describedRelated).toBeUndefined();
+        expect(screen.queryByTestId('preview-unavailable')).not.toBeInTheDocument();
     });
 
     it('does not load the web plugin manifest for a Compose component', async () => {
