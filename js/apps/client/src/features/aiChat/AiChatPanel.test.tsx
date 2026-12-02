@@ -318,6 +318,60 @@ describe('ai chat panel', () => {
         expect(result.current.pending).toBeNull();
     });
 
+    it('ignores a decision until the turn that asked for it has finished', async () => {
+        const start = vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        let finish: () => void = () => {};
+        vi.spyOn(api, 'streamAiTurn').mockImplementationOnce(
+            ({ received }) =>
+                new Promise<void>((resolve) => {
+                    received(confirmation, 1);
+                    finish = () => {
+                        received({ type: 'state', messages: [{ role: 'user', text: 'сбрось' }] }, 2);
+                        received({ type: 'done' }, 3);
+                        resolve();
+                    };
+                }),
+        );
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        let sending: Promise<boolean> = Promise.resolve(true);
+        await act(async () => {
+            sending = result.current.send('сбрось');
+        });
+        await waitFor(() => expect(result.current.pending?.confirmationToken).toBe('tok'));
+        expect(result.current.running).toBe(true);
+
+        await act(() => result.current.decide(true));
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(result.current.pending?.confirmationToken).toBe('tok');
+
+        await act(async () => {
+            finish();
+            await sending;
+        });
+        expect(result.current.running).toBe(false);
+    });
+
+    it('keeps the stop button after a failed stop and drops it when the turn is gone', async () => {
+        vi.spyOn(api, 'startAiTurn').mockRejectedValue(
+            new AiChatError(429, 'ai_busy', { activeTurnId: 'turn-9', projectId: 'p2', designSystemId: 'ds' }),
+        );
+        const stop = vi.spyOn(api, 'stopAiTurn').mockRejectedValueOnce(new AiChatError(503, 'dependency_unavailable'));
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(() => result.current.send('x'));
+
+        await act(() => result.current.stop());
+        expect(result.current.foreignTurn).toBe(true);
+        expect(result.current.items.some((item) => item.kind === 'notice' && item.text.includes('остановить'))).toBe(
+            true,
+        );
+
+        stop.mockRejectedValueOnce(new AiChatError(404, 'turn_unknown'));
+        await act(() => result.current.stop());
+        expect(result.current.foreignTurn).toBe(false);
+    });
+
     it('stops a busy turn of another project through its project', async () => {
         vi.spyOn(api, 'startAiTurn').mockRejectedValue(
             new AiChatError(429, 'ai_busy', { activeTurnId: 'turn-9', projectId: 'p2', designSystemId: 'ds' }),

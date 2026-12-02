@@ -100,6 +100,8 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
     }, [projectId]);
 
     const markInterrupted = useCallback(() => {
+        // Ход оборвался до итогового `state`: подтверждаемого вызова в истории нет, решение по нему не примут.
+        setPending(null);
         if (history.current[history.current.length - 1]?.role !== 'interrupted')
             setHistory([...history.current, INTERRUPTED]);
         notice('Связь с ходом потеряна, исход изменений неизвестен. Проверьте изменения в редакторе.');
@@ -253,26 +255,45 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
         [start],
     );
 
+    /** Решение уже отправляется: второй клик до перерендера не должен запустить второй ход. */
+    const deciding = useRef(false);
     const decide = useCallback(
         async (approved: boolean) => {
             const confirmation = pending;
-            if (!confirmation) return;
+            // `confirmation_required` приходит раньше итогового `state`: до конца хода в истории нет подтверждаемого вызова.
+            if (!confirmation || deciding.current || starting || activeTurnId !== null) return;
+            deciding.current = true;
             setPending(null);
-            const outcome = await start(history.current, [
-                { confirmationToken: confirmation.confirmationToken, approved },
-            ]);
+            let outcome: StartOutcome;
+            try {
+                outcome = await start(history.current, [
+                    { confirmationToken: confirmation.confirmationToken, approved },
+                ]);
+            } finally {
+                deciding.current = false;
+            }
             // Временный отказ или неизвестный исход: решение можно повторить тем же токеном, сервер вернёт тот же ход.
             if (outcome.kind === 'unknown' || (outcome.kind === 'rejected' && isTemporary(outcome.error)))
                 setPending(confirmation);
         },
-        [pending, start],
+        [activeTurnId, pending, start, starting],
     );
 
     const stop = useCallback(async () => {
-        if (activeTurnId) await stopAiTurn(projectId, activeTurnId).catch(() => undefined);
-        else if (foreignTurn) await stopAiTurn(foreignTurn.projectId, foreignTurn.turnId).catch(() => undefined);
-        setForeignTurn(null);
-    }, [activeTurnId, foreignTurn, projectId]);
+        const target = activeTurnId ? { projectId, turnId: activeTurnId } : foreignTurn;
+        if (!target) return;
+        try {
+            await stopAiTurn(target.projectId, target.turnId);
+        } catch (error) {
+            // turn_unknown: хода уже нет, останавливать нечего. Иначе ход может идти дальше — кнопка остаётся для повтора.
+            if (!(error instanceof AiChatError && error.code === 'turn_unknown')) {
+                notice('Не удалось остановить ход. Попробуйте ещё раз.');
+                return;
+            }
+        }
+        // Пока шёл DELETE, ход другой вкладки мог смениться: снимаем только тот, который останавливали.
+        setForeignTurn((current) => (current === target ? null : current));
+    }, [activeTurnId, foreignTurn, notice, projectId]);
 
     const reset = useCallback(() => {
         generation.current++;

@@ -446,10 +446,10 @@ export const AiChatPanel = ({ projectId, designSystemId, getContext, open, onClo
                         {JSON.stringify(chat.pending.arguments, null, 2)}
                     </Arguments>
                     <Row>
-                        <Action type="button" $primary onClick={() => void chat.decide(true)}>
+                        <Action type="button" $primary onClick={() => void chat.decide(true)} disabled={chat.running}>
                             Подтвердить
                         </Action>
-                        <Action type="button" onClick={() => void chat.decide(false)}>
+                        <Action type="button" onClick={() => void chat.decide(false)} disabled={chat.running}>
                             Отклонить
                         </Action>
                     </Row>

@@ -197,7 +197,16 @@ export const startAiTurn = async ({
             if (attempt < attempts - 1) await new Promise((resolve) => setTimeout(resolve, retryDelayMillis));
             continue;
         }
-        if (response.status === 202) return ((await response.json()) as { turnId: string }).turnId;
+        if (response.status === 202) {
+            // Обрыв тела после заголовков — тоже сетевая ошибка: ход уже принят, повтор с тем же ключом вернёт его.
+            try {
+                return ((await response.json()) as { turnId: string }).turnId;
+            } catch (error) {
+                lastError = error;
+                if (attempt < attempts - 1) await new Promise((resolve) => setTimeout(resolve, retryDelayMillis));
+                continue;
+            }
+        }
         // Отклонённый запрос хода не регистрирует: после обновления токена повторяем с тем же ключом.
         if (response.status === 401 && !refreshed) {
             refreshed = true;
@@ -210,9 +219,18 @@ export const startAiTurn = async ({
     throw new AiChatError(0, 'network_error', { cause: String(lastError) });
 };
 
-/** Останавливает ход; [projectId] — проект хода, он может отличаться от открытого. */
+/**
+ * Останавливает ход; [projectId] — проект хода, он может отличаться от открытого.
+ * Отказ сервера — [AiChatError] со статусом, сетевая ошибка пробрасывается как есть.
+ */
 export const stopAiTurn = async (projectId: string, turnId: string) => {
-    await authorizedFetch(aiUrl(projectId, `/turns/${encodeURIComponent(turnId)}`), { method: 'DELETE' });
+    const url = aiUrl(projectId, `/turns/${encodeURIComponent(turnId)}`);
+    let response = await authorizedFetch(url, { method: 'DELETE' });
+    if (response.status === 401) {
+        await accessToken(true);
+        response = await authorizedFetch(url, { method: 'DELETE' });
+    }
+    if (!response.ok) throw await failure(response);
 };
 
 interface StreamTurn {
@@ -273,6 +291,10 @@ export const streamAiTurn = async ({
         if (!response.ok || !response.body) throw await failure(response);
         busyRetries = 0;
         refreshedAfterFailure = false;
+        // Поток, закрытый без `done`, — такая же неудачная попытка, как обрыв: иначе пустые ответы 200 не исчерпают лимит.
+        // Долгое соединение без событий (прокси рвёт его по таймауту, пока модель думает) неудачей не считается.
+        const connectedAt = Date.now();
+        let cause: unknown = 'stream ended before done';
         try {
             for await (const { id, event } of parseAiEventStream(response.body, signal)) {
                 if (id <= cursor) continue;
@@ -282,15 +304,19 @@ export const streamAiTurn = async ({
                 if (event.type === 'done') return;
             }
         } catch (error) {
-            if (signal.aborted) return;
-            if (++failures > MAX_RECONNECTS) throw new AiChatError(0, 'connection_lost', { cause: String(error) });
+            cause = error;
         }
-        if (!signal.aborted) await abortableDelay(reconnectDelayMillis, signal);
+        if (signal.aborted) return;
+        if (Date.now() - connectedAt >= LONG_CONNECTION_MILLIS) failures = 0;
+        if (++failures > MAX_RECONNECTS) throw new AiChatError(0, 'connection_lost', { cause: String(cause) });
+        await abortableDelay(reconnectDelayMillis, signal);
     }
 };
 
 const MAX_BUSY_RETRIES = 3;
 const MAX_RECONNECTS = 5;
+/** Соединение дольше этого жило нормально: его закрытие начинает счёт неудач заново. */
+const LONG_CONNECTION_MILLIS = 10_000;
 
 /** Разбирает SSE: события с `id`, `event` и `data`; комментарии `: heartbeat` пропускаются. */
 export async function* parseAiEventStream(

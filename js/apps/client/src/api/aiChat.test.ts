@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AiChatError, parseAiEventStream, sanitizeScreenContext, startAiTurn, streamAiTurn } from './aiChat';
+import {
+    AiChatError,
+    parseAiEventStream,
+    sanitizeScreenContext,
+    startAiTurn,
+    stopAiTurn,
+    streamAiTurn,
+} from './aiChat';
 import type { AiChatEvent } from './aiChat';
 import { authService } from './authService';
 
@@ -224,5 +231,66 @@ describe('ai chat api', () => {
                 }),
             ).rejects.toMatchObject({ status });
         }
+    });
+
+    it('repeats POST with the same key when the 202 body breaks off', async () => {
+        const keys: string[] = [];
+        const broken = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.error(new TypeError('connection reset'));
+            },
+        });
+        const responses = [
+            new Response(broken, { status: 202 }),
+            new Response(JSON.stringify({ turnId: 'turn-1' }), { status: 202 }),
+        ];
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async (_: string, init: RequestInit) => {
+                keys.push((init.headers as Record<string, string>)['Idempotency-Key']);
+                return responses.shift()!;
+            }),
+        );
+
+        const turnId = await startAiTurn({
+            projectId: 'p',
+            designSystemId: 'ds',
+            messages: [{ role: 'user', text: 'x' }],
+            idempotencyKey: 'key-1',
+            retryDelayMillis: 0,
+        });
+
+        expect(turnId).toBe('turn-1');
+        expect(keys).toEqual(['key-1', 'key-1']);
+    });
+
+    it('counts a stream closed without done as a failed reconnect', async () => {
+        const fetchMock = vi.fn(async () => new Response(sse(': heartbeat\n\n')));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(
+            streamAiTurn({
+                projectId: 'p',
+                turnId: 't1',
+                signal: new AbortController().signal,
+                received: () => {},
+                reconnectDelayMillis: 0,
+            }),
+        ).rejects.toMatchObject({ code: 'connection_lost' });
+        expect(fetchMock).toHaveBeenCalledTimes(6);
+    });
+
+    it('reports a rejected stop instead of ignoring it', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(JSON.stringify({ code: 'dependency_unavailable' }), { status: 503 })),
+        );
+        await expect(stopAiTurn('p', 't1')).rejects.toMatchObject({ status: 503 });
+
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(null, { status: 204 })),
+        );
+        await expect(stopAiTurn('p', 't1')).resolves.toBeUndefined();
     });
 });
