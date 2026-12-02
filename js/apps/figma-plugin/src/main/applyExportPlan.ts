@@ -628,10 +628,8 @@ const writeTextStyles = async (
     };
     for (const planned of styles) {
         const font = fontFor(fonts, planned.fontFamily, planned.fontWeight);
-        const familyMissing = !fonts.some((item) => item.fontName.family === planned.fontFamily);
-        if (familyMissing && !report.missingFonts.includes(planned.fontFamily))
-            report.missingFonts.push(planned.fontFamily);
         if (!font) {
+            if (!report.missingFonts.includes(planned.fontFamily)) report.missingFonts.push(planned.fontFamily);
             skip({
                 name: planned.name,
                 reason: `шрифт ${planned.fontFamily} с насыщенностью ${planned.fontWeight} не найден в ${editor.name}`,
