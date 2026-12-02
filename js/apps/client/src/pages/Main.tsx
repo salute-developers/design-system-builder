@@ -35,7 +35,7 @@ import railComponentsIcon from '../assets/catalog/icons/rail-components.svg';
 import railCornerRadiusIcon from '../assets/catalog/icons/rail-corner-radius.svg';
 import railTypographyIcon from '../assets/catalog/icons/rail-typography.svg';
 import railVersionsIcon from '../assets/catalog/icons/rail-versions.svg';
-import { AiChatPanel, type EditorFocus, EditorFocusProvider } from '../features/aiChat';
+import { AiChatPanel, type EditorFocus, EditorFocusProvider, isAiChatDraftView } from '../features/aiChat';
 import type { AiScreenContext } from '../api/aiChat';
 import { parseComponentRoute } from '../composePreview/composeComponents';
 import { isAiChatEnabled } from '../utils/featureFlags';
@@ -166,6 +166,16 @@ export const Main = () => {
     const isEditingDesignSystem = Boolean(editorContext);
     const isReadOnly = editorParameters?.readOnly === true;
     const isPublicView = boundary?.accessMode === 'public';
+    const aiChatAvailable = all(
+        isAiChatEnabled(),
+        !isPublicView,
+        isAiChatDraftView({
+            versionId: editorVersionId,
+            version: editorVersion,
+            boundaryVersionId: boundary?.versionId,
+            readOnly: editorParameters?.readOnly,
+        }),
+    );
     const projectReadContext = choose(all(designSystem, !loadError, !isPublicView), undefined, editorContext);
     const compatibility = useCoreCompatibility(projectReadContext);
     // Раздел «Компоненты» показываем, если к ДС привязан хотя бы один компонент. Пока тема грузится, кнопка видна
@@ -472,17 +482,11 @@ export const Main = () => {
                                                     version={navigationVersionId ? designSystem.getVersion()! : 'draft'}
                                                 />
                                             )}
-                                        {isAiChatEnabled() &&
-                                            !isPublicView &&
-                                            editorContext &&
-                                            !editorContext.versionId && (
-                                                <JournalButton
-                                                    type="button"
-                                                    onClick={() => setAiChatOpen((open) => !open)}
-                                                >
-                                                    ИИ-ассистент
-                                                </JournalButton>
-                                            )}
+                                        {aiChatAvailable && editorContext && (
+                                            <JournalButton type="button" onClick={() => setAiChatOpen((open) => !open)}>
+                                                ИИ-ассистент
+                                            </JournalButton>
+                                        )}
                                         <Visible when={!isPublicView}>
                                             <JournalButton
                                                 className="primary editor-changes-button"
@@ -597,8 +601,8 @@ export const Main = () => {
                 // Панель скрывается, а не размонтируется: закрытие не теряет разговор и остановку хода при выходе.
                 <AiChatPanel
                     key={`${editorContext.projectId}:${editorContext.designSystemId}`}
-                    // В опубликованной версии панель скрыта, но разговор той же DS сохраняется.
-                    open={aiChatOpen && !editorContext.versionId}
+                    // В опубликованной версии и черновике только для просмотра панель скрыта, но разговор той же DS сохраняется.
+                    open={aiChatOpen && aiChatAvailable}
                     projectId={editorContext.projectId}
                     designSystemId={editorContext.designSystemId}
                     getContext={getAiContext}

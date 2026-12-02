@@ -184,6 +184,26 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
         [handleEvent, markInterrupted, projectId],
     );
 
+    /** «Остановить» нажали, пока ход запускается: `turnId` ещё нет, DELETE уйдёт, когда он придёт. */
+    const stopRequested = useRef(false);
+
+    /** Отправляет DELETE; true — ход остановлен или его уже нет, false — сбой, остановку можно повторить. */
+    const sendStop = useCallback(
+        async (target: ForeignTurn) => {
+            try {
+                await stopAiTurn(target.projectId, target.turnId);
+            } catch (error) {
+                // turn_unknown: хода уже нет, останавливать нечего. Иначе ход может идти дальше.
+                if (!(error instanceof AiChatError && error.code === 'turn_unknown')) {
+                    notice('Не удалось остановить ход. Попробуйте ещё раз.');
+                    return false;
+                }
+            }
+            return true;
+        },
+        [notice],
+    );
+
     const start = useCallback(
         async (
             messages: AiChatMessage[],
@@ -197,6 +217,7 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
             const stale = () => from !== generation.current;
             let turnId: string;
             setStarting(true);
+            stopRequested.current = false;
             try {
                 turnId = await startAiTurn({
                     projectId,
@@ -209,6 +230,8 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
             } catch (error) {
                 if (stale()) return { kind: 'stale' };
                 setStarting(false);
+                // Своего хода нет (отказ) или его id неизвестен (сеть): останавливать нечего.
+                stopRequested.current = false;
                 const failure = error instanceof AiChatError ? error : new AiChatError(0, 'unknown');
                 if (failure.code === 'network_error') {
                     // Ход мог быть принят: сообщение остаётся в истории, исход помечаем неизвестным.
@@ -232,17 +255,27 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
                 }
                 return { kind: 'rejected', error: failure };
             }
-            if (stale()) return { kind: 'stale' };
+            if (stale()) {
+                // Разговор сбросили, пока ход запускался: запрошенную остановку всё равно отправляем.
+                if (stopRequested.current) void sendStop({ projectId, turnId });
+                stopRequested.current = false;
+                return { kind: 'stale' };
+            }
             setStarting(false);
             shown();
             setHistory(messages);
             setForeignTurn(null);
             // Новое сообщение закрывает предложенную операцию: сервер добавит ей результат not_confirmed.
             setPending(null);
+            if (stopRequested.current) {
+                stopRequested.current = false;
+                // Ход читаем и дальше: сервер завершит его событиями `stopped`, `state` и `done`.
+                void sendStop({ projectId, turnId });
+            }
             await follow(turnId, false, from);
             return { kind: 'accepted' };
         },
-        [add, designSystemId, follow, getContext, markInterrupted, newKey, notice, projectId, setHistory],
+        [add, designSystemId, follow, getContext, markInterrupted, newKey, notice, projectId, sendStop, setHistory],
     );
 
     /** Отправляет сообщение; false — сообщение не принято и остаётся в поле ввода. */
@@ -281,23 +314,20 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
 
     const stop = useCallback(async () => {
         const target = activeTurnId ? { projectId, turnId: activeTurnId } : foreignTurn;
-        if (!target) return;
-        try {
-            await stopAiTurn(target.projectId, target.turnId);
-        } catch (error) {
-            // turn_unknown: хода уже нет, останавливать нечего. Иначе ход может идти дальше — кнопка остаётся для повтора.
-            if (!(error instanceof AiChatError && error.code === 'turn_unknown')) {
-                notice('Не удалось остановить ход. Попробуйте ещё раз.');
-                return;
-            }
+        if (!target) {
+            if (starting) stopRequested.current = true;
+            return;
         }
+        // При сбое кнопка остаётся для повтора.
+        if (!(await sendStop(target))) return;
         // Пока шёл DELETE, ход другой вкладки мог смениться: снимаем только тот, который останавливали.
         setForeignTurn((current) => (current === target ? null : current));
-    }, [activeTurnId, foreignTurn, notice, projectId]);
+    }, [activeTurnId, foreignTurn, projectId, sendStop, starting]);
 
     const reset = useCallback(() => {
         generation.current++;
         setStarting(false);
+        stopRequested.current = false;
         abort.current?.abort();
         setHistory([]);
         setItems([]);

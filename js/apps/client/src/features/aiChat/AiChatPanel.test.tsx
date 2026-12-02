@@ -372,6 +372,28 @@ describe('ai chat panel', () => {
         expect(result.current.foreignTurn).toBe(false);
     });
 
+    it('stops a turn requested to stop while it was still starting', async () => {
+        let accept: (turnId: string) => void = () => {};
+        vi.spyOn(api, 'startAiTurn').mockImplementation(() => new Promise((resolve) => (accept = resolve)));
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(streamOf({ type: 'done' }));
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        let sending: Promise<boolean> = Promise.resolve(true);
+        await act(async () => {
+            sending = result.current.send('x');
+        });
+        expect(result.current.running).toBe(true);
+
+        await act(() => result.current.stop());
+        expect(api.stopAiTurn).not.toHaveBeenCalled();
+
+        await act(async () => {
+            accept('turn-1');
+            await sending;
+        });
+        expect(api.stopAiTurn).toHaveBeenCalledWith('p', 'turn-1');
+    });
+
     it('stops a busy turn of another project through its project', async () => {
         vi.spyOn(api, 'startAiTurn').mockRejectedValue(
             new AiChatError(429, 'ai_busy', { activeTurnId: 'turn-9', projectId: 'p2', designSystemId: 'ds' }),
