@@ -600,17 +600,25 @@ describe('запись плана экспорта', () => {
         expect(report.missingFonts).toEqual(['SB Sans Display']);
     });
 
-    it('не называет шрифт недостающим, если в семействе нет только нужного начертания', async () => {
-        const { figma } = createFigma();
+    it('предлагает архив один раз, когда у установленного семейства нет нужных начертаний', async () => {
+        const { figma, textStyles } = createFigma();
+        figma.listAvailableFontsAsync = async () => [{ fontName: { family: 'SB Sans Display', style: 'Semibold' } }];
         const plan = createPlan();
-        plan.textStyles[0].fontWeight = 900;
+        const base = plan.textStyles[0];
+        for (const weight of [400, 500]) {
+            plan.textStyles.push({ ...base, key: `header-${weight}`, name: `Header ${weight}`, fontWeight: weight });
+        }
+        plan.fontFiles = [{
+            family: 'SB Sans Display',
+            files: [{ name: 'Display-Regular.otf', url: 'https://cdn.example/Display-Regular.otf' }],
+        }];
 
         const report = await applyExportPlan(plan, figma);
 
-        expect(report.missingFonts).toEqual([]);
-        expect(report.skipped).toEqual([
-            { name: 'Header/H1 B', reason: 'шрифт SB Sans Display с насыщенностью 900 не найден в Figma' },
-        ]);
+        expect(textStyles).toHaveLength(1);
+        expect(report.skipped.map(({ name }) => name)).toEqual(['Header 400', 'Header 500']);
+        expect(report.missingFonts).toEqual(['SB Sans Display']);
+        expect(report.fontFiles).toEqual(plan.fontFiles);
     });
 
     it('пропускает ссылку на переменную, которой нет', async () => {

@@ -558,7 +558,7 @@ describe('экспорт в Figma', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Экспортировать в Figma' }));
 
         expect(await screen.findByTestId('missing-fonts')).toHaveTextContent(
-            'Не найдены шрифты: SB Sans Display. Установите их на компьютер и повторите экспорт',
+            'Недостающие начертания: SB Sans Display. Установите их на компьютер и повторите экспорт',
         );
         expect(screen.queryByTestId('font-files')).toBeNull();
     });

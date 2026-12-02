@@ -279,7 +279,7 @@ const ExportResult = ({
         </table>
         {report.missingFonts.length > 0 && (
             <p className="export-fonts" data-testid="missing-fonts">
-                Не найдены шрифты: {report.missingFonts.join(', ')}. Установите их на компьютер и повторите экспорт
+                Недостающие начертания: {report.missingFonts.join(', ')}. Установите их на компьютер и повторите экспорт
                 {editorName === 'Figma'
                     ? ': Figma desktop видит шрифты, установленные в системе (в браузере нужен Figma Font Installer).'
                     : '.'}{' '}
