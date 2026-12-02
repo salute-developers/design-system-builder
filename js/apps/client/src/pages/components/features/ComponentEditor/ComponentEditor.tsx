@@ -156,6 +156,7 @@ export const ComponentEditor = (props: ComponentEditorProps) => {
                 onPlatformSelect={onPlatformSelect}
                 resolveStyleReference={resolveStyleReference}
                 onStoryArgsChange={setStoryArgs}
+                onLoadComponent={onLoadComponent}
             />
             <ComponentInspector
                 config={config}

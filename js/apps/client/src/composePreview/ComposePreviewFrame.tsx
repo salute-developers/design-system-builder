@@ -36,6 +36,8 @@ export interface ComposePreviewFrameProps {
     subscriber?: string;
     /** Story, которую описывает `describe`; при смене описание запрашивается заново. Без него — story по умолчанию. */
     storyId?: string;
+    /** Компонент, который описывает `describe` до первого payload; при payload описывается его компонент. */
+    componentId?: string;
     timeoutMs?: number;
     onDescription?: (description: PreviewComponentDescription) => void;
     onDescriptionError?: (error: Error) => void;
@@ -89,6 +91,7 @@ export const ComposePreviewFrame = ({
     payload,
     subscriber = '',
     storyId,
+    componentId: describedComponentId,
     timeoutMs,
     onDescription,
     onDescriptionError,
@@ -173,7 +176,8 @@ export const ComposePreviewFrame = ({
         };
     }, [pluginUrl, platform, timeoutMs, loadManifest, createSession, generation]);
 
-    const componentId = payload?.component.id;
+    // Web-превью ждёт описание до первого payload: связанные компоненты story становятся известны только из него.
+    const componentId = payload?.component.id ?? describedComponentId;
     useEffect(() => {
         const session = sessionRef.current;
         if (!session || !readyVersion || !sessionReadyRef.current || !componentId) return;
