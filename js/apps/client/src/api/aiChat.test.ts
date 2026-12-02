@@ -280,6 +280,41 @@ describe('ai chat api', () => {
         expect(fetchMock).toHaveBeenCalledTimes(6);
     });
 
+    it('gives up on long connections that keep closing without new events', async () => {
+        vi.useFakeTimers();
+        try {
+            // Прокси держит поток 15 секунд, отдаёт только heartbeat и закрывает его без `done`.
+            const proxied = () =>
+                new Response(
+                    new ReadableStream<Uint8Array>({
+                        start(controller) {
+                            controller.enqueue(encoder.encode(': heartbeat\n\n'));
+                            setTimeout(() => controller.close(), 15_000);
+                        },
+                    }),
+                );
+            const fetchMock = vi.fn(async () => proxied());
+            vi.stubGlobal('fetch', fetchMock);
+            let outcome: unknown;
+            const reading = streamAiTurn({
+                projectId: 'p',
+                turnId: 't1',
+                signal: new AbortController().signal,
+                received: () => {},
+            }).catch((error) => (outcome = error));
+
+            await vi.advanceTimersByTimeAsync(170_000);
+            expect(outcome).toBeUndefined();
+            expect(fetchMock.mock.calls.length).toBeGreaterThan(6);
+
+            await vi.advanceTimersByTimeAsync(30_000);
+            await reading;
+            expect(outcome).toMatchObject({ code: 'connection_lost' });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('reports a rejected stop instead of ignoring it', async () => {
         vi.stubGlobal(
             'fetch',

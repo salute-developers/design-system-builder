@@ -242,6 +242,8 @@ interface StreamTurn {
     after?: number;
     tooManyStreamsDelayMillis?: number;
     reconnectDelayMillis?: number;
+    /** Сколько ждать нового события, переподключаясь, прежде чем считать ход потерянным. */
+    stallMillis?: number;
 }
 
 /**
@@ -257,11 +259,14 @@ export const streamAiTurn = async ({
     after = 0,
     tooManyStreamsDelayMillis = 15_000,
     reconnectDelayMillis = 1_000,
+    stallMillis = STALL_MILLIS,
 }: StreamTurn): Promise<void> => {
     let cursor = after;
     let busyRetries = 0;
     let refreshedAfterFailure = false;
     let failures = 0;
+    let progressAt = Date.now();
+    const lost = (cause: unknown) => new AiChatError(0, 'connection_lost', { cause: String(cause) });
     while (!signal.aborted) {
         let response: Response;
         try {
@@ -273,7 +278,7 @@ export const streamAiTurn = async ({
         } catch (error) {
             if (signal.aborted) return;
             if (error instanceof AiChatError) throw error;
-            if (++failures > MAX_RECONNECTS) throw new AiChatError(0, 'connection_lost', { cause: String(error) });
+            if (++failures > MAX_RECONNECTS || Date.now() - progressAt >= stallMillis) throw lost(error);
             await abortableDelay(reconnectDelayMillis, signal);
             continue;
         }
@@ -291,8 +296,9 @@ export const streamAiTurn = async ({
         if (!response.ok || !response.body) throw await failure(response);
         busyRetries = 0;
         refreshedAfterFailure = false;
-        // Поток, закрытый без `done`, — такая же неудачная попытка, как обрыв: иначе пустые ответы 200 не исчерпают лимит.
-        // Долгое соединение без событий (прокси рвёт его по таймауту, пока модель думает) неудачей не считается.
+        // Поток, закрытый без `done`, — неудачная попытка. Быстрые обрывы исчерпывают лимит попыток; долгие соединения
+        // без событий (прокси рвёт поток, пока модель думает) ограничены временем без новых событий: оно больше
+        // предельной длины хода на сервере, поэтому живой ход так не обрывается, а бесконечного цикла нет.
         const connectedAt = Date.now();
         let cause: unknown = 'stream ended before done';
         try {
@@ -300,6 +306,7 @@ export const streamAiTurn = async ({
                 if (id <= cursor) continue;
                 cursor = id;
                 failures = 0;
+                progressAt = Date.now();
                 received(event, id);
                 if (event.type === 'done') return;
             }
@@ -307,16 +314,21 @@ export const streamAiTurn = async ({
             cause = error;
         }
         if (signal.aborted) return;
-        if (Date.now() - connectedAt >= LONG_CONNECTION_MILLIS) failures = 0;
-        if (++failures > MAX_RECONNECTS) throw new AiChatError(0, 'connection_lost', { cause: String(cause) });
+        if (Date.now() - connectedAt < LONG_CONNECTION_MILLIS && ++failures > MAX_RECONNECTS) throw lost(cause);
+        if (Date.now() - progressAt >= stallMillis) throw lost(cause);
         await abortableDelay(reconnectDelayMillis, signal);
     }
 };
 
 const MAX_BUSY_RETRIES = 3;
 const MAX_RECONNECTS = 5;
-/** Соединение дольше этого жило нормально: его закрытие начинает счёт неудач заново. */
+/** Соединение короче этого — быстрый обрыв, он расходует лимит попыток. */
 const LONG_CONNECTION_MILLIS = 10_000;
+/**
+ * Без новых событий дольше этого ход считается потерянным. Ход на сервере ограничен `AI_TURN_TIMEOUT_SECONDS`
+ * (120 с по умолчанию) и начатым вызовом инструмента (`AI_TOOL_CALL_TIMEOUT_SECONDS`, 30 с), после чего приходит `done`.
+ */
+const STALL_MILLIS = 180_000;
 
 /** Разбирает SSE: события с `id`, `event` и `data`; комментарии `: heartbeat` пропускаются. */
 export async function* parseAiEventStream(
