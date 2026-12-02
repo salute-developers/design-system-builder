@@ -37,7 +37,7 @@ class CoreLatestSelectionPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             port = 0, databaseUrl = db.jdbcUrl, databaseUser = db.username, databasePassword = db.password,
                             databasePoolSize = 4, databaseConnectionTimeoutMs = 5_000, authorizationPolicyPath = null,

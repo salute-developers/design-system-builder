@@ -801,7 +801,7 @@ class PluginBuildPublishHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         configuration(postgres, keepBuilds),
                         storage?.let { mapOf(PreviewPluginPlatform.COMPOSE to it) }.orEmpty(),
                     )

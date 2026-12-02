@@ -59,7 +59,7 @@ class EditorSectionReadsPostgresIntegrationTest {
             }
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, database.jdbcUrl, role, "isolated-test",
                             4, 5_000, null, false, false, null,

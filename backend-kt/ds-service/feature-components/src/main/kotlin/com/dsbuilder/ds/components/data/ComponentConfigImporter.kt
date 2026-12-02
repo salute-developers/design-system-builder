@@ -98,25 +98,8 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 entry.styleName,
             )?.let { return context.report.reject(entry, it) }
         }
-        val appearanceId = old?.get(ComponentAppearancesTable.id) ?: run {
-            val id = StableAppearancesTable.insertReturning {
-                it[designSystemId] = ds
-                it[StableAppearancesTable.componentId] = componentId
-            }.single()[StableAppearancesTable.id]
-            val first = isFirstAppearanceOfComponent(ds, componentId, id)
-            AppearanceRevisionsTable.replaceRevision(
-                AppearanceRevisionsTable.entityId,
-                id,
-                ds,
-                draft = context.sync.draft(ds),
-            ) { statement ->
-                statement[name] = entry.styleName
-                statement[rootVariationId] = null
-                statement[colorSchemeVariationId] = null
-                statement[isDefault] = first
-            }
-            id
-        }
+        val appearanceId = old?.get(ComponentAppearancesTable.id)
+            ?: createAppearance(ds, componentId, entry, context)
         val descriptor = ConfigAppearance(
             appearanceId,
             ds,
@@ -156,6 +139,45 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 else -> context.report.updated++
             }
         }
+    }
+
+    /** Записывает сразу окончательные роли базового оформления, сохраняя запрет замены его редакций. */
+    private fun createAppearance(
+        ds: UUID,
+        componentId: UUID,
+        entry: ImportComponentConfig.Entry,
+        context: ComponentConfigImportContext,
+    ): UUID {
+        val initialAxes = if (componentBaselineOpen(ds)) {
+            upsertAxesWithView(ds, componentId, entry.config, EffectiveNameSnapshot.EMPTY)
+        } else {
+            null
+        }
+        val initialRoles = initialAxes?.let { roles(it.config, it.axes, it.trailingAxisId) }
+        val id = StableAppearancesTable.insertReturning {
+            it[designSystemId] = ds
+            it[StableAppearancesTable.componentId] = componentId
+        }.single()[StableAppearancesTable.id]
+        initialAxes?.axes?.values?.distinct()?.forEach { axis ->
+            StableAppearanceVariationsTable.insertReturning {
+                it[StableAppearanceVariationsTable.appearanceId] = id
+                it[StableAppearanceVariationsTable.variationId] = axis
+                it[StableAppearanceVariationsTable.designSystemId] = ds
+            }.single()
+        }
+        val first = isFirstAppearanceOfComponent(ds, componentId, id)
+        AppearanceRevisionsTable.replaceRevision(
+            AppearanceRevisionsTable.entityId,
+            id,
+            ds,
+            draft = context.sync.draft(ds),
+        ) { statement ->
+            statement[name] = entry.styleName
+            statement[rootVariationId] = initialRoles?.first
+            statement[colorSchemeVariationId] = initialRoles?.second
+            statement[isDefault] = first
+        }
+        return id
     }
 
     /** Конфигурация оформления «до» импорта; заполняется перед первым изменением оформления. */
@@ -612,6 +634,14 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         context: ComponentConfigImportContext,
         trailingAxisId: String?,
     ) {
+        val (root, colorScheme) = roles(config, axes, trailingAxisId)
+        val current = AppearanceAxisRoleStore.load(listOf(id)).getValue(id)
+        if (current.root == root && current.colorScheme == colorScheme) return
+        context.sync.markChanged()
+        AppearanceAxisRoleStore.store(id, root, colorScheme)
+    }
+
+    private fun roles(config: ComponentConfig, axes: Map<String, UUID>, trailingAxisId: String?): Pair<UUID?, UUID?> {
         val colorScheme = config.colorSchemeVariationId?.let(axes::get)
         val root = config.rootVariationId?.let(axes::get) ?: fallbackRoot(
             axes(config, trailingAxisId).mapIndexed { position, (key, name) ->
@@ -619,10 +649,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             },
             colorScheme,
         )
-        val current = AppearanceAxisRoleStore.load(listOf(id)).getValue(id)
-        if (current.root == root && current.colorScheme == colorScheme) return
-        context.sync.markChanged()
-        AppearanceAxisRoleStore.store(id, root, colorScheme)
+        return root to colorScheme
     }
 
     /** Возвращает указанный в конфигурации корень, если он не совпадает ни с одной осью. */

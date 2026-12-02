@@ -44,7 +44,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `a removed component blocks export only for its saved appearances`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "core-release-test")
@@ -74,7 +74,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `release A survives B type change removal retry and invalid import`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun import(version: String, properties: String, dryRun: Boolean = false) = client.post(
                     "/api/admin/component-config/import-api-meta",
                 ) {
@@ -138,7 +138,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `draft diagnoses removed properties without losing historical export and hidden settings do not block`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun import(
                     version: String,
                     properties: String,
@@ -431,7 +431,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `repair rejects transfer with adjustments atomically and removal clears them without changing history`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "core-release-test")
@@ -505,7 +505,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `publication and ordinary edit wait for selection change and recheck the selected release`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "core-release-test")
@@ -613,7 +613,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `ordinary edits use the new type and system states while removed component states stay diagnostic`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "core-release-test")
@@ -695,7 +695,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `unsupported state combinations block draft export and publication but keep historical export`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 fun HttpRequestBuilder.actor() {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "core-release-test")
@@ -786,7 +786,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `web CSS dimensions stay compatible and preserve export and ordinary edits`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 val request = body("A", property("dimension"), false)
                     .replace("\"compose\"", "\"web\"").replace("uikit-compose", "plasma-new-hope")
                 val imported = client.post("/api/admin/component-config/import-api-meta") {
@@ -863,7 +863,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `transfer cannot replace a removed component state with an occupied common namesake`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "review-four")
@@ -950,7 +950,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `publication preserves monotonic Core revision and old unversioned mutations remain stale`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "review-four")
@@ -1033,7 +1033,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `legacy nested reference cannot use a namesake component from another platform`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "review-four")
@@ -1115,7 +1115,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `published hidden component placeholder never reads mutable catalog description`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "review-five")
@@ -1193,7 +1193,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `dimension spacing token remains compatible for existing values edits and export import`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 suspend fun post(path: String, payload: String) = client.post(path) {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "review-five")
@@ -1271,7 +1271,7 @@ class CoreReleaseImportPostgresIntegrationTest {
     fun `compatibility reads all appearances with a bounded number of database queries`() {
         IsolatedPostgresDatabase.create().use { db ->
             testApplication {
-                application { module(configuration(db)) }
+                application { partialCatalogModule(configuration(db)) }
                 val imported = client.post("/api/admin/component-config/import-api-meta") {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "compatibility-cost")

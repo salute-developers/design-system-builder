@@ -40,7 +40,7 @@ class DuplicateTenantHttpPostgresIntegrationTest {
     fun `copy repeats the source values and palette and then lives on its own`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create(
                     "/api/design-systems",
@@ -156,7 +156,7 @@ class DuplicateTenantHttpPostgresIntegrationTest {
     fun `duplicate is checked, idempotent and atomic`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create(
                     "/api/design-systems",
@@ -231,7 +231,7 @@ class DuplicateTenantHttpPostgresIntegrationTest {
     fun `token values of the design system are filtered by token ids across themes`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create(
                     "/api/design-systems",

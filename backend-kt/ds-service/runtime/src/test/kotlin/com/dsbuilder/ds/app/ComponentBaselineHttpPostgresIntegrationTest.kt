@@ -28,7 +28,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val key = UUID.randomUUID().toString()
                 val body = """{"name":"baseline","projectName":"baseline"}"""
                 val created = api(client, "POST", "/api/design-systems", body, key)
@@ -94,7 +94,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
     fun `late global metadata does not seed existing systems when a theme is created`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val created = api(
                     client,
                     "POST",
@@ -154,7 +154,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
                 """.trimIndent(),
             )
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val key = UUID.randomUUID().toString()
                 val body = """{"name":"retry baseline","projectName":"retry-baseline"}"""
                 val failed = api(client, "POST", "/api/design-systems", body, key)

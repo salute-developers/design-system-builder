@@ -41,7 +41,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `theme palette is a template copy edited through the palette API`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
 
                 val designSystem = """{"name":"alpha","projectName":"alpha"}"""
@@ -205,7 +205,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `palette_id references and themes created outside ds-service`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val designSystem = """{"name":"beta","projectName":"beta"}"""
                 val designSystemId = api.create("/api/design-systems", OWNER, designSystem)
@@ -276,7 +276,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `reads do not initialize missing palette and shared design systems are read-only`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val designSystem = """{"name":"gamma","projectName":"gamma"}"""
                 val designSystemId = api.create("/api/design-systems", OWNER, designSystem)
@@ -342,7 +342,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `palette seed batches preserve every canonical color and roll back a late failure`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
