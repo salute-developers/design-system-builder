@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { CoreIssue } from '../../api/coreCompatibilityRepository';
-import { coreIssueText, issueScope, issueEditorHref } from './model';
+import { coreIssueText, issueScope, issueEditorHref, issueJumpLabel } from './model';
 import { CoreIssueList } from '../../components/CoreIssueList';
 /** Вкладка инспектора содержит только адреса проблем, без отдельного редактора исправлений. */
 export const ComponentProblems = ({
@@ -41,9 +41,7 @@ export const ComponentProblems = ({
                         <strong>{issue.location.propertyName ?? issue.location.componentName}</strong>
                         <span>{coreIssueText(issue)}</span>
                         <small>{issueScope(issue)}</small>
-                        <span className="core-problem-link">
-                            {issue.location.propertyId ? 'Перейти к свойству' : 'Открыть валидацию'}
-                        </span>
+                        <span className="core-problem-link">{issueJumpLabel(issue, 'Открыть валидацию')}</span>
                     </button>
                 )}
             />

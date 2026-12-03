@@ -46,3 +46,29 @@ export const report = (item = issue): CoreCompatibilityReport => ({
     nextCursor: null,
     validatorVersion: 1,
 });
+/** Проблема уровня вариации: вариация `size` оформления `config` нарушает правило пропа ядра. */
+export const variationIssue: CoreIssue = {
+    issueId: 'appearance:config:variation:v-size:CORE_VARIATION_PROP_CONFLICT',
+    code: 'CORE_VARIATION_PROP_CONFLICT',
+    severity: 'blocking',
+    location: {
+        componentId: 'button',
+        componentName: 'Chip',
+        platform: 'compose',
+        appearanceId: 'config',
+        appearanceName: 'Chip',
+        propertyId: null,
+        propertyName: null,
+        valueKind: null,
+        valueId: null,
+        styleIds: [],
+        styleLabels: [],
+        states: [],
+        revision: null,
+        variationId: 'v-size',
+        variationName: 'size',
+    },
+    storedValue: null,
+    details: { variation: 'size', coreProp: 'size', kind: 'values', styles: ['xs'], allowed: ['s', 'm'] },
+    allowedActions: [],
+};

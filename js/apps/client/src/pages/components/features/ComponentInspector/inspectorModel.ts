@@ -315,12 +315,13 @@ const collectSourceProperties = (
 const hasBase = (prop: PropUnion | undefined) =>
     prop !== undefined && prop.getValue() !== undefined && prop.getValue() !== null && prop.getValue() !== '';
 
-/** Вариация с тем же именем, что у рантайм-пропа (`labelPlacement`): её стиль — запасное значение пропа. */
-const namesakeStyle = (config: Config, name: string, styleIDs: readonly string[]) => {
-    const catalog = config.getCatalogVariationNames();
-    const variation = config
-        .getVariations()
-        .find((item) => item.getName() === name || catalog.get(item.getID()) === name);
+/**
+ * Вариация, чьё имя в оформлении совпадает с ключом рантайм-пропа (`paramName`, например `labelPlacement`): её стиль —
+ * запасное значение пропа. Каталожное имя не учитывается: пакет получает проп с именем вариации в оформлении, а ядро
+ * читает проп с именем ключа.
+ */
+const namesakeStyle = (config: Config, paramName: string, styleIDs: readonly string[]) => {
+    const variation = config.getVariations().find((item) => item.getName() === paramName);
     if (!variation) return undefined;
     const styles = variation.getStyles() ?? [];
     const defaultID = config
@@ -342,7 +343,8 @@ const withEnumApplied = (
     if (!(row.prop instanceof EnumProp)) return row;
     const values = row.prop.getValues();
     const entry = resolved.get(row.prop.getID())?.prop;
-    const namesake = namesakeStyle(config, row.prop.getName(), styleIDs);
+    const paramName = row.prop.getWebTokens()?.[0]?.name ?? row.prop.getName();
+    const namesake = namesakeStyle(config, paramName, styleIDs);
     const applied =
         entry && hasBase(entry)
             ? String(entry.getValue())

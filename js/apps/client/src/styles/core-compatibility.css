@@ -108,7 +108,8 @@
     border-color: var(--p-danger);
 }
 .core-assignment-row .sdds-style-role-label > b,
-[data-core-invalid='true'] .sdds-style-role-label > b {
+[data-core-invalid='true'] .sdds-style-role-label > b,
+.component-axis-group[data-core-invalid='true'] .component-axis-name {
     color: var(--p-danger);
 }
 .core-assignment-row .component-property-error,

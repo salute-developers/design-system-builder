@@ -1,5 +1,5 @@
 import type { ComponentAPI, ComponentPlatform, ComponentVariation, Meta, State } from './type';
-import { Props } from './props';
+import { EnumProp, Props } from './props';
 import { Variation } from './variation';
 import { Default } from './default';
 
@@ -231,7 +231,9 @@ export class Config {
         const props = this.getProps(variationID, styleID);
         const prop = props?.getProp(tokenID);
 
-        prop?.setValue(value);
+        // Значение `enum` — только литерал: прежние поправка, прозрачность и состояния записи сбрасываются.
+        if (prop instanceof EnumProp) prop.setLiteral(String(value));
+        else prop?.setValue(value);
         this.revision += 1;
     }
 
