@@ -9,6 +9,7 @@ import com.dsbuilder.ds.core.application.TokenValueWrite
 import com.dsbuilder.ds.core.application.TokenValueWritePolicy
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.prepareAll
+import com.dsbuilder.ds.core.domain.TokenValueShape
 import com.dsbuilder.ds.tokens.domain.TokenValue
 import java.util.UUID
 
@@ -42,23 +43,38 @@ class UpdateTokenValueUseCase(
         }
     }
 
-    /** Команда с хранимой формой значения или отказ правила; без правил и без значения команда не меняется. */
+    /** Команда с канонической формой явно переданного значения после предметных проверок или отказ правила. */
     private suspend fun prepare(
         context: DsRequestContext,
         id: UUID,
         command: UpdateTokenValue,
     ): DsResult<UpdateTokenValue> {
+        val canonical = if (command.valuePresent) {
+            command.copy(
+                value = TokenValueShape.canonical(command.value),
+            )
+        } else {
+            command
+        }
         val changes = writePolicies.isNotEmpty() && (command.valuePresent || command.paletteIdPresent)
-        if (!changes) return DsResult.Success(command)
+        if (!changes) return DsResult.Success(canonical)
         // Существующее значение блокируется до правил: они блокируют определения семейства. Порядок «значение,
         // затем определения» общий для изменения, удаления и отката существующего значения (TokenValueWritePolicy).
         if (!repository.lockOwned(context.projectId, id)) return DsResult.Failure(DsFailure.NotFound)
         val write = repository.findAccessible(context.projectId, id)?.write(command)
         return when (val result = write?.let { writePolicies.prepareAll(it) }) {
-            null -> DsResult.Success(command)
+            null -> DsResult.Success(canonical)
             is DsResult.Failure -> result
             is DsResult.Success ->
-                DsResult.Success(if (command.valuePresent) command.copy(value = result.value) else command)
+                DsResult.Success(
+                    if (command.valuePresent) {
+                        command.copy(
+                            value = TokenValueShape.canonical(result.value),
+                        )
+                    } else {
+                        command
+                    },
+                )
         }
     }
 

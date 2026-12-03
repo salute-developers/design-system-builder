@@ -567,9 +567,8 @@ class DsServiceHttpPostgresIntegrationTest {
         }
         assertEquals(HttpStatusCode.OK, emptyTokenValuePatch.status, emptyTokenValuePatch.bodyAsText())
         assertEquals(
-            "#abcdef",
-            json.parseToJsonElement(emptyTokenValuePatch.bodyAsText()).jsonObject.getValue("value")
-                .jsonPrimitive.content,
+            json.parseToJsonElement("""["#abcdef"]"""),
+            json.parseToJsonElement(emptyTokenValuePatch.bodyAsText()).jsonObject.getValue("value"),
         )
         val tenantValues = client.get("/api/design-systems/$designSystemId/tenants/$tenantId/token-values") {
             trusted("project-a", "viewer")

@@ -22,7 +22,7 @@ data class TenantTokenValueResponse(
     val platform: String?,
     /** Mode carried by this contract. */
     val mode: String?,
-    /** Value carried by this contract. */
+    /** Каноническое значение: непустые строки и объекты хранятся массивами; порядок слоёв сохраняется. */
     val value: JsonElement?,
     /** Текущая техническая ревизия значения. */
     val editRevision: Long,

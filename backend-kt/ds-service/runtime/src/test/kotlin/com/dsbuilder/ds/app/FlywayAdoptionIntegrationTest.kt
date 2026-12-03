@@ -40,7 +40,7 @@ class FlywayAdoptionIntegrationTest {
             assertEquals(BASELINE_FINGERPRINT, fingerprint(connection))
             insertThemes(connection)
             val flyway = flyway(url, postgres)
-            assertEquals(24, adoptAndMigrate(connection, flyway))
+            assertEquals(25, adoptAndMigrate(connection, flyway))
             assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
             assertEquals(
                 "Alpha Theme",
@@ -60,7 +60,7 @@ class FlywayAdoptionIntegrationTest {
                 scalar(connection, "SELECT count(*) FROM tenants WHERE design_system_id = '$DESIGN_SYSTEM'"),
             )
             assertEquals("2", scalar(connection, "SELECT count(*) FROM token_values WHERE token_id = '$TOKEN'"))
-            assertEquals("25", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
+            assertEquals("26", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
             assertEquals(0, adoptAndMigrate(connection, flyway))
             assertEquals("2", scalar(connection, "SELECT count(*) FROM token_values WHERE token_id = '$TOKEN'"))
             connection.createStatement().use {
@@ -78,7 +78,7 @@ class FlywayAdoptionIntegrationTest {
             applySchema(connection)
             assertEquals(BASELINE_FINGERPRINT, fingerprint(connection))
             // Represents a restart before baseline adoption.
-            assertEquals(24, adoptAndMigrate(connection, flyway(url, postgres)))
+            assertEquals(25, adoptAndMigrate(connection, flyway(url, postgres)))
             assertEquals(0, adoptAndMigrate(connection, flyway(url, postgres)))
         }
         val pendingUrl = createDatabase(postgres, "baseline_pending")
@@ -90,7 +90,7 @@ class FlywayAdoptionIntegrationTest {
                 flyway,
                 BASELINE_FINGERPRINT,
             )
-            assertEquals(24, adoptAndMigrate(connection, flyway))
+            assertEquals(25, adoptAndMigrate(connection, flyway))
         }
     }
 
@@ -113,7 +113,7 @@ class FlywayAdoptionIntegrationTest {
         }
         val url = createDatabase(postgres, "future_history")
         val flyway = flyway(url, postgres)
-        assertEquals(25, flyway.migrate().migrationsExecuted)
+        assertEquals(26, flyway.migrate().migrationsExecuted)
         connection(url, postgres).use { connection ->
             assertEquals(0, adoptAndMigrate(connection, flyway))
             connection.createStatement().use {
@@ -177,7 +177,7 @@ class FlywayAdoptionIntegrationTest {
             connection.createStatement().use {
                 it.execute("UPDATE tenants SET name = 'Gamma' WHERE id = '$SECOND_THEME'")
             }
-            assertEquals(24, adoptAndMigrate(connection, flyway(url, postgres)))
+            assertEquals(25, adoptAndMigrate(connection, flyway(url, postgres)))
             assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
             assertEquals(
                 "Alpha Theme",
@@ -233,7 +233,7 @@ class FlywayAdoptionIntegrationTest {
                         "DROP FUNCTION attach_test_backfill_guard(); DROP FUNCTION reject_test_backfill();",
                 )
             }
-            assertEquals(19, adoptAndMigrate(connection, flyway))
+            assertEquals(20, adoptAndMigrate(connection, flyway))
             assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
             assertEquals("2", scalar(connection, "SELECT count(*) FROM token_value_revisions"))
         }
@@ -244,8 +244,8 @@ class FlywayAdoptionIntegrationTest {
         connection(url, postgres).use { connection ->
             applySchema(connection)
             insertThemes(connection)
-            assertEquals(24, adoptAndMigrate(connection, flyway(url, postgres)))
-            assertEquals("25", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
+            assertEquals(25, adoptAndMigrate(connection, flyway(url, postgres)))
+            assertEquals("26", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
             assertEquals("2", scalar(connection, "SELECT count(*) FROM tenant_revisions"))
             assertEquals("2", scalar(connection, "SELECT count(*) FROM token_value_revisions"))
             assertEquals(
@@ -286,7 +286,7 @@ class FlywayAdoptionIntegrationTest {
                 it.execute("RESET search_path")
             }
             assertEquals(BASELINE_FINGERPRINT, fingerprint(connection))
-            assertEquals(24, adoptAndMigrate(connection, flyway(restoredUrl, postgres)))
+            assertEquals(25, adoptAndMigrate(connection, flyway(restoredUrl, postgres)))
             assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
         }
     }

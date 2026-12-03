@@ -13,7 +13,7 @@ data class TenantTokenValueInput(
     val mode: ThemeTokenMode?,
     /** Необязательная ссылка на палитру. */
     val paletteId: UUID?,
-    /** Явное JSON-значение. */
+    /** Явное JSON-значение: одиночная непустая строка или объект при записи становятся массивом из одного элемента. */
     val value: JsonElement,
     /** Ревизия конкретного значения, на основе которой пользователь начал изменение. */
     val baseRevision: Long,

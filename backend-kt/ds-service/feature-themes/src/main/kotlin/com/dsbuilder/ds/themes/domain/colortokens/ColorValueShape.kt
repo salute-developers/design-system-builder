@@ -1,5 +1,6 @@
 package com.dsbuilder.ds.themes.domain.colortokens
 
+import com.dsbuilder.ds.core.domain.TokenValueShape
 import com.dsbuilder.ds.themes.domain.ThemeTokenPlatform
 import com.dsbuilder.ds.themes.domain.ThemeTokenType
 import com.dsbuilder.ds.themes.domain.palette.PaletteReference
@@ -79,10 +80,11 @@ object ColorValueShape {
         }
     }
 
-    /** Хранимая форма: слой `[{ "kind": "color", "background": <цвет> }]` iOS и Android становится `[<цвет>]`. */
+    /** Каноническая форма записи: одиночное значение — массив, сплошной слой iOS и Android — `[<цвет>]`. */
     fun storedForm(platform: ThemeTokenPlatform, value: JsonElement): JsonElement {
-        if (platform == ThemeTokenPlatform.WEB || singleString(value) != null) return value
-        return solidColor(platform, value)?.let { JsonArray(listOf(JsonPrimitive(it))) } ?: value
+        val canonical = requireNotNull(TokenValueShape.canonical(value))
+        if (platform == ThemeTokenPlatform.WEB || singleString(canonical) != null) return canonical
+        return solidColor(platform, canonical)?.let { JsonArray(listOf(JsonPrimitive(it))) } ?: canonical
     }
 
     /**

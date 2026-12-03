@@ -1,6 +1,7 @@
 package com.dsbuilder.ds.themes.application
 
 import com.dsbuilder.ds.core.application.DsFailure
+import com.dsbuilder.ds.core.domain.TokenValueShape
 import com.dsbuilder.ds.themes.application.colortokens.ColorTokenRepository
 import com.dsbuilder.ds.themes.application.colortokens.invalidTokenValue
 import com.dsbuilder.ds.themes.application.colortokens.valueRule
@@ -16,19 +17,20 @@ internal class TenantTokenValueChecks(
     private val palette: TenantPaletteRepository,
 ) {
     /**
-     * Сплошные значения iOS и Android цветовых и градиентных токенов хранятся строкой: слой `color` из запроса
-     * записывается как `[<цвет>]`. Тип токенов запись не меняет.
+     * Одиночные строки и объекты хранятся массивами. Сплошные значения iOS и Android цветовых и градиентных
+     * токенов дополнительно приводятся из слоя `color` к `[<цвет>]`. Тип токенов запись не меняет.
      */
     suspend fun storedForm(values: List<TenantTokenValueInput>): List<TenantTokenValueInput> {
         if (values.isEmpty()) return values
         val colorTokens = colorTypes(values).keys
-        if (colorTokens.isEmpty()) return values
         return values.map { value ->
-            if (value.tokenId in colorTokens) {
-                value.copy(value = ColorValueShape.storedForm(value.platform, value.value))
+            val canonical = requireNotNull(TokenValueShape.canonical(value.value))
+            val stored = if (value.tokenId in colorTokens) {
+                ColorValueShape.storedForm(value.platform, canonical)
             } else {
-                value
+                canonical
             }
+            value.copy(value = stored)
         }
     }
 

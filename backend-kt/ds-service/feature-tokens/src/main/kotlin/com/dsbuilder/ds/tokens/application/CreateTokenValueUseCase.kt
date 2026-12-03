@@ -11,6 +11,7 @@ import com.dsbuilder.ds.core.application.TokenValueWritePolicy
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.UniqueKeyLockRepository
 import com.dsbuilder.ds.core.application.prepareAll
+import com.dsbuilder.ds.core.domain.TokenValueShape
 import com.dsbuilder.ds.tokens.domain.TokenValue
 
 /**
@@ -70,10 +71,11 @@ class CreateTokenValueUseCase(
         val projectId = context.projectId.takeUnless { context.principal.globalAdmin }
         val allowed = repository.createAllowed(projectId, command)
         if (!allowed) return DsResult.Failure(DsFailure.NotFound)
-        val write = command.write() ?: return DsResult.Success(command)
+        val write = command.write()
+            ?: return DsResult.Success(command.copy(value = TokenValueShape.canonical(command.value)))
         return when (val result = writePolicies.prepareAll(write)) {
             is DsResult.Failure -> result
-            is DsResult.Success -> DsResult.Success(command.copy(value = result.value))
+            is DsResult.Success -> DsResult.Success(command.copy(value = TokenValueShape.canonical(result.value)))
         }
     }
 
