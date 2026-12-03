@@ -47,8 +47,20 @@ def provenance(manifest):
         '<!-- provenance:end -->'])
 
 
+def verify_working_files(root, manifest):
+    from validate_compose_seed import verify_file
+    actual = {str(p.relative_to(root)) for kind in ('theme', 'components')
+              for p in (root / 'local-dev/design-system' / kind).rglob('*.json')}
+    expected = set(manifest['files'])
+    require(actual == expected,
+            'Изменён состав рабочих файлов: ' + ', '.join(sorted(actual ^ expected)))
+    for relative, expected_hash in manifest['files'].items():
+        verify_file(root, relative, expected_hash)
+
+
 def refresh(root, android, plugin, source_commit, read=fetch):
     manifest = load(root, MANIFEST)
+    verify_working_files(root, manifest)
     android_commit = subprocess.check_output(['git', '-C', str(android), 'rev-parse', 'HEAD'], text=True).strip()
     module = manifest['sources']['android']['module']
     # Читаем именно Git-объект, а не изменённый локальный gradle.properties.
@@ -107,6 +119,7 @@ def refresh(root, android, plugin, source_commit, read=fetch):
                 'Смена состава файлов требует явного обновления манифеста перед refresh')
         paths += [s['archive'] for k, s in staged_manifest['sources'].items() if k != 'android']
         paths += [manifest['preview']['path'], MANIFEST, 'local-dev/README.md', BACKEND_SEED, CORE_FIXTURE]
+        verify_working_files(root, manifest)
         replace_resources(root, staged, paths)
 
 

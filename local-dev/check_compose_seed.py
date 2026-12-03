@@ -249,6 +249,9 @@ class Run:
                 self.pat_id = self.pat = None
 
     def readback(self, source_theme=True):
+        self.snapshot_ready = False
+        self.snapshot = None
+        self.exported = None
         from seed_readback import verify_theme, verify_configurations
         tokens = self.api('GET', self.ds + '/tokens?version=draft')
         values = self.api('GET', self.ds + f'/tenants/{self.tenant_id}/token-values?version=draft')

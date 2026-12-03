@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from compose_seed import (SeedError, apply_adaptation, archive_files, canonical, check_warning_result,
                           coverage, digest, preview_matrix, safe_path)
@@ -166,6 +166,63 @@ class SeedTest(unittest.TestCase):
                         with self.assertRaisesRegex(SeedError, 'дерево'):
                             refresh(root, root, ROOT / self.manifest['preview']['path'], 'b' * 40, read)
                 self.assertEqual(snapshot, {str(p.relative_to(root)): p.read_bytes() for p in root.rglob('*') if p.is_file()})
+
+    def test_refresh_preserves_modified_missing_and_added_working_files(self):
+        relative = 'local-dev/design-system/components/switch_config.json'
+        for mutation in ('modified', 'missing', 'added'):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                shutil.copytree(ROOT / 'local-dev/design-system', root / 'local-dev/design-system')
+                path = root / relative
+                if mutation == 'modified':
+                    path.write_text(path.read_text() + ' ')
+                elif mutation == 'missing':
+                    path.unlink()
+                else:
+                    (path.parent / 'local_config.json').write_text('{}')
+                before = {str(p.relative_to(root)): p.read_bytes() for p in root.rglob('*') if p.is_file()}
+                with patch('refresh_compose_seed.subprocess.check_output') as command:
+                    with self.assertRaisesRegex(SeedError, 'switch_config|local_config'):
+                        refresh(root, root, root, 'b' * 40)
+                    command.assert_not_called()
+                self.assertEqual(before, {str(p.relative_to(root)): p.read_bytes()
+                                          for p in root.rglob('*') if p.is_file()})
+
+    def test_readback_discards_previous_system_snapshot_before_any_failure(self):
+        from check_compose_seed import Run
+        with tempfile.TemporaryDirectory() as directory:
+            run = Run.__new__(Run)
+            run.directory = Path(directory)
+            run.ds, run.tenant_id = '/new-system', 'theme'
+            run.snapshot_ready, run.snapshot, run.exported = True, Path('previous-system'), {'old': True}
+            run.api = Mock(side_effect=SeedError('new system unavailable'))
+            with self.assertRaisesRegex(SeedError, 'unavailable'):
+                run.readback()
+            self.assertFalse(run.snapshot_ready)
+            self.assertIsNone(run.snapshot)
+            self.assertIsNone(run.exported)
+
+    def test_readback_marks_only_successfully_fetched_current_snapshot_ready(self):
+        from check_compose_seed import Run
+        for fails in (True, False):
+            with self.subTest(fetch_fails=fails), tempfile.TemporaryDirectory() as directory:
+                run = Run.__new__(Run)
+                run.directory = Path(directory)
+                run.ds, run.tenant_id, run.env, run.base = '/current-system', 'theme', {}, 'http://isolated'
+                run.project_id, run.system_id = 'project', 'current-system'
+                run.snapshot_ready, run.snapshot = True, Path('previous-system')
+                run.api = Mock(side_effect=[[], [], {'items': []}, {'components': []},
+                    {'token': {'id': 'pat'}, 'secret': 'secret'}])
+                run.command = Mock(side_effect=SeedError('fetch failed') if fails else None)
+                with patch('seed_readback.verify_configurations', return_value={}):
+                    if fails:
+                        with self.assertRaisesRegex(SeedError, 'fetch failed'):
+                            run.readback(source_theme=False)
+                        self.assertFalse(run.snapshot_ready)
+                    else:
+                        run.readback(source_theme=False)
+                        self.assertTrue(run.snapshot_ready)
+                self.assertEqual(Path(directory) / 'snapshot', run.snapshot)
 
     def test_runner_forces_isolated_gateway_for_every_helper(self):
         from check_compose_seed import Run
