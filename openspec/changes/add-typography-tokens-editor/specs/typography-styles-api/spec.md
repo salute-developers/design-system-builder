@@ -28,7 +28,7 @@
 
 - **WHEN** Viewer читает стили темы
 - **THEN** ответ MUST содержать `canEdit`, `themeCount`, `families: [{ name, fontName }]` и `screens: [{ screen, styles }]`
-- **THEN** каждый стиль MUST содержать `group`, `size`, `sizePx`, `lineHeightPx`, `letterSpacingEm`, `fontFamily`, `variants` с `tokenId`, `weight` и `valueRevisions` для `normal`, `medium`, `bold` и `components: [{ name, count }]`
+- **THEN** каждый стиль MUST содержать `group`, `size`, `sizePx`, `lineHeightPx`, `letterSpacingEm`, `fontFamily`, `variants` с `tokenId`, `sizePx`, `weight` и `valueRevisions` для `normal`, `medium`, `bold` и `components: [{ name, count }]`
 - **THEN** ответ MUST NOT содержать общий счётчик темы `editRevision`
 
 #### Scenario: Технические редакции значений
@@ -104,7 +104,7 @@
 #### Scenario: Размеры на выбранном экране
 
 - **WHEN** Editor отправляет `size: 18` для `tokenId` токена `screen-l.body.m.normal`
-- **THEN** API MUST записать размер 18 px в токены `screen-l.body.m.normal`, `.medium` и `.bold`
+- **THEN** API MUST записать размер 18 px только в токен `screen-l.body.m.normal`
 - **THEN** значения токенов `screen-m.body.m.*` и `screen-s.body.m.*` MUST NOT измениться
 
 #### Scenario: Вес начертания на всех экранах
@@ -179,8 +179,10 @@ SHALL сохранять остальные поля значения токен
 #### Scenario: Своё значение пишется только в платформу
 
 - **WHEN** Editor отправляет `{ platform: "ios", size: 17 }` для Body M на экране `screen-l`
-- **THEN** API MUST записать размер 17 только в значения iOS трёх токенов стиля экрана
-- **THEN** значения веба и Android MUST NOT измениться, а стиль ответа MUST содержать `overrides.ios.sizePx: 17`
+- **THEN** API MUST записать размер 17 только в значение iOS адресованного токена
+- **THEN** значения веба и Android MUST NOT измениться, а стиль ответа MUST содержать 17 в `overrides.ios.sizes` под ключом адресованного начертания
+
+Для совместимости `sizePx` стиля и `overrides.<platform>.sizePx` описывают первое доступное начертание в порядке Regular, Medium, Bold. Размер каждого начертания читается из `variants.<variant>.sizePx`.
 
 #### Scenario: Правка веба не перезаписывает своё значение
 

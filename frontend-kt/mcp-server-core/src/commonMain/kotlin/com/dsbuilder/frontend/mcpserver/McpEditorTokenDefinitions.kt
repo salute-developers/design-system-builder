@@ -186,7 +186,9 @@ internal val editorTokenTools: List<McpToolDefinition> = listOf(
     ),
     editorTool(
         "typography_style_update",
-        "Update only supplied typography fields through the specialized editor.",
+        "Update only supplied typography fields. size changes only the variant and screen addressed by tokenId. " +
+            "To resize a style, call once per variant token on each requested screen with fresh base revisions. " +
+            "For relative edits, apply the delta to each variant's own sizePx.",
         mapOf(
             "tenantId" to editorString(required = true),
             "tokenId" to editorString(required = true),

@@ -333,7 +333,7 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
     const activePlatform = props.allPlatforms ? undefined : props.platform;
 
     const numericValues = (platform: 'web' | TypographyOverridePlatform) => {
-        const values = platformStyleValues(style, platform);
+        const values = platformStyleValues(style, platform, variant);
         return {
             size: values.sizePx,
             lineHeight: values.lineHeightPx,
@@ -374,7 +374,7 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
     const numberField = (field: Exclude<OverridableField, 'weight'>) =>
         valueLine(
             <NumberField
-                key={`${props.platform}:${field}:${style.screen}:${style.group}.${style.size}`}
+                key={`${props.platform}:${field}:${style.screen}:${style.group}.${style.size}:${field === 'size' ? variant : ''}`}
                 icon={field}
                 label={FIELD_LABELS[field]}
                 value={error(field, activePlatform)?.rejected?.[field] ?? shown[field]}

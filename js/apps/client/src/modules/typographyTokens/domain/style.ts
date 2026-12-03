@@ -37,6 +37,18 @@ const SAMPLES: Record<string, string> = {
 export const styleVariant = (style: TypographyStyle, wanted: TypographyVariant): TypographyVariant =>
     style.variants[wanted] ? wanted : (TYPOGRAPHY_VARIANTS.find(({ id }) => style.variants[id])?.id ?? 'normal');
 
+export const variantSize = (style: TypographyStyle, variant: TypographyVariant) =>
+    style.variants[variant]?.sizePx ?? style.sizePx;
+
+export const variantSizeOverride = (
+    style: TypographyStyle,
+    variant: TypographyVariant,
+    platform: TypographyOverridePlatform,
+) => {
+    const own = style.overrides?.[platform];
+    return own?.sizes ? own.sizes[variant] : own?.sizePx;
+};
+
 /** Веса в списке начертаний прототипа. */
 export const TYPOGRAPHY_WEIGHTS: ReadonlyArray<{ value: number; label: string }> = [
     { value: 300, label: '300 / Light' },
@@ -179,7 +191,6 @@ export const mergeChanges = (first: TypographyStyleChange, next: TypographyStyle
 /** Соответствие полей команды полям значения стиля. */
 const STYLE_FIELDS = {
     fontFamily: 'fontFamily',
-    size: 'sizePx',
     lineHeight: 'lineHeightPx',
     letterSpacing: 'letterSpacingEm',
 } as const;
@@ -207,6 +218,8 @@ const normalizeOverrides = (style: TypographyStyle): TypographyStyle => {
                 .map(([, property]) => [property, override[property]] as const)
                 .filter(([property, value]) => value !== undefined && value !== style[property]),
         );
+        if (override.sizes) next.sizes = override.sizes;
+        if (override.sizePx !== undefined && override.sizePx !== style.sizePx) next.sizePx = override.sizePx;
         if (Object.keys(weights).length) next.weights = weights;
         if (Object.keys(next).length) overrides[platform] = next;
     });
@@ -229,11 +242,15 @@ const applyPlatformChange = (
 };
 
 /** Фактические значения выбранной платформы, включая унаследованные поля Web. */
-export const platformStyleValues = (style: TypographyStyle, platform: 'web' | TypographyOverridePlatform) => {
+export const platformStyleValues = (
+    style: TypographyStyle,
+    platform: 'web' | TypographyOverridePlatform,
+    variant: TypographyVariant = styleVariant(style, 'normal'),
+) => {
     const override = style.overrides?.[platform as TypographyOverridePlatform];
     return {
         fontFamily: override?.fontFamily ?? style.fontFamily,
-        sizePx: override?.sizePx ?? style.sizePx,
+        sizePx: (platform === 'web' ? undefined : variantSizeOverride(style, variant, platform)) ?? variantSize(style, variant),
         lineHeightPx: override?.lineHeightPx ?? style.lineHeightPx,
         letterSpacingEm: override?.letterSpacingEm ?? style.letterSpacingEm,
         weights: Object.fromEntries([
@@ -268,12 +285,49 @@ const retainedPlatformChange = (
     };
 };
 
+/** Меняет размер адресованного токена и сохраняет свои значения остальных начертаний и платформ. */
+const applyVariantSize = (
+    style: TypographyStyle,
+    variant: TypographyVariant,
+    size: number,
+    change: TypographyStyleChange,
+): TypographyStyle => {
+    const { platform, allPlatforms } = change;
+    const variants = { ...style.variants };
+    const overrides = { ...style.overrides };
+    const first = styleVariant(style, 'normal');
+    for (const [id, view] of definedEntries(variants)) {
+        variants[id] = { ...view, sizePx: id === variant && (!platform || platform === 'web') ? size : variantSize(style, id) };
+    }
+    for (const target of ['ios', 'android'] as const) {
+        const sizes: Partial<Record<TypographyVariant, number>> = {};
+        for (const [id, view] of definedEntries(variants)) {
+            let own = variantSizeOverride(style, id, target);
+            if (id === variant) {
+                if (allPlatforms || target === platform) own = size;
+                if (platform === 'web') own ??= variantSize(style, id);
+            }
+            if (own !== undefined && own !== view.sizePx) sizes[id] = own;
+        }
+        overrides[target] = {
+            ...overrides[target],
+            sizes: Object.keys(sizes).length ? sizes : undefined,
+            sizePx: sizes[first],
+        };
+    }
+    return { ...style, sizePx: variants[first]?.sizePx ?? style.sizePx, variants, overrides };
+};
+
 /** Стиль после правки [change] на экране [screen]: размеры меняются только на нём, веса и семейство — везде. */
 export const applyChange = (
     style: TypographyStyle,
     change: TypographyStyleChange,
     screen: TypographyScreen,
+    variant: TypographyVariant = 'normal',
 ): TypographyStyle => {
+    if (style.screen === screen && change.size !== undefined) {
+        style = applyVariantSize(style, variant, change.size, change);
+    }
     if (change.platform && change.platform !== 'web')
         return applyPlatformChange(style, { ...change, platform: change.platform }, screen);
     const variants = { ...style.variants };
@@ -297,11 +351,14 @@ export const applyStyleChange = (
     key: string,
     screen: TypographyScreen,
     change: TypographyStyleChange,
+    variant: TypographyVariant = 'normal',
 ): TypographyStyles => ({
     ...styles,
     screens: styles.screens.map((item) => ({
         ...item,
-        styles: item.styles.map((style) => (styleKey(style) === key ? applyChange(style, change, screen) : style)),
+        styles: item.styles.map((style) =>
+            styleKey(style) === key ? applyChange(style, change, screen, variant) : style,
+        ),
     })),
 });
 

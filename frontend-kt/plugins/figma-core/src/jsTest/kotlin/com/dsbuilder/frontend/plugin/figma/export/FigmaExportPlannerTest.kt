@@ -86,7 +86,7 @@ class FigmaExportPlannerTest {
             "screens": [
               {"screen": "screen-l", "styles": [{"group": "header", "size": "h1", "sizePx": 48, "lineHeightPx": 52,
                 "letterSpacingEm": -0.02, "fontFamily": "header",
-                "variants": {"bold": {"tokenId": "ty-l", "weight": 600}}}]},
+                "variants": {"bold": {"tokenId": "ty-l", "weight": 600, "sizePx": 50}}}]},
               {"screen": "screen-s", "styles": [{"group": "header", "size": "h1", "sizePx": 32, "lineHeightPx": 36,
                 "letterSpacingEm": 0, "fontFamily": "header",
                 "variants": {"bold": {"tokenId": "ty-s", "weight": 600}}}]}
@@ -196,11 +196,11 @@ class FigmaExportPlannerTest {
     @Test
     fun typographyVariablesPerScreenAndBoundTextStyle() {
         val size = variable("03. Typography", "Header/H1 B/Font Size")!!
-        assertEquals(PlanValue.Number(48.0), size.values["screen-l"])
+        assertEquals(PlanValue.Number(50.0), size.values["screen-l"])
         assertEquals(PlanValue.Number(32.0), size.values["screen-s"])
         assertEquals(listOf("FONT_SIZE"), size.scopes)
         val spacing = variable("03. Typography", "Header/H1 B/Letter Spacing")!!
-        assertEquals(PlanValue.Number(-0.96), spacing.values["screen-l"])
+        assertEquals(PlanValue.Number(-1.0), spacing.values["screen-l"])
         val family = variable("03. Typography", "FontFamily/Header")!!
         assertEquals(PlanValue.Text("SB Sans Display"), family.values["screen-s"])
         val style = plan.textStyles.single()
@@ -208,6 +208,8 @@ class FigmaExportPlannerTest {
         assertEquals("typography:header.h1.bold:size", style.bindings["fontSize"])
         assertEquals("font-family:header", style.bindings["fontFamily"])
         assertEquals(600, style.fontWeight)
+        assertEquals(50.0, style.fontSize)
+        assertEquals(-1.0, style.letterSpacing)
     }
 
     @Test
