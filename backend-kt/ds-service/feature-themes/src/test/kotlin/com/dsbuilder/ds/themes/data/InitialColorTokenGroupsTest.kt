@@ -8,6 +8,14 @@ import kotlin.test.assertEquals
 /** Первичная раскладка групп собирает семейство по правилу имени, а не по типу его членов. */
 class InitialColorTokenGroupsTest {
     @Test
+    fun `serv syntax tokens receive their own initial section`() {
+        val family = requireNotNull(ColorTokenFamily.of(ThemeTokenType.COLOR, "syntax.default.red"))
+        val section = requireNotNull(initialSection(family))
+        assertEquals("Syntax", SECTION_LABELS[section])
+        assertEquals("Default", initialCategory(family, section))
+    }
+
+    @Test
     fun `members with different types stay in one family`() {
         val definitions = listOf(
             ThemeTokenType.COLOR to "text.default.brand",

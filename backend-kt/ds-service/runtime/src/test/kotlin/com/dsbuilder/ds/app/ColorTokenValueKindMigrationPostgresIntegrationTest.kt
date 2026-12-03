@@ -34,12 +34,10 @@ import kotlin.test.assertTrue
  */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ColorTokenValueKindMigrationPostgresIntegrationTest {
-    private val definitions = resource("/dsbuilder/ds/seeds/token-definitions.json").jsonArray.map { it.jsonObject }
-        .filter { "gradient" in it.text("name") }.distinctBy { it.text("name") }
-    private val expected = resource(
-        "/dsbuilder/ds/seeds/token-initial-values.json",
-    ).jsonObject.getValue("values").jsonArray
-        .map { it.jsonObject }.filter { "gradient" in it.text("name") }
+    // Результат исторической V15 не должен зависеть от исправлений текущего каталога SDDS Serv.
+    private val historical = resource("/v15-gradient-fixture.json").jsonObject
+    private val definitions = historical.getValue("definitions").jsonArray.map { it.jsonObject }
+    private val expected = historical.getValue("values").jsonArray.map { it.jsonObject }
         .associate { Key(it.text("name"), it.text("platform"), it.text("mode")) to it.getValue("value") }
 
     @Test
@@ -61,7 +59,7 @@ class ColorTokenValueKindMigrationPostgresIntegrationTest {
                 assertEquals(12, families.count { it.value == setOf("color") })
                 assertEquals(REAL_FAMILIES, families.filterValues { it == setOf("gradient") }.keys)
 
-                // Исходная граница двух тем и черновая новая тема совпадают с сидом новой дизайн-системы.
+                // Границы совпадают с историческим результатом V15, независимо от текущего каталога.
                 listOf(fixture.tenantA, fixture.tenantB).forEach { tenant ->
                     assertEquals(expected, values(connection, tenant, fixture.baselineId, "token_value_revisions"))
                 }

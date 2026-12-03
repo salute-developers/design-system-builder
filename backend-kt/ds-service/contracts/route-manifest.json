@@ -11,6 +11,7 @@
       "included": true,
       "ownership": "design-system-project-or-global",
       "operations": [
+        ["POST", "/import", "ThemeImportUpload", "ThemeImportResponse", 201, "design-systems:write", "atomic-zip-import"],
         ["GET", "", null, "DesignSystem[]", 200, "design-systems:read", null],
         ["GET", "/{designSystemId}", null, "DesignSystem", 200, "design-systems:read", null],
         ["POST", "", "CreateDesignSystemRequest", "DesignSystem", 201, "design-systems:write", "project-owned-create"],

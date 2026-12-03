@@ -30,8 +30,7 @@ export interface ThemeFile {
 export interface ImportedDesignSystem {
     designSystemId: string;
     tenantId: string;
-    /** Токены файла, которых нет в наборе новой дизайн-системы: их значения не записаны. */
-    skippedTokens: string[];
+    name: string;
 }
 
 export interface DesignSystemTokenDefinition {

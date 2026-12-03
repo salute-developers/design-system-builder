@@ -19,8 +19,8 @@ class TokenDefinitionsResourceTest {
             .use { it.readBytes() }
         val definitions = Json.parseToJsonElement(bytes.decodeToString()).jsonArray
 
-        assertEquals("f903bb82952b8458bc0ff4c37fed0b794c4fab6b1d17c59e29f39fd97d4a253c", bytes.sha256())
-        assertEquals(2_469, definitions.size)
+        assertEquals("a5f490d73f689d48ef8f1f79d8e6c4a7b6dc8844630563a310c7d8d34edcb2fd", bytes.sha256())
+        assertEquals(2_613, definitions.size)
         val names = definitions.map { definition ->
             val value = definition.jsonObject
             val name = value.getValue("name").jsonPrimitive.content
@@ -32,7 +32,7 @@ class TokenDefinitionsResourceTest {
             name
         }
 
-        assertEquals(1_335, names.distinct().size)
+        assertEquals(1_407, names.distinct().size)
     }
 
     private fun ByteArray.sha256(): String = MessageDigest.getInstance("SHA-256")

@@ -151,7 +151,13 @@ class TenantPaletteHttpPostgresIntegrationTest {
 
                 // Растяжки в группе: добавление, повтор, неизвестный слот.
                 val iconsRamps = "$base/groups/$avatarsId/ramps"
-                val red = """"type":"general","shade":"red""""
+                val neutralSlots = initial.array("groups").single { it.text("systemKey") == "neutral" }
+                    .array("ramps").map { it.obj("slot").text("type") to it.obj("slot").text("shade") }.toSet()
+                // Новые syntax-токены расширяют набор ссылок Neutral; выбираем действительно свободный слот.
+                val extra = initial.array("template").first { it.text("type") to it.text("shade") !in neutralSlots }
+                val extraType = extra.text("type")
+                val extraShade = extra.text("shade")
+                val red = """"type":"$extraType","shade":"$extraShade""""
                 assertEquals(true, api.edit("POST", iconsRamps, red, HttpStatusCode.Created).obj("value").bool("added"))
                 api.reject("POST", iconsRamps, red, code = "PALETTE_RAMP_EXISTS")
                 api.reject("POST", iconsRamps, """"type":"general","shade":"nope"""", HttpStatusCode.NotFound)
@@ -190,7 +196,12 @@ class TenantPaletteHttpPostgresIntegrationTest {
                 assertTrue(after.array("groups").none { it.text("id") == avatarsId })
                 // Растяжка удалённой группы переходит в Neutral; правок и замен не осталось — палитра в бренде.
                 val neutral = after.array("groups").single { it.text("id") == groups.getValue("neutral") }
-                assertTrue(neutral.array("ramps").any { it.obj("slot").text("shade") == "red" && it.bool("added") })
+                assertTrue(
+                    neutral.array("ramps").any {
+                        it.obj("slot").text("type") == extraType &&
+                            it.obj("slot").text("shade") == extraShade && it.bool("added")
+                    },
+                )
                 assertEquals(false, after.bool("offBrand"))
 
                 // Палитра другой темы той же дизайн-системы не изменилась.

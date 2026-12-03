@@ -47,13 +47,10 @@ const renderAt = (path: string) =>
         </MemoryRouter>,
     );
 
-const upload = async (content: string, name = 'brand.json') =>
+const upload = async (content: string, name = 'brand.zip') =>
     fireEvent.change(await screen.findByLabelText('Файл темы'), {
-        target: { files: [new File([content], name, { type: 'application/json' })] },
+        target: { files: [new File([content], name, { type: 'application/zip' })] },
     });
-
-// Разбор файла грузит генератор токенов динамическим импортом: первый вызов дольше секунды.
-const PARSE_TIMEOUT = { timeout: 10_000 };
 
 beforeEach(() => {
     vi.restoreAllMocks();
@@ -84,83 +81,52 @@ describe('design system import and export', () => {
         else expect(link).not.toBeInTheDocument();
     });
 
-    it('imports a theme file by creating the theme with its values', { timeout: 20_000 }, async () => {
+    it('uploads the original ZIP and opens the returned system', async () => {
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
-        const create = vi.spyOn(designSystemsData, 'create').mockResolvedValue({
-            id: 'ds-new',
-            projectId: 'project-1',
-            name: 'brand',
-            tenantCount: 0,
-            themePreviews: [],
-        });
-        const createTenant = vi.spyOn(themesApi, 'create').mockResolvedValue({
-            id: 't-1',
+        const imported = vi.spyOn(designSystemsData, 'importArchive').mockResolvedValue({
             designSystemId: 'ds-new',
-            name: 'brand_default',
-            editRevision: 3,
-        } as never);
-        vi.spyOn(designSystemsData, 'tokens').mockResolvedValue([{ id: 'tok-1', name: 'text.primary', type: 'color' }]);
-        renderAt('/projects/project-1/design-systems/new?mode=import');
-
-        expect(await screen.findByRole('link', { name: 'Отмена' })).toHaveAttribute('href', '/projects/project-1');
-        // Под окном — страница проекта со своей единственной кнопкой «Импортировать».
-        expect(screen.getByRole('link', { name: 'Импортировать' })).toHaveAttribute(
-            'href',
-            '/projects/project-1/design-systems/new?mode=import',
-        );
-        await upload(JSON.stringify(themeFile));
-        await waitFor(
-            () => expect(screen.getByPlaceholderText('Название дизайн-системы')).toHaveValue('brand'),
-            PARSE_TIMEOUT,
-        );
-        fireEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
-
-        expect(await screen.findByText('Обзор системы')).toBeInTheDocument();
-        expect(create).toHaveBeenCalledWith('project-1', { name: 'brand', projectName: 'Platform' });
-        expect(createTenant).toHaveBeenCalledTimes(1);
-        expect(createTenant).toHaveBeenCalledWith('project-1', {
-            designSystemId: 'ds-new',
-            name: 'brand_default',
-            values: [{ tokenId: 'tok-1', platform: 'web', mode: 'light', paletteId: null, value: '#FFFFFF' }],
-        });
-    });
-
-    it('rolls the design system back when the theme is rejected', { timeout: 20_000 }, async () => {
-        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
-        const create = vi.spyOn(designSystemsData, 'create').mockResolvedValue({
-            id: 'ds-new',
-            projectId: 'project-1',
+            tenantId: 't-1',
             name: 'brand',
-            tenantCount: 0,
-            themePreviews: [],
         });
-        vi.spyOn(themesApi, 'create').mockRejectedValue(new ApiError(400, 'INVALID_TOKEN_VALUE'));
-        vi.spyOn(designSystemsData, 'tokens').mockResolvedValue([{ id: 'tok-1', name: 'text.primary', type: 'color' }]);
-        const remove = vi.spyOn(designSystemsData, 'remove').mockResolvedValue();
-        renderAt('/projects/project-1/design-systems/new?mode=import');
-
-        await upload('{not json');
-        expect(await screen.findByRole('alert', {}, PARSE_TIMEOUT)).toHaveTextContent('Не удалось прочитать файл');
-        expect(create).not.toHaveBeenCalled();
-
-        await upload(JSON.stringify(themeFile));
-        await waitFor(
-            () => expect(screen.getByPlaceholderText('Название дизайн-системы')).toHaveValue('brand'),
-            PARSE_TIMEOUT,
-        );
-        fireEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
-        expect(await screen.findByRole('alert')).toHaveTextContent('Файл темы не прошёл проверку');
-        expect(remove).toHaveBeenCalledWith('project-1', 'ds-new');
-    });
-    it('rejects a file with broken variations before any request', { timeout: 20_000 }, async () => {
-        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
         const create = vi.spyOn(designSystemsData, 'create');
+        const createTenant = vi.spyOn(themesApi, 'create');
         renderAt('/projects/project-1/design-systems/new?mode=import');
-
-        await upload(JSON.stringify({ ...themeFile, variations: { color: null } }));
-        expect(await screen.findByRole('alert', {}, PARSE_TIMEOUT)).toHaveTextContent('Не удалось прочитать файл');
-        expect(screen.getByRole('button', { name: 'Импортировать' })).toBeDisabled();
+        expect(await screen.findByRole('link', { name: 'Отмена' })).toHaveAttribute('href', '/projects/project-1');
+        await upload('opaque ZIP bytes');
+        fireEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
+        expect(await screen.findByText('Обзор системы')).toBeInTheDocument();
+        expect(imported).toHaveBeenCalledExactlyOnceWith(
+            'project-1',
+            expect.any(File),
+            '',
+            'Platform',
+            expect.any(String),
+        );
         expect(create).not.toHaveBeenCalled();
+        expect(createTenant).not.toHaveBeenCalled();
+    });
+
+    it('shows server validation without client-side deletion', async () => {
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
+        vi.spyOn(designSystemsData, 'importArchive').mockRejectedValue(
+            new ApiError(400, 'THEME_ARCHIVE_INVALID', 'meta.json: conflicting type'),
+        );
+        const remove = vi.spyOn(designSystemsData, 'remove');
+        renderAt('/projects/project-1/design-systems/new?mode=import');
+        await upload('opaque ZIP bytes');
+        fireEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('meta.json: conflicting type');
+        expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('rejects direct JSON upload before any request', async () => {
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
+        const imported = vi.spyOn(designSystemsData, 'importArchive');
+        renderAt('/projects/project-1/design-systems/new?mode=import');
+        await upload(JSON.stringify(themeFile), 'brand.json');
+        expect(await screen.findByRole('alert')).toHaveTextContent('Выберите ZIP');
+        expect(screen.getByRole('button', { name: 'Импортировать' })).toBeDisabled();
+        expect(imported).not.toHaveBeenCalled();
     });
 
     it('keeps maintainers on the plain create form even with the import mode in the address', async () => {

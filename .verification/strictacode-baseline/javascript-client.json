@@ -1,12 +1,12 @@
 {
   "project": {
     "lang": "javascript",
-    "loc": 61692,
+    "loc": 64013,
     "packages": 131,
-    "modules": 470,
-    "classes": 84,
-    "methods": 352,
-    "functions": 1955,
+    "modules": 476,
+    "classes": 85,
+    "methods": 355,
+    "functions": 2035,
     "status": {
       "name": "warning",
       "score": 49,
@@ -24,20 +24,20 @@
       "stat(modules)": {
         "avg": 8,
         "min": 0,
-        "max": 31,
+        "max": 39,
         "p50": 7,
         "p90": 16
       }
     },
     "complexity": {
-      "score": 6700,
-      "density": 10.86,
+      "score": 6980,
+      "density": 10.9,
       "stat(modules)": {
-        "avg": 14,
+        "avg": 15,
         "min": 1,
-        "max": 193,
+        "max": 194,
         "p50": 6,
-        "p90": 37
+        "p90": 38
       }
     }
   }

@@ -8,6 +8,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
+import com.dsbuilder.ds.core.application.ImportedTokenDefinition
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.designsystems.domain.DesignSystem
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
@@ -32,30 +33,39 @@ class CreateDesignSystemUseCase(
         when (val authorization = accessPolicy.require(context, "design-systems:write")) {
             is DsResult.Failure -> authorization
             is DsResult.Success -> transactions.required(context) {
-                repeatedCreates.execute(
-                    context,
-                    idempotencyKey,
-                    "create-design-system",
-                    command,
-                    { id -> repository.findAccessible(context.projectId, DesignSystemId(id)) },
-                    {
-                        repository.createOwned(context.projectId, command).also {
-                            versionBoundaries.initializeBaseline(it)
-                            // Раскладка шаблонов идёт в окне наполнения: построчные триггеры редакций
-                            // не вызываются, целостность проверяется один раз при закрытии окна.
-                            baselineSeed.begin(it.id.value)
-                            tokenInitializer.initialize(it.id.value)
-                            componentInitializer.initialize(it.id.value)
-                            baselineSeed.verify(it.id.value)
-                            versionBoundaries.initializeDraft(it.id)
-                        }
-                    },
-                    { it.id.value },
-                    validateCreate = {
-                        // Занятое имя отклоняется до раскладки; повтор по ключу сюда не доходит.
-                        if (repository.isNameTaken(command.name)) DsFailure.Conflict("constraint_conflict") else null
-                    },
-                )
+                createInTransaction(context, command, idempotencyKey)
             }
         }
+
+    /** Создаёт систему внутри транзакции вызывающего сценария импорта. */
+    suspend fun createInTransaction(
+        context: DsRequestContext,
+        command: CreateDesignSystem,
+        idempotencyKey: String? = null,
+        definitions: List<ImportedTokenDefinition> = emptyList(),
+    ): DsResult<DesignSystem> =
+        repeatedCreates.execute(
+            context,
+            idempotencyKey,
+            "create-design-system",
+            command,
+            { id -> repository.findAccessible(context.projectId, DesignSystemId(id)) },
+            {
+                repository.createOwned(context.projectId, command).also {
+                    versionBoundaries.initializeBaseline(it)
+                    // Раскладка шаблонов идёт в окне наполнения: построчные триггеры редакций
+                    // не вызываются, целостность проверяется один раз при закрытии окна.
+                    baselineSeed.begin(it.id.value)
+                    tokenInitializer.initialize(it.id.value, definitions)
+                    componentInitializer.initialize(it.id.value)
+                    baselineSeed.verify(it.id.value)
+                    versionBoundaries.initializeDraft(it.id)
+                }
+            },
+            { it.id.value },
+            validateCreate = {
+                // Занятое имя отклоняется до раскладки; повтор по ключу сюда не доходит.
+                if (repository.isNameTaken(command.name)) DsFailure.Conflict("constraint_conflict") else null
+            },
+        )
 }

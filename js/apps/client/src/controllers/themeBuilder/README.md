@@ -13,7 +13,7 @@
     -   [Файл `builders`](#файл-builders)
     -   [Файл `createMetaTokens`](#файл-createmetatokens)
     -   [Файл `createVariationTokens`](#файл-createvariationtokens)
-    -   [Файл `readTheme`](#файл-readtheme)
+    -   [Импорт ZIP](#импорт-zip)
     -   [Файл `writeTheme`](#файл-writetheme)
 -   [Директория `tokens`](#директория-tokens)
     -   [Файл `platformToken`](#файл-platformToken)
@@ -204,9 +204,13 @@ type PlatformsVariations = Variations<
 
 Так же метод позволяет применять кастомные обработчики, которые могут добавлять дополнительные токены. Например, с помощью метода `getHoverAndActiveColorThemeTokens` добавляются токены для `active` и `hover` состояний.
 
-### Файл `readTheme`
+### Импорт ZIP
 
-Метод, который считывает тему в формате zip-архива из [репозитория](https://github.com/salute-developers/theme-converter/tree/main/themes) и возвращает объект с мета информацией (`ThemeMeta`), а так же объект с набором всех типов токенов для всех поддерживаемых платформ (`PlatformsVariations`).
+ZIP темы загружается без разбора через `POST /api/projects/{projectId}/design-systems/import`.
+В части `archive` передаётся исходный файл; необязательное `name` заменяет имя из `meta.json`.
+ds-service проверяет архив и создаёт дизайн-систему, определения и тему со значениями в одной транзакции.
+Ответ содержит `designSystemId`, `tenantId` и `name`. Прямой импорт JSON не поддерживается;
+скачиваемый JSON остаётся снимком данных.
 
 ### Файл `writeTheme`
 
@@ -569,4 +573,4 @@ interface AndroidTypographyToken {
 
 ### Чтение темы, билд экземпляра и запись zip-архива с темой
 
-В файле `examples/readThemeBuildInstanceAndWrite.ts` реализован пример чтения существующей темы с помощью метода `readTheme`, затем создание экземпляра темы с помощью `buildTheme`, и создание zip-архива с итоговой темой с помощью `writeTheme`.
+Импорт ZIP выполняется сервером ds-service; веб-клиент передаёт исходный файл без чтения и сборки темы.

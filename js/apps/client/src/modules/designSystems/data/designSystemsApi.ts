@@ -2,7 +2,7 @@ import { readEditor } from '../../../api/editorReads';
 import { invalidateQueryCache } from '../../../shared/data/useLoad';
 import { http } from '../../../api/http';
 import { apiRequest } from '../../../shared/data/apiRequest';
-import type { DesignSystem, DesignSystemTokenDefinition } from '../domain/designSystem';
+import type { DesignSystem, DesignSystemTokenDefinition, ImportedDesignSystem } from '../domain/designSystem';
 
 const projectPath = (suffix = '') => `/api/projects${suffix}`;
 const dsPath = (projectId: string, suffix: string) => projectPath(`/${projectId}${suffix}`);
@@ -29,6 +29,15 @@ export const designSystemsApi = {
         ),
     create: (projectId: string, body: { name: string; projectName: string; description?: string }) =>
         changed<DesignSystem>(projectId, () => http.post(dsPath(projectId, '/design-systems'), { ...body, projectId })),
+    importArchive: (projectId: string, archive: File, name: string, projectName: string, key: string) => {
+        const body = new FormData();
+        body.append('archive', archive);
+        if (name.trim()) body.append('name', name.trim());
+        if (projectName) body.append('projectName', projectName);
+        return changed<ImportedDesignSystem>(projectId, () =>
+            http.post(dsPath(projectId, '/design-systems/import'), body, { headers: { 'Idempotency-Key': key } }),
+        );
+    },
     update: (projectId: string, id: string, body: { name?: string; projectId?: string }) =>
         changed<DesignSystem>(projectId, () => http.patch(dsPath(projectId, `/design-systems/${id}`), body), id),
     remove: (projectId: string, id: string) =>

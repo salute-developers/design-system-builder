@@ -48,7 +48,14 @@ class CreateTenantUseCase(
         context: DsRequestContext,
         command: CreateTenant,
         idempotencyKey: String?,
-    ): DsResult<Tenant> = transactions.required(context) {
+    ): DsResult<Tenant> = transactions.required(context) { createInTransaction(context, command, idempotencyKey) }
+
+    /** Создаёт тему в общей транзакции серверного импорта; права проверяет вызывающий сценарий. */
+    suspend fun createInTransaction(
+        context: DsRequestContext,
+        command: CreateTenant,
+        idempotencyKey: String? = null,
+    ): DsResult<Tenant> {
         // Отказ проверки переданных значений возвращается из транзакции и откатывает созданную тему.
         var rejected: DsFailure? = null
         val created = repeatedCreates.execute(
@@ -81,7 +88,7 @@ class CreateTenantUseCase(
                 }
             },
         )
-        rejected?.let { DsResult.Failure(it) } ?: created
+        return rejected?.let { DsResult.Failure(it) } ?: created
     }
 
     /**

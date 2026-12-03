@@ -1,69 +1,60 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import type { ThemeFile } from '../../modules/designSystems/domain/designSystem';
-
-const { readThemeFile } = vi.hoisted(() => ({ readThemeFile: vi.fn() }));
-vi.mock('../../modules/designSystems/application/themeFile', () => ({ readThemeFile }));
-
+import { ApiError } from '../../shared/data/apiRequest';
+const { upload } = vi.hoisted(() => ({ upload: vi.fn() }));
+vi.mock('../../modules/designSystems/application/importThemeFile', () => ({ importThemeFile: upload }));
 import { ImportDesignSystemForm } from './ImportDesignSystemForm';
 
-const themeFile = (name: string): ThemeFile => ({ meta: { name, version: null, tokens: [] }, variations: {} });
-
-const deferred = <T,>() => {
-    let resolve!: (value: T) => void;
-    let reject!: (error: unknown) => void;
-    const promise = new Promise<T>((res, rej) => {
-        resolve = res;
-        reject = rej;
-    });
-    return { promise, resolve, reject };
-};
-
-const choose = (name: string) =>
-    fireEvent.change(screen.getByLabelText('Файл темы'), { target: { files: [new File(['{}'], name)] } });
-
-afterEach(cleanup);
-
-it.each([
-    ['result', (read: ReturnType<typeof deferred<ThemeFile>>) => read.resolve(themeFile('from-zip'))],
-    ['error', (read: ReturnType<typeof deferred<ThemeFile>>) => read.reject(new Error('BROKEN'))],
-])('ignores the late %s of reading a previously chosen file', async (_, finishFirst) => {
-    const first = deferred<ThemeFile>();
-    const second = deferred<ThemeFile>();
-    readThemeFile.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+});
+const renderForm = (onImported = vi.fn()) => {
     render(
         <MemoryRouter>
-            <ImportDesignSystemForm projectId="project-1" projectName="Platform" onImported={vi.fn()} />
+            <ImportDesignSystemForm projectId="project" projectName="Project" onImported={onImported} />
         </MemoryRouter>,
     );
+    return onImported;
+};
+const choose = (file: File) => fireEvent.change(screen.getByLabelText('Файл темы'), { target: { files: [file] } });
 
-    choose('a.zip');
-    choose('b.json');
-    await act(async () => second.resolve(themeFile('from-json')));
-    await act(async () => finishFirst(first));
-
-    expect(screen.getByText('b.json')).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toHaveValue('from-json');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+it('uploads an opaque ZIP with an empty name and opens the returned system', async () => {
+    const result = { designSystemId: 'system', tenantId: 'theme', name: 'from-server' };
+    upload.mockResolvedValueOnce(result);
+    const done = renderForm();
+    const file = new File(['opaque archive'], 'theme.zip');
+    choose(file);
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith(result));
+    expect(upload).toHaveBeenCalledExactlyOnceWith('project', 'Project', '', file, expect.any(String));
 });
 
-it('locks the file field while the chosen file is being read', async () => {
-    const read = deferred<ThemeFile>();
-    readThemeFile.mockReturnValueOnce(read.promise);
-    render(
-        <MemoryRouter>
-            <ImportDesignSystemForm projectId="project-1" projectName="Platform" onImported={vi.fn()} />
-        </MemoryRouter>,
-    );
+it('preserves the key on a network retry and changes it when the name changes', async () => {
+    upload.mockRejectedValue(new ApiError(null));
+    renderForm();
+    choose(new File(['opaque'], 'theme.zip'));
+    const submit = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Импортировать' })).toBeEnabled());
+    };
+    await submit();
+    await submit();
+    expect(upload.mock.calls[0][4]).toEqual(upload.mock.calls[1][4]);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'another' } });
+    await submit();
+    expect(upload.mock.calls[2][4]).not.toEqual(upload.mock.calls[0][4]);
+});
 
-    choose('a.zip');
-    expect(screen.getByLabelText('Файл темы')).toBeDisabled();
-    expect(screen.getByText('Читаем a.zip…')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Импортировать' })).toBeDisabled();
-
-    await act(async () => read.resolve(themeFile('from-zip')));
-    expect(screen.getByLabelText('Файл темы')).toBeEnabled();
-    expect(screen.getByText('a.zip')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Импортировать' })).toBeEnabled();
+it('displays server validation and rejects JSON selection without an upload', async () => {
+    renderForm();
+    choose(new File(['{}'], 'theme.json'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Выберите ZIP');
+    expect(upload).not.toHaveBeenCalled();
+    upload.mockRejectedValueOnce(new ApiError(400, 'THEME_ARCHIVE_INVALID', 'meta.json: conflicting type token'));
+    choose(new File(['opaque'], 'theme.zip'));
+    fireEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('meta.json: conflicting type token'));
 });

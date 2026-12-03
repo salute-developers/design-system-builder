@@ -79,7 +79,7 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
                 )
             }
         definitions.forEach { definition ->
-            val token = tokens[definition.name] ?: return@forEach
+            val token = tokens[definition.name]?.takeIf { it.type == definition.type } ?: return@forEach
             val paletteId = definition.palette?.let { key ->
                 requireNotNull(palettes[key]) { "Palette $key required by initial token values is missing" }
             }
@@ -111,7 +111,7 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
         configuration: ColorConfiguration,
     ): Map<InitialValueKey, InitialValuePayload> = buildMap {
         definitions.forEach { definition ->
-            val token = tokens[definition.name] ?: return@forEach
+            val token = tokens[definition.name]?.takeIf { it.type == definition.type } ?: return@forEach
             val paletteId = definition.palette?.let { key ->
                 requireNotNull(palettes[key]) { "Required palette is missing" }
             }
@@ -121,7 +121,9 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
             )
         }
         // Несидовые цветовые и градиентные токены получают сплошной цвет: вид значения тема меняет сама.
-        tokens.filter { (name, token) -> token.type in ColorTokenFamily.TYPES && name !in baseColorTokenNames }
+        tokens.filter { (name, token) ->
+            token.type in ColorTokenFamily.TYPES && definitionTypes[name] != token.type
+        }
             .forEach { (name, token) ->
                 ThemeTokenMode.entries.forEach { mode ->
                     ThemeTokenPlatform.entries.forEach { platform ->
@@ -167,7 +169,7 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
         draft: org.jetbrains.exposed.v1.core.ResultRow,
     ) {
         tokens.filter { (_, token) -> token.type in ColorTokenFamily.TYPES }
-            .filterKeys { name -> name !in baseColorTokenNames }
+            .filter { (name, token) -> definitionTypes[name] != token.type }
             .forEach { (name, token) ->
                 listOf(ThemeTokenMode.LIGHT, ThemeTokenMode.DARK).forEach { mode ->
                     listOf(
@@ -345,14 +347,13 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
                 mode = value["mode"]?.jsonPrimitive?.content?.let(ThemeTokenMode::fromWire),
                 value = value["value"] ?: Json.parseToJsonElement("null"),
                 palette = palette,
-                isColorFamily = ThemeTokenType.fromWire(value.getValue("type").jsonPrimitive.content) in
-                    ColorTokenFamily.TYPES,
+                type = ThemeTokenType.fromWire(value.getValue("type").jsonPrimitive.content),
             )
         }
     }
 
-    private val baseColorTokenNames: Set<String> by lazy {
-        definitions.asSequence().filter(Definition::isColorFamily).map(Definition::name).toSet()
+    private val definitionTypes: Map<String, ThemeTokenType?> by lazy {
+        definitions.associate { it.name to it.type }
     }
 
     private fun ensurePaletteRows() {
@@ -398,7 +399,7 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
         val mode: ThemeTokenMode?,
         val value: JsonElement,
         val palette: PaletteKey?,
-        val isColorFamily: Boolean,
+        val type: ThemeTokenType?,
     )
     private data class ProfileValues(
         val accentLight: String,
