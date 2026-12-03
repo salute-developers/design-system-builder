@@ -100,6 +100,7 @@ public fun MainScreen(
     getDesignSystemTokens: GetDesignSystemTokensUseCase,
     onSessionExpired: () -> Unit,
     modifier: Modifier = Modifier,
+    toolbarActions: @Composable () -> Unit = {},
 ) {
     val history = state.history
 
@@ -127,6 +128,7 @@ public fun MainScreen(
     }
 
     Column(modifier.fillMaxSize()) {
+        MainScreenToolbar(state, ::goToBreadcrumb, toolbarActions)
         Breadcrumbs(path = state.step.path(), history = history, onSelect = ::goToBreadcrumb)
 
         when (val currentStep = state.step) {

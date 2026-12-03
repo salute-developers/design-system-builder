@@ -1,5 +1,6 @@
 package com.dsbuilder.frontend.plugin.androidstudio.ui
 
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -158,7 +160,7 @@ private fun TokenListBody(
         // Лучшее совпадение стоит первым (см. searchTokens) — при новом запросе прокручиваем к началу.
         val listState = rememberLazyListState()
         LaunchedEffect(query) { if (query.isNotBlank()) listState.scrollToItem(0) }
-        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp), state = listState) {
             groups.forEach { (screenClass, groupTokens) ->
                 if (screenClass == null) {
                     items(items = groupTokens, key = { it.token.id }) { item ->
@@ -188,6 +190,10 @@ private fun TokenListBody(
             }
         }
         BottomFade(Modifier.align(Alignment.BottomCenter))
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(listState),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
     }
 }
 
