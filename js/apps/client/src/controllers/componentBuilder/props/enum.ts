@@ -28,6 +28,26 @@ export class EnumProp extends Prop {
         return this.defaultValue;
     }
 
+    /**
+     * Запись хранит то, чего у литерала быть не может: поправку, прозрачность или состояния. Так бывает у значения,
+     * сохранённого до смены типа свойства на `enum`.
+     */
+    public hasExtras() {
+        return (
+            (this.adjustment !== undefined && this.adjustment !== null && this.adjustment !== '') ||
+            (this.alpha !== undefined && this.alpha !== null) ||
+            Boolean(this.states?.length)
+        );
+    }
+
+    /** Записывает чистый литерал: без поправки, прозрачности и состояний. */
+    public setLiteral(value: string) {
+        this.value = value;
+        this.adjustment = undefined;
+        this.alpha = undefined;
+        this.states = null;
+    }
+
     /** Значение задано, но не входит в список: при сведении оно не учитывается. */
     public isInvalid() {
         const value = this.getValue();

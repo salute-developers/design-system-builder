@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Config, type Meta } from '../../../../controllers';
 import { textFieldMeta } from '../../../../controllers/componentBuilder/__fixtures__/textFieldMeta';
 import { InspectorSections } from './InspectorSections';
+import { InspectorCompatibilityContext } from '../../../../features/coreCompatibility/InspectorCompatibility';
+import { issue } from '../../../../features/coreCompatibility/testFixtures';
 
 const tokens = { colors: [], shapes: [], shadows: [], typography: [], resolveColor: () => undefined };
 
@@ -93,6 +95,84 @@ describe('контрол рантайм-пропа', () => {
         expect(select().value).toBe('hidden');
         fireEvent.change(select(), { target: { value: 'outer' } });
         expect(onCombinationChange).toHaveBeenCalledWith('labelPlacement', 'outer');
+    });
+
+    it('помечает значение из списка с поправкой и состоянием, а выбор литерала записывает его без них', () => {
+        const { container, config, onConfigUpdate } = renderSections({ size: 's-xs' }, (meta) => {
+            const xs = meta.sources.configs[0].config.variations[1].styles[0];
+            xs.props = xs.props.map((prop) =>
+                prop.id === 'labelPlacement'
+                    ? { ...prop, adjustment: '2', alpha: 0.5, states: [{ state: ['hovered'], value: 'outer' }] }
+                    : prop,
+            );
+        });
+        const control = row(container).querySelector('.component-enum-control')!;
+        expect(control.getAttribute('data-enum-invalid')).toBe('true');
+        expect(control.getAttribute('data-tooltip')).toBe(
+            'Значение «inner» сохранено с поправкой, прозрачностью или состояниями: выберите значение из списка',
+        );
+        fireEvent.change(select(), { target: { value: 'inner' } });
+        const prop = config.getStyleByVariation('v-size', 's-xs')!.getProps().getProp('labelPlacement')!;
+        expect(prop.getValue()).toBe('inner');
+        expect(prop.getAdjustment()).toBeUndefined();
+        expect(prop.getAlpha()).toBeUndefined();
+        expect(prop.getStates()).toBeNull();
+        expect(onConfigUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it('помечает значение недопустимым по проблеме CORE_ENUM_VALUE_UNAVAILABLE из отчёта', () => {
+        const meta = textFieldMeta();
+        const config = new Config(meta);
+        const unavailable = {
+            ...issue,
+            issueId: 'variation:xs:CORE_ENUM_VALUE_UNAVAILABLE',
+            code: 'CORE_ENUM_VALUE_UNAVAILABLE',
+            location: {
+                ...issue.location,
+                appearanceId: 'a-default',
+                propertyId: 'labelPlacement',
+                propertyName: 'labelPlacement',
+                styleIds: ['s-xs'],
+                styleLabels: ['size=xs'],
+                states: [],
+            },
+        };
+        const { container } = render(
+            <InspectorCompatibilityContext.Provider
+                value={{ issues: [unavailable], access: {} as never, focused: unavailable.issueId }}
+            >
+                <InspectorSections
+                    config={config}
+                    api={meta.sources.api}
+                    selection={{ size: 's-xs' }}
+                    tokens={tokens}
+                    updated={{}}
+                    onConfigUpdate={vi.fn()}
+                />
+            </InspectorCompatibilityContext.Provider>,
+        );
+        const control = row(container).querySelector('.component-enum-control')!;
+        expect(control.getAttribute('data-enum-invalid')).toBe('true');
+        expect(control.getAttribute('data-tooltip')).toBe(
+            'Значение «inner» недопустимо в выбранной версии библиотеки: выберите значение из списка',
+        );
+        expect(row(container).getAttribute('data-core-invalid')).toBe('true');
+    });
+
+    it('на пересечении выбор литерала удаляет значения состояний и пишет литерал', () => {
+        const { container, onCombinationChange } = renderSections(
+            { size: 's-xs', labelPlacement: 'l-outer' },
+            (meta) => {
+                const combination = meta.sources.configs[0].config.combinations![0];
+                combination.props[0] = { ...combination.props[0], states: [{ state: ['hovered'], value: 'inner' }] };
+            },
+        );
+        expect(row(container).querySelector('.component-enum-control')?.getAttribute('data-enum-invalid')).toBe('true');
+        fireEvent.change(select(), { target: { value: 'none' } });
+        expect(onCombinationChange.mock.calls).toEqual([
+            ['labelPlacement', null, ['hovered']],
+            ['labelPlacement', 'none'],
+        ]);
     });
 
     it('не помечает значение стиля, заданное и на инварианте: стиль перекрывает инвариант', () => {

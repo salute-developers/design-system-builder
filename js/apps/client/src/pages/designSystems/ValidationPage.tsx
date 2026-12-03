@@ -4,7 +4,13 @@ import type { DesignSystem } from '../../controllers';
 import { SettingsFrame } from '../../components/BuilderShell/BuilderShell';
 import { CoreIssueList } from '../../components/CoreIssueList';
 import { useCoreCompatibility } from '../../hooks/useCoreCompatibility';
-import { coreIssueText, issueEditorHref, issueScope, issueValue } from '../../features/coreCompatibility/model';
+import {
+    coreIssueText,
+    issueEditorHref,
+    issueJumpLabel,
+    issueScope,
+    issueValue,
+} from '../../features/coreCompatibility/model';
 
 /** Общий отчёт использует тот же каркас, что настройки, и сохраняет выбранную границу версии. */
 export const ValidationPage = () => {
@@ -57,9 +63,7 @@ export const ValidationPage = () => {
                     >
                         {selected.code === 'CORE_SELECTION_REQUIRED'
                             ? 'Выбрать библиотеку'
-                            : selected.location.propertyId
-                              ? 'Перейти к свойству'
-                              : 'Перейти к компоненту'}
+                            : issueJumpLabel(selected, 'Перейти к компоненту')}
                     </button>
                 ) : undefined
             }

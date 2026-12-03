@@ -64,6 +64,17 @@ describe('инспектор: рантайм-проп в группе «Пове
         expect(row(collectProperties(config, { size: 's-m' }, api), 'labelPlacement')?.appliedValue).toBe('outer');
     });
 
+    it('ищет одноимённую вариацию по имени в оформлении, а не по каталожному', () => {
+        const { config, api } = configOf((meta) => {
+            const label = draft(meta).variations.find((item) => item.id === 'v-label')!;
+            label.name = 'placement';
+        });
+        // Пакет получит проп `placement`, а ядро читает `labelPlacement`: стиль `inner` не применится.
+        const renamed = row(collectProperties(config, { size: 's-m', placement: 'l-inner' }, api), 'labelPlacement');
+        expect(renamed?.isSet).toBe(false);
+        expect(renamed?.appliedValue).toBe('outer');
+    });
+
     it('показывает унаследованное значение enum на пересечении как унаследованное', () => {
         const { config, api } = configOf();
         const inherited = row(

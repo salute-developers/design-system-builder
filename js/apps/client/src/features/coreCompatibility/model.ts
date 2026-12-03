@@ -42,7 +42,11 @@ export const issueValue = (issue: CoreIssue) => {
 };
 export const sameStyles = (a: readonly string[], b: readonly string[]) =>
     a.length === b.length && a.every((id) => b.includes(id));
+/** Проблема уровня вариации (`CORE_VARIATION_PROP_CONFLICT`): относится к вариации, а не к значению свойства. */
+export const isVariationIssue = (issue: CoreIssue) => Boolean(issue.location.variationId);
+/** Проблема вариации не сопоставляется ни с одним источником значений: её место — «Структура», не свойства. */
 export const issueMatchesSource = (issue: CoreIssue, source: PropertySource) =>
+    !isVariationIssue(issue) &&
     sameStyles(
         issue.location.styleIds,
         source.kind === 'invariant' ? [] : source.kind === 'style' ? [source.styleID] : source.styleIDs,
@@ -55,8 +59,14 @@ export const issueEditorHref = (issue: CoreIssue, base: string, search: string) 
     q.delete('diagnosticPlatform');
     q.set('issueId', issue.issueId);
     q.set('section', 'style');
+    q.delete('variation');
     if (issue.location.appearanceId) q.set('configuration', issue.location.appearanceId);
-    else q.delete('configuration');
+    else if (!isVariationIssue(issue)) q.delete('configuration');
+    if (isVariationIssue(issue)) {
+        // Вариация вне оформлений открывается в текущем оформлении: параметр `configuration` не трогаем.
+        q.set('section', 'tree');
+        q.set('variation', issue.location.variationId!);
+    }
     if (issue.code === 'CORE_SELECTION_REQUIRED') {
         q.set('section', 'core');
         return `${base.replace(/\/themes\/[^/]+$/, '')}/settings?${q}`;
@@ -64,6 +74,10 @@ export const issueEditorHref = (issue: CoreIssue, base: string, search: string) 
     if (!['web', 'compose'].includes(issue.location.platform)) return `${base}/validation?${q}`;
     return `${base}/components/${toComponentRoute(issue.location.platform as 'web' | 'compose', issue.location.componentName)}?${q}`;
 };
+
+/** Подпись перехода к месту проблемы в редакторе. */
+export const issueJumpLabel = (issue: CoreIssue, fallback: string) =>
+    isVariationIssue(issue) ? 'Перейти к вариации' : issue.location.propertyId ? 'Перейти к свойству' : fallback;
 
 export const formatProblemCount = (count: number) => {
     const form = new Intl.PluralRules('ru').select(count);

@@ -972,18 +972,25 @@ export const componentRepository = {
                         }
                         return;
                     }
-                    const rawValue = change.value == null ? null : String(change.value).replace(/^\[|\]$/g, '');
-                    const tokenName = rawValue?.replace(/^(light|dark)\./, '') ?? '';
-                    // Значение `enum` — литерал из списка ядра, ссылкой на токен оно не бывает.
+                    // Значение `enum` — литерал из списка ядра как есть: скобки не срезаются, токен по имени не ищется.
                     const isEnum =
                         meta.sources.api.find((property) => property.id === change.propertyId)?.type === 'enum';
+                    const rawValue =
+                        change.value == null
+                            ? null
+                            : isEnum
+                              ? String(change.value)
+                              : String(change.value).replace(/^\[|\]$/g, '');
+                    const tokenName = rawValue?.replace(/^(light|dark)\./, '') ?? '';
                     const tokenId = isEnum ? null : (tokenIdByName.get(tokenName) ?? null);
                     // В PATCH `null` — очистка поля: при смене токена на сырое значение (и обратно) прежнее поле должно
-                    // быть сброшено явно, поэтому тело правки отправляется целиком.
+                    // быть сброшено явно, поэтому тело правки отправляется целиком. У `enum` сбрасываются и поправка,
+                    // и прозрачность, сохранённые до смены типа свойства.
                     const body = {
                         tokenId,
                         value: tokenId ? null : rawValue,
-                        adjustment: change.adjustment == null ? null : String(change.adjustment),
+                        adjustment: isEnum || change.adjustment == null ? null : String(change.adjustment),
+                        ...(isEnum ? { alpha: null } : {}),
                     };
                     const entityType = resolvedStyleId ? 'variation-property-value' : 'invariant-property-value';
                     if (existing) {

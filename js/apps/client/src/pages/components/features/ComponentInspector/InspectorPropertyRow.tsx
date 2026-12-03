@@ -120,11 +120,15 @@ const IconControl = ({
  * Рантайм-проп (`enum`): выбор из списка ядра. Пустой список — значение не задано, подсказка называет значение, которое
  * применится. Сохранённое значение вне списка видно с пометкой и заменяется выбором допустимого.
  */
+/** Пункт списка с сохранённым значением из списка, но с поправкой или состояниями: его выбор должен записать литерал. */
+const UNCLEAN_OPTION = '\u0000stored';
+
 const EnumControl = ({
     label,
     value,
     values,
     applied,
+    unclean,
     disabled,
     onChange,
 }: {
@@ -132,15 +136,22 @@ const EnumControl = ({
     value: string;
     values: readonly string[];
     applied?: string;
+    /** Почему сохранённое значение из списка недопустимо: поправка, прозрачность, состояния или отчёт совместимости. */
+    unclean?: string;
     disabled?: boolean;
     onChange: (next: string) => void;
 }) => {
-    const invalid = value !== '' && !values.includes(value);
-    const hint = invalid
+    const outside = value !== '' && !values.includes(value);
+    const invalid = outside || (value !== '' && Boolean(unclean));
+    // Значение из списка с лишними полями показывается отдельным пунктом: выбор того же значения из списка — правка.
+    const stored = outside ? value : UNCLEAN_OPTION;
+    const hint = outside
         ? `Значение «${value}» не входит в список допустимых`
-        : !value && applied
-          ? `Применится: ${applied}`
-          : undefined;
+        : invalid
+          ? unclean
+          : !value && applied
+            ? `Применится: ${applied}`
+            : undefined;
     return (
         <div
             className={`component-number-control component-enum-control${invalid ? ' is-invalid' : ''}${value ? '' : ' is-empty'}`}
@@ -149,13 +160,14 @@ const EnumControl = ({
         >
             <select
                 aria-label={label}
-                value={value}
+                aria-invalid={invalid || undefined}
+                value={invalid ? stored : value}
                 disabled={disabled}
                 onChange={(event) => onChange(event.target.value)}
             >
                 <option value="">{applied ? `Не задано (${applied})` : 'Не задано'}</option>
                 {invalid && (
-                    <option value={value} disabled>
+                    <option value={stored} disabled>
                         {`${value} — недопустимо`}
                     </option>
                 )}
@@ -251,6 +263,17 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
             return;
         } else config.addToken(id, next, api, variationID, styleID);
         onConfigUpdate();
+    });
+
+    // Выбор из списка `enum` пишет чистый литерал: значения состояний пересечения удаляются, поправку и прозрачность
+    // сбрасывает сама запись значения (у стиля и инварианта — `EnumProp.setLiteral`).
+    const writeEnumLiteral = editable((next: string) => {
+        if (isCombination) {
+            ownCombinationProp?.getStates()?.forEach((state) => props.onCombinationChange?.(id, null, state.state));
+            props.onCombinationChange?.(id, next);
+            return;
+        }
+        update(next);
     });
 
     const removeValue = editable(() => {
@@ -415,9 +438,18 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
                         value={current}
                         values={prop.getValues()}
                         applied={props.appliedValue}
+                        unclean={
+                            !isSet
+                                ? undefined
+                                : prop.hasExtras()
+                                  ? `Значение «${current}» сохранено с поправкой, прозрачностью или состояниями: выберите значение из списка`
+                                  : issues.some((i) => i.code === 'CORE_ENUM_VALUE_UNAVAILABLE')
+                                    ? `Значение «${current}» недопустимо в выбранной версии библиотеки: выберите значение из списка`
+                                    : undefined
+                        }
                         disabled={props.readOnly}
                         // Пустой выбор у заданного значения — сброс; у пустой строки он ничего не записывает.
-                        onChange={(next) => (next === '' ? isSet && removeValue() : onChange(next))}
+                        onChange={(next) => (next === '' ? isSet && removeValue() : writeEnumLiteral(next))}
                     />
                 );
             }
