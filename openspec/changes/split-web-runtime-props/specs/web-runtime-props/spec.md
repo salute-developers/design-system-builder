@@ -51,6 +51,18 @@
 - **WHEN** пересечение включает флаговую вариацию `pilled`
 - **THEN** её значение в `intersections` и в `when` MUST быть `true`
 
+#### Scenario: Флаг включён по умолчанию
+
+- **WHEN** флаговая вариация `pilled` включена по умолчанию, а правило задано для `pilled: true`
+- **THEN** `defaults` конфига MUST содержать `pilled: true` булевым значением
+- **THEN** правило MUST применяться и к `<Component pilled />`, и к `<Component />`
+
+#### Scenario: Значения цветовой схемы из view
+
+- **WHEN** у оформления назначена роль цветовой схемы, и выгрузка `components fetch` содержит запись корневого `view` со стилем `accent` в `binding` и CSS-свойствами, а у `variations` с `binding` `size: xs` — запись `view` со стилем `accent` и `labelPlacement: none` (ключи записей — `authoredId` значений, не имена стилей)
+- **THEN** CSS стиля `accent` MUST попасть в `variations` конфига
+- **THEN** файл обёртки MUST содержать правило `{ when: { size: 'xs', view: 'accent' }, props: { labelPlacement: 'none' } }`
+
 ### Requirement: Порядок перекрытия: инвариант, вариации, пересечения
 
 Движок ядра, генератор, инспектор, превью и правила рантайм-пропсов SHALL использовать один порядок

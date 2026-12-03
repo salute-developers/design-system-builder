@@ -18,6 +18,11 @@ plasma SHALL принимать те же теги и словарь.
 - **WHEN** у ключа `runtimeProps` нет `@styleValues`, список пуст или `@styleDefault` не входит в список
 - **THEN** сборка меты MUST завершиться ошибкой с именем компонента и ключа
 
+#### Scenario: Ключ runtimeProps с чужим именем свойства
+
+- **WHEN** ключ `runtimeProps` аннотирован `@styleProp`, отличным от самого ключа, или его `id` совпадает с `id` CSS-токена компонента
+- **THEN** сборка меты MUST завершиться ошибкой с именем компонента и ключа
+
 #### Scenario: enum только в runtimeProps
 
 - **WHEN** токен словаря CSS-переменных аннотирован `@styleType enum`, `@styleValues` или `@styleDefault`

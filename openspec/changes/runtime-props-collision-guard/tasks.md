@@ -49,3 +49,13 @@
 - [x] 7.2 `TransactionCommitChecks`: убрать неиспользуемый `withoutChecks`, проверки — список
 - [x] 7.3 Тест правила читает общую таблицу примеров из `js/cli` напрямую; копия в ресурсах backend и тест на совпадение удалены
 - [x] 7.4 Разбор и запись `coreProps` одним `@Serializable` DTO; инвариант `CoreProp` в домене; импорты вместо полных имён
+
+## 8. Ревью PR #206
+
+- [x] 8.1 ds-service: `VariationCoreGuard` проверяет имена, которые экспортирует оформление (`AppearanceEditorRules.axisName` для вариации и значений), в каждом оформлении компонента; каталожные имена проверяются как раньше; `replaceRevision` отмечает вариацию и для `AppearanceVariationRevisionsTable`, `AppearanceVariationValueRevisionsTable`, `ComponentConfigImportSync` — для пакетных записей этих таблиц; `details.appearanceId`; тесты: переименование вариации и значения в оформлении, импорт, добавляющий в оформление вариацию каталога с занятым именем
+- [x] 8.2 ds-service: отчёт совместимости — проблема на каждое оформление, экспортирующее вариацию (`appearanceId`, `appearanceName`, экспортируемое `variationName`, `issueId` с оформлением), вариация вне оформлений — проблема без оформления; один подъём `validatorVersion` на PR (вместе с 17.4); OpenAPI; тест
+- [x] 8.3 ds-service: `ExposedTransactionRunner.rollback(context, …)` выполняет `TransactionCommitChecks` до отката; тест пробного импорта `Progress.title`
+- [x] 8.4 ds-service: `duplicateError` сравнивает `coreProps` повторов (`CORE_META_CONFLICTING_COMPONENT`); тест
+- [x] 8.5 `runtime-props-collision-guard.sql`: колонку `core_props` не удалять, скрипт только поясняет откат; тест `the rollback script drops the core props column` переделать под сохранение колонки
+- [x] 8.6 js/cli: набор стилей вариации для проверки — та же функция, что в `toConfig`; тест булевой вариации с `true` и `false`
+- [x] 8.7 Клиент: `issueEditorHref` для проблемы вариации — `section=tree`, `configuration`, `variation`, `issueId`; инспектор на «Структуре» раскрывает, прокручивает и подсвечивает вариацию, `issueId` при `section=tree` не сбрасывается; проблемы уровня вариации исключены из сопоставления назначений (`relevant`/`missing`, «Недоступные назначения», фокус); тесты
