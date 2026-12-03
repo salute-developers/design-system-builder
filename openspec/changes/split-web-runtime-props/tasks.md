@@ -92,7 +92,7 @@
 ## 11. Предупреждение о пересечении в инспекторе
 
 - [x] 11.1 Подпись первого пункта списка вариации в `InspectorVariants.tsx` из `previewSelection(config, {})`: «По умолчанию (<стиль>)», если стиль есть в вариации, иначе «Не выбрано»; тесты `ComponentEditor.test.tsx` (web со стилем по умолчанию, удалённый стиль по умолчанию, Compose с первым стилем)
-- [x] 11.2 `inspectorModel.ts`: `collectProperties` считает набор превью через `previewSelection` и добавляет строке текст предупреждения по правилам спеки; подсказка `enum` («Применится») и запасное значение одноимённой вариации — по набору превью; тесты: сценарий `xs`, явное пересечение, равные значения, пустая строка, инвариант задаёт свойство, ничего не выбрано
+- [x] 11.2 (поиск вариации уточнён в 17.6) `inspectorModel.ts`: `collectProperties` считает набор превью через `previewSelection` и добавляет строке текст предупреждения по правилам спеки; подсказка `enum` («Применится») и запасное значение одноимённой вариации — по набору превью; тесты: сценарий `xs`, явное пересечение, равные значения, пустая строка, инвариант задаёт свойство, ничего не выбрано
 - [x] 11.3 `InspectorSections.tsx` и `InspectorPropertyRow.tsx`: `PropertyWarningIndicator` без `blocking`, объединение с текстом устаревания, блокирующая проблема вместо предупреждения; тест доступного имени значка
 - [x] 11.4 Проверка на локальном стенде в браузере: только `Size = xs` — строка `Height` с предупреждением, превью 500px; `xs` + `outer` — без предупреждения; подписи «По умолчанию (…)»
 
@@ -143,3 +143,13 @@
 - [x] 16.6 Генератор: блок `options` только с `invariantsFirst: true`; комментарии про проп канала (`generate-api-meta.ts`, `props/enum.ts`, `createRuntimeSpec.ts`, `componentBuilder/type.ts`) и клиента (`composePreview/assembler.ts`) называют `_runtimeProps`; версия `js/cli` в ветке уже поднята до `0.3.0`; тесты и `npm run typecheck`
 - [x] 16.7 Плагин превью: `createThemeConfig` без `intersectionsByComponentProps`, сторис и `render.tsx` передают `_runtimeProps`; тесты
 - [ ] 16.8 Ответы в plasma#3449: значение корня `labelPlacement` с каналом — решение 4; правила `when` по пропсам компонента — правила моделируют выбранные потребителем вариации; `DatePicker`, `DateTimePicker`, `TimePicker`, `Range` и `TextArea` — вне этого изменения
+
+## 17. Ревью PR #206
+
+- [x] 17.1 js/cli: `component-source.ts` читает корневой `view` и `variations[].view` (нормализация в обычные записи, стиль — из `binding` записи, не из ключа), вариация схемы — и по `binding` записей `view`; тест на выводе `ConfigCodec.encode` (frontend-kt) с ролью схемы
+- [x] 17.2 js/cli: `defaults` флаговой вариации — булево `true`, выключенный флаг (в том числе `defaultValue = false` булевой вариации) не выводится; тест `<C />` и `<C pilled />` с правилом; то же в `createThemeConfig` плагина, если он строит `defaults` флага
+- [x] 17.3 js/cli: `generate-api-meta` отклоняет `@styleProp` у ключа `runtimeProps`, отличный от ключа, и `id`, совпадающий с CSS-токеном; тест
+- [x] 17.4 ds-service: `enumProblem` проверяет сохранённую запись целиком через `EnumPropertyRules.validateValue` (токен остаётся только `CORE_VALUE_TYPE_CONFLICT`); `validatorVersion` — общий подъём с 8.2 `runtime-props-collision-guard`; клиент: выбор литерала очищает поправку и состояния; тест смены типа на `enum`
+- [x] 17.5 ds-service: `GeneratedDesignSystemComponentInitializer` — пропуск до проверок ссылок, недостающие токены только у записываемых значений; тест
+- [x] 17.6 Клиент: «Применится» — вариация по имени в оформлении, равному `paramName`; тест переименования
+- [x] 17.7 Клиент: литерал `enum` без срезания скобок в автосохранении, `setCombinationValue` получает признак литерала и не ищет токен; тесты
