@@ -28,7 +28,8 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         ) {
             return
         }
-        val context = validate(seeds.components, componentSeedTokens(designSystemId)).context ?: return
+        val context = validate(seeds.components, componentSeedTokens(designSystemId), draftTokens = false).context
+            ?: return
         val writer = ComponentSeedBatchWriter.baseline(designSystemId)
         val written = seeds.components.filterNot { it.onlySkippedValues(context) }
         written.forEach { seed -> insertComponent(designSystemId, seed, context, writer) }
@@ -51,11 +52,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         // Токены берутся в состоянии текущего черновика: после создания ДС их могли добавить или переименовать.
         val tokens = ComponentTokensTable.selectAll().where { ComponentTokensTable.designSystemId eq designSystemId }
             .associate { it[ComponentTokensTable.name] to it[ComponentTokensTable.id] }
-        val missingTokens = selected.flatMap { seed ->
-            seed.tokens().filterNot(tokens::containsKey).map { "${seed.name} token '$it'" }
-        }
-        if (missingTokens.isNotEmpty()) return missingTokens.distinct().sorted()
-        val validation = validate(selected, tokens)
+        val validation = validate(selected, tokens, draftTokens = true)
         val context = validation.context ?: return validation.missing
         val writer = ComponentSeedBatchWriter.draft(designSystemId)
         val written = selected.filterNot { it.onlySkippedValues(context) }
@@ -72,16 +69,22 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
      * шаблоне создаётся как раньше.
      */
     private fun ComponentSeed.onlySkippedValues(context: SeedContext): Boolean {
-        val values = appearances.flatMap { appearance ->
-            appearance.values.values.flatMap { byStyle -> byStyle.values.flatten() } +
-                appearance.invariants + appearance.combinations
-        }
+        val values = values()
         val skipped = values.isNotEmpty() && values.all { context.skipReason(name, it) != null }
         if (skipped) log.warn("Component seed is skipped: {}: every value is skipped", name)
         return skipped
     }
 
-    private fun validate(selected: List<ComponentSeed>, tokens: Map<String, UUID>): SeedValidation {
+    /**
+     * Проверяет шаблоны [selected] по метаданным стенда и токенам [tokens]. Токены проверяются только у значений,
+     * которые будут записаны. При [draftTokens] токены взяты из черновика пользователя: недостающий токен
+     * возвращается списком, а не считается ошибкой ресурса сидов.
+     */
+    private fun validate(
+        selected: List<ComponentSeed>,
+        tokens: Map<String, UUID>,
+        draftTokens: Boolean,
+    ): SeedValidation {
         // Seeds describe the web layer: components of other platforms share names but not identity.
         val components = ComponentsTable.selectAll().where { ComponentsTable.platform eq ComponentPlatformDb.WEB }
             .associate { it[ComponentsTable.name] to it[ComponentsTable.id] }
@@ -118,32 +121,46 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         val missingMetadata = mutableListOf<String>()
         val invalidSeedReferences = mutableListOf<String>()
         val skipped = mutableListOf<String>()
+        val missingTokens = mutableListOf<MissingToken>()
         selected.forEach { seed ->
             val componentId = components.getValue(seed.name)
             validateSeed(
                 seed,
                 componentId,
                 context,
-                SeedProblems(missingMetadata, invalidSeedReferences, skipped),
+                SeedProblems(missingMetadata, invalidSeedReferences, skipped, missingTokens),
             )
         }
-        require(invalidSeedReferences.isEmpty()) {
+        // Токен черновика пользователь мог удалить: это недостающие данные, а не ошибка ресурса сидов.
+        val draftMissing = if (draftTokens) missingTokens.map { "${it.component} token '${it.token}'" } else emptyList()
+        if (!draftTokens) {
+            invalidSeedReferences += missingTokens.map { "${it.component}.${it.property} token '${it.token}'" }
+        }
+        require(draftMissing.isNotEmpty() || invalidSeedReferences.isEmpty()) {
             "Component seed resource has invalid references: " +
                 invalidSeedReferences.distinct().sorted().joinToString()
         }
-        if (missingMetadata.isNotEmpty()) return SeedValidation(null, missingMetadata.distinct().sorted())
+        val missing = draftMissing.ifEmpty { missingMetadata }
+        if (missing.isNotEmpty()) return SeedValidation(null, missing.distinct().sorted())
         // Свойство сидов, которого ещё нет в базе (импорт меты не выполнен), не останавливает инициализацию: его
         // значения и связи пропускаются, остальное записывается.
         skipped.distinct().sorted().forEach { log.warn("Component seed value is skipped: {}", it) }
         return SeedValidation(context, emptyList())
     }
 
-    /** Списки проблем проверки сидов: недостающие метаданные, ошибки ресурса и пропускаемые значения. */
+    /**
+     * Списки проблем проверки сидов: недостающие метаданные, ошибки ресурса, пропускаемые значения и недостающие
+     * токены записываемых значений.
+     */
     private class SeedProblems(
         val missingMetadata: MutableList<String>,
         val invalidSeedReferences: MutableList<String>,
         val skipped: MutableList<String>,
+        val missingTokens: MutableList<MissingToken>,
     )
+
+    /** Токен [token], на который ссылается записываемое значение свойства [property] шаблона [component]. */
+    private data class MissingToken(val component: String, val property: String, val token: String)
 
     private fun validateSeed(seed: ComponentSeed, componentId: UUID, context: SeedContext, problems: SeedProblems) {
         val axes = seed.variations.associateBy(VariationSeed::name)
@@ -208,14 +225,15 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         problems: SeedProblems,
     ) {
         val propertyId = context.properties[PropertyKey(componentId, value.prop)]
-        value.token?.takeUnless(context.tokens::containsKey)
-            ?.let { problems.invalidSeedReferences += "$component.${value.prop} token '$it'" }
-        value.stateNames().filterNot(context.states::containsKey)
-            .forEach { problems.invalidSeedReferences += "$component.${value.prop} state '$it'" }
+        // Пропускаемое значение не записывается: его токен и состояния не проверяются и не блокируют шаблон.
         context.skipReason(component, value)?.let {
             problems.skipped += "$component.${value.prop}: $it"
             return
         }
+        value.token?.takeUnless(context.tokens::containsKey)
+            ?.let { problems.missingTokens += MissingToken(component, value.prop, it) }
+        value.stateNames().filterNot(context.states::containsKey)
+            .forEach { problems.invalidSeedReferences += "$component.${value.prop} state '$it'" }
         if (propertyId != null) {
             value.adjust.forEach { adjustment ->
                 if (ParamKey(propertyId, adjustment.platform, adjustment.param) !in context.params) {
@@ -646,11 +664,11 @@ private data class ComponentSeed(
     val variations: List<VariationSeed> = emptyList(),
     val appearances: List<AppearanceSeed> = emptyList(),
 ) {
-    /** Имена токенов, на которые ссылаются значения шаблона. */
-    fun tokens(): Set<String> = appearances.flatMap { appearance ->
+    /** Все значения шаблона: значения вариаций, инварианты и пересечения. */
+    fun values(): List<ValueSeed> = appearances.flatMap { appearance ->
         appearance.values.values.flatMap { byStyle -> byStyle.values.flatten() } +
             appearance.invariants + appearance.combinations
-    }.mapNotNull(ValueSeed::token).toSet()
+    }
 }
 
 /**

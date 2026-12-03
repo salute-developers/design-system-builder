@@ -80,37 +80,44 @@ class ExposedCompatibilityChecker : CompatibilityChecker {
             issues.sortedBy { it.issueId },
             issues.count { it.severity == "blocking" },
             issues.count { it.severity == "warning" },
-            validatorVersion = 3,
+            validatorVersion = 4,
         )
     }
 
-    /** Вариации, имя или стили которых не принимает проп ядра с тем же именем (`VariationCoreRules`). */
+    /**
+     * Вариации, имя или стили которых не принимает проп ядра с тем же именем (`VariationCoreRules`): проблема на каждое
+     * оформление, которое экспортирует вариацию с нарушением; вариация вне оформлений — проблема по каталожным именам
+     * без оформления.
+     */
     private fun variationIssues(designSystemId: UUID, catalog: CoreCompatibilityCatalog): List<CoreCompatibilityIssue> {
         val active = catalog.activeComponents.intersect(catalog.availableComponents)
         if (active.isEmpty()) return emptyList()
         val variations = VariationsTable.selectAll().where {
             (VariationsTable.designSystemId eq designSystemId) and (VariationsTable.componentId inList active)
         }.toList()
-        return VariationCoreGuard.problems(variations).map { found ->
-            val componentId = found.componentId
-            val id = found.variationId
-            val name = found.variationName
-            CoreCompatibilityIssue(
-                "variation:$id:${VariationCoreRules.REPORT_CODE}",
-                VariationCoreRules.REPORT_CODE,
-                "blocking",
-                CoreProblemLocation(
-                    componentId, catalog.componentNames[componentId].orEmpty(),
-                    catalog.componentPlatforms.getValue(componentId),
-                    null, null, null, null, null, null,
-                    variationId = id,
-                    variationName = name,
-                ),
-                null,
-                emptyList(),
-                VariationCoreGuard.details(name, found.problem),
-            )
-        }.toList()
+        return VariationCoreGuard.problems(variations)
+            .filter { it.appearanceId != null || !it.inAppearances }
+            .map { found ->
+                val componentId = found.componentId
+                val id = found.variationId
+                val name = found.variationName
+                val scope = found.appearanceId?.let { "appearance:$it:" }.orEmpty()
+                CoreCompatibilityIssue(
+                    "${scope}variation:$id:${VariationCoreRules.REPORT_CODE}",
+                    VariationCoreRules.REPORT_CODE,
+                    "blocking",
+                    CoreProblemLocation(
+                        componentId, catalog.componentNames[componentId].orEmpty(),
+                        catalog.componentPlatforms.getValue(componentId),
+                        found.appearanceId, found.appearanceName, null, null, null, null,
+                        variationId = id,
+                        variationName = name,
+                    ),
+                    null,
+                    emptyList(),
+                    VariationCoreGuard.details(name, found.problem),
+                )
+            }.toList()
     }
 
     private fun appearanceIssues(

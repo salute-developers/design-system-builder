@@ -1,9 +1,11 @@
 -- Аварийный откат изменения runtime-props-collision-guard перед возвратом образа ds-service на версию без проверки
--- вариаций по пропсам ядра. Прежняя версия колонку `core_props` не читает, поэтому достаточно её удалить; проверка
--- без данных не применяется. `core_releases.normalized_meta` неизменяема и сохраняет `coreProps`: повторный импорт
--- той же версии Core совпадёт по байтам и данные не восстановит, нужна новая версия Core.
+-- вариаций по пропсам ядра. Скрипт ничего не меняет: откат не требует правок схемы и данных.
 --
--- Запуск владельцем схемы: psql -v ON_ERROR_STOP=1 -1 -f runtime-props-collision-guard.sql
-
-ALTER TABLE core_release_components DROP CONSTRAINT IF EXISTS core_release_components_core_props_check;
-ALTER TABLE core_release_components DROP COLUMN IF EXISTS core_props;
+-- Колонка `core_release_components.core_props`, её CHECK и данные остаются: прежняя версия колонку не читает, а
+-- без проверки по пропсам ядра записи вариаций принимаются как раньше. Удалять колонку нельзя: запись
+-- `V38` остаётся в истории Flyway, и после повторной выкатки новой версии проверка вариаций, отчёт совместимости и
+-- импорт релиза Core упали бы на отсутствующей колонке. Клиент и MCP с новыми кодами (`VARIATION_CORE_PROP_CONFLICT`,
+-- `CORE_VARIATION_PROP_CONFLICT`) остаются совместимыми — коды просто не приходят.
+--
+-- Запуск владельцем схемы (для единообразия с другими скриптами отката):
+-- psql -v ON_ERROR_STOP=1 -1 -f runtime-props-collision-guard.sql
