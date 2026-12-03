@@ -362,7 +362,7 @@ private fun ComponentPreview(
     retry: () -> Unit,
 ) {
     if (!holder.supported) {
-        Text(jcefRuntimeHelp)
+        Text(jcefRuntimeHelp, textColor = SddsServTheme.colors.textDefaultWarning)
         return
     }
     when (val current = holder.state) {
@@ -447,7 +447,14 @@ private fun ComponentError(
     onSessionExpired: () -> Unit,
     retry: () -> Unit,
 ) {
-    Text(message)
+    Text(
+        message,
+        textColor = if (message == jcefRuntimeHelp) {
+            SddsServTheme.colors.textDefaultWarning
+        } else {
+            SddsServTheme.colors.textDefaultPrimary
+        },
+    )
     Row {
         Button(
             label = if (sessionExpired) "Войти" else "Повторить",
