@@ -1,5 +1,6 @@
 package com.dsbuilder.ds.components.application
 
+import com.dsbuilder.ds.components.domain.CoreProp
 import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.core.domain.CoreReleaseRef
 import kotlinx.serialization.json.Json
@@ -82,7 +83,9 @@ internal object CoreMetaValidation {
 
     private fun duplicateError(command: ImportApiMeta): String? {
         for ((name, components) in command.components.groupBy { it.name }) {
-            if (components.map { it.description to it.dependencies }.distinct().size > 1
+            // Пропсы ядра сравниваются без учёта порядка; отсутствие описания и пустое описание различаются.
+            if (components.map { Triple(it.description, it.dependencies, it.coreProps?.sortedBy(CoreProp::name)) }
+                    .distinct().size > 1
             ) {
                 return "CORE_META_CONFLICTING_COMPONENT: $name"
             }

@@ -5,6 +5,7 @@ package com.dsbuilder.ds.app
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -15,6 +16,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -27,8 +29,8 @@ import kotlin.test.assertTrue
 
 /**
  * Допустимость вариации по пропсам ядра (change runtime-props-collision-guard): `coreProps` в снимке релиза Core,
- * отказ `422 VARIATION_CORE_PROP_CONFLICT` после записи оси и её значений, проблема отчёта совместимости
- * `CORE_VARIATION_PROP_CONFLICT` и SQL отката.
+ * отказ `422 VARIATION_CORE_PROP_CONFLICT` после записи оси и её значений (в каталоге, в оформлении и импортом,
+ * в том числе пробным), проблема отчёта совместимости `CORE_VARIATION_PROP_CONFLICT` и SQL отката.
  */
 @Suppress("TooManyFunctions")
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
@@ -106,23 +108,139 @@ class VariationCorePropsHttpPostgresIntegrationTest {
     fun `the compatibility report blocks an existing variation the selected release refuses`() = withService {
         fixture()
         // Ось создана, пока выбранный релиз не описывал пропсы ядра: проверки записи не было.
-        assertEquals(HttpStatusCode.Created, addAxis("title", listOf("a")).status)
+        val axis = obj(addAxis("title", listOf("a"))).text("id")
         assertEquals(HttpStatusCode.OK, importRelease("A", BUTTON_RELEASE).status)
         selectRelease("A")
         val report = compatibility()
-        assertEquals(3, report.getValue("validatorVersion").jsonPrimitive.int)
+        assertEquals(4, report.getValue("validatorVersion").jsonPrimitive.int)
+        // Вариация есть в оформлении: проблема называет оформление, каталожная проблема не дублируется.
         val issue = report.getValue("items").jsonArray.map { it.jsonObject }
             .single { it.text("code") == "CORE_VARIATION_PROP_CONFLICT" }
         assertEquals("blocking", issue.text("severity"))
-        assertEquals("title", issue.getValue("location").jsonObject.text("variationName"))
+        val location = issue.getValue("location").jsonObject
+        val variation = variationOf(axis)
+        assertEquals(appearance, location.text("appearanceId"))
+        assertEquals("default", location.text("appearanceName"))
+        assertEquals(variation, location.text("variationId"))
+        assertEquals("title", location.text("variationName"))
         assertEquals("title", issue.getValue("details").jsonObject.text("coreProp"))
         assertEquals(emptyList(), issue.strings("allowedActions"))
-        assertTrue(issue.text("issueId").startsWith("variation:"), issue.toString())
+        assertEquals("appearance:$appearance:variation:$variation:CORE_VARIATION_PROP_CONFLICT", issue.text("issueId"))
     }
 
     @Test
-    fun `the rollback script drops the core props column`() = withService {
+    fun `the compatibility report names the appearance that renamed a variation to a refused name`() = withService {
+        fixture()
+        val axis = obj(addAxis("density", listOf("a"))).text("id")
+        val renamed = patch("/api/design-systems/$ds/appearance-variations/$axis", """{"displayName":"title"}""")
+        assertEquals(HttpStatusCode.OK, renamed.status, renamed.bodyAsText())
+        assertEquals(HttpStatusCode.OK, importRelease("A", BUTTON_RELEASE).status)
+        selectRelease("A")
+        val issue = compatibility().getValue("items").jsonArray.map { it.jsonObject }
+            .single { it.text("code") == "CORE_VARIATION_PROP_CONFLICT" }
+        val location = issue.getValue("location").jsonObject
+        assertEquals(appearance, location.text("appearanceId"))
+        assertEquals(variationOf(axis), location.text("variationId"))
+        assertEquals("title", location.text("variationName"))
+        assertEquals("title", issue.getValue("details").jsonObject.text("variation"))
+        assertTrue(issue.text("issueId").startsWith("appearance:$appearance:variation:"), issue.toString())
+    }
+
+    @Test
+    fun `a refused variation outside appearances is reported without an appearance`() = withService {
+        fixture()
+        val variation = createVariation("title")
+        assertEquals(HttpStatusCode.OK, importRelease("A", BUTTON_RELEASE).status)
+        selectRelease("A")
+        val issue = compatibility().getValue("items").jsonArray.map { it.jsonObject }
+            .single { it.text("code") == "CORE_VARIATION_PROP_CONFLICT" }
+        val location = issue.getValue("location").jsonObject
+        assertEquals(JsonNull, location["appearanceId"] ?: JsonNull)
+        assertEquals(variation, location.text("variationId"))
+        assertEquals("title", location.text("variationName"))
+        assertEquals("variation:$variation:CORE_VARIATION_PROP_CONFLICT", issue.text("issueId"))
+    }
+
+    // ── имена оформления ────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `renaming a variation in an appearance to a refused name is refused and not written`() = withService {
         prepare()
+        val axis = obj(addAxis("density", listOf("a", "b"))).text("id")
+        val refused = patch("/api/design-systems/$ds/appearance-variations/$axis", """{"displayName":"title"}""")
+        assertEquals(HttpStatusCode.UnprocessableEntity, refused.status, refused.bodyAsText())
+        val body = obj(refused)
+        assertEquals("VARIATION_CORE_PROP_CONFLICT", body.text("code"))
+        val details = body.getValue("details").jsonObject
+        assertEquals("title", details.text("coreProp"))
+        assertEquals("title", details.text("variation"))
+        assertEquals(appearance, details.text("appearanceId"))
+        assertEquals("0", query("SELECT count(*) FROM appearance_variation_revisions WHERE display_name = 'title'"))
+        val allowed = patch("/api/design-systems/$ds/appearance-variations/$axis", """{"displayName":"spacing"}""")
+        assertEquals(HttpStatusCode.OK, allowed.status, allowed.bodyAsText())
+    }
+
+    @Test
+    fun `renaming a value in an appearance outside the literals of the core prop is refused`() = withService {
+        prepare()
+        val axis = obj(addAxis("orientation", listOf("horizontal"))).text("id")
+        val value = query("SELECT id FROM appearance_variation_values WHERE appearance_variation_id = '$axis'")
+        val refused =
+            patch("/api/design-systems/$ds/appearance-variation-values/$value", """{"displayName":"diagonal"}""")
+        assertEquals(HttpStatusCode.UnprocessableEntity, refused.status, refused.bodyAsText())
+        val details = obj(refused).getValue("details").jsonObject
+        assertEquals("values", details.text("kind"))
+        assertEquals(listOf("diagonal"), details.strings("styles"))
+        assertEquals(listOf("horizontal", "vertical"), details.strings("allowed"))
+        assertEquals(appearance, details.text("appearanceId"))
+        assertEquals(
+            "0",
+            query("SELECT count(*) FROM appearance_variation_value_revisions WHERE display_name = 'diagonal'"),
+        )
+        val allowed =
+            patch("/api/design-systems/$ds/appearance-variation-values/$value", """{"displayName":"vertical"}""")
+        assertEquals(HttpStatusCode.OK, allowed.status, allowed.bodyAsText())
+    }
+
+    @Test
+    fun `a configuration import that adds an existing variation with a refused name to an appearance is refused`() =
+        withService {
+            fixture()
+            // Вариация каталога создана, пока выбранный релиз не описывал пропсы ядра, и не входит в оформление.
+            createVariation("title")
+            assertEquals(HttpStatusCode.OK, importRelease("A", BUTTON_RELEASE).status)
+            selectRelease("A")
+            val axes = "SELECT count(*) FROM appearance_variation_revisions"
+            val before = query(axes)
+            val refused = importConfig(dryRun = false, extraVariation = "title")
+            assertEquals(HttpStatusCode.UnprocessableEntity, refused.status, refused.bodyAsText())
+            val body = obj(refused)
+            assertEquals("VARIATION_CORE_PROP_CONFLICT", body.text("code"))
+            assertEquals(appearance, body.getValue("details").jsonObject.text("appearanceId"))
+            assertEquals(before, query(axes))
+        }
+
+    @Test
+    fun `a dry run of a configuration import runs the same check as the import`() = withService {
+        prepare()
+        val variations = "SELECT count(*) FROM variation_revisions"
+        val before = query(variations)
+        val dryRun = importConfig(dryRun = true, extraVariation = "title")
+        assertEquals(HttpStatusCode.UnprocessableEntity, dryRun.status, dryRun.bodyAsText())
+        assertEquals("VARIATION_CORE_PROP_CONFLICT", obj(dryRun).text("code"))
+        val applied = importConfig(dryRun = false, extraVariation = "title")
+        assertEquals(HttpStatusCode.UnprocessableEntity, applied.status, applied.bodyAsText())
+        assertEquals(obj(dryRun).getValue("details"), obj(applied).getValue("details"))
+        assertEquals(before, query(variations))
+        assertEquals(HttpStatusCode.OK, importConfig(dryRun = true, extraVariation = "density").status)
+    }
+
+    @Test
+    fun `the rollback script keeps the core props column`() = withService {
+        prepare()
+        val stored = "SELECT c.core_props::text FROM core_release_components c " +
+            "JOIN core_releases r ON r.id = c.release_id WHERE r.version = 'A' AND c.name = 'Button'"
+        val before = query(stored)
         val script = requireNotNull(
             javaClass.getResourceAsStream("/dsbuilder/ds/db/rollback/runtime-props-collision-guard.sql"),
         ).bufferedReader().use { it.readText() }
@@ -132,13 +250,16 @@ class VariationCorePropsHttpPostgresIntegrationTest {
                 connection.createStatement().use { it.execute(script) }
                 connection.commit()
             }
+        // Запись V35 остаётся в истории Flyway: колонку удалять нельзя, скрипт её и данные не трогает.
         assertEquals(
-            "0",
+            "1",
             query(
                 "SELECT count(*) FROM information_schema.columns " +
                     "WHERE table_name = 'core_release_components' AND column_name = 'core_props'",
             ),
         )
+        assertEquals(before, query(stored))
+        assertEquals(HttpStatusCode.UnprocessableEntity, addAxis("title", listOf("a")).status)
     }
 
     // ── фикстуры ───────────────────────────────────────────────────────────────────────────────
@@ -171,6 +292,28 @@ class VariationCorePropsHttpPostgresIntegrationTest {
     private suspend fun addAxis(name: String, values: List<String>) = post(
         "/api/design-systems/$ds/appearances/$appearance/axes",
         """{"name":"$name","values":[${values.joinToString(",") { "\"$it\"" }}]}""",
+    )
+
+    /** Вариация каталога `Button` без оформления; возвращает её ID. */
+    private suspend fun createVariation(name: String): String {
+        val component = query("SELECT component_id FROM appearances WHERE id = '$appearance'")
+        val created = post("/api/design-systems/$ds/variations", """{"componentId":"$component","name":"$name"}""")
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        return obj(created).text("id")
+    }
+
+    /** Вариация каталога оси оформления [axis]. */
+    private fun variationOf(axis: String): String =
+        query("SELECT variation_id FROM appearance_variations WHERE id = '$axis'")
+
+    /** Импорт конфигурации оформления `default` с вариациями фикстуры и вариацией [extraVariation]. */
+    private suspend fun importConfig(dryRun: Boolean, extraVariation: String) = post(
+        "/api/design-systems/$ds/component-config/import",
+        """{"platform":"compose","meta":{"name":"fixture","source":"kotlin-test"},"dryRun":$dryRun,
+           "components":[{"componentName":"button","styleName":"default","config":{"colorSchemeVariationId":"view",
+           "invariants":{},"variations":[{"id":"view","name":"view","values":[{"name":"default","properties":{}}]},
+           {"id":"size","name":"size","values":[{"name":"a","properties":{}}]},
+           {"id":"$extraVariation","name":"$extraVariation","values":[{"name":"a","properties":{}}]}]}}]}""",
     )
 
     private suspend fun addValue(axis: String, name: String) =
@@ -228,6 +371,12 @@ class VariationCorePropsHttpPostgresIntegrationTest {
     }
 
     private suspend fun put(path: String, body: String) = service.builder.client.put(path) {
+        actor()
+        contentType(ContentType.Application.Json)
+        setBody(body)
+    }
+
+    private suspend fun patch(path: String, body: String) = service.builder.client.patch(path) {
         actor()
         contentType(ContentType.Application.Json)
         setBody(body)

@@ -412,6 +412,38 @@ class EnumPropertyHttpPostgresIntegrationTest {
         assertEquals(0, compatibility().getValue("blockingCount").jsonPrimitive.int)
     }
 
+    @Test
+    fun `a value stored before the property became enum is blocked as a whole record`() = withService {
+        val fixture = fixture()
+        val plain = """[{"name":"Button","properties":[{"name":"labelPlacement","type":"value",""" +
+            """"platformNames":["labelPlacement"]}]}]"""
+        assertEquals(HttpStatusCode.OK, importRelease("A", plain).status)
+        selectRelease("A")
+        val labelPlacement = query("SELECT id FROM properties WHERE name = 'labelPlacement'")
+        val model = model(fixture.appearance)
+        val combination = listOf(styleOf(model, "size", "a"), styleOf(model, "view", "default"))
+        val written = setValue(fixture.appearance, labelPlacement, combination, value = "inner", adjustment = "2")
+        assertEquals(HttpStatusCode.OK, written.status, written.bodyAsText())
+        assertEquals(0, compatibility().getValue("blockingCount").jsonPrimitive.int)
+
+        // Литерал входит в список нового релиза, но поправку `enum` не принимает: отчёт проверяет запись целиком.
+        assertEquals(
+            HttpStatusCode.OK,
+            importRelease("B", buttonRelease("""["none","outer","inner"]""", "outer")).status,
+        )
+        selectRelease("B")
+        val report = compatibility()
+        assertEquals(1, report.getValue("blockingCount").jsonPrimitive.int, report.toString())
+        val issue = report.getValue("items").jsonArray.single().jsonObject
+        assertEquals("CORE_ENUM_VALUE_UNAVAILABLE", issue.text("code"))
+        assertEquals("inner", issue.getValue("storedValue").jsonObject.text("literal"))
+        assertEquals(labelPlacement, issue.getValue("location").jsonObject.text("propertyId"))
+
+        val fixed = setValue(fixture.appearance, labelPlacement, combination, value = "inner")
+        assertEquals(HttpStatusCode.OK, fixed.status, fixed.bodyAsText())
+        assertEquals(0, compatibility().getValue("blockingCount").jsonPrimitive.int)
+    }
+
     // ── откат ───────────────────────────────────────────────────────────────────────────────────
 
     @Test

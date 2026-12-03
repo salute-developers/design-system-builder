@@ -12417,12 +12417,12 @@ components:
             "type": "string",
             "nullable": true,
             "format": "uuid",
-            "description": "ID вариации у проблемы уровня вариации (CORE_VARIATION_PROP_CONFLICT)"
+            "description": "ID вариации у проблемы уровня вариации (CORE_VARIATION_PROP_CONFLICT). Проблема строится для каждого оформления, которое экспортирует вариацию с нарушением (issueId appearance:<appearanceId>:variation:<variationId>:CORE_VARIATION_PROP_CONFLICT); вариация вне оформлений с нарушением в каталожных именах — без оформления (appearanceId = null, issueId variation:<variationId>:CORE_VARIATION_PROP_CONFLICT)"
           },
           "variationName": {
             "type": "string",
             "nullable": true,
-            "description": "Имя вариации у проблемы уровня вариации"
+            "description": "Имя вариации у проблемы уровня вариации: имя, которое экспортирует оформление appearanceId (имя в оформлении, а при пустом — каталожное); у проблемы без оформления — каталожное имя"
           }
         },
         "required": [
@@ -12570,7 +12570,7 @@ components:
             "type": "object",
             "nullable": true,
             "additionalProperties": true,
-            "description": "Подробности причины. У CORE_VARIATION_PROP_CONFLICT: variation, coreProp, kind (reserved, boolean или values), у values — styles вне списка и allowed. Та же форма у отказа записи 422 VARIATION_CORE_PROP_CONFLICT при создании или переименовании вариации и стиля"
+            "description": "Подробности причины. У CORE_VARIATION_PROP_CONFLICT: variation, coreProp, kind (reserved, boolean или values), у values — styles вне списка и allowed. Та же форма у отказа записи 422 VARIATION_CORE_PROP_CONFLICT при создании или переименовании вариации и стиля, в том числе в оформлении; у нарушения в именах оформления отказ записи добавляет appearanceId"
           }
         },
         "required": [

@@ -360,11 +360,7 @@ internal fun <T : ComponentRevisionTable> T.replaceRevision(
     }
     val effectivePaths = changedPaths ?: if (deleted) setOf("/deleted") else null
     if (effectivePaths == null) write() else SubjectMutationPaths.with(effectivePaths, write)
-    // Имя вариации и набор её стилей задают проп ядра и его значения: проверка перед фиксацией (VariationCoreGuard).
-    when {
-        this === VariationRevisionsTable -> VariationCoreGuard.touchVariation(entityId)
-        this === StyleRevisionsTable -> VariationCoreGuard.touchStyle(entityId)
-    }
+    VariationCoreGuard.touchRevision(this, entityId)
 }
 
 /** Заменяет редакции уже заблокированных сущностей, сохраняя предметные проверки и журнал каждой строки. */
