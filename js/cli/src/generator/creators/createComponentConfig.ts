@@ -173,12 +173,13 @@ export const createComponentConfig = (
 
     // Разделы в порядке перекрытия: инвариант, вариации, пересечения. В css-сборках каскад задаёт порядок в исходнике.
     // Пустой раздел `intersections` не выводится: `mergeConfig` заменяет его целиком.
-    // `options` включает поведение движка ядра, которое конфиги, написанные вручную, не получают.
+    // `options` включает порядок движка ядра, который конфиги, написанные вручную, не получают. Список вариаций для
+    // сопоставления пересечений по пропсам компонента (`intersectionsByComponentProps`) объявляет базовый конфиг ядра,
+    // `mergeConfig` сводит `options` по ключам.
     const sections = [
         [
             indentedLine('options: {', 1),
             indentedLine('invariantsFirst: true,', 2),
-            indentedLine('intersectionsByComponentProps: true,', 2),
             indentedLine('}', 1),
         ],
         [indentedLine('defaults: {', 1), formatDefaults(defaults), indentedLine('}', 1)],

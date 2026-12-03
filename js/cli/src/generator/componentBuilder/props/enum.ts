@@ -2,7 +2,7 @@ import type { PlatformTokens, PropConfig } from '../type.ts';
 import { Prop } from './prop.ts';
 
 /**
- * Рантайм-проп ядра (`labelPlacement`): литерал из списка API-меты, который передаётся в `runtimeProps` компонента.
+ * Рантайм-проп ядра (`labelPlacement`): литерал из списка API-меты, который передаётся в `_runtimeProps` компонента.
  * CSS-переменной у него нет, в конфиг он не пишется — его значения уходят в правила файла обёртки.
  */
 export class EnumProp extends Prop {

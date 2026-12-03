@@ -98,12 +98,12 @@ const generate = async (
 const read = (...path: string[]) => readFile(join(pathToDir, 'src', 'components', ...path), 'utf8');
 
 describe('рантайм-пропсы в генераторе', () => {
-    it('флаги движка ядра стоят в блоке options каждого конфига, обёртки берут component из ядра', async () => {
+    it('порядок движка ядра стоит в блоке options каждого конфига, список вариаций — нет, обёртки берут component из ядра', async () => {
         await generate([{ name: 'TextField', configs: [{ styleName: 'default', config: textField() }] }], [api('TextField')]);
 
         assert.match(
             await read('TextField', 'TextField.config.ts'),
-            /^export const config = \{\n {4}options: \{\n {8}invariantsFirst: true,\n {8}intersectionsByComponentProps: true,\n {4}\},\n {4}defaults: \{/m,
+            /^export const config = \{\n {4}options: \{\n {8}invariantsFirst: true,\n {4}\},\n {4}defaults: \{/m,
         );
         assert.match(await read('TextField', 'TextField.ts'), /import \{ textFieldConfig, component, mergeConfig/);
         await assert.rejects(readFile(join(pathToDir, 'src', 'components', 'engine.ts'), 'utf8'));

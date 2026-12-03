@@ -30,7 +30,7 @@ import type {
 
 // ТИПЫ ПО ФАЙЛАМ
 
-/** `enum` — рантайм-проп ядра: значение уходит в `runtimeProps` компонента, а не в CSS-переменную. */
+/** `enum` — рантайм-проп ядра: значение уходит в служебный проп `_runtimeProps` компонента, а не в CSS-переменную. */
 export type PropType = 'color' | 'dimension' | 'enum' | 'float' | 'integer' | 'shadow' | 'shape' | 'typography' | 'value';
 
 export type PropState = 'hovered' | 'pressed'; //| 'disabled' | 'loading' | 'focused';

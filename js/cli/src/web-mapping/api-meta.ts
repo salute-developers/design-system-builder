@@ -30,7 +30,7 @@ export type ApiMeta = ApiMetaComponent[];
 export const basePropertyParams = (component: ApiMetaComponent | undefined, property: string): ApiMetaParam[] =>
     (component?.params ?? []).filter((param) => param.id === property && !param.state);
 
-/** Тип параметра рантайм-пропа ядра: значение передаётся в `runtimeProps` компонента, а не CSS-переменной. */
+/** Тип параметра рантайм-пропа ядра: значение передаётся в `_runtimeProps` компонента, а не CSS-переменной. */
 export const RUNTIME_PROP_TYPE = 'enum';
 
 /** Рантайм-проп компонента: имя пропа ядра, допустимые значения и значение по умолчанию. */
