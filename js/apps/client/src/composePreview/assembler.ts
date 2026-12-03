@@ -56,7 +56,7 @@ const sourceFor = (
             return { type: 'literal', value: numeric };
         }
         // `value` хранит CSS или enum, `icon` — имя иконки; оба значения передаются без токена темы.
-        // Значение `enum` — рантайм-проп ядра: строка из списка, плагин передаёт её в `runtimeProps` сторис.
+        // Значение `enum` — рантайм-проп ядра: строка из списка, плагин передаёт её в `_runtimeProps` сторис.
         if (['value', 'icon', 'enum'].includes(property.type)) return { type: 'literal', value: raw };
         if (typeof raw === 'string') {
             // Web-строка, которая не является именем токена, передаётся литералом; цвет нормализуется.

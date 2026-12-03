@@ -38,7 +38,7 @@ Annotations:
                        Button.tokens.ts → Button, Tabs/tokens.ts → Tabs.
   @deprecated {@link <token>}    Marks the token as deprecated in favour of another token.
 
-Runtime props of the core (values passed to the component prop runtimeProps, not CSS variables) are
+Runtime props of the core (values passed to the service component prop _runtimeProps, not CSS variables) are
 declared by the runtimeProps export of the same file:
 
     export const runtimeProps = {

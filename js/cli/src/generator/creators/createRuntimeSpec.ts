@@ -3,7 +3,7 @@ import { indentedLine } from '../utils/index.ts';
 
 /**
  * Рантайм-пропсы в файле обёртки: спецификация `{ keys, rules }` и вызов `withRuntimeProps` ядра. Ключи — из API-меты,
- * правила — значения `enum` конфигурации в общем порядке перекрытия; `withRuntimeProps` вычисляет `runtimeProps`
+ * правила — значения `enum` конфигурации в общем порядке перекрытия; `withRuntimeProps` вычисляет `_runtimeProps`
  * компонента по пропсам потребителя, сведённым с `defaults` конфига.
  */
 
