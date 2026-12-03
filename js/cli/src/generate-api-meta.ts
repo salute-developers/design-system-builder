@@ -49,6 +49,8 @@ declared by the runtimeProps export of the same file:
   @styleType enum      Required for every runtimeProps key; allowed only there.
   @styleValues <a> ... Required, non-empty list of allowed values; allowed only in runtimeProps.
   @styleDefault <a>    Required default value from @styleValues; allowed only in runtimeProps.
+  A runtimeProps key is its own property: @styleProp, if set, must equal the key, and the key must not be the
+  @styleProp (or key) of a CSS token of the same component.
 
 Dictionaries without @styleType tags are not annotated yet and are skipped. Annotations are fully
 validated when the components package is built; the generator only requires @styleType on every token
@@ -340,10 +342,32 @@ function assertCssToken(annotation: Annotation, location: string) {
     }
 }
 
-/** Рантайм-проп: тип `enum`, непустой список значений без повторов и значение по умолчанию из списка. */
-function assertRuntimeProp(annotation: Annotation, location: string, components: string[]) {
-    const { key, styleType, styleValues, styleDefault } = annotation;
+/**
+ * Рантайм-проп: тип `enum`, непустой список значений без повторов и значение по умолчанию из списка. Один ключ ядра на
+ * свойство: `@styleProp` ключа равен самому ключу, а его `id` не совпадает с `id` CSS-токена того же компонента
+ * (`cssTokens` — токены словаря CSS-переменных файла с их компонентами).
+ */
+function assertRuntimeProp(
+    annotation: Annotation,
+    location: string,
+    components: string[],
+    cssTokens: Array<{ annotation: Annotation; components: string[] }>,
+) {
+    const { key, styleType, styleProp, styleValues, styleDefault } = annotation;
     const where = `${location}: ${components.join(', ')} ${RUNTIME_PROPS_EXPORT}.${key}`;
+    if (styleProp !== undefined && styleProp !== key) {
+        throw new Error(`${where}: @styleProp "${styleProp}" must equal the key, a property has one core key.`);
+    }
+    for (const component of components) {
+        const token = cssTokens.find(
+            (item) => item.components.includes(component) && (item.annotation.styleProp ?? item.annotation.key) === key,
+        );
+        if (token) {
+            throw new Error(
+                `${location}: ${component} ${RUNTIME_PROPS_EXPORT}.${key}: id "${key}" is the id of the CSS token ${token.annotation.key}.`,
+            );
+        }
+    }
     if (styleType !== RUNTIME_PROP_TYPE) {
         throw new Error(`${where}: expected @styleType ${RUNTIME_PROP_TYPE}, got ${styleType ? `"${styleType}"` : 'none'}.`);
     }
@@ -411,8 +435,9 @@ export async function buildApiMeta(options: { packageName?: string; source?: str
         const runtimeAnnotations = findRuntimePropsMembers(sourceFile).map((property) =>
             readAnnotation(property, propertyKey(property, sourceFile)),
         );
+        const cssTokens = annotations.map((annotation) => ({ annotation, components: annotation.styleComponent ?? [fallback] }));
         runtimeAnnotations.forEach((annotation) =>
-            assertRuntimeProp(annotation, location, annotation.styleComponent ?? [fallback]),
+            assertRuntimeProp(annotation, location, annotation.styleComponent ?? [fallback], cssTokens),
         );
 
         const paramsByComponent = new Map<string, Param[]>(annotations.length === 0 ? [[fallback, []]] : []);

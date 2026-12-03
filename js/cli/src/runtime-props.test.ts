@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { writeComponentEntries, type NativeConfig } from '../local/component-package.ts';
-import { readComponentsMeta, type ApiMetaComponent } from './component-source.ts';
+import { readComponentsMeta, type ApiMetaComponent, type NativeConfig as FetchedNativeConfig } from './component-source.ts';
 import { Config } from './generator/componentBuilder/index.ts';
 import { generateBaseFileStructure, generateComponentsFiles } from './generator/generate.ts';
 import type { RuntimeRuleData } from './web-mapping/index.ts';
@@ -223,6 +223,111 @@ export const TextField = TextFieldComponent;
             await read('TextField', 'TextField.ts'),
             /\{ when: \{ size: 'xs', pilled: true \}, props: \{ labelPlacement: 'inner' \} \},/,
         );
+    });
+
+    it('значения цветовой схемы из view выгрузки components fetch: CSS в variations, пересечение со схемой в правилах', async () => {
+        // Форма вывода NativeConfigAssembler (frontend-kt): значения схемы — в корневом `view`, пересечения со схемой —
+        // в `variations[].view`; ключ записи — authoredId значения, стиль — в `binding` записи. Тип вариации схемы — `enum`
+        // при назначенной роли (как `counter` в sdds_sbcom), поэтому схему видно только по `binding` записей `view`.
+        const fetched: FetchedNativeConfig = {
+            props: {},
+            view: {
+                'text-field-view-default': {
+                    props: { color: { type: 'color', default: '#000000' } },
+                    binding: [{ name: 'view', value: 'default' }],
+                },
+                'text-field-view-accent': {
+                    props: { color: { type: 'color', default: '#ff0000' } },
+                    binding: [{ name: 'view', value: 'accent' }],
+                },
+            },
+            bindings: [
+                { name: 'view', type: 'enum', values: ['default', 'accent'], defaultValue: 'default' },
+                { name: 'size', type: 'enum', values: ['m', 'xs'], defaultValue: 'm' },
+            ],
+            variations: [
+                { id: 'm', binding: [{ name: 'size', value: 'm' }], props: { height: height(40) }, view: {} },
+                {
+                    id: 'xs',
+                    binding: [{ name: 'size', value: 'xs' }],
+                    props: { height: height(24) },
+                    view: {
+                        'text-field-xs-accent': {
+                            props: { labelPlacement: enumValue('none') },
+                            binding: [{ name: 'view', value: 'accent' }],
+                        },
+                    },
+                },
+            ],
+        };
+        const { componentsMeta } = await generate(
+            [{ name: 'TextField', configs: [{ styleName: 'default', config: fetched as never }] }],
+            [api('TextField')],
+        );
+        const config = await read('TextField', 'TextField.config.ts');
+        const wrapper = await read('TextField', 'TextField.ts');
+
+        assert.equal(componentsMeta[0].sources.configs[0].config.colorSchemeVariationID, 'view');
+        assert.match(config, /view: \{\n {12}default: css`\n {16}\$\{textFieldTokens\.color\}: #000000;\n {12}`,\n {12}accent: css`\n {16}\$\{textFieldTokens\.color\}: #ff0000;\n {12}`,/);
+        // Ключи записей не становятся стилями.
+        assert.doesNotMatch(config, /text-field-/);
+        // Вариация схемы — последней, хотя в выгрузке объявлена первой.
+        assert.deepEqual([...config.matchAll(/^ {8}(\w+): \{$/gm)].map((match) => match[1]), ['size', 'view']);
+        assert.match(wrapper, /\{ when: \{ size: 'xs', view: 'accent' \}, props: \{ labelPlacement: 'none' \} \},/);
+    });
+
+    it('флаг включён по умолчанию: defaults с булевым true, правило флага применяется к <C /> и к <C pilled />', async () => {
+        const config = textField({
+            bindings: [
+                { name: 'size', type: 'enum', values: ['m', 'xs'], defaultValue: 'm' },
+                { name: 'pilled', type: 'boolean', defaultValue: true },
+            ],
+            variations: [{ id: 'pilled', binding: [{ name: 'pilled', value: true }], props: { labelPlacement: enumValue('inner') } }],
+        });
+        const { componentsMeta } = await generate([{ name: 'TextField', configs: [{ styleName: 'default', config }] }], [api('TextField')]);
+        const output = await read('TextField', 'TextField.config.ts');
+
+        const defaultsBlock = output.match(/defaults: \{\n([^}]*)\n {4}\}/)?.[1] ?? '';
+        assert.match(defaultsBlock, /^ {8}pilled: true,$/m);
+        assert.match(defaultsBlock, /^ {8}size: 'm',$/m);
+        const defaults = new Function(`return {${defaultsBlock}};`)() as Record<string, unknown>;
+        assert.deepEqual(defaults, { size: 'm', pilled: true });
+
+        const spec = new Config(componentsMeta[0]).getRuntimeSpec()!;
+        assert.deepEqual(spec.rules, [{ when: { pilled: true }, props: { labelPlacement: 'inner' } }]);
+        // Семантика resolveRuntimeProps ядра: пропсы дополняются defaults, флаг сравнивается с true строго.
+        const resolve = (props: Record<string, unknown>) => {
+            const merged: Record<string, unknown> = { ...props };
+            for (const [key, value] of Object.entries(defaults)) {
+                if (merged[key] === undefined || merged[key] === null || merged[key] === '') merged[key] = value;
+            }
+            let labelPlacement = spec.keys.labelPlacement.default;
+            for (const rule of spec.rules) {
+                const matches = Object.entries(rule.when).every(([key, value]) =>
+                    value === true ? merged[key] === true : value === false ? !merged[key] : merged[key] === value,
+                );
+                if (matches) labelPlacement = rule.props.labelPlacement ?? labelPlacement;
+            }
+            return labelPlacement;
+        };
+        assert.equal(resolve({}), 'inner');
+        assert.equal(resolve({ pilled: true }), 'inner');
+        assert.equal(resolve({ pilled: false }), 'outer');
+    });
+
+    it('выключенный по умолчанию флаг (defaultValue false) в defaults не выводится', async () => {
+        const config = textField({
+            bindings: [
+                { name: 'size', type: 'enum', values: ['m', 'xs'], defaultValue: 'm' },
+                { name: 'pilled', type: 'boolean', defaultValue: false },
+            ],
+            variations: [{ id: 'pilled', binding: [{ name: 'pilled', value: true }], props: { height: height(16) } }],
+        });
+        await generate([{ name: 'TextField', configs: [{ styleName: 'default', config }] }], [api('TextField')]);
+        const output = await read('TextField', 'TextField.config.ts');
+
+        assert.match(output, /defaults: \{\n {8}size: 'm',\n {4}\}/);
+        assert.match(output, /pilled: \{\n {12}true: css`/);
     });
 
     it('недопустимое значение не попадает в правила, генератор предупреждает с компонентом, свойством и значением', async () => {

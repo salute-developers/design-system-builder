@@ -105,6 +105,41 @@ describe('assertVariationsFitCore: отказ генератора', () => {
         );
     });
 
+    it('булева вариация с записями true и false под булевым пропом: ошибка, как у генерации конфига', () => {
+        assert.throws(
+            () =>
+                assertVariationsFitCore(
+                    'Progress',
+                    [
+                        {
+                            bindings: [{ name: 'disabled', type: 'boolean' }],
+                            variations: [
+                                { id: 'disabled-on', binding: [{ name: 'disabled', value: true }], props: {} },
+                                { id: 'disabled-off', binding: [{ name: 'disabled', value: false }], props: {} },
+                            ],
+                        },
+                    ],
+                    progress,
+                ),
+            /Component Progress: variation "disabled" conflicts with core prop "disabled": the core prop is boolean/,
+        );
+    });
+
+    it('булева вариация только с записью true под булевым пропом — флаг, проходит', () => {
+        assert.doesNotThrow(() =>
+            assertVariationsFitCore(
+                'Progress',
+                [
+                    {
+                        bindings: [{ name: 'disabled', type: 'boolean', defaultValue: false }],
+                        variations: [{ id: 'disabled', binding: [{ name: 'disabled', value: true }], props: {} }],
+                    },
+                ],
+                progress,
+            ),
+        );
+    });
+
     it('флаговая вариация булева пропа и вариация пропа-строки проходят', () => {
         assert.doesNotThrow(() =>
             assertVariationsFitCore(
