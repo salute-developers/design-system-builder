@@ -1,13 +1,6 @@
 import { upperFirstLetter } from '@salutejs/plasma-tokens-utils';
 
-import {
-    createMetaTokens,
-    createVariationTokens,
-    buildDefaultTheme,
-    buildTheme,
-    type PlatformsVariations,
-    type ThemeMeta,
-} from '../themeBuilder';
+import { buildTheme, type PlatformsVariations, type ThemeMeta } from '../themeBuilder';
 import { Config, resolveStyleReference, type Meta } from '../componentBuilder';
 import { kebabToCamel } from '../../utils';
 import { Parameters } from '../../types';
@@ -56,47 +49,6 @@ export class DesignSystem {
         instance.componentsData = componentsData;
         instance.composeComponentsData = composeComponentsData;
         return instance;
-    }
-
-    private generateThemeData(parameters?: Partial<Parameters>) {
-        if (!parameters) {
-            return {
-                meta: {} as ThemeMeta,
-                variations: {} as PlatformsVariations,
-            };
-        }
-
-        const {
-            packagesName = 'default',
-            accentColor,
-            grayTone = 'gray',
-            darkStrokeSaturation,
-            darkFillSaturation,
-            lightStrokeSaturation,
-            lightFillSaturation,
-        } = parameters;
-
-        const userConfig = {
-            name: packagesName,
-            strokeAccentColor: {
-                dark: `[general.${accentColor}.${darkStrokeSaturation}]`,
-                light: `[general.${accentColor}.${lightStrokeSaturation}]`,
-            },
-            fillAccentColor: {
-                dark: `[general.${accentColor}.${darkFillSaturation}]`,
-                light: `[general.${accentColor}.${lightFillSaturation}]`,
-            },
-            grayscale: {
-                dark: grayTone,
-                light: grayTone,
-            },
-        };
-        const defaultTheme = buildDefaultTheme(userConfig);
-
-        return {
-            meta: createMetaTokens(defaultTheme),
-            variations: createVariationTokens(defaultTheme),
-        };
     }
 
     public getName() {

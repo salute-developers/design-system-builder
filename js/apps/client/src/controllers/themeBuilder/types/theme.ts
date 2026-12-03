@@ -44,21 +44,3 @@ export type VariationsClasses = {
 export type PlatformsByVariationsMap<T extends VariationType = VariationType, U extends PlatformType = PlatformType> = {
     [key in U]: PlatformsVariations[T][key][string];
 };
-
-export type Grayscale = 'warmGray' | 'gray' | 'coolGray';
-
-export interface ThemeConfig {
-    name: string;
-    strokeAccentColor: {
-        dark: string;
-        light: string;
-    };
-    fillAccentColor: {
-        dark: string;
-        light: string;
-    };
-    grayscale: {
-        light: Grayscale;
-        dark: Grayscale;
-    };
-}
