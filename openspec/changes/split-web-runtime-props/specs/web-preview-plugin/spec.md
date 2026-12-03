@@ -5,7 +5,7 @@
 Протокол превью SHALL NOT меняться. Клиент SHALL отдавать значение свойства `enum` выбранного
 сочетания строкой в существующих полях значения, а не ссылкой на токен, и SHALL NOT отдавать его в
 данные превью Compose. Web-плагин превью SHALL определять рантайм-пропсы по своей API-мете, SHALL NOT
-строить для них CSS-переменные и SHALL передавать их значения сторис в проп `runtimeProps` — у самого
+строить для них CSS-переменные и SHALL передавать их значения сторис в проп `_runtimeProps` — у самого
 компонента и у связанных компонентов. Для ключа без значения плагин SHALL передавать аргумент
 одноимённой вариации сторис, если он входит в список, иначе `default` из меты.
 
@@ -13,7 +13,7 @@
 
 - **WHEN** в конфигурации `TextField` пересечение `size: xs` + `labelPlacement: outer` задаёт `labelPlacement: none`
 - **WHEN** сторис рендерится с `size: xs` и `labelPlacement: outer`
-- **THEN** сторис MUST получить `runtimeProps.labelPlacement === 'none'`
+- **THEN** сторис MUST получить `_runtimeProps.labelPlacement === 'none'`
 - **THEN** подпись MUST NOT отображаться
 
 #### Scenario: Нет CSS-переменной для рантайм-пропа
@@ -24,12 +24,12 @@
 #### Scenario: Связанный компонент
 
 - **WHEN** компонент превью содержит связанный `TextField` со значением `enum`
-- **THEN** связанный компонент MUST получить его в `runtimeProps`, а не в CSS-переменных или предупреждениях
+- **THEN** связанный компонент MUST получить его в `_runtimeProps`, а не в CSS-переменных или предупреждениях
 
 #### Scenario: Значение не задано
 
 - **WHEN** для выбранного сочетания значения `enum` нет, а аргумент сторис `labelPlacement` равен `inner`
-- **THEN** сторис MUST получить `runtimeProps.labelPlacement === 'inner'`
+- **THEN** сторис MUST получить `_runtimeProps.labelPlacement === 'inner'`
 
 #### Scenario: Compose не получает enum
 
@@ -51,4 +51,4 @@ Web-плагин SHALL собирать конфиг и правила рант�
 
 - **WHEN** у связанного `TextField` инвариант задаёт `labelPlacement: outer`, а стиль `size: xs` — `inner`
 - **WHEN** связанный компонент рендерится с `size: xs`
-- **THEN** он MUST получить `runtimeProps.labelPlacement === 'inner'`
+- **THEN** он MUST получить `_runtimeProps.labelPlacement === 'inner'`

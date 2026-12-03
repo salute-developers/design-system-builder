@@ -8,7 +8,7 @@
 общее правило, выводимое из типов ядра, и проверка на записи, в отчёте совместимости и в генераторе.
 
 Отдельно: `Select`, `Combobox` и `Autocomplete` встраивают `TextField` и передают ему `labelPlacement` без канала
-`runtimeProps` (`split-web-runtime-props`), поэтому поведение подписи на `size: xs` у них по-прежнему зашито в
+`_runtimeProps` (`split-web-runtime-props`), поэтому поведение подписи на `size: xs` у них по-прежнему зашито в
 ядре и не настраивается из DS Builder.
 
 ## Что меняется
@@ -26,7 +26,7 @@
   проблема отчёта совместимости `CORE_VARIATION_PROP_CONFLICT` (новый уровень проблемы — вариация).
 - Веб-генератор и `import:plasma` отказываются собирать компонент с нарушением и называют компонент, вариацию,
   стиль и проп ядра.
-- Ядро `plasma-new-hope`: канал `runtimeProps.labelPlacement` у `Select`, `Combobox`, `Autocomplete` с пробросом во
+- Ядро `plasma-new-hope`: канал `_runtimeProps.labelPlacement` у `Select`, `Combobox`, `Autocomplete` с пробросом во
   встроенный `TextField`.
 - Сиды: правило `size: xs` + `labelPlacement: inner` → `none` у `Select`, `Combobox`, `Autocomplete`, сохраняющее
   прежнее поведение в новых дизайн-системах; существующие дизайн-системы — отдельной задачей.
@@ -52,7 +52,7 @@
 
 ## Влияние
 
-- **plasma** (локальный клон): `Select`, `Combobox`, `Autocomplete` — словарь `runtimeProps`, проп `runtimeProps`,
+- **plasma** (локальный клон): `Select`, `Combobox`, `Autocomplete` — словарь `runtimeProps`, проп `_runtimeProps`,
   проброс в `TextField`; исправление типа `labelPlacement` у `Slider`; тесты; новый архив web-плагина превью в `local-dev/web-preview`.
 - **js/cli**: `generate-api-meta` (пропсы корня через type checker, конфиг ядра из манифестов генератора),
   `web-mapping/core-props.ts` (правило) и поле `coreProps` в `web-mapping/api-meta.ts`, генератор и `import:plasma`,

@@ -168,7 +168,7 @@ MUST иметь вид `other` независимо от типа. Компон�
 
 #### Scenario: Select с каналом на xs
 
-- **WHEN** `Select` с `size: xs` получает `runtimeProps.labelPlacement = "inner"`
+- **WHEN** `Select` с `size: xs` получает `_runtimeProps.labelPlacement = "inner"`
 - **THEN** внутренняя подпись рисуется
 
 #### Scenario: Select без канала на xs
