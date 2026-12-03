@@ -64,8 +64,9 @@
 прежний порядок (`base`, вариации, `intersections`, `responsive`, `invariants`), чтобы конфиги, написанные
 вручную, вели себя как до изменения. В css-сборке порядок задаёт порядок разделов в исходнике конфига.
 Генератор SHALL выводить первым разделом каждого конфига компонента блок `options` с `invariantsFirst: true` и
-`intersectionsByComponentProps: true`; обёртки пакета SHALL брать `component` из ядра, отдельного модуля движка в
-пакете нет. Генератор SHALL выводить в этом порядке разделы конфига, ключи `variations`, элементы
+MUST NOT выводить в нём `intersectionsByComponentProps`: список ключей объявляет базовый конфиг ядра (требование
+«Движок сопоставляет пересечения по пропсам компонента»). Обёртки пакета SHALL брать `component` из ядра, отдельного
+модуля движка в пакете нет. Генератор SHALL выводить в этом порядке разделы конфига, ключи `variations`, элементы
 `intersections` и правила: правило инварианта (`when: {}`) первым. Плагин превью SHALL ставить тот же блок `options` в
 конфигах связанных компонентов. `resolveRuntimeProps` SHALL применять правила по порядку, и более позднее
 сработавшее правило SHALL перекрывать раннее.
@@ -90,7 +91,8 @@
 #### Scenario: Настройки движка в options конфига
 
 - **WHEN** генератор собирает пакет
-- **THEN** каждый `*.config.ts` MUST начинаться с блока `options` с `invariantsFirst: true` и `intersectionsByComponentProps: true`
+- **THEN** каждый `*.config.ts` MUST начинаться с блока `options` с `invariantsFirst: true`
+- **THEN** блок `options` MUST NOT содержать `intersectionsByComponentProps`
 - **THEN** обёртки компонентов MUST импортировать `component` из ядра, файла `src/components/engine.ts` MUST NOT быть
 
 #### Scenario: Конфиг без настройки порядка
@@ -133,13 +135,13 @@
 
 - **WHEN** потребитель рендерит `<TextField size="xs" labelPlacement="outer" />`
 - **WHEN** для пересечения `size: xs` + `labelPlacement: outer` задано `labelPlacement: none`
-- **THEN** ядро MUST получить `runtimeProps.labelPlacement === 'none'`
+- **THEN** ядро MUST получить `_runtimeProps.labelPlacement === 'none'`
 - **THEN** корневой элемент MUST получить вариацию `labelPlacement="outer"` и CSS пересечения
 
 #### Scenario: Ключ без правила
 
 - **WHEN** ни одно правило не сработало, а потребитель передал `labelPlacement="inner"`
-- **THEN** ядро MUST получить `runtimeProps.labelPlacement === 'inner'`
+- **THEN** ядро MUST получить `_runtimeProps.labelPlacement === 'inner'`
 - **WHEN** у компонента нет одноимённой вариации или её значение вне списка
 - **THEN** ядро MUST получить `default` из меты
 
@@ -155,8 +157,18 @@
 
 #### Scenario: Значение потребителя перекрывает вычисленное
 
-- **WHEN** потребитель передал `runtimeProps={{ labelPlacement: 'outer' }}`
+- **WHEN** потребитель передал `_runtimeProps={{ labelPlacement: 'outer' }}`
 - **THEN** ядро MUST получить `outer` независимо от правил
+
+#### Scenario: Значение потребителя вне списка
+
+- **WHEN** потребитель передал `_runtimeProps={{ labelPlacement: 'left', unknown: 'x' }}`
+- **THEN** ядро MUST получить `labelPlacement`, вычисленный по правилам, и MUST NOT получить `unknown`
+
+#### Scenario: Ключи прототипа не считаются ключами спецификации
+
+- **WHEN** правило задаёт `props: { toString: 'outer' }`, а в `keys` спецификации только `labelPlacement`
+- **THEN** правило MUST NOT добавить `toString` в результат и MUST NOT выбросить ошибку
 
 #### Scenario: Ref и тип сохраняются
 
@@ -192,13 +204,16 @@
 
 ### Requirement: Движок сопоставляет пересечения по пропсам компонента
 
-Сопоставление по пропсам компонента включается настройкой конфига `options.intersectionsByComponentProps: true`
-(её ставят генератор в каждый конфиг пакета и плагин превью). С настройкой движок ядра SHALL сравнивать каждую пару элемента
-`intersections` со значением, которое раскладка передала корневому элементу, а если раскладка этот проп корню
-не передала (ключа нет; явный `undefined` — решение раскладки) — с пропом компонента, сведённым с `defaults`; пропсы компонента передаются через
-контекст, отдельный для каждого конфига. Без настройки движок MUST сопоставлять пересечения только с пропсами
-корня и MUST NOT создавать и читать контекст. Без `options.invariantsFirst` шаблон стилей корня MUST совпадать с
-прежним байт в байт: порядок, CSS и хеши классов emotion — как до изменения. Порядок применения стилей — по требованию «Порядок
+Базовый конфиг компонента в ядре SHALL объявлять в `options.intersectionsByComponentProps` список вариаций, которые
+раскладка не передаёт главному корневому элементу (у `TextField` — `['chipView']`). `mergeConfig` SHALL сводить
+`options` по ключам: ключ конфига пользователя перекрывает ключ базового конфига, остальные ключи базового сохраняются.
+Со списком движок ядра SHALL сравнивать пару элемента `intersections` с ключом из списка со значением корня, а если
+раскладка этот проп корню не передала (ключа нет) — с пропом компонента, сведённым с `defaults`; пропсы компонента
+передаются через контекст, отдельный для каждого конфига. Пару с ключом вне списка движок MUST сравнивать только со
+значением корня. Без списка (пустой список или значение не массив, в том числе прежнее `true`) движок MUST
+сопоставлять пересечения только с пропсами корня. Контекст MUST создаваться, только если в конфиге есть пересечение
+с ключом из списка. Без `options.invariantsFirst` шаблон стилей корня MUST совпадать с прежним байт в байт:
+порядок, CSS и хеши классов emotion — как до изменения. Порядок применения стилей — по требованию «Порядок
 перекрытия: инвариант, вариации, пересечения».
 
 #### Scenario: Вариация не передаётся корню
@@ -207,6 +222,21 @@
 - **WHEN** компонент отрендерен с `size="xs" chipView="secondary"`
 - **THEN** стиль пересечения MUST быть применён в styled-components-, emotion- и css-сборках
 
+#### Scenario: Список ядра сохраняется после слияния
+
+- **WHEN** сгенерированный конфиг `TextField` задаёт `options: { invariantsFirst: true }` и сводится `mergeConfig` с базовым конфигом ядра
+- **THEN** сведённый конфиг MUST содержать и `invariantsFirst: true`, и `intersectionsByComponentProps: ['chipView']`
+
+#### Scenario: Второй корень получает только свои пропсы
+
+- **WHEN** `TextField` с чипами отрендерен с `size="xs" view="default"`, а конфиг содержит пересечение `size: xs` + `view: default`
+- **THEN** стиль пересечения MUST применяться к главному корню и MUST NOT применяться к обёртке чипа, которой раскладка передаёт только `chipView`
+
+#### Scenario: Раскладка не передала проп вне списка
+
+- **WHEN** конфиг `TextField` содержит пересечение `size: m` + `hintView: default`, а поле отрендерено без `hintText`, поэтому раскладка не передаёт корню `hintView`
+- **THEN** стиль пересечения MUST NOT применяться
+
 #### Scenario: Значение, вычисленное раскладкой
 
 - **WHEN** пересечение `Tabs` задаёт `pilled: false`, а это значение подставляет раскладка, и потребитель его не передаёт
@@ -214,13 +244,12 @@
 
 #### Scenario: Корень получил другое значение
 
-- **WHEN** конфиг с настройкой содержит пересечение `size: m` + `valuePlacement: top` у `Progress`, потребитель передал
-  `valuePlacement="top"`, а раскладка отдала корню вычисленное `valuePlacement="right"`
+- **WHEN** конфиг содержит пересечение `size: m` + `readOnly: true` у `TextField`, потребитель передал `disabled readOnly`, а раскладка отдала корню вычисленное `readOnly={false}`
 - **THEN** стиль пересечения MUST NOT применяться: значение корня важнее пропа компонента
 
-#### Scenario: Конфиг без настройки сопоставления
+#### Scenario: Конфиг без списка
 
-- **WHEN** конфиг, написанный вручную, содержит пересечение по пропу, который раскладка не передаёт корню, и не задаёт `options.intersectionsByComponentProps`
+- **WHEN** базовый конфиг ядра не объявляет `options.intersectionsByComponentProps`, а конфиг содержит пересечение по пропу, который раскладка не передаёт корню
 - **THEN** стиль пересечения MUST NOT применяться, как до изменения
 
 #### Scenario: Вложенные компоненты не читают чужие пропсы
@@ -228,25 +257,27 @@
 - **WHEN** корень компонента A отрисован внутри поддерева компонента B
 - **THEN** пересечения A MUST сопоставляться с пропсами A
 
-### Requirement: Канал runtimeProps в ядре TextField
+### Requirement: Канал _runtimeProps в ядре TextField
 
-`TextField` ядра SHALL принимать `runtimeProps.labelPlacement` со значениями `none`, `outer`,
+`TextField` ядра SHALL принимать служебный проп `_runtimeProps` (JSDoc `@internal`, без описания в документации
+компонента и в опубликованных `.d.ts`; его передаёт обёртка `withRuntimeProps`; тип значений `TextFieldRuntimeProps`
+остаётся экспортированным) с ключом `labelPlacement` со значениями `none`, `outer`,
 `inner`. Если ключ передан, поведение подписи SHALL определяться только им, без зависимости от
 `size`; если ключ не передан, поведение SHALL оставаться прежним. Корневой элемент SHALL получать
 значение вариации, классы раскладки — значение поведения.
 
 #### Scenario: none при вариации outer
 
-- **WHEN** `TextField` получает `labelPlacement="outer"`, `runtimeProps={{ labelPlacement: 'none' }}` и `label`
+- **WHEN** `TextField` получает `labelPlacement="outer"`, `_runtimeProps={{ labelPlacement: 'none' }}` и `label`
 - **THEN** подпись MUST NOT отображаться ни снаружи, ни внутри
 - **THEN** корневой элемент MUST получить вариацию `outer`
 
 #### Scenario: inner на xs через канал
 
-- **WHEN** `TextField` получает `size="xs"` и `runtimeProps={{ labelPlacement: 'inner' }}`
+- **WHEN** `TextField` получает `size="xs"` и `_runtimeProps={{ labelPlacement: 'inner' }}`
 - **THEN** внутренняя подпись MUST отображаться
 
 #### Scenario: Без канала поведение прежнее
 
-- **WHEN** `TextField` получает `size="xs" labelPlacement="inner"` без `runtimeProps`
+- **WHEN** `TextField` получает `size="xs" labelPlacement="inner"` без `_runtimeProps`
 - **THEN** внутренняя подпись MUST NOT отображаться, как до изменения

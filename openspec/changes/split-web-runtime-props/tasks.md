@@ -132,3 +132,14 @@
 - [x] 15.2 Генератор: блок `options` с обоими флагами первым разделом каждого `*.config.ts`; модуль `src/components/engine.ts` и `createEngine` удалены; обёртки и ручные шаблоны берут `component` из ядра, шаблоны — как до изменения; тесты; вывод на данных `js/cli/output` отличается только блоком `options` и импортом
 - [x] 15.3 Плагин превью: `createThemeConfig` ставит тот же блок `options`; тесты
 - [x] 15.4 Сборка ядра и плагина от текущего `dev` plasma, новый архив плагина в `local-dev/web-preview` (локальная метка Core `0.392.0-local.1`)
+
+## 16. Ревью ядра (plasma#3449)
+
+- [x] 16.1 Обход раскладок ядра: для каждого компонента сидов — вариации, которые раскладка не передаёт главному корню, и вычисленные значения; результат в `plasma-intersections-audit.md`
+- [x] 16.2 Ядро: `options.intersectionsByComponentProps` — список вариаций (`readonly string[]`); базовые конфиги из обхода объявляют свои списки (`TextField` — `chipView`, `Chip` — `pilled`, `ButtonGroup` и `TextFieldGroup` — `stretching`, горизонтальные `Tabs` и `SegmentGroup` — `stretch`, `Pagination` — `type`); `mergeConfig` сводит `options` по ключам; движок берёт проп компонента только для ключей списка; контекст создаётся, только если есть пересечение с ключом из списка; значение не массив (прежнее `true`) — как без списка; тип поля и JSDoc `ComponentConfigOptions` в `engines/types.ts`; тесты: обёртка чипа, `hintView` без подсказки, `readOnly` при `disabled`, слияние `options`
+- [x] 16.3 Ядро: проп `runtimeProps` → служебный `_runtimeProps` с `@internal` у `TextField`, `Select`, `Combobox`, `Autocomplete` и встроенного поля `Select`; `withRuntimeProps` передаёт и читает `_runtimeProps`; словарь `runtimeProps` в файлах токенов не переименовывается; проп вырезается из `.d.ts` (`stripInternal`), тип `TextFieldRuntimeProps` остаётся экспортированным
+- [x] 16.4 Ядро: `resolveRuntimeProps` проверяет ключи спецификации как собственные, значения потребителя — по ключам и спискам спецификации; тесты
+- [x] 16.5 Ядро: Cypress-тест канала у `Select`, повторяющий `EmbeddedTextField.runtimeProps.test.tsx`, удалён
+- [x] 16.6 Генератор: блок `options` только с `invariantsFirst: true`; комментарии про проп канала (`generate-api-meta.ts`, `props/enum.ts`, `createRuntimeSpec.ts`, `componentBuilder/type.ts`) и клиента (`composePreview/assembler.ts`) называют `_runtimeProps`; версия `js/cli` в ветке уже поднята до `0.3.0`; тесты и `npm run typecheck`
+- [x] 16.7 Плагин превью: `createThemeConfig` без `intersectionsByComponentProps`, сторис и `render.tsx` передают `_runtimeProps`; тесты
+- [ ] 16.8 Ответы в plasma#3449: значение корня `labelPlacement` с каналом — решение 4; правила `when` по пропсам компонента — правила моделируют выбранные потребителем вариации; `DatePicker`, `DateTimePicker`, `TimePicker`, `Range` и `TextArea` — вне этого изменения
