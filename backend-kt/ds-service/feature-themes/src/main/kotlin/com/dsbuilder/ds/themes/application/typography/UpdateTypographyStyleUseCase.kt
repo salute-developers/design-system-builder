@@ -20,7 +20,7 @@ import kotlinx.serialization.json.JsonElement
 import java.util.UUID
 
 /**
- * Меняет стиль типографии в текущей теме активного черновика: размеры — в трёх токенах стиля на экране токена, вес
+ * Меняет стиль типографии в текущей теме активного черновика: размер — в выбранном токене, высота строки и трекинг — на его экране, вес
  * начертания — в токене начертания на всех экранах, семейство — во всех токенах стиля. Каждое изменённое значение
  * получает собственную предметную редакцию; значения других тем не меняются.
  */
@@ -123,7 +123,7 @@ class UpdateTypographyStyleUseCase(
     ): TypographyTokenChange {
         val sameScreen = token.name.screen == target.screen
         return TypographyTokenChange(
-            sizePx = command.size.takeIf { sameScreen },
+            sizePx = command.size.takeIf { token.name == target },
             lineHeightPx = command.lineHeight.takeIf { sameScreen },
             letterSpacingEm = command.letterSpacing.takeIf { sameScreen },
             weight = command.weights[token.name.variant],

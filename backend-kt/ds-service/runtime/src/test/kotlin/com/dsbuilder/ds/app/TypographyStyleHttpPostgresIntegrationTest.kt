@@ -297,11 +297,11 @@ class TypographyStyleHttpPostgresIntegrationTest {
         assertTrue(styleRevisions.all { item -> resized.metadata.any { it.text("entityId") == item.text("valueId") } })
         VARIANTS.forEach { variant ->
             val name = "screen-l.body.m.$variant"
-            assertEquals("1.125rem", value(tenantA, name, "web", "fontSize"))
+            assertEquals(if (variant == "normal") "1.125rem" else "1rem", value(tenantA, name, "web", "fontSize"))
             assertEquals("1.375rem", value(tenantA, name, "web", "lineHeight"))
             assertEquals("normal", value(tenantA, name, "web", "letterSpacing"))
-            assertEquals("18", value(tenantA, name, "android", "textSize"))
-            assertEquals("18", value(tenantA, name, "ios", "size"))
+            assertEquals(if (variant == "normal") "18" else "16", value(tenantA, name, "android", "textSize"))
+            assertEquals(if (variant == "normal") "18" else "16", value(tenantA, name, "ios", "size"))
             assertEquals("normal", value(tenantA, name, "ios", "style"))
             assertEquals("1rem", value(tenantA, "screen-m.body.m.$variant", "web", "fontSize"))
             assertEquals("1rem", value(tenantA, "screen-s.body.m.$variant", "web", "fontSize"))
@@ -322,7 +322,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
         val warned = reweighted.metadata.filter { it.array("warnings").isNotEmpty() }
         assertEquals(boldL, warned.map { it.text("entityId") }.toSet())
         assertTrue(warned.all { item -> item.array("warnings").map { it.jsonPrimitive.content } == listOf("/value") })
-        assertEquals("1.125rem", value(tenantA, "screen-l.body.m.bold", "web", "fontSize"))
+        assertEquals("1rem", value(tenantA, "screen-l.body.m.bold", "web", "fontSize"))
         SCREENS.forEach { screen ->
             assertEquals("700", value(tenantA, "$screen.body.m.bold", "web", "fontWeight"))
             assertEquals("bold", value(tenantA, "$screen.body.m.bold", "ios", "weight"))
@@ -331,6 +331,10 @@ class TypographyStyleHttpPostgresIntegrationTest {
 
         // Семейство — во всех девяти токенах; метаданные 27 значений не помещаются в заголовок.
         val fresh = api.read(base, VIEWER)
+        val variants = style(fresh, "screen-l", "body", "m").obj("variants")
+        assertEquals(18.0, variants.obj("normal").decimal("sizePx"))
+        assertEquals(16.0, variants.obj("medium").decimal("sizePx"))
+        assertEquals(16.0, variants.obj("bold").decimal("sizePx"))
         val restyled = api.patch(
             "$base/$bodyMMediumS",
             EDITOR,
@@ -430,7 +434,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
             .single { it.text("entityType") == "token-value" && it.text("entityId") == webValue }
         api.revert(designSystemId, change)
         assertEquals("1.125rem", db.field(tenantA, designSystemId, "screen-l.body.m.normal", "web", "fontSize"))
-        assertEquals("1.25rem", db.field(tenantA, designSystemId, "screen-l.body.m.medium", "web", "fontSize"))
+        assertEquals("1rem", db.field(tenantA, designSystemId, "screen-l.body.m.medium", "web", "fontSize"))
     }
 
     private fun hasStyle(styles: JsonObject, group: String, size: String): Boolean =

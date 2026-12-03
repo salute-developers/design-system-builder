@@ -35,6 +35,7 @@ object TypographyStyleBuilder {
             variants = ordered.associate { token ->
                 token.name.variant to TypographyVariantView(
                     token.id,
+                    metrics.getValue(token.name.variant).sizePx,
                     metrics.getValue(token.name.variant).weight,
                     token.revisions.sortedBy { it.platform.ordinal },
                 )

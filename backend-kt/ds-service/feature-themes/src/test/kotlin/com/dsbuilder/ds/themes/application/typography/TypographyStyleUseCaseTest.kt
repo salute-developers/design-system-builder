@@ -87,7 +87,7 @@ class TypographyStyleUseCaseTest {
     }
 
     @Test
-    fun `размеры пишутся в три токена выбранного экрана`() = runBlocking {
+    fun `размер пишется в выбранное начертание на его экране`() = runBlocking {
         val token = ids.getValue("screen-l.body.m.normal")
         val base = repository.valueId(tenantA, token, ThemeTokenPlatform.WEB)
         val command = UpdateTypographyStyle(
@@ -99,17 +99,23 @@ class TypographyStyleUseCaseTest {
         // Использование в компонентах изменение не пересчитывает: клиент берёт его из чтения.
         assertEquals(emptyList(), result.style.components)
         assertEquals(1, repository.locks)
-        assertEquals(9, repository.written.size)
+        assertEquals(3, repository.written.size)
         assertEquals(7L, repository.written.single { it.valueId == base }.baseRevision)
         assertEquals(listOf(null), repository.written.filter { it.valueId != base }.map { it.baseRevision }.distinct())
         assertEquals(
             listOf(1L, 1L, 1L),
             result.style.variants.getValue(TypographyVariant.NORMAL).valueRevisions.map { it.revision },
         )
-        assertEquals(VARIANTS.map { "screen-l.body.m.$it" }.toSet(), result.tokens.map { it.name }.toSet())
+        assertEquals(setOf("screen-l.body.m.normal"), result.tokens.map { it.name }.toSet())
         VARIANTS.forEach { variant ->
-            assertEquals("1.125rem", field(tenantA, "screen-l.body.m.$variant", ThemeTokenPlatform.WEB, "fontSize"))
-            assertEquals("18", field(tenantA, "screen-l.body.m.$variant", ThemeTokenPlatform.IOS, "size"))
+            assertEquals(
+                if (variant == "normal") "1.125rem" else "1rem",
+                field(tenantA, "screen-l.body.m.$variant", ThemeTokenPlatform.WEB, "fontSize"),
+            )
+            assertEquals(
+                if (variant == "normal") "18" else "16",
+                field(tenantA, "screen-l.body.m.$variant", ThemeTokenPlatform.IOS, "size"),
+            )
             assertEquals("1rem", field(tenantA, "screen-m.body.m.$variant", ThemeTokenPlatform.WEB, "fontSize"))
             assertEquals("1rem", field(tenantB, "screen-l.body.m.$variant", ThemeTokenPlatform.WEB, "fontSize"))
         }
@@ -117,6 +123,23 @@ class TypographyStyleUseCaseTest {
             .flatMap { id -> ThemeTokenPlatform.entries.map { repository.valueId(tenantB, id, it) } }
             .toSet()
         assertEquals(emptySet(), repository.written.map { it.valueId }.toSet() intersect tenantBValues)
+    }
+
+    @Test
+    fun `размер Bold на Android сохраняется отдельно после чтения темы`() = runBlocking {
+        val token = ids.getValue("screen-l.body.m.bold")
+        val android = ThemeTokenPlatform.ANDROID
+        val editor = context("editor")
+        val own =
+            success(update.execute(editor, tenantA, token, UpdateTypographyStyle(size = 21.0, platform = android)))
+        assertEquals(listOf(token), own.tokens.map { it.tokenId })
+        success(update.execute(editor, tenantA, token, UpdateTypographyStyle(size = 18.0)))
+        val style = success(get.execute(editor, tenantA)).screens.first().styles.single()
+        assertEquals(listOf(16.0, 16.0, 18.0), TypographyVariant.entries.map { style.variants.getValue(it).sizePx })
+        assertEquals(mapOf(TypographyVariant.BOLD to 21.0), style.overrides.getValue(android).sizes)
+        assertEquals("21", field(tenantA, "screen-l.body.m.bold", android, "textSize"))
+        assertEquals("16", field(tenantA, "screen-l.body.m.medium", android, "textSize"))
+        assertEquals("16", field(tenantA, "screen-l.body.m.normal", android, "textSize"))
     }
 
     @Test
@@ -171,7 +194,7 @@ class TypographyStyleUseCaseTest {
         // Правка, которая касается только экранов со значениями, проходит.
         val other = ids.getValue("screen-m.body.m.normal")
         val resized = success(update.execute(context("editor"), tenantA, other, UpdateTypographyStyle(size = 18.0)))
-        assertEquals(VARIANTS.map { "screen-m.body.m.$it" }.toSet(), resized.tokens.map { it.name }.toSet())
+        assertEquals(setOf("screen-m.body.m.normal"), resized.tokens.map { it.name }.toSet())
     }
 
     @Test
@@ -182,12 +205,19 @@ class TypographyStyleUseCaseTest {
         val own = success(update.execute(editor, tenantA, token, ios))
         assertEquals(16.0, own.style.sizePx)
         assertEquals(
-            TypographyPlatformOverride(sizePx = 17.0, weights = mapOf(TypographyVariant.BOLD to 700)),
+            TypographyPlatformOverride(
+                sizePx = 17.0,
+                sizes = mapOf(TypographyVariant.NORMAL to 17.0),
+                weights = mapOf(TypographyVariant.BOLD to 700),
+            ),
             own.style.overrides[IOS],
         )
         assertEquals(null, own.style.overrides[ThemeTokenPlatform.ANDROID])
         VARIANTS.forEach { variant ->
-            assertEquals("17", field(tenantA, "screen-l.body.m.$variant", IOS, "size"))
+            assertEquals(
+                if (variant == "normal") "17" else "16",
+                field(tenantA, "screen-l.body.m.$variant", IOS, "size"),
+            )
             assertEquals("1rem", field(tenantA, "screen-l.body.m.$variant", ThemeTokenPlatform.WEB, "fontSize"))
             assertEquals("16", field(tenantA, "screen-l.body.m.$variant", ThemeTokenPlatform.ANDROID, "textSize"))
         }

@@ -26,6 +26,8 @@ import {
     TYPOGRAPHY_VARIANTS,
     TYPOGRAPHY_WEIGHTS,
     formatNumber,
+    variantSize,
+    variantSizeOverride,
     groupLabel,
     lineHeightWarning,
     parseNumber,
@@ -310,11 +312,16 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
     const weight = style.variants[variant]?.weight;
     const activePlatform = props.platform === 'web' ? undefined : props.platform;
 
-    const baseOf = (field: OverridableField) => (field === 'weight' ? weight : style[OVERRIDE_PROPS[field]]);
+    const size = variantSize(style, variant);
+    const numberOf = (field: Exclude<OverridableField, 'weight'>) =>
+        field === 'size' ? size : style[OVERRIDE_PROPS[field]];
+    const baseOf = (field: OverridableField) => (field === 'weight' ? weight : numberOf(field));
     const overrideOf = (platform: TypographyOverridePlatform, field: OverridableField) =>
         field === 'weight'
             ? style.overrides?.[platform]?.weights?.[variant]
-            : style.overrides?.[platform]?.[OVERRIDE_PROPS[field]];
+            : field === 'size'
+              ? variantSizeOverride(style, variant, platform)
+              : style.overrides?.[platform]?.[OVERRIDE_PROPS[field]];
     const platformsWith = (field: OverridableField) =>
         TYPOGRAPHY_OVERRIDE_PLATFORMS.filter(({ id }) => overrideOf(id, field) !== undefined);
     const commitOverride = (platform: TypographyOverridePlatform, field: OverridableField, value: number) =>
@@ -329,9 +336,9 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
     /** Предупреждение высоты строки: веб или своё значение платформы, размер — того же источника. */
     const warningOf = (field: OverridableField, platform?: TypographyOverridePlatform) => {
         if (field !== 'lineHeight') return null;
-        const size = (platform && overrideOf(platform, 'size')) ?? style.sizePx;
+        const effectiveSize = (platform && overrideOf(platform, 'size')) ?? size;
         const lineHeight = (platform && overrideOf(platform, 'lineHeight')) ?? style.lineHeightPx;
-        return lineHeightWarning(size, lineHeight);
+        return lineHeightWarning(effectiveSize, lineHeight);
     };
     const toneOf = (field: OverridableField): Tone =>
         error(errorKey(field), activePlatform) ? 'error' : warningOf(field, activePlatform) ? 'warning' : null;
@@ -389,7 +396,7 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
                                 />
                             ) : (
                                 <NumberField
-                                    key={`${id}:${field}:${style.screen}:${style.group}.${style.size}`}
+                                    key={`${id}:${field}:${style.screen}:${style.group}.${style.size}:${field === 'size' ? variant : ''}`}
                                     icon={field}
                                     lead={lead}
                                     trailing={remove}
@@ -409,10 +416,10 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
 
     const numberField = (field: Exclude<OverridableField, 'weight'>, onCommit: (value: number) => void) => (
         <NumberField
-            key={`${props.platform}:${field}:${style.screen}:${style.group}.${style.size}`}
+            key={`${props.platform}:${field}:${style.screen}:${style.group}.${style.size}:${field === 'size' ? variant : ''}`}
             icon={field}
             label={FIELD_LABELS[field]}
-            value={error(field, activePlatform)?.rejected?.[field] ?? style[OVERRIDE_PROPS[field]]}
+            value={error(field, activePlatform)?.rejected?.[field] ?? numberOf(field)}
             tone={toneOf(field)}
             disabled={disabled}
             onCommit={onCommit}
@@ -493,6 +500,14 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
                         )}
                     </div>
                     <RowMessages messages={messagesOf('weight')} />
+                    <div className="typography-field-row">
+                        {overridable(
+                            'size',
+                            (size) => onChange({ size }),
+                            (commit) => numberField('size', commit),
+                        )}
+                    </div>
+                    <RowMessages messages={messagesOf('size')} />
                     <p className="typography-shared-note">Общие для Regular, Medium и Bold</p>
                     <SelectField
                         icon="family"
@@ -517,14 +532,6 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
                         onChange={(fontFamily) => onChange({ fontFamily })}
                     />
                     {familyError && <FieldMessage>{familyError.message}</FieldMessage>}
-                    <div className="typography-field-row">
-                        {overridable(
-                            'size',
-                            (size) => onChange({ size }),
-                            (commit) => numberField('size', commit),
-                        )}
-                    </div>
-                    <RowMessages messages={messagesOf('size')} />
                     <div className="typography-field-row">
                         {overridable(
                             'lineHeight',

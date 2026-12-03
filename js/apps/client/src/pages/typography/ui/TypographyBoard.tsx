@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 
 import {
     formatNumber,
+    variantSize,
     sampleText,
     screenGroups,
     styleKey,
@@ -47,7 +48,7 @@ export const sampleStyle = (
     variant: TypographyVariant = 'normal',
 ): CSSProperties => ({
     fontFamily: `'${fontNameOf(families, style.fontFamily)}', sans-serif`,
-    fontSize: `${style.sizePx}px`,
+    fontSize: `${variantSize(style, styleVariant(style, variant))}px`,
     lineHeight: `${style.lineHeightPx}px`,
     height: `${style.lineHeightPx}px`,
     fontWeight: style.variants[styleVariant(style, variant)]?.weight ?? 400,
@@ -69,7 +70,7 @@ export const TypographyBoard = ({ styles, families, selectedKey, variant, onSele
                     <div className="typography-board-list tw-board-rows">
                         {group.styles.flatMap((style) =>
                             TYPOGRAPHY_VARIANTS.filter(({ id }) => style.variants[id]).map(({ id, label }) => {
-                                const size = formatNumber(style.sizePx);
+                                const size = formatNumber(variantSize(style, id));
                                 const lineHeight = formatNumber(style.lineHeightPx);
                                 const selected = styleKey(style) === selectedKey && id === variant;
                                 return (
