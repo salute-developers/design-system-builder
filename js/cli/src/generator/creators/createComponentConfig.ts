@@ -8,10 +8,15 @@ const keyFormat = (key: string, tokensName: string) => `$\{${tokensName}.${key}}
 
 // Флаг без дефолта (`pilled`) в `defaults` не попадает: как в ядре, выключенное состояние —
 // отсутствие ключа, а у самой вариации один стиль `true`, чтобы `PropsType` ядра дал `boolean`.
-const getDefaults = (config: Config): Record<string, string> => {
-    return config
-        .getDefaults()
-        .reduce((acc, item) => ({ ...acc, [item.getVariation()]: item.getStyle() }), {});
+// Включённый по умолчанию флаг пишется булевым `true`: движок и `resolveRuntimeProps` сравнивают флаг с `true` строго.
+// Выключенный (стиль не `true`) не выводится.
+const getDefaults = (config: Config): Record<string, string | boolean> => {
+    return config.getDefaults().reduce<Record<string, string | boolean>>((acc, item) => {
+        if (!config.getVariation(item.getVariationID())?.isFlag()) {
+            return { ...acc, [item.getVariation()]: item.getStyle() };
+        }
+        return item.getStyle() === 'true' ? { ...acc, [item.getVariation()]: true } : acc;
+    }, {});
 };
 
 const getVariations = (config: Config): Record<string, any> => {
@@ -93,9 +98,9 @@ const getInvariants = (config: Config): Record<string, string> => {
         }, {});
 };
 
-const formatDefaults = (defaults: Record<string, any>) => {
+const formatDefaults = (defaults: Record<string, string | boolean>) => {
     return Object.entries(defaults)
-        .map(([key, value]) => indentedLine(`${key}: '${value}',`, 2))
+        .map(([key, value]) => indentedLine(`${key}: ${value === true ? 'true' : `'${value}'`},`, 2))
         .join('\n');
 };
 

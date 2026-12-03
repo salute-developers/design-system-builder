@@ -87,6 +87,54 @@ describe('generate-api-meta', () => {
         });
     }
 
+    it('ошибка: @styleProp ключа runtimeProps отличается от ключа', async () => {
+        await writeTokens(
+            heightToken,
+            `    /** @styleType enum @styleProp placement @styleValues none outer @styleDefault outer */\n    labelPlacement: 'labelPlacement',`,
+        );
+        await assert.rejects(build(), /TextField runtimeProps\.labelPlacement: @styleProp "placement" must equal the key/);
+    });
+
+    it('@styleProp ключа runtimeProps, равный ключу, допустим', async () => {
+        await writeTokens(
+            heightToken,
+            `    /** @styleType enum @styleProp labelPlacement @styleValues none outer @styleDefault outer */\n    labelPlacement: 'labelPlacement',`,
+        );
+        const { metadata } = await build();
+        assert.equal(metadata[0].params[0].id, 'labelPlacement');
+    });
+
+    it('ошибка: id ключа runtimeProps совпадает с id CSS-токена компонента', async () => {
+        await writeTokens(
+            `${heightToken}\n    /** @styleType dimension @styleProp labelPlacement */\n    textFieldLabelOffset: '--plasma-text-field-label-offset',`,
+            `    /** @styleType enum @styleValues none outer @styleDefault outer */\n    labelPlacement: 'labelPlacement',`,
+        );
+        await assert.rejects(
+            build(),
+            /TextField runtimeProps\.labelPlacement: id "labelPlacement" is the id of the CSS token textFieldLabelOffset/,
+        );
+    });
+
+    it('ошибка: ключ runtimeProps совпадает с ключом CSS-токена без @styleProp', async () => {
+        await writeTokens(
+            `${heightToken}\n    /** @styleType value */\n    labelPlacement: '--plasma-text-field-label-placement',`,
+            `    /** @styleType enum @styleValues none outer @styleDefault outer */\n    labelPlacement: 'labelPlacement',`,
+        );
+        await assert.rejects(build(), /TextField runtimeProps\.labelPlacement: id "labelPlacement" is the id of the CSS token labelPlacement\./);
+    });
+
+    it('CSS-токен другого компонента с тем же id ключ не отклоняет', async () => {
+        await writeTokens(
+            `${heightToken}\n    /** @styleType dimension @styleProp labelPlacement @styleComponent Select */\n    selectLabelOffset: '--plasma-select-label-offset',`,
+            `    /** @styleType enum @styleValues none outer @styleDefault outer */\n    labelPlacement: 'labelPlacement',`,
+        );
+        const { metadata } = await build();
+        assert.deepEqual(
+            metadata.map(({ componentName }) => componentName),
+            ['Select', 'TextField'],
+        );
+    });
+
     for (const [title, annotation] of [
         ['@styleType enum', '@styleType enum'],
         ['@styleValues', '@styleType value @styleValues a b'],
