@@ -12,4 +12,8 @@ data class ImportedTokenValue(
     val mode: String?,
     /** Исходное значение архива. */
     val value: JsonElement,
+    /** Путь файла внутри ZIP. */
+    val path: String,
+    /** Исходный ключ в JSON, включая префикс режима. */
+    val key: String,
 )

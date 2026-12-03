@@ -21,7 +21,7 @@ internal class ThemeArchiveParser(private val files: Map<String, ByteArray>) {
 
     fun parse(): DsResult<ParsedThemeArchive> {
         val meta = objectFile("meta.json")
-        val name = meta["name"]?.jsonPrimitive?.content.orEmpty()
+        val name = (meta["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
         require(name.isNotBlank()) { "meta.json: missing name" }
         val tokens = meta["tokens"] as? JsonArray ?: error("meta.json: missing tokens")
         val (definitions, declarations) = readDeclarations(tokens)
@@ -57,7 +57,7 @@ internal class ThemeArchiveParser(private val files: Map<String, ByteArray>) {
             } else {
                 validateValue(path, rawName, type, platform, value)
                 val (mode, normalized) = split(rawName)
-                ImportedTokenValue(normalized, platform, mode, value)
+                ImportedTokenValue(normalized, platform, mode, value, path, rawName)
             }
         }
     }
@@ -76,6 +76,7 @@ internal class ThemeArchiveParser(private val files: Map<String, ByteArray>) {
             require(type in types && rawName.isNotBlank()) { "meta.json: unsupported token $rawName / $type" }
             require(declarations.put(rawName, type) == null) { "meta.json: duplicate token $rawName" }
             val normalized = split(rawName).second
+            require(normalized.isNotBlank()) { "meta.json: empty token name after mode: $rawName" }
             val previous = definitions[normalized]
             require(previous == null || previous.type == type) { "meta.json: conflicting type $rawName" }
             if (previous == null) {
@@ -94,7 +95,9 @@ internal class ThemeArchiveParser(private val files: Map<String, ByteArray>) {
     private fun objectFile(path: String): JsonObject {
         val bytes = files[path] ?: error("$path: required file is missing")
         return try {
-            UniqueJsonReader(bytes.toString(Charsets.UTF_8)).read().jsonObject
+            UniqueJsonReader(bytes.decodeToString(throwOnInvalidSequence = true)).read().jsonObject
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            error("$path: invalid UTF-8")
         } catch (_: IllegalArgumentException) {
             error("$path: invalid JSON or duplicate keys")
         } catch (_: IllegalStateException) {
@@ -109,10 +112,13 @@ internal class ThemeArchiveParser(private val files: Map<String, ByteArray>) {
     }
 
     private fun validateValue(path: String, name: String, type: String, platform: String, value: JsonElement) {
+        require(type in setOf("gradient", "shadow") || value !is JsonArray || value.size == 1) {
+            "$path: $type expects one value for $name"
+        }
         val valid = when (type) {
             "color", "gradient" -> strings(value) || platform != "web" && objects(value)
             "typography", "fontFamily" -> objects(value)
-            "shape", "spacing" -> if (platform == "web") strings(value) else value is JsonObject
+            "shape", "spacing" -> if (platform == "web") strings(value) else objects(value)
             "shadow" -> if (platform == "web") {
                 strings(value)
             } else {
