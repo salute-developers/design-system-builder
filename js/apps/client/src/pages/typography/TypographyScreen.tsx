@@ -17,6 +17,7 @@ import {
     TYPOGRAPHY_VARIANTS,
     styleKey,
     styleTitle,
+    variantSizeOverride,
     type TypographyContext,
     type TypographyStyle,
     type TypographyScreen as Screen,
@@ -105,13 +106,15 @@ const TypographyOtherThemes = ({
 /** Стиль с числами платформы предпросмотра для борда: свои значения iOS и Android поверх значений Web. */
 const styleForPlatform = (style: TypographyStyle, platform: TokenPlatform): TypographyStyle => {
     // У Web своих значений нет: стиль остаётся значением Web.
-    const own = style.overrides?.[platform as 'ios' | 'android'];
+    if (platform === 'web') return style;
+    const own = style.overrides?.[platform];
     if (!own) return style;
     const variants = { ...style.variants };
     for (const id of ['normal', 'medium', 'bold'] as const) {
         const weight = own.weights?.[id];
         const view = variants[id];
-        if (weight !== undefined && view) variants[id] = { ...view, weight };
+        const sizePx = variantSizeOverride(style, id, platform);
+        if (view) variants[id] = { ...view, weight: weight ?? view.weight, sizePx: sizePx ?? view.sizePx };
     }
     return {
         ...style,
@@ -319,7 +322,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                 <TypographyTree
                     styles={styles ? current.map((style) => styleForPlatform(style, platform)) : null}
                     loading={loading}
-                    changedStyles={changedStyles}
+                    changedTokenNames={changedTokenNames}
                     screen={screen}
                     selectedKey={selected ? styleKey(selected) : selectedKey}
                     query={query}
@@ -413,8 +416,8 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                                     readOnly ? undefined : () => void tokenReset.reset(editor.styleTokenIds(selected))
                                 }
                                 resetDisabled={tokenReset.busy || !changedStyles.has(styleKey(selected))}
-                                error={(field, platform) => editor.fieldError(selected, field, platform)}
-                                onChange={(change) => editor.edit(selected, change)}
+                                error={(field, platform) => editor.fieldError(selected, field, variant, platform)}
+                                onChange={(change) => editor.edit(selected, change, variant)}
                                 onOpenComponent={(name) =>
                                     navigate(
                                         `../components/${name}${context.versionId ? `?versionId=${encodeURIComponent(context.versionId)}` : ''}`,

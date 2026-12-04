@@ -137,26 +137,31 @@ describe('автосохранение стилей типографии', () =>
         expect(autosave.overall().state).toBe('saved');
     });
 
-    it('правка, сделанная во время отправки, остаётся в очереди без отправленных частей', async () => {
-        let release = () => undefined as void;
-        const { autosave, repository } = setup(
-            (...args) =>
-                new Promise((resolve) => {
-                    release = () => resolve(ok(...args));
-                }),
-        );
-        autosave.schedule('screen-l|body.m', 'tok', { size: 18 }, values);
-        void autosave.flush();
-        await vi.advanceTimersByTimeAsync(0);
-        autosave.schedule('screen-l|body.m', 'tok', { lineHeight: 24 }, values);
-        release();
-        await vi.advanceTimersByTimeAsync(0);
-        expect(autosave.pending('screen-l|body.m')).toEqual({ lineHeight: 24 });
-        await vi.advanceTimersByTimeAsync(400);
-        release();
-        await autosave.flush();
-        expect(vi.mocked(repository.update).mock.calls[1][2]).toEqual({ lineHeight: 24 });
-    });
+    it.each([undefined, 'ios'] as const)(
+        'сохраняет следующую правку и её платформу (%s) во время отправки',
+        async (platform) => {
+            const first = { platform, size: 18 };
+            const next = { platform, size: 24 };
+            let release = () => undefined as void;
+            const { autosave, repository } = setup(
+                (...args) =>
+                    new Promise((resolve) => {
+                        release = () => resolve(ok(...args));
+                    }),
+            );
+            autosave.schedule('screen-l|body.m', 'tok', first, values);
+            void autosave.flush();
+            await vi.advanceTimersByTimeAsync(0);
+            autosave.schedule('screen-l|body.m', 'tok', next, values);
+            release();
+            await vi.advanceTimersByTimeAsync(0);
+            expect(autosave.pending('screen-l|body.m')).toEqual(next);
+            await vi.advanceTimersByTimeAsync(400);
+            release();
+            await autosave.flush();
+            expect(vi.mocked(repository.update).mock.calls[1][2]).toEqual(next);
+        },
+    );
 
     it('не отправляет правку, которая после отправки ничего не меняет', async () => {
         let release = () => undefined as void;

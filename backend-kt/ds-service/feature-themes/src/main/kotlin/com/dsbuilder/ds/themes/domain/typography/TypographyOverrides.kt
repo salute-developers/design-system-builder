@@ -32,16 +32,24 @@ object TypographyOverrides {
         val ordered = members.sortedBy { it.name.variant.ordinal }
         val base = ordered.firstOrNull() ?: return emptyMap()
         return PLATFORMS.associateWith { platform ->
-            val fields = base.values[platform]?.let { TypographyPlatformValues.fields(platform, it) }
-            val differing = differing(base.values, platform)
+            val overrides = ordered.associate { token ->
+                token.name.variant to differing(token.values, platform)
+            }
+            val fields = ordered.mapNotNull { token ->
+                token.values[platform]?.let { token.name.variant to TypographyPlatformValues.fields(platform, it) }
+            }.toMap()
+            val variant = base.name.variant
+            val baseFields = fields[variant]
+            val differing = overrides.getValue(variant)
             TypographyPlatformOverride(
-                sizePx = fields?.sizePx.takeIf { TypographyField.SIZE in differing },
-                lineHeightPx = fields?.lineHeightPx.takeIf { TypographyField.LINE_HEIGHT in differing },
-                letterSpacingEm = fields?.letterSpacingEm.takeIf { TypographyField.LETTER_SPACING in differing },
-                weights = ordered.mapNotNull { token ->
-                    if (TypographyField.WEIGHT !in differing(token.values, platform)) return@mapNotNull null
-                    val weight = token.values[platform]?.let { TypographyPlatformValues.fields(platform, it).weight }
-                    weight?.let { token.name.variant to it }
+                sizePx = baseFields?.sizePx.takeIf { TypographyField.SIZE in differing },
+                sizes = fields.mapNotNull { (id, value) ->
+                    value.sizePx?.takeIf { TypographyField.SIZE in overrides.getValue(id) }?.let { id to it }
+                }.toMap(),
+                lineHeightPx = baseFields?.lineHeightPx.takeIf { TypographyField.LINE_HEIGHT in differing },
+                letterSpacingEm = baseFields?.letterSpacingEm.takeIf { TypographyField.LETTER_SPACING in differing },
+                weights = fields.mapNotNull { (id, value) ->
+                    value.weight?.takeIf { TypographyField.WEIGHT in overrides.getValue(id) }?.let { id to it }
                 }.toMap(),
             )
         }.filterValues { !it.isEmpty }

@@ -206,6 +206,7 @@ private fun TypographyStyleView.toDto() = TypographyStyleDto(
     variants = variants.entries.associate { (variant, view) ->
         variant.wireValue to TypographyVariantDto(
             view.tokenId.toString(),
+            view.sizePx,
             view.weight,
             view.valueRevisions.map {
                 TypographyValueRevisionDto(it.platform.wireValue, it.valueId.toString(), it.revision)
@@ -216,6 +217,7 @@ private fun TypographyStyleView.toDto() = TypographyStyleDto(
     overrides = overrides.entries.associate { (platform, override) ->
         platform.wireValue to TypographyOverrideDto(
             sizePx = override.sizePx,
+            sizes = override.sizes.mapKeys { (variant, _) -> variant.wireValue },
             lineHeightPx = override.lineHeightPx,
             letterSpacingEm = override.letterSpacingEm,
             weights = override.weights.mapKeys { (variant, _) -> variant.wireValue },

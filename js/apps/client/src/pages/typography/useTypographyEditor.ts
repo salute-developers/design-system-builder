@@ -14,6 +14,7 @@ import {
     createTypographyAutosave,
     definedEntries,
     styleKey,
+    styleVariant,
     groupNameRequest,
     styleSizeRequest,
     styleValueAddresses,
@@ -36,9 +37,13 @@ import {
 /** Источник очереди типографии в общем состоянии автосохранения редактора. */
 const ACTIVITY_SOURCE = 'typography';
 
-/** Ключ правки в очереди: стиль на экране. */
-export const queueKey = (screen: TypographyScreen, key: string, platform?: TypographyOverridePlatform) =>
-    platform ? `${screen}|${key}|${platform}` : `${screen}|${key}`;
+/** Правки размера ставятся в очередь отдельно для каждого начертания. */
+const queueKey = (
+    screen: TypographyScreen,
+    key: string,
+    platform?: TypographyOverridePlatform,
+    variant?: TypographyVariant,
+) => [screen, key, platform ?? 'web', variant ?? ''].join('|');
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -293,19 +298,28 @@ export const useTypographyEditor = ({ context, theme, rerender, readOnly }: Edit
     const styles = useMemo(() => {
         if (!session.saved) return null;
         return session.autosave.entries().reduce((current, { key, change }) => {
-            const [screen, style] = key.split('|') as [TypographyScreen, string];
-            return applyStyleChange(current, style, screen, change);
+            const [screen, style, , variant] = key.split('|') as [TypographyScreen, string, string, TypographyVariant];
+            return applyStyleChange(current, style, screen, change, variant);
         }, session.saved);
         // Сессия меняется на месте, `version` отмечает её изменения.
     }, [session, version, session.saved]);
 
-    const fieldError = (style: TypographyStyle, field: TypographyField, platform?: TypographyOverridePlatform) =>
-        session.fieldErrors[`${queueKey(style.screen, styleKey(style), platform)}|${field}`] ?? null;
+    const fieldError = (
+        style: TypographyStyle,
+        field: TypographyField,
+        variant: TypographyVariant,
+        platform?: TypographyOverridePlatform,
+    ) => {
+        const target = field === 'size' ? styleVariant(style, variant) : undefined;
+        const key = queueKey(style.screen, styleKey(style), platform, target);
+        return session.fieldErrors[`${key}|${field}`] ?? null;
+    };
 
     /** Правка стиля: недопустимое значение показывается у поля и не отправляется. */
-    const edit = (style: TypographyStyle, change: TypographyStyleChange) => {
+    const edit = (style: TypographyStyle, change: TypographyStyleChange, variant: TypographyVariant) => {
         if (readOnly || session.context.versionId) return;
-        const key = queueKey(style.screen, styleKey(style), change.platform);
+        const target = change.size !== undefined ? styleVariant(style, variant) : undefined;
+        const key = queueKey(style.screen, styleKey(style), change.platform, target);
         const fields = Object.keys(change)
             .filter((field) => field !== 'platform')
             .flatMap((field) =>
@@ -318,7 +332,7 @@ export const useTypographyEditor = ({ context, theme, rerender, readOnly }: Edit
         fields.forEach((field) => delete next[`${key}|${field}`]);
         if (violation) next[`${key}|${violation.field}`] = { message: violation.message, rejected: change };
         session.fieldErrors = next;
-        const tokenId = Object.values(style.variants).find(Boolean)?.tokenId;
+        const tokenId = style.variants[target ?? styleVariant(style, 'normal')]?.tokenId;
         if (!violation && tokenId) {
             session.autosave.schedule(key, tokenId, change, styleValueAddresses(session.saved, styleKey(style)));
         } else notify(session);

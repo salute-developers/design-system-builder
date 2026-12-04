@@ -30,6 +30,8 @@ export interface TypographyValueRevision {
 export interface TypographyVariantView {
     tokenId: string;
     weight: number;
+    /** Размер начертания; старые ответы передают общий размер в стиле. */
+    sizePx?: number;
     valueRevisions: TypographyValueRevision[];
 }
 
@@ -50,6 +52,7 @@ export const TYPOGRAPHY_OVERRIDE_PLATFORMS: ReadonlyArray<{ id: TypographyOverri
 
 /** Свои значения платформы у стиля: только поля, которые отличаются от веба. */
 export interface TypographyOverride {
+    sizes?: Partial<Record<TypographyVariant, number>>;
     sizePx?: number;
     lineHeightPx?: number;
     letterSpacingEm?: number;

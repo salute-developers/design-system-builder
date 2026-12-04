@@ -336,6 +336,8 @@ describe('экран «Типографика»', () => {
         expect(await screen.findByText('Body / M Regular', { selector: TITLE })).toBeTruthy();
         expect(within(treeRow('M Bold')).getByLabelText('Есть изменения')).toBeTruthy();
         expect(within(treeRow('H1 Bold')).queryByLabelText('Есть изменения')).toBeNull();
+        expect(within(treeRow('M Regular')).queryByLabelText('Есть изменения')).toBeNull();
+        expect(within(treeRow('M Medium')).queryByLabelText('Есть изменения')).toBeNull();
     });
 
     it('открывается на «Крупных» с выбранным Body M: дерево, борд и инспектор', async () => {
@@ -393,6 +395,29 @@ describe('экран «Типографика»', () => {
         await waitFor(() =>
             expect(screen.getByTestId('location').textContent).toContain('tokenId=id%3Ascreen-l.body.m.bold'),
         );
+    });
+
+    it('сохраняет отдельные размеры Bold и Medium при быстром переключении начертания', async () => {
+        const { repository } = setup();
+        await screen.findByText('Body / M Regular', { selector: TITLE });
+        for (const [label, value] of [
+            ['Bold', '18'],
+            ['Medium', '17'],
+        ]) {
+            fireEvent.click(treeRow(`M ${label}`));
+            const input = inspector().getByLabelText('Size');
+            fireEvent.change(input, { target: { value } });
+            fireEvent.blur(input);
+        }
+        expect(treeRow('M Regular').textContent).toContain('16/20');
+        expect(treeRow('M Medium').textContent).toContain('17/20');
+        expect(treeRow('M Bold').textContent).toContain('18/20');
+        expect(screen.getByRole('button', { name: 'Body M Bold, 18 px, 20 px line' })).toBeTruthy();
+        await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(2));
+        expect(vi.mocked(repository.update).mock.calls.map(([, id, change]) => [id, change.size])).toEqual([
+            ['screen-l.body.m.bold', 18],
+            ['screen-l.body.m.medium', 17],
+        ]);
     });
 
     it('ищет и сворачивает группы', async () => {
@@ -499,6 +524,24 @@ describe('экран «Типографика»', () => {
             { platform: 'ios', size: 17 },
         ]);
         expect(localStorage.getItem('dsb.tokens.platform')).toBe('ios');
+    });
+
+    it('читает отдельные размеры начертаний из темы и из значений Android', async () => {
+        const styles = typographyStyles();
+        const body = styles.screens[0].styles.find((style) => style.group === 'body')!;
+        body.variants.bold!.sizePx = 18;
+        body.overrides = { android: { sizes: { bold: 21 } } };
+        setup(styles);
+        await screen.findByText('Body / M Regular', { selector: TITLE });
+        fireEvent.click(treeRow('M Bold'));
+        expect(inspector().getByLabelText('Size')).toHaveValue('18');
+        choosePlatform('Android');
+        expect(inspector().getByLabelText('Size Android')).toHaveValue('21');
+        const sample = screen.getByRole('button', { name: 'Body M Bold, 21 px, 20 px line' });
+        expect(sample.querySelector('[data-preview]')).toHaveStyle({ fontSize: '21px' });
+        fireEvent.click(treeRow('M Regular'));
+        expect(inspector().getByLabelText('Size')).toHaveValue('16');
+        expect(treeRow('M Medium').textContent).toContain('16/20');
     });
 
     it('снимает сохранённое своё значение платформы значением веба', async () => {

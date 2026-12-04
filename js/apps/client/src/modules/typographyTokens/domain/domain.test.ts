@@ -119,7 +119,7 @@ describe('домен стилей типографии', () => {
         });
         const large = screenStyles(ios, 'screen-l').find((style) => style.group === 'body')!;
         expect(large.sizePx).toBe(16);
-        expect(large.overrides).toEqual({ ios: { sizePx: 17, weights: { bold: 700 } } });
+        expect(large.overrides).toEqual({ ios: { sizePx: 17, sizes: { normal: 17 }, weights: { bold: 700 } } });
         const medium = screenStyles(ios, 'screen-m').find((style) => style.group === 'body')!;
         expect(medium.overrides).toEqual({ ios: { weights: { bold: 700 } } });
 
@@ -130,7 +130,7 @@ describe('домен стилей типографии', () => {
         });
         const reset = applyStyleChange(ios, 'body.m', 'screen-l', { platform: 'ios', weights: { bold: 600 } });
         expect(screenStyles(reset, 'screen-l').find((style) => style.group === 'body')!.overrides).toEqual({
-            ios: { sizePx: 17 },
+            ios: { sizePx: 17, sizes: { normal: 17 } },
         });
     });
 

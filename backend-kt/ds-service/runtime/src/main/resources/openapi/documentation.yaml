@@ -3286,7 +3286,7 @@ paths:
         - Typography styles
       summary: Change a typography style in the theme
       description: >-
-        Requires tenants:write. tokenId is any of the nine style tokens. size, lineHeight and letterSpacing are
+        Requires tenants:write. size changes the addressed token only. lineHeight and letterSpacing are
         written to the three style tokens on the token screen, weights to the variant token on every screen,
         fontFamily to every style token. Values of other themes are not changed. Every changed value of the
         active draft gets its own subject revision of path /value; the base revision of a value comes from
@@ -17185,6 +17185,11 @@ components:
     TypographyOverride:
       type: object
       properties:
+        sizes:
+          type: object
+          description: Font sizes in px for variants that differ from web on this platform
+          additionalProperties:
+            type: number
         sizePx:
           type: number
         lineHeightPx:
@@ -17198,6 +17203,9 @@ components:
     TypographyVariant:
       type: object
       properties:
+        sizePx:
+          type: number
+          description: Font size of this variant in px
         tokenId:
           type: string
           format: uuid
@@ -17211,6 +17219,7 @@ components:
       required:
         - tokenId
         - weight
+        - sizePx
         - valueRevisions
     TypographyValueRevision:
       type: object

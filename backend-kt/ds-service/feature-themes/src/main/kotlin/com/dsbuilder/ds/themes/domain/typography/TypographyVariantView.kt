@@ -6,6 +6,8 @@ import java.util.UUID
 data class TypographyVariantView(
     /** Идентификатор токена начертания на экране. */
     val tokenId: UUID,
+    /** Размер шрифта этого начертания в px. */
+    val sizePx: Double,
     /** Вес числом. */
     val weight: Int,
     /** Технические редакции значений токена по платформам. */
