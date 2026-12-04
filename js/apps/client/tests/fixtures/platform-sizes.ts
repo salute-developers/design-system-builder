@@ -1,6 +1,7 @@
 import { test as base, expect } from './role-sizes.ts';
 import { SizesPage } from '../pages/sizes.page.ts';
 import { authenticatedRequest } from '../helpers/authentication.ts';
+import { selectWebCore } from '../helpers/core-data.ts';
 import { readSizeView, type SizeData } from '../helpers/size-data.ts';
 import { themeIsolationFixtureTimeoutMs } from '../config/timeouts.ts';
 
@@ -11,8 +12,10 @@ export const test = base.extend<{ sizes: SizesPage; derivedSizeData: SizeData }>
     derivedSizeData: [
         async ({ sizeData, systemsApi, createdSystem, tokenValues, initialTheme, setupSession }, use) => {
             await test.step('Подготовить собственное использование round.l со смещением −2', async () => {
-                const url = systemsApi.url('/' + encodeURIComponent(createdSystem.id) + '/component-config/import');
-                const response = await authenticatedRequest(setupSession, url, 'POST', [200], {
+                const systemURL = systemsApi.url('/' + encodeURIComponent(createdSystem.id));
+                await selectWebCore(systemURL, createdSystem.id, setupSession);
+                const url = systemURL + '/component-config/import';
+                const response = await authenticatedRequest(setupSession, url, 'POST', [200, 422], {
                     platform: 'web',
                     meta: { name: 'e2e-radius', source: 'e2e' },
                     dryRun: false,
@@ -24,10 +27,9 @@ export const test = base.extend<{ sizes: SizesPage; derivedSizeData: SizeData }>
                         },
                     ],
                 });
-                expect(
-                    await response.json(),
-                    'Импорт собственной конфигурации без потерь и предупреждений',
-                ).toMatchObject({
+                const report: unknown = await response.json();
+                expect(response.status, 'Результат импорта: ' + JSON.stringify(report)).toBe(200);
+                expect(report, 'Импорт собственной конфигурации без потерь и предупреждений').toMatchObject({
                     created: 1,
                     updated: 0,
                     unchanged: 0,

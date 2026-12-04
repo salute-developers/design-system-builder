@@ -23,13 +23,13 @@ test(
         const url = editorURL.replace(/\/colors$/u, '/typography');
         await test.step('Открыть Крупные → Body M с исходными 16/20/0', async () => {
             await pageReadiness.run('Открытие типографики', async () => {
-                await page.goto(url);
+                await page.goto(url, { waitUntil: 'commit' });
                 await typography.selectScreen('Крупные');
             });
             await expect(typography.size).toHaveValue('16');
             await expect(typography.lineHeight).toHaveValue('20');
             await expect(typography.letterSpacing).toHaveValue('0');
-            await expect(typography.bodyM).toHaveAccessibleName('Body M, 16 px, 20 px line');
+            await expect(typography.bodyM).toHaveAccessibleName('Body M Regular, 16 px, 20 px line');
         });
         for (const [field, value, property, css] of [
             [typography.size, '22', 'font-size', '22px'],
@@ -62,13 +62,13 @@ test(
         }
         await test.step('Reload подтверждает 22/25/0.2 на крупных экранах', async () => {
             await pageReadiness.run('Типографика после reload', async () => {
-                await page.reload();
+                await page.reload({ waitUntil: 'commit' });
                 await typography.selectScreen('Крупные');
             });
             await expect(typography.size).toHaveValue('22');
             await expect(typography.lineHeight).toHaveValue('25');
             await expect(typography.letterSpacing).toHaveValue('0.2');
-            await expect(typography.bodyM).toHaveAccessibleName('Body M, 22 px, 25 px line');
+            await expect(typography.bodyM).toHaveAccessibleName('Body M Regular, 22 px, 25 px line');
             await expect(typography.sample).toHaveCSS('letter-spacing', '4.4px');
         });
         await test.step('Средние и мелкие экраны сохранили исходные значения', async () => {
@@ -77,7 +77,9 @@ test(
                 await expect(typography.size).toHaveValue(String(size));
                 await expect(typography.lineHeight).toHaveValue(String(lineHeight));
                 await expect(typography.letterSpacing).toHaveValue('0');
-                await expect(typography.bodyM).toHaveAccessibleName(`Body M, ${size} px, ${lineHeight} px line`);
+                await expect(typography.bodyM).toHaveAccessibleName(
+                    `Body M Regular, ${size} px, ${lineHeight} px line`,
+                );
             }
             const after = await tokenValues.values(initialTheme.id, 'typography');
             expect(typographyWebValue(after, normal.id)).toEqual([

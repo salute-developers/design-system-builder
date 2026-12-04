@@ -51,7 +51,7 @@ export class JournalPage {
 
     async open(): Promise<void> {
         await this.readiness.run('Открытие журнала', async () => {
-            await this.page.goto(this.editorURL);
+            await this.page.goto(this.editorURL, { waitUntil: 'commit' });
             await this.navigationButton.click();
             await this.waitForReady();
         });

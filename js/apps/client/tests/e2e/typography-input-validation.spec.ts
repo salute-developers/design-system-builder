@@ -24,7 +24,7 @@ test(
         const endpoint = tokenValues.typographyStyleURL(initialTheme.id, family[0]!);
         const before = await tokenValues.values(initialTheme.id, 'typography');
         await pageReadiness.run('Открыть валидацию размера и высоты строки', async () => {
-            await page.goto(editorURL.replace(/\/colors$/u, '/typography'));
+            await page.goto(editorURL.replace(/\/colors$/u, '/typography'), { waitUntil: 'commit' });
             await typography.selectScreen('Крупные');
         });
         const observed = observeWrites(page, endpoint.replace(/\/[^/]+$/u, ''));
@@ -33,6 +33,9 @@ test(
                 [typography.size, '16'],
                 [typography.lineHeight, '20'],
             ] as const) {
+                await commitField(field, 'abc');
+                await expect(field).toHaveValue(original);
+                expect(await tokenValues.values(initialTheme.id, 'typography')).toEqual(before);
                 for (const raw of ['-1', '0']) {
                     await commitField(field, raw);
                     await expect(field).toHaveAttribute('aria-invalid', 'true');
@@ -42,13 +45,10 @@ test(
                     await expect(typography.fieldMessage(field)).toBeVisible();
                     expect(await tokenValues.values(initialTheme.id, 'typography')).toEqual(before);
                 }
-                await commitField(field, 'abc');
-                await expect(field).toHaveValue(original);
-                expect(await tokenValues.values(initialTheme.id, 'typography')).toEqual(before);
             }
             expect(observed.writes).toEqual([]);
             await pageReadiness.run('Невалидный ввод не переживает перезагрузку', async () => {
-                await page.reload();
+                await page.reload({ waitUntil: 'commit' });
                 await typography.selectScreen('Крупные');
             });
             await expect(typography.size).toHaveValue('16');
@@ -70,7 +70,7 @@ test(
             android: { textSize: 18, lineHeight: 24 },
         });
         await pageReadiness.run('Корректный ввод сохраняется после ошибки', async () => {
-            await page.reload();
+            await page.reload({ waitUntil: 'commit' });
             await typography.selectScreen('Крупные');
         });
         await expect(typography.size).toHaveValue('18');
@@ -99,7 +99,7 @@ test(
         const endpoint = tokenValues.typographyStyleURL(initialTheme.id, family[0]!);
         const before = await tokenValues.values(initialTheme.id, 'typography');
         await pageReadiness.run('Открыть границы трекинга', async () => {
-            await page.goto(editorURL.replace(/\/colors$/u, '/typography'));
+            await page.goto(editorURL.replace(/\/colors$/u, '/typography'), { waitUntil: 'commit' });
             await typography.selectScreen('Крупные');
         });
         const observed = observeWrites(page, endpoint.replace(/\/[^/]+$/u, ''));
@@ -136,7 +136,7 @@ test(
             });
             baseline = after;
             await pageReadiness.run('Перезагрузить допустимую границу трекинга', async () => {
-                await page.reload();
+                await page.reload({ waitUntil: 'commit' });
                 await typography.selectScreen('Крупные');
             });
             await expect(typography.letterSpacing).toHaveValue(raw);

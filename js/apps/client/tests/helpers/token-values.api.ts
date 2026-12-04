@@ -45,9 +45,10 @@ export class TokenValuesApi {
         return raw as TokenDefinition[];
     }
 
-    valuesURL(themeId: string, types: string): string {
+    valuesURL(themeId: string, types: string, tokenIds?: readonly string[]): string {
         const url = new URL(`tenants/${encodeURIComponent(themeId)}/token-values`, this.root);
         url.searchParams.set('types', types);
+        if (tokenIds?.length) url.searchParams.set('tokenIds', tokenIds.join(','));
         return url.href;
     }
 
@@ -76,18 +77,19 @@ export class TokenValuesApi {
         ).href;
     }
 
-    async values(themeId: string, types: string): Promise<TokenValue[]> {
+    async values(themeId: string, types: string, tokenIds?: readonly string[]): Promise<TokenValue[]> {
         const raw: unknown = await (
-            await authenticatedRequest(this.session, this.valuesURL(themeId, types), 'GET', [200])
+            await authenticatedRequest(this.session, this.valuesURL(themeId, types, tokenIds), 'GET', [200])
         ).json();
         expect(Array.isArray(raw), 'Значения подготовленной темы').toBe(true);
-        for (const item of raw as unknown[]) {
-            expect(item).toMatchObject({
+        // Одна проверка массива сохраняет валидацию каждой строки без тысяч шагов отчёта.
+        expect(raw, 'Идентичность и ревизия каждой строки темы').toMatchObject(
+            (raw as unknown[]).map(() => ({
                 tokenId: expect.any(String),
                 tenantId: themeId,
                 editRevision: expect.any(Number),
-            });
-        }
+            })),
+        );
         // Порядок строк GET не является частью контракта; поля и ревизии сравниваются полностью.
         return [...(raw as TokenValue[])].sort(
             (left, right) =>

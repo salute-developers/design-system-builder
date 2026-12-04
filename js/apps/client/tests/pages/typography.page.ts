@@ -1,38 +1,58 @@
+import type { PageReadiness } from '../helpers/page-readiness.ts';
 import { colorEditorReadyTimeoutMs } from '../config/timeouts.ts';
 import type { Locator, Page } from '@playwright/test';
+import { selectPreviewPlatform } from './token-platform.ts';
+import type { PreviewPlatform } from './token-platform.ts';
 
 /** Экраны, Body M и числовые поля подтверждены исследованием Playwright. */
 export class TypographyPage {
     readonly size: Locator;
     readonly lineHeight: Locator;
     readonly letterSpacing: Locator;
-    readonly bodyM: Locator;
-    readonly sample: Locator;
     readonly saved: Locator;
     private readonly page: Page;
+    protected readonly readiness: PageReadiness;
+    private variant: 'Regular' | 'Medium' | 'Bold' = 'Regular';
 
-    constructor(page: Page) {
+    get bodyM(): Locator {
+        return this.page.getByRole('main').getByRole('button', { name: new RegExp(`^Body M ${this.variant}, `, 'u') });
+    }
+
+    get sample(): Locator {
+        return this.bodyM.locator('[data-preview]');
+    }
+
+    constructor(page: Page, readiness: PageReadiness) {
         this.page = page;
+        this.readiness = readiness;
         const inspector = page.locator('.typography-inspector');
-        this.size = inspector.getByRole('textbox', { name: 'Size', exact: true });
-        this.lineHeight = inspector.getByRole('textbox', { name: 'Line Height', exact: true });
-        this.letterSpacing = inspector.getByRole('textbox', { name: 'Letter Spacing', exact: true });
-        this.bodyM = page.getByRole('main').getByRole('button', { name: /^Body M, /u });
-        this.sample = this.bodyM.locator('[data-preview]');
+        this.size = inspector.getByRole('textbox', { name: /^Size(?: iOS| Android)?$/u });
+        this.lineHeight = inspector.getByRole('textbox', { name: /^Line Height(?: iOS| Android)?$/u });
+        this.letterSpacing = inspector.getByRole('textbox', { name: /^Letter Spacing(?: iOS| Android)?$/u });
         this.saved = page.getByRole('status', { name: /^Последнее сохранение — /u });
     }
 
     async selectScreen(label: string): Promise<void> {
         const tab = this.page.getByRole('tab', { name: label, exact: true });
-        await tab.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
-        await tab.click();
+        const select = async () => {
+            await tab.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
+            await tab.click();
+        };
+        await this.readiness.load(
+            'Типографика: готовность экрана ' + label,
+            select,
+            async () => {
+                await this.bodyM.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
+            },
+            { requiredReads: ['project', 'typography-styles', 'tokens', 'token-values', 'tenants'], restore: select },
+        );
         await this.bodyM.click();
         await this.size.waitFor({ state: 'visible' });
     }
 
     async selectVariant(variant: 'Regular' | 'Medium' | 'Bold'): Promise<void> {
-        await this.page.getByRole('button', { name: 'Начертание', exact: true }).click();
-        await this.page.getByRole('option', { name: variant, exact: true }).click();
+        this.variant = variant;
+        await this.bodyM.click();
     }
 
     weight(variant: 'Regular' | 'Medium' | 'Bold', platform?: 'iOS' | 'Android'): Locator {
@@ -53,10 +73,8 @@ export class TypographyPage {
         return this.overrideRow(field).locator('..').locator('xpath=following-sibling::*[1]');
     }
 
-    async addPlatform(field: Locator, platform: 'iOS' | 'Android'): Promise<void> {
-        const row = this.overrideRow(field);
-        await row.getByRole('button', { name: 'Своё значение платформы', exact: true }).click();
-        await row.getByRole('menuitem', { name: platform, exact: true }).click();
+    async selectPlatform(platform: PreviewPlatform): Promise<void> {
+        await selectPreviewPlatform(this.page, platform);
     }
 
     async setWeight(

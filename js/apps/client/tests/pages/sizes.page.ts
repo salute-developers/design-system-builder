@@ -1,6 +1,7 @@
-import { sectionReadyTimeoutMs } from '../config/timeouts.ts';
 import type { Locator, Page } from '@playwright/test';
 import type { PageReadiness } from '../helpers/page-readiness.ts';
+import { selectPreviewPlatform } from './token-platform.ts';
+import type { PreviewPlatform } from './token-platform.ts';
 
 const sectionLabels = { radius: 'Радиусы', spacing: 'Отступы', shadow: 'Тени' } as const;
 type SizeSection = keyof typeof sectionLabels;
@@ -23,7 +24,7 @@ export class SizesPage {
         this.screen = page.getByTestId('size-tokens-screen');
         this.value = this.screen.getByRole('textbox', { name: 'Значение, px', exact: true });
         this.saveStatus = this.screen.getByTestId('size-tokens-save-status');
-        this.viewer = this.screen.getByTestId('size-tokens-viewer');
+        this.viewer = page.getByRole('status').filter({ hasText: /^Только просмотр$/u });
     }
 
     row(tokenId: string): Locator {
@@ -42,14 +43,8 @@ export class SizesPage {
         return this.screen.getByRole('textbox', { name: `Значение ${platform}, px`, exact: true });
     }
 
-    async addPlatform(platform: 'iOS' | 'Android', shadow = false): Promise<void> {
-        await this.screen
-            .getByRole('button', {
-                name: shadow ? 'Свои слои платформы' : 'Своё значение платформы',
-                exact: true,
-            })
-            .click();
-        await this.screen.getByRole('menuitem', { name: platform, exact: true }).click();
+    async selectPlatform(platform: PreviewPlatform): Promise<void> {
+        await selectPreviewPlatform(this.page, platform);
     }
 
     layerSection(platform: 'web' | 'ios' = 'web'): Locator {
@@ -74,21 +69,21 @@ export class SizesPage {
     }
 
     async waitForReady(): Promise<void> {
-        await this.readiness.waitFor('Редактор размеров: готовность данных', this.screen, {
-            timeout: sectionReadyTimeoutMs,
+        await this.readiness.section('Редактор размеров: готовность данных', this.screen, {
+            requiredReads: ['project', 'tokens', 'token-values', 'token-groups', 'tenants'],
         });
     }
 
     async open(): Promise<void> {
         await this.readiness.run('Открытие редактора размеров', async () => {
-            await this.page.goto(this.url);
+            await this.page.goto(this.url, { waitUntil: 'commit' });
             await this.waitForReady();
         });
     }
 
     async reload(): Promise<void> {
         await this.readiness.run('Повторная загрузка редактора размеров', async () => {
-            await this.page.reload();
+            await this.page.reload({ waitUntil: 'commit' });
             await this.waitForReady();
         });
     }

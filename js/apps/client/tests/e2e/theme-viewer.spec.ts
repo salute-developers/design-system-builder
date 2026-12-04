@@ -41,7 +41,7 @@ test(
         try {
             await test.step('Viewer открывает Theme A и выбирает textAccent', async () => {
                 await pageReadiness.run('Открытие цветов Viewer', async () => {
-                    await page.goto(editorURL);
+                    await page.goto(editorURL, { waitUntil: 'commit' });
                     await viewerColors.selectAccent();
                 });
                 await checkValues();
@@ -59,7 +59,7 @@ test(
             });
             await test.step('После reload исходные значения сохранены, запросов записи не было', async () => {
                 await pageReadiness.run('Цвета Viewer после reload', async () => {
-                    await page.reload();
+                    await page.reload({ waitUntil: 'commit' });
                     await viewerColors.selectAccent();
                 });
                 await checkValues();

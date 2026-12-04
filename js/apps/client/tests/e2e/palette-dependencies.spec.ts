@@ -48,7 +48,8 @@ test.describe('Связи палитры', () => {
             await expect(colors.light).toHaveValue('Green 500');
             const alpha = colors.lightOpacity;
             await expect(alpha).toHaveValue('80');
-            const before = await tokenValues.values(initialTheme.id, 'color');
+            const checkedTokens = [colorData.accent.id];
+            const before = await tokenValues.values(initialTheme.id, 'color', checkedTokens);
             await saveMutation(
                 pendingMutation,
                 tokenValues.colorURL(initialTheme.id, colorData.accent.id),
@@ -65,7 +66,7 @@ test.describe('Связи палитры', () => {
             await expect(colors.light).toHaveValue('Green 500');
             await expect(colors.light).toHaveAttribute('readonly', '');
             await expect(alpha).toHaveValue('40');
-            const after = await tokenValues.values(initialTheme.id, 'color');
+            const after = await tokenValues.values(initialTheme.id, 'color', checkedTokens);
             expect(exactValue(after, colorData.accent.id, 'light').paletteRef).toBe('[additional.h130.500][0.4]');
             expect(exactValue(after, colorData.accent.id, 'dark')).toEqual(
                 exactValue(before, colorData.accent.id, 'dark'),

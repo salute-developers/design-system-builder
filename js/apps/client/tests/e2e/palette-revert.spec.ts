@@ -7,7 +7,8 @@ const initialHex = '#197844';
 const changedHex = '#3366CC';
 const test = base.extend<{ revertBaseline: ThemePalette }>({
     revertBaseline: [
-        async ({ paletteApi, versionsApi }, use) => {
+        async ({ paletteApi, versionsApi, publicationSystem }, use) => {
+            void publicationSystem;
             const accent = paletteGroup(await paletteApi.prepare(), 'accent');
             // Явное исходное значение нужно для сравнения двух HEX в журнале.
             await paletteApi.seedStep(accent.id, green, 500, initialHex);

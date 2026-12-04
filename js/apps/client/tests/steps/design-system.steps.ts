@@ -65,7 +65,7 @@ export class DesignSystemSteps {
                     response.request().method() === 'GET',
                 { timeout: 15000 },
             );
-            const [response] = await Promise.all([observed, this.page.reload()]);
+            const [response] = await Promise.all([observed, this.page.reload({ waitUntil: 'commit' })]);
             expect(response.status()).toBe(200);
             expect(response.fromServiceWorker()).toBe(false);
             return designSystem(await response.json());

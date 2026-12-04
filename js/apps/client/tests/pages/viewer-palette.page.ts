@@ -15,7 +15,10 @@ export class ViewerPalettePage extends PalettePage {
     constructor(page: Page, url: string, readiness: PageReadiness) {
         super(page, url, readiness);
         this.region = page.getByRole('region', { name: 'Палитра', exact: true });
-        this.readOnly = this.inspector.getByText('Только просмотр', { exact: true });
+        this.readOnly = page
+            .locator('.builder-hierarchy-bar')
+            .getByRole('status')
+            .filter({ hasText: /^Только просмотр$/u });
         this.linkedAccent = this.inspector.getByRole('button', { name: 'textAccent Открыть', exact: true });
         this.allLinks = this.inspector.getByRole('tab', { name: /^Все \d+$/u });
         this.searchButton = this.tree.getByRole('button', { name: 'Поиск', exact: true });

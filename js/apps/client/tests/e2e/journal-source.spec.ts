@@ -46,7 +46,9 @@ test(
         sourceURL.searchParams.set('tokenId', changedColor.accent.id);
         await expect(page).toHaveURL(sourceURL.href);
         await expect(colors.token('textAccent')).toHaveClass(/\bis-selected\b/u);
-        await expect(colors.token('textPromoMinor')).not.toHaveClass(/\bis-selected\b/u);
+        await expect(page.getByRole('button', { name: /^textPromoMinor(?: Отключён)?$/u })).not.toHaveClass(
+            /\bis-selected\b/u,
+        );
         await expect(colors.tokenName).toHaveText('textAccent');
         await expect(colors.light).toHaveValue('3366CC');
         await journal.navigationButton.click();

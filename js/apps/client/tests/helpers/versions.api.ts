@@ -53,10 +53,20 @@ export class VersionsApi {
             this.session,
             this.createURL,
             'POST',
-            [201],
+            [201, 409],
             { draftId, draftRevision, version, changelog },
             randomUUID(),
+            undefined,
+            60_000, // Publication setup: one POST, including slow snapshot creation.
         );
+        if (response.status === 409) {
+            const failure = (await response.json()) as { code?: unknown };
+            const code =
+                typeof failure.code === 'string' && /^[A-Z0-9_]+$/u.test(failure.code)
+                    ? failure.code
+                    : 'UNKNOWN_CONFLICT';
+            throw new Error('Публикация тестовой ДС: HTTP 409; code=' + code);
+        }
         const published: unknown = await response.json();
         expect(published, 'Создана публикация своей ДС с заданными метаданными').toMatchObject({
             id: expect.stringMatching(/\S/u),

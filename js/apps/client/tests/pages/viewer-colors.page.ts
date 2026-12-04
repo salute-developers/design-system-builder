@@ -1,7 +1,7 @@
 import { colorEditorReadyTimeoutMs } from '../config/timeouts.ts';
 import type { Locator, Page } from '@playwright/test';
 
-/** Read-only инспектор подтверждён исследованием настоящей Viewer-сессии. */
+/** Статус «Только просмотр» рендерится в общей шапке редактора, а не в инспекторе раздела. */
 export class ViewerColorsPage {
     readonly readOnly: Locator;
     readonly light: Locator;
@@ -13,7 +13,10 @@ export class ViewerColorsPage {
     constructor(page: Page) {
         this.page = page;
         const inspector = page.locator('.properties-panel');
-        this.readOnly = inspector.getByText('Только просмотр', { exact: true });
+        this.readOnly = page
+            .locator('.builder-hierarchy-bar')
+            .getByRole('status')
+            .filter({ hasText: /^Только просмотр$/u });
         const defaults = inspector.locator('section').filter({
             has: page.getByRole('heading', { name: 'Темы по умолчанию', exact: true }),
         });

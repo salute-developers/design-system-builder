@@ -11,6 +11,7 @@ export type DesignSystem = Readonly<{
     description: string | null;
     isTechnical: boolean;
     tenantCount: number;
+    visibility: 'private' | 'public';
 }>;
 
 export function designSystem(value: unknown): DesignSystem {
@@ -19,13 +20,22 @@ export function designSystem(value: unknown): DesignSystem {
         id: expect.stringMatching(/\S/u),
         name: expect.stringMatching(/\S/u),
     });
-    const { id, name, projectId, description = null, isTechnical = false, tenantCount } = value as DesignSystem;
+    const {
+        id,
+        name,
+        projectId,
+        description = null,
+        isTechnical = false,
+        tenantCount,
+        visibility = 'private',
+    } = value as DesignSystem;
     if (projectId !== null) expect(projectId, 'projectId системы').toEqual(expect.stringMatching(/\S/u));
     if (description !== null) expect(typeof description, 'description системы').toBe('string');
     expect(typeof isTechnical, 'isTechnical системы').toBe('boolean');
     expect(Number.isInteger(tenantCount), 'tenantCount должен быть целым числом').toBe(true);
     expect(tenantCount, 'tenantCount системы').toBeGreaterThanOrEqual(0);
-    return { id, name, projectId, description, isTechnical, tenantCount };
+    expect(['private', 'public'], 'Допустимая доступность ДС').toContain(visibility);
+    return { id, name, projectId, description, isTechnical, tenantCount, visibility };
 }
 export function baselineView(systems: readonly DesignSystem[]): DesignSystem[] {
     return [...systems].sort((left, right) => left.id.localeCompare(right.id));

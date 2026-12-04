@@ -34,7 +34,8 @@ export const test = base.extend<Fixtures>({
     palette: async ({ page, editorURL, pageReadiness }, use) => {
         await use(new PalettePage(page, editorURL.replace(/\/colors$/u, '/palette'), pageReadiness));
     },
-    paletteBaseline: async ({ paletteData, versionsApi }, use) => {
+    paletteBaseline: async ({ paletteData, versionsApi, publicationSystem }, use) => {
+        void publicationSystem;
         await versionsApi.publish('0.1.0', 'QA palette baseline');
         expect(await versionsApi.changes()).toEqual([]);
         await use(paletteData);
