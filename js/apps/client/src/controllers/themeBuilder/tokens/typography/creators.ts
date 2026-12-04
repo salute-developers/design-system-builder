@@ -1,30 +1,5 @@
 import { AndroidTypography, TypographyToken, IOSTypography, WebTypography } from './typography';
-import { typographyTokens, getWebTokens, getIOSTokens, getAndroidTokens } from './default';
-import { PlatformsVariations, ThemeConfig, TokenType } from '../../types';
-
-export const createDefaultTypographyTokens = (config: ThemeConfig): TypographyToken[] => {
-    const webTokens = getWebTokens(config);
-    const iosTokens = getIOSTokens(config);
-    const androidTokens = getAndroidTokens(config);
-
-    return typographyTokens.map((token) => {
-        const web = webTokens[token.name];
-        const ios = iosTokens[token.name];
-        const android = androidTokens[token.name];
-
-        if (web === undefined || ios === undefined || android === undefined) {
-            throw new Error(`Токен типографики '${token.name}' не найден`);
-        }
-
-        const values = {
-            web: new WebTypography(web),
-            ios: new IOSTypography(ios),
-            android: new AndroidTypography(android),
-        };
-
-        return new TypographyToken(token, values);
-    });
-};
+import { PlatformsVariations, TokenType } from '../../types';
 
 export const createTypographyTokens = (tokens: Array<TokenType>, platforms: PlatformsVariations['typography']) =>
     tokens.map((token) => {
