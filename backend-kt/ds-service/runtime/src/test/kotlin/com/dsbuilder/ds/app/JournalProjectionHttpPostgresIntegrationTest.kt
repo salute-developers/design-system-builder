@@ -45,7 +45,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
             lateinit var legacy: ExposedDraftChangeRepository
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0,
                             postgres.jdbcUrl,
@@ -188,7 +188,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
             }
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password,
                             4, 5_000, null, false, false, null,

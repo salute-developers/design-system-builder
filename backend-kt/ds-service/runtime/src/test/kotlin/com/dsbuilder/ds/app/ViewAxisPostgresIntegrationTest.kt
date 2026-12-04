@@ -159,7 +159,7 @@ class ViewAxisPostgresIntegrationTest {
             database = postgres
             runTestWithRealTime(timeout = 300.seconds) {
                 runTestApplication {
-                    application { module(configuration(postgres)) }
+                    application { partialCatalogModule(configuration(postgres)) }
                     this@ViewAxisPostgresIntegrationTest.client = client
                     body()
                 }

@@ -34,7 +34,11 @@ class MutationMetadataGatewayPostgresIntegrationTest {
             val configuration = DsServiceConfiguration(
                 0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000, null, true, false, null,
             )
-            val server = embeddedServer(Netty, host = "0.0.0.0", port = 0) { module(configuration) }.start()
+            val server = embeddedServer(
+                Netty,
+                host = "0.0.0.0",
+                port = 0,
+            ) { partialCatalogModule(configuration) }.start()
             try {
                 val port = server.engine.resolvedConnectors().single().port
                 Testcontainers.exposeHostPorts(port)

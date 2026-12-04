@@ -67,6 +67,7 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 METADATA_TABLES.forEach { assertEquals(metadata[it], fixture.rows(it), it) }
                 assertEquals(triggers, fixture.rows("pg_trigger"))
                 assertTrue(sql.unwrap(PGConnection::class.java).getNotifications(100).isNullOrEmpty())
+                flyway(postgres, "latest").migrate()
                 assertMigratedReads(postgres, fixture)
                 val after = changes(database, journal, fixture)
                 assertEquals(
@@ -88,7 +89,10 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 assertTrue(changes(database, journal, fixture).none { it.entityType == "token-value" })
                 transaction(database) {
                     val result = runBlocking {
-                        ExposedDesignSystemVersionRepository(journal).publish(
+                        ExposedDesignSystemVersionRepository(
+                            journal,
+                            com.dsbuilder.ds.components.data.ExposedCompatibilityChecker(),
+                        ).publish(
                             ProjectId("project"),
                             CreateDesignSystemVersion(
                                 DesignSystemId(fixture.owner),

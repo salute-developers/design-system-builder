@@ -43,7 +43,7 @@ class VersionedReadHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val ds = createSystem(client, "lists").field("id")
                 importFixtureCore(database)
                 val base = "/api/design-systems/$ds"
@@ -116,7 +116,7 @@ class VersionedReadHttpPostgresIntegrationTest {
     fun `versioned reads preserve PAT scopes and resource ownership`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val ds = createSystem(client, "access").field("id")
                 importFixtureCore(database)
                 val path = "/api/design-systems/$ds/tokens?limit=1"
@@ -138,7 +138,7 @@ class VersionedReadHttpPostgresIntegrationTest {
     fun `metadata and data retain the same snapshot across a concurrent committed write`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val system = createSystem(client, "concurrent")
                 val ds = system.field("id")
                 importFixtureCore(database)
@@ -182,7 +182,7 @@ class VersionedReadHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val ds = createSystem(client, "axes").field("id")
                 importFixtureCore(database)
                 val appearances = api(client, "GET", "/api/design-systems/$ds/appearances").array()
@@ -236,7 +236,7 @@ class VersionedReadHttpPostgresIntegrationTest {
     fun `keyset survives deletion and revision change but rejects a new draft and foreign filters`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val system = createSystem(client, "first")
                 val ds = system.field("id")
                 importFixtureCore(database)

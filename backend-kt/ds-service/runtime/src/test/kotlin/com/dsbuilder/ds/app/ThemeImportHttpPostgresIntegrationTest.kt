@@ -32,7 +32,7 @@ class ThemeImportHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(configuration(postgres))
+                    partialCatalogModule(configuration(postgres))
                 }
                 suspend fun upload(
                     bytes: ByteArray,

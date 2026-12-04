@@ -518,7 +518,7 @@ class VariationAxesHttpPostgresIntegrationTest {
     private fun withService(body: suspend VariationAxesHttpPostgresIntegrationTest.() -> Unit) {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 service = Service(postgres, this)
                 kotlinx.coroutines.runBlocking { body() }
             }

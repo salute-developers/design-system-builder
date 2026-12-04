@@ -40,7 +40,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
     fun `journal keeps the original iOS size through repeated edits in a new and a published theme`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"journal","projectName":"journal"}""")
                 val tenant = api.createTenant(system, "theme")
@@ -71,7 +71,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
     fun `typography style is read in px and edited per screen and per style`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val db = Db(postgres)
                 // Компоненты дизайн-системы сидятся при её создании, поэтому каталог загружается раньше.

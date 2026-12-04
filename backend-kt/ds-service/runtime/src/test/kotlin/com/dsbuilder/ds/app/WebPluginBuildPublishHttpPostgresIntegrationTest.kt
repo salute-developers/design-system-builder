@@ -332,7 +332,7 @@ class WebPluginBuildPublishHttpPostgresIntegrationTest {
         MinioTestServer.createPublicBucket(bucket)
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres, keepBuilds, webConfigured)) }
+                application { partialCatalogModule(configuration(postgres, keepBuilds, webConfigured)) }
                 service = Service(postgres, this)
                 kotlinx.coroutines.runBlocking { body() }
             }

@@ -102,8 +102,11 @@ paths:
       summary: Create design system
       description: >-
         Creates initial tokens and component configurations in the baseline before opening the first draft.
-        Component configurations require the system administrator to have imported the complete global API metadata.
-        Creating a theme later does not initialize missing component configurations; use the normal configuration import.
+        Includes the bundled sdds_serv Compose styles and pins their exact Core in the baseline and first draft.
+        The system administrator must register that exact Core with the matching metadata hash before creation.
+        Missing Compose Core returns 409 COMPOSE_SEED_CORE_UNAVAILABLE;
+        incompatible seed data returns 422 COMPOSE_SEED_INVALID. Both failures roll back the entire creation.
+        Existing systems are not migrated when creating a theme.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -126,6 +129,18 @@ paths:
                 $ref: '#/components/schemas/DesignSystem'
         '400':
           description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: COMPOSE_SEED_INVALID — bundled Compose styles are incompatible with their Core; creation rolled back
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: COMPOSE_SEED_CORE_UNAVAILABLE — exact Compose seed Core has not been registered; creation rolled back
           content:
             application/json:
               schema:

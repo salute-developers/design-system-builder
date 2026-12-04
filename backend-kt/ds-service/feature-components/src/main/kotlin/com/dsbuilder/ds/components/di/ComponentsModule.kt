@@ -80,7 +80,9 @@ val componentsModule = module {
         single<DraftChangeHandler>(named(handler.entityType)) { handler }
     }
     single { GeneratedDesignSystemComponentInitializer() }
-    single<DesignSystemComponentInitializer> { get<GeneratedDesignSystemComponentInitializer>() }
+    single<DesignSystemComponentInitializer> {
+        com.dsbuilder.ds.components.data.BaselineDesignSystemComponentInitializer(get())
+    }
     single<ComponentTemplateRepository> { ExposedComponentTemplateRepository(get(), get()) }
     single<ComponentRepository> { ExposedComponentRepository() }
     single<ComponentConfigRepository> { ExposedComponentConfigRepository(get()) }

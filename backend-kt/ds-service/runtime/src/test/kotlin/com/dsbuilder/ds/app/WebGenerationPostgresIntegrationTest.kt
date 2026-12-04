@@ -60,7 +60,7 @@ class WebGenerationPostgresIntegrationTest {
                 }
             }
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val publishedId = publish(client, designSystemId)
 
                 verifyWebAdapter(client, designSystemId)

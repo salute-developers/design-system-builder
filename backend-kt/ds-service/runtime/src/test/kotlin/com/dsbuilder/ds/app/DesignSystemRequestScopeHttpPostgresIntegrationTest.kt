@@ -48,7 +48,7 @@ class DesignSystemRequestScopeHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, database.jdbcUrl, database.username, database.password,
                             4, 5_000, null, true, false, null,
@@ -193,7 +193,7 @@ class DesignSystemRequestScopeHttpPostgresIntegrationTest {
     fun `admin token value creation checks owners before policies and retains deleted system replay`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val a = createdId(api(client, "POST", ROOT, """{"name":"admin-a","projectName":"scope"}"""))
                 val b = createdId(api(client, "POST", ROOT, """{"name":"admin-b","projectName":"scope"}"""))
                 val c =
@@ -265,7 +265,7 @@ class DesignSystemRequestScopeHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val a = createdId(api(client, "POST", ROOT, """{"name":"matrix-a","projectName":"scope"}"""))
                 val b = createdId(api(client, "POST", ROOT, """{"name":"matrix-b","projectName":"scope"}"""))
                 val c =
@@ -499,7 +499,9 @@ class DesignSystemRequestScopeHttpPostgresIntegrationTest {
                     val runtime = createDsRuntime(configuration)
                     monitor.subscribe(ApplicationStopped) { runtime.close() }
                     val json = Json { explicitNulls = true }
-                    this.install(Koin) { modules(dsDependencyModules(configuration, runtime)) }
+                    this.install(
+                        Koin,
+                    ) { modules(dsDependencyModules(configuration, runtime) + partialCatalogOverrides()) }
                     configureDsPublicEntry("/api/projects/{projectId}/design-systems") { it.request.headers }
                     installDsHttpPlugins(json, runtime.metrics)
                     installDsRoutes(runtime, json, diagnostics = false)

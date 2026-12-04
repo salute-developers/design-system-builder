@@ -24,7 +24,7 @@ class PublicDesignSystemHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, database.jdbcUrl, database.username, database.password,
                             4, 5_000, null, true, false, null,

@@ -2,6 +2,7 @@ package com.dsbuilder.ds.designsystems.application
 
 import com.dsbuilder.ds.core.application.BaselineSeedScope
 import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
+import com.dsbuilder.ds.core.application.DesignSystemInitializationException
 import com.dsbuilder.ds.core.application.DesignSystemTokenInitializer
 import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
@@ -43,7 +44,7 @@ class CreateDesignSystemUseCase(
         command: CreateDesignSystem,
         idempotencyKey: String? = null,
         definitions: List<ImportedTokenDefinition> = emptyList(),
-    ): DsResult<DesignSystem> =
+    ): DsResult<DesignSystem> = try {
         repeatedCreates.execute(
             context,
             idempotencyKey,
@@ -68,4 +69,7 @@ class CreateDesignSystemUseCase(
                 if (repository.isNameTaken(command.name)) DsFailure.Conflict("constraint_conflict") else null
             },
         )
+    } catch (failure: DesignSystemInitializationException) {
+        DsResult.Failure(failure.failure)
+    }
 }
