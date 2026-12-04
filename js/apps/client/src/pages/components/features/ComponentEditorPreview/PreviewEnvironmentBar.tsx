@@ -1,17 +1,17 @@
 import type { SegmentButtonItem, SelectButtonItem } from '../../../../components';
 import type { PreviewView } from '../../../../composePreview';
 import { TyGlyph } from '../../../../components/TyGlyph';
+import { COMPONENT_PLATFORM_LABELS } from '../../../../shared/componentPlatforms';
+import type { EditablePlatform } from '../../componentTree';
 import { WorkbenchMenu } from '../../ui/WorkbenchMenu';
 
-export type PreviewPlatform = 'web' | 'compose';
+export type PreviewPlatform = EditablePlatform;
 
 export interface PreviewPlatformOption {
     platform: PreviewPlatform;
     /** Компонент с тем же именем на этой платформе; без него пункт недоступен. */
     available: boolean;
 }
-
-const PLATFORM_LABELS: Record<PreviewPlatform, string> = { web: 'Web', compose: 'Compose' };
 
 interface PreviewEnvironmentBarProps {
     title: string;
@@ -62,7 +62,7 @@ export const PreviewEnvironmentBar = (props: PreviewEnvironmentBarProps) => {
                 )}
                 <WorkbenchMenu
                     className="component-environment-menu"
-                    label={`Платформа: ${PLATFORM_LABELS[platform]}`}
+                    label={`Платформа: ${COMPONENT_PLATFORM_LABELS[platform]}`}
                     title="Платформа"
                     trigger={
                         <>
@@ -72,7 +72,7 @@ export const PreviewEnvironmentBar = (props: PreviewEnvironmentBarProps) => {
                     }
                     items={platforms.map((option) => ({
                         key: option.platform,
-                        label: PLATFORM_LABELS[option.platform],
+                        label: COMPONENT_PLATFORM_LABELS[option.platform],
                         icon: <TyGlyph name={option.platform} />,
                         checked: option.platform === platform,
                         disabled: !option.available,

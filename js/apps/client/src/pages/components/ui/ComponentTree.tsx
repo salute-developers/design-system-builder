@@ -88,19 +88,24 @@ export const ComponentTree = (props: ComponentTreeProps) => {
                 </div>
             </div>
             <div className="component-platform-filter" role="group" aria-label="Фильтр по платформе">
-                {PLATFORM_FILTERS.map(({ id, label }) => (
-                    <button
-                        key={id}
-                        type="button"
-                        className={platform === id ? 'is-active' : ''}
-                        aria-pressed={platform === id}
-                        aria-label={label}
-                        title={label}
-                        onClick={() => props.onPlatform(id)}
-                    >
-                        <TyGlyph name={id === 'all' ? 'layers' : id} />
-                    </button>
-                ))}
+                {PLATFORM_FILTERS.map(({ id, label, previewEnabled }) => {
+                    const reason = previewEnabled ? undefined : `Превью для ${label} пока недоступно`;
+                    return (
+                        <span key={id} title={reason ?? label}>
+                            <button
+                                type="button"
+                                disabled={!previewEnabled}
+                                className={platform === id ? 'is-active' : ''}
+                                aria-pressed={platform === id}
+                                aria-label={label}
+                                aria-description={reason}
+                                onClick={() => props.onPlatform(id)}
+                            >
+                                <TyGlyph name={id === 'all' ? 'layers' : id} />
+                            </button>
+                        </span>
+                    );
+                })}
             </div>
             {error && (
                 <p className="component-tree-error" role="alert">

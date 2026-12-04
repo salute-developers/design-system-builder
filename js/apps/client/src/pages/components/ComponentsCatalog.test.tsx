@@ -154,14 +154,29 @@ describe('панель компонентов', () => {
         expect(within(panel()).getByText('Avatar')).toBeTruthy();
     });
 
-    it('сообщает о платформе без компонентов и переключает маршрут на вкладке платформы', () => {
+    it.each(['iOS', 'Android View'])('объясняет недоступность %s и сохраняет выбранную платформу', (name) => {
         renderPage();
+        const button = within(panel()).getByRole('button', { name });
+        const reason = `Превью для ${name} пока недоступно`;
 
-        fireEvent.click(within(panel()).getByRole('button', { name: 'iOS' }));
-        expect(within(panel()).getByText(/Для выбранной платформы компонентов нет/)).toBeTruthy();
+        expect(button).toBeDisabled();
+        expect(button).toHaveAccessibleDescription(reason);
+        expect(within(panel()).getByTitle(reason)).toContainElement(button);
+        fireEvent.click(button);
+        expect(within(panel()).getByRole('button', { name: 'Все платформы' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByTestId('location')).toHaveTextContent('/components/Avatar');
+    });
 
-        fireEvent.click(within(panel()).getByRole('button', { name: 'Compose' }));
+    it('переключает фильтр и маршрут между Compose и Web', () => {
+        renderPage();
+        const filter = (name: string) => within(panel()).getByRole('button', { name });
+
+        fireEvent.click(filter('Compose'));
+        expect(filter('Compose')).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByTestId('location').textContent).toContain('compose');
+        fireEvent.click(filter('Web'));
+        expect(filter('Web')).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByTestId('location').textContent).not.toContain('compose');
     });
 
     it('не скрывает компонент, если пользователь отменил подтверждение', async () => {
