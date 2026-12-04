@@ -115,3 +115,14 @@ test('Palette dependencies include extra references in the target group and excl
     assert.deepEqual(paletteLinkedValues(palette, values, 'accent', '[additional.h130.500]'), [row, extra, extraIOS]);
     assert.deepEqual(paletteLinkedValues(palette, values, 'status', '[additional.h130.500]'), [foreign]);
 });
+
+test('TokenValuesApi validates every row of a batch before returning values', async (context) => {
+    const row = { tokenId: 'a', tenantId: 'theme', platform: 'web', mode: 'light', value: '#ffffff', editRevision: 2 };
+    let body: unknown = [];
+    context.mock.method(globalThis, 'fetch', async () => Response.json(body));
+    const api = new TokenValuesApi('http://localhost/', 'project', 'system', session);
+    for (const invalid of [{ tokenId: 7 }, { tenantId: 'other-theme' }, { editRevision: '2' }]) {
+        body = [row, { ...row, ...invalid }];
+        await assert.rejects(() => api.values('theme', 'color'));
+    }
+});

@@ -20,7 +20,7 @@ export class ProjectAccessPage {
     }
 
     async openSettings(): Promise<void> {
-        await this.page.goto(this.settingsURL);
+        await this.page.goto(this.settingsURL, { waitUntil: 'commit' });
         await this.denied.waitFor({ state: 'visible' });
     }
 }

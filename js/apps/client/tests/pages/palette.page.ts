@@ -75,14 +75,14 @@ export class PalettePage {
 
     async open(): Promise<void> {
         await this.readiness.run('Открытие палитры', async () => {
-            await this.page.goto(this.url);
+            await this.page.goto(this.url, { waitUntil: 'commit' });
             await this.waitForReady();
         });
     }
 
     async reload(): Promise<void> {
         await this.readiness.run('Повторная загрузка палитры', async () => {
-            await this.page.reload();
+            await this.page.reload({ waitUntil: 'commit' });
             await this.waitForReady();
         });
     }

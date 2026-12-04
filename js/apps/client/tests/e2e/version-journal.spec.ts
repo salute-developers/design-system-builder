@@ -84,7 +84,7 @@ test(
             await versions.draftButton.click();
             await expect(versions.emptyMessage).toBeVisible();
             await expect(versions.publishButton).toBeDisabled();
-            await page.reload();
+            await page.reload({ waitUntil: 'commit' });
             await expect(versions.emptyMessage).toBeVisible();
             await expect(versions.version(baselineVersion.version)).toHaveCount(1);
             await versions.version('0.1.1').click();

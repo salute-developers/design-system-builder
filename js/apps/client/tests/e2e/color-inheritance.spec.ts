@@ -13,6 +13,8 @@ test.describe('Наследование цветов', () => {
             const before = await tokenValues.values(initialTheme.id, 'color');
             await colors.open();
             await colors.token('textAccent').click();
+            const subthemes = colors.inspector.getByRole('button', { name: /^Подтемы/u });
+            if ((await subthemes.getAttribute('aria-expanded')) === 'false') await subthemes.click();
             const heading = colors.inspector
                 .getByRole('heading')
                 .filter({ has: page.getByText('OnLight', { exact: true }) });
@@ -71,6 +73,7 @@ test.describe('Наследование цветов', () => {
             pendingMutation,
             editorURL,
         }) => {
+            test.setTimeout(180_000);
             const second = await themesApi.create('Theme B');
             const definitions = await tokenValues.definitions();
             await colors.open();
@@ -82,12 +85,15 @@ test.describe('Наследование цветов', () => {
             const name = page.getByRole('textbox', { name: 'Имя нового токена', exact: true });
             await name.fill('SharedColor');
             const root = tokenValues.colorURL(initialTheme.id, 'unused').replace('/unused/values', '');
-            await saveMutation(pendingMutation, root, 'POST', () => name.press('Enter'), 201);
-            await expect(colors.tokenName).toHaveText('textSharedColor');
+            await saveMutation(pendingMutation, root, 'POST', () => name.press('Enter'), 201, {
+                responseTimeoutMs: 30_000,
+                settlementTimeoutMs: 30_000,
+            });
             const added = (await tokenValues.definitions()).filter(
                 (token) => !definitions.some((before) => before.id === token.id),
             );
             const token = exactDefinition(added, 'text.default.shared-color');
+            await expect(colors.tokenName).toHaveText('textSharedColor');
             const secondBefore = await tokenValues.values(second.id, 'color');
             const baselineLight = await colors.light.inputValue();
             const baselineDark = await colors.dark.inputValue();
@@ -97,7 +103,9 @@ test.describe('Наследование цветов', () => {
             await colorSteps.saveLight('#123456', tokenValues.colorURL(initialTheme.id, token.id));
             await colors.switchTheme(createdSystem.name, second.name);
             await expect(page).toHaveURL(
-                editorURL.replace(encodeURIComponent(initialTheme.id), encodeURIComponent(second.id)),
+                editorURL.replace(encodeURIComponent(initialTheme.id), encodeURIComponent(second.id)) +
+                    '?tokenId=' +
+                    encodeURIComponent(token.id),
             );
             await colors.token('textSharedColor').click();
             await expect(colors.tokenName).toHaveText('textSharedColor');

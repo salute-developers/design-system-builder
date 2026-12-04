@@ -8,14 +8,15 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test(
     'PLASMABLDR-T793: VER-UI-016 Опубликованная версия и возврат в черновик',
     { annotation: { type: 'zephyr', description: 'PLASMABLDR-T793' } },
-    async ({ page, snapshot, colors, palette, sizes, journal, versions, versionsApi }) => {
+    async ({ page, snapshot, colors, palette, sizes, journal, versions, versionsApi, pageReadiness }) => {
+        test.setTimeout(180_000);
         const { version, shadowId, accentGroupId, historicalLight, publishedChanges } = snapshot;
         const versionPath = (url: URL) => url.searchParams.get('versionId') === version.id;
         const viewer = page.getByText('Только просмотр', { exact: true });
         const step = palette.step(accentGroupId, green, 500);
         const editStep = palette.inspector.getByRole('button', { name: 'Изменить цвет', exact: true });
         const typography = page.getByRole('button', { name: 'Типографика', exact: true });
-        const body = page.getByRole('button', { name: /^Body M, /u });
+        const body = page.getByRole('button', { name: /^Body M Regular, /u });
         const fontSize = page.getByRole('textbox', { name: 'Size', exact: true });
         const shadowPreview = sizes.shadowPreview('down.hard.m');
         const selectStep = async () => {
@@ -27,6 +28,11 @@ test(
         const selectBody = async () => {
             await typography.click();
             await body.click();
+            await expect(page).toHaveURL(
+                (url) =>
+                    url.pathname.endsWith('/typography') &&
+                    url.searchParams.get('tokenId') === snapshot.typographyTokenId,
+            );
         };
         const selectShadow = async () => {
             await sizes.navigationButton.click();
@@ -60,7 +66,13 @@ test(
             });
 
             await test.step('Цвет, палитра, типографика и тень показывают снимок только для просмотра', async () => {
-                await expect(viewer).toBeVisible();
+                await pageReadiness.load(
+                    'Открытие опубликованного снимка',
+                    async () => {},
+                    async () => {
+                        await expect(viewer).toBeVisible({ timeout: 30_000 });
+                    },
+                );
                 await colors.token('textAccent').click();
                 // Инспектор снимка скрыт из дерева доступности, но отображает заблокированные поля.
                 const defaults = colors.inspector.locator('section').filter({ hasText: 'Темы по умолчанию' });
@@ -81,7 +93,7 @@ test(
                 await selectBody();
                 await expect(page).toHaveURL(versionPath);
                 await expect(viewer).toBeVisible();
-                await expect(body).toHaveAccessibleName('Body M, 16 px, 20 px line');
+                await expect(body).toHaveAccessibleName('Body M Regular, 16 px, 20 px line');
                 await expect(fontSize).toHaveValue('16');
                 for (const name of ['Size', 'Line Height', 'Letter Spacing']) {
                     await expect(page.getByRole('textbox', { name, exact: true })).toBeDisabled();

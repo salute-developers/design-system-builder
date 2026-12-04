@@ -8,6 +8,10 @@ export async function saveMutation(
     method: string,
     action: () => Promise<unknown>,
     status = 200,
+    policy: Readonly<{ responseTimeoutMs: number; settlementTimeoutMs: number }> = {
+        responseTimeoutMs: 10_000,
+        settlementTimeoutMs: 0,
+    },
 ): Promise<Response> {
     const endpoint = new URL(url);
     const response = await mutation.run(
@@ -23,7 +27,8 @@ export async function saveMutation(
             await action();
         },
         'Сохранение изменения через UI',
-        10_000,
+        policy.responseTimeoutMs,
+        policy.settlementTimeoutMs,
     );
     expect(response.status()).toBe(status);
     return response;

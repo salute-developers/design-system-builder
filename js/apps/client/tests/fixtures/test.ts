@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { within } from '../helpers/pending-mutation.ts';
 import { test as base, expect } from '@playwright/test';
 import {
@@ -27,9 +28,23 @@ type Fixtures = {
     systemData: SystemTestData;
 };
 
-export const test = base.extend<Fixtures>({
-    environment: async ({}, use) => {
-        await use(await readEnvironment());
+type WorkerFixtures = { workerProjectSuffix: string };
+
+export const test = base.extend<Fixtures, WorkerFixtures>({
+    // Новый namespace после перезапуска worker также изолирует поздние записи упавшего теста.
+    workerProjectSuffix: [
+        async ({}, use) => {
+            await use(randomUUID());
+        },
+        { scope: 'worker' },
+    ],
+    environment: async ({ workerProjectSuffix }, use) => {
+        const environment = await readEnvironment();
+        await use({
+            ...environment,
+            // Запас длины нужен для суффикса ролевого проекта « UI Roles editor».
+            projectName: environment.projectName.slice(0, 60) + ' ' + workerProjectSuffix,
+        });
     },
     pageReadiness: [
         async ({ page }, use, info) => {

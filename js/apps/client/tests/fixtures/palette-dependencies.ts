@@ -6,7 +6,8 @@ import type { ThemePalette } from '../helpers/palette.api.ts';
 /** Подготовка полностью завершена до UI; публикация исключает её из проверяемого журнала. */
 export const test = base.extend<{ linkedPaletteBaseline: ThemePalette; translucentPalette: ThemePalette }>({
     linkedPaletteBaseline: [
-        async ({ linkedColor, paletteApi, versionsApi }, use) => {
+        async ({ linkedColor, paletteApi, versionsApi, publicationSystem }, use) => {
+            void publicationSystem;
             void linkedColor;
             const palette = await paletteApi.get();
             paletteGroup(palette, 'accent');

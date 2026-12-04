@@ -87,18 +87,19 @@ test(
         const save = (action: () => Promise<unknown>) => saveSize(sizes, pendingMutation, url, action);
         await sizes.open();
         await sizes.select('shadow', id);
-        await save(() => sizes.addPlatform('iOS', true));
+        await sizes.selectPlatform('iOS');
+        await save(() => commitField(sizes.layerField('Y'), '17'));
         await expect(sizes.screen.getByTestId('override-layers-ios')).toBeVisible();
         expect(
             (await tokenValues.values(initialTheme.id, 'shadow')).find(
                 (value) => value.tokenId === id && value.platform === 'ios',
             ),
         ).toMatchObject({ overridden: true });
-        await save(() => commitField(sizes.layerField('Y', 1, 'iOS'), '17'));
         const own = await tokenValues.values(initialTheme.id, 'shape,spacing,shadow');
         expect(own.filter((value) => value.tokenId !== id || value.platform !== 'ios')).toEqual(
             before.filter((value) => value.tokenId !== id || value.platform !== 'ios'),
         );
+        await sizes.selectPlatform('Web');
         await save(() => commitField(sizes.layerField('Y'), '12'));
         const ownLayer = { ...baselineLayer, offsetY: 17 };
         const webLayer = { ...baselineLayer, offsetY: 12 };
@@ -117,6 +118,7 @@ test(
         await sizes.reload();
         await sizes.select('shadow', id);
         await expect(sizes.layerField('Y')).toHaveValue('12');
+        await sizes.selectPlatform('iOS');
         await expect(sizes.layerField('Y', 1, 'iOS')).toHaveValue('17');
         await save(() => sizes.screen.getByRole('button', { name: 'Убрать свои слои iOS', exact: true }).click());
         await expect(sizes.screen.getByTestId('override-layers-ios')).toHaveCount(0);

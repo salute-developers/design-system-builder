@@ -22,11 +22,13 @@ test(
         await sizes.open();
         await sizes.select('radius', id);
         await expect(sizes.value).toHaveValue('8');
-        await save(() => sizes.addPlatform('Android'));
-        await expect(sizes.platformValue('Android')).toHaveValue('8');
-        expect(await radius()).toMatchObject({ valuePx: 8, platforms: { android: 8 } });
-        for (const value of ['12', '18']) {
-            await save(() => commitField(sizes.platformValue('Android'), value));
+        await sizes.selectPlatform('Android');
+        await expect(sizes.value).toHaveValue('8');
+        expect(await radius()).toMatchObject({ valuePx: 8, platforms: {} });
+        for (const value of ['12', '8', '18']) {
+            await save(() =>
+                commitField(sizes.screen.getByRole('textbox', { name: /^Значение(?: Android)?, px$/u }), value),
+            );
             expect(await radius()).toMatchObject({
                 valuePx: 8,
                 platforms: { android: Number(value) },

@@ -17,8 +17,8 @@ export const test = base.extend<{
         },
         { timeout: 120_000 },
     ],
-    typography: async ({ page }, use) => {
-        await use(new TypographyPage(page));
+    typography: async ({ page, pageReadiness }, use) => {
+        await use(new TypographyPage(page, pageReadiness));
     },
 });
 export { expect };

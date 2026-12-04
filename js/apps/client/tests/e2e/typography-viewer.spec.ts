@@ -53,6 +53,8 @@ test(
                     );
                     await expect(viewerTypography.bodyMRow).toHaveClass(/\bis-selected\b/u);
                     await expect(viewerTypography.size).toHaveValue(String(size));
+                    await expect(viewerTypography.lineHeight).toHaveValue(String(lineHeight));
+                    await viewerTypography.selectPlatform('iOS');
                     if (screen === 'l') {
                         await expect(viewerTypography.iosSize).toHaveValue(String(iosSize));
                         await expect(viewerTypography.iosSize).toBeDisabled();
@@ -62,7 +64,7 @@ test(
                             'Свое значение iOS задано только на крупных экранах',
                         ).toHaveCount(0);
                     }
-                    await expect(viewerTypography.lineHeight).toHaveValue(String(lineHeight));
+                    await viewerTypography.selectPlatform('Web');
                     await expect(viewerTypography.letterSpacing).toHaveValue('0');
                     for (const field of [
                         viewerTypography.size,
@@ -70,7 +72,10 @@ test(
                         viewerTypography.letterSpacing,
                     ])
                         await expect(field).toBeDisabled();
-                    for (const name of ['Семейство шрифта', 'Начертание', 'Weight Regular']) {
+                    await expect(
+                        viewerTypography.inspector.getByRole('button', { name: 'Начертание', exact: true }),
+                    ).toHaveCount(0);
+                    for (const name of ['Семейство шрифта', 'Weight Regular']) {
                         await expect(
                             viewerTypography.inspector.getByRole('button', { name, exact: true }),
                         ).toBeDisabled();
@@ -83,6 +88,7 @@ test(
                 await viewerTypography.selectScreen('Крупные');
                 await viewerTypography.bodyMRow.click();
                 await expect(viewerTypography.size).toHaveValue('16');
+                await viewerTypography.selectPlatform('iOS');
                 await expect(viewerTypography.iosSize).toHaveValue('17');
                 await viewerTypography.iosSize.focus();
                 await expect(viewerTypography.iosSize).not.toBeFocused();

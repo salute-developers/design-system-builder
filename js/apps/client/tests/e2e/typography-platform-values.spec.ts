@@ -26,8 +26,8 @@ test(
         );
         const endpoint = tokenValues.typographyStyleURL(initialTheme.id, normal.id);
         await pageReadiness.run('Открыть типографику Bold', async () => {
-            await page.goto(editorURL.replace(/\/colors$/u, '/typography'));
-            await typography.selectScreen('Крупные');
+            await page.goto(editorURL.replace(/\/colors$/u, '/typography'), { waitUntil: 'commit' });
+            await typography.selectScreen('Крупные', { tokenId: normal.id, variant: 'Regular' });
         });
         await typography.selectVariant('Bold');
         await expect(typography.weight('Bold')).toHaveText('600');
@@ -38,8 +38,11 @@ test(
             android: { fontWeight: 700 },
             ios: { weight: 'bold' },
         });
-        for (const { label, size, lineHeight } of typographyBaseline) {
-            await typography.selectScreen(label);
+        for (const { screen, label, size, lineHeight } of typographyBaseline) {
+            await typography.selectScreen(label, {
+                tokenId: exactDefinition(typographyData, `screen-${screen}.body.m.bold`).id,
+                variant: 'Bold',
+            });
             await expect(typography.weight('Bold')).toHaveText('700');
             await expect(typography.sample).toHaveCSS('font-weight', '700');
             await expect(typography.size).toHaveValue(String(size));
@@ -54,8 +57,11 @@ test(
             await typography.selectVariant('Bold');
         }
         await pageReadiness.run('Повторно открыть вес Bold', async () => {
-            await page.reload();
-            await typography.selectScreen('Крупные');
+            await page.reload({ waitUntil: 'commit' });
+            await typography.selectScreen('Крупные', {
+                tokenId: exactDefinition(typographyData, 'screen-l.body.m.bold').id,
+                variant: 'Bold',
+            });
         });
         await typography.selectVariant('Bold');
         await expect(typography.weight('Bold')).toHaveText('700');
@@ -84,15 +90,16 @@ test(
         const own = page.getByRole('textbox', { name: 'Line Height Android', exact: true });
         const save = (action: () => Promise<unknown>) => saveTypography(typography, pendingMutation, endpoint, action);
         await pageReadiness.run('Открыть высоту строки Android', async () => {
-            await page.goto(editorURL.replace(/\/colors$/u, '/typography'));
+            await page.goto(editorURL.replace(/\/colors$/u, '/typography'), { waitUntil: 'commit' });
             await typography.selectScreen('Крупные');
         });
-        await typography.addPlatform(typography.lineHeight, 'Android');
-        await save(() => commitField(own, '22'));
+        await typography.selectPlatform('Android');
+        await expect(typography.lineHeight).toHaveValue('20');
+        await save(() => commitField(typography.lineHeight, '22'));
         const overridden = await tokenValues.values(initialTheme.id, 'typography');
         expectTypographyPatch(before, overridden, family, { android: { lineHeight: 22 } });
+        await typography.selectPlatform('Web');
         await save(() => commitField(typography.lineHeight, '26'));
-        await expect(own).toHaveValue('22');
         await expect(typography.lineHeight).toHaveValue('26');
         await expect(typography.sample).toHaveCSS('line-height', '26px');
         const afterWeb = await tokenValues.values(initialTheme.id, 'typography');
@@ -101,9 +108,10 @@ test(
             ios: { lineHeight: 26 },
         });
         await pageReadiness.run('Собственная высота строки переживает перезагрузку', async () => {
-            await page.reload();
+            await page.reload({ waitUntil: 'commit' });
             await typography.selectScreen('Крупные');
         });
+        await typography.selectPlatform('Android');
         await expect(own).toHaveValue('22');
         await save(() =>
             typography
@@ -115,7 +123,7 @@ test(
         const after = await tokenValues.values(initialTheme.id, 'typography');
         expectTypographyPatch(afterWeb, after, family, { android: { lineHeight: 26 } });
         await pageReadiness.run('Наследование высоты строки после снятия', async () => {
-            await page.reload();
+            await page.reload({ waitUntil: 'commit' });
             await typography.selectScreen('Крупные');
         });
         await expect(own).toHaveCount(0);
@@ -145,22 +153,30 @@ test(
         const endpoint = tokenValues.typographyStyleURL(initialTheme.id, normal.id);
         const before = await tokenValues.values(initialTheme.id, 'typography');
         await pageReadiness.run('Открыть собственный вес Bold iOS', async () => {
-            await page.goto(editorURL.replace(/\/colors$/u, '/typography'));
-            await typography.selectScreen('Крупные');
+            await page.goto(editorURL.replace(/\/colors$/u, '/typography'), { waitUntil: 'commit' });
+            await typography.selectScreen('Крупные', { tokenId: normal.id, variant: 'Regular' });
         });
         await typography.selectVariant('Bold');
-        await typography.addPlatform(typography.weight('Bold'), 'iOS');
+        await typography.selectPlatform('iOS');
         await saveTypography(typography, pendingMutation, endpoint, () =>
-            typography.setWeight('Bold', '800 / ExtraBold', 'iOS'),
+            typography.setWeight('Bold', '800 / ExtraBold'),
         );
         const own = await tokenValues.values(initialTheme.id, 'typography');
         expectTypographyPatch(before, own, boldIds, { ios: { weight: 'heavy' } });
+        await expect(typography.weight('Bold', 'iOS')).toHaveText('800');
+        await typography.selectPlatform('Web');
         await saveTypography(typography, pendingMutation, endpoint, () => typography.setWeight('Bold', '700 / Bold'));
         const after = await tokenValues.values(initialTheme.id, 'typography');
         expectTypographyPatch(own, after, boldIds, { web: { fontWeight: '700' }, android: { fontWeight: 700 } });
-        for (const { label, size } of typographyBaseline) {
-            await typography.selectScreen(label);
+        for (const { screen, label, size } of typographyBaseline) {
+            await typography.selectPlatform('Web');
+            await typography.selectScreen(label, {
+                tokenId: exactDefinition(typographyData, `screen-${screen}.body.m.bold`).id,
+                variant: 'Bold',
+            });
+            await typography.selectVariant('Bold');
             await expect(typography.weight('Bold')).toHaveText('700');
+            await typography.selectPlatform('iOS');
             await expect(typography.weight('Bold', 'iOS')).toHaveText('800');
             await expect(typography.size).toHaveValue(String(size));
             for (const [variant, weight] of [
@@ -174,11 +190,16 @@ test(
             await typography.selectVariant('Bold');
         }
         await pageReadiness.run('Вес Bold iOS переживает перезагрузку', async () => {
-            await page.reload();
-            await typography.selectScreen('Крупные');
+            await page.reload({ waitUntil: 'commit' });
+            await typography.selectScreen('Крупные', {
+                tokenId: exactDefinition(typographyData, 'screen-l.body.m.bold').id,
+                variant: 'Bold',
+            });
         });
         await typography.selectVariant('Bold');
+        await typography.selectPlatform('Web');
         await expect(typography.weight('Bold')).toHaveText('700');
+        await typography.selectPlatform('iOS');
         await expect(typography.weight('Bold', 'iOS')).toHaveText('800');
         expect(await tokenValues.values(initialTheme.id, 'typography')).toEqual(after);
     },

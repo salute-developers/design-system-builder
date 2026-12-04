@@ -48,33 +48,52 @@ export class ColorEditorPage {
     }
 
     token(name: string): Locator {
-        return this.page.getByRole('button', { name, exact: true });
+        return this.page.locator('button[data-testid^="color-token-row-"]').filter({
+            has: this.page.getByText(name, { exact: true }),
+        });
     }
 
     async open(): Promise<void> {
-        await this.readiness.run('Открытие цветового редактора', async () => {
-            await this.page.goto(this.url);
-            await this.tokenName.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
-        });
+        await this.readiness.load(
+            'Открытие цветового редактора',
+            async () => {
+                await this.page.goto(this.url, { waitUntil: 'commit' });
+            },
+            async () => {
+                await this.tokenName.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
+            },
+            { requiredReads: ['project', 'tokens', 'token-values', 'token-groups', 'tenants', 'palette'] },
+        );
     }
 
     async switchTheme(systemName: string, themeName: string): Promise<void> {
         await this.readiness.run('Переход в тему ' + themeName, async () => {
-            await this.breadcrumb.getByRole('link', { name: systemName, exact: true }).click();
+            const colorsSection = new URL(this.page.url()).pathname.endsWith('/colors');
+            await this.breadcrumb.getByRole('link', { name: systemName, exact: true }).waitFor();
+            await this.breadcrumb.getByRole('button', { name: /^Тема .+\. Переключить тему$/u }).click();
             await this.page
-                .getByRole('link')
+                .getByRole('listbox', { name: 'Темы', exact: true })
+                .getByRole('option')
                 .filter({ has: this.page.getByText(themeName, { exact: true }) })
                 .click();
-            await this.navigationButton.click();
-            await this.tokenName.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
+            await this.breadcrumb
+                .getByRole('button', { name: `Тема ${themeName}. Переключить тему`, exact: true })
+                .waitFor();
+            if (colorsSection) await this.tokenName.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
         });
     }
 
     async reload(): Promise<void> {
-        await this.readiness.run('Повторная загрузка цветового редактора', async () => {
-            await this.page.reload();
-            await this.tokenName.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
-        });
+        await this.readiness.load(
+            'Повторная загрузка цветового редактора',
+            async () => {
+                await this.page.reload({ waitUntil: 'commit' });
+            },
+            async () => {
+                await this.tokenName.waitFor({ state: 'visible', timeout: colorEditorReadyTimeoutMs });
+            },
+            { requiredReads: ['project', 'tokens', 'token-values', 'token-groups', 'tenants', 'palette'] },
+        );
     }
 
     async openLight(): Promise<void> {
@@ -101,6 +120,6 @@ export class ColorEditorPage {
 
     async confirmLight(): Promise<void> {
         await this.hex.press('Enter');
-        await this.page.getByRole('main').getByRole('heading', { name: 'Text & Icons', exact: true }).click();
+        await this.page.getByRole('main').getByText('Text & Icons', { exact: true }).click();
     }
 }

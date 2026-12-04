@@ -37,6 +37,8 @@ export class ViewerColorTokensPage extends ViewerColorsPage {
     }
 
     token(name: string): Locator {
-        return this.tree.getByRole('button', { name, exact: true });
+        return this.tree.locator('button[data-testid^="color-token-row-"]').filter({
+            has: this.tree.page().getByText(name, { exact: true }),
+        });
     }
 }

@@ -50,27 +50,31 @@ export class VersionsPage {
     }
 
     async waitForContent(): Promise<void> {
-        await this.readiness.run('Состав версии: готовность данных', async () => {
-            await this.readiness.waitFor('Появление состава версии', this.content, { timeout: sectionReadyTimeoutMs });
-            await this.readiness.waitFor(
-                'Загрузка состава версии',
-                this.content.getByRole('status').filter({ hasText: 'Загрузка состава…' }),
-                { timeout: sectionReadyTimeoutMs, state: 'hidden' },
-            );
-            await expect(this.content.getByRole('alert'), 'Состав версии загрузился без ошибки').toHaveCount(0);
-        });
+        await this.readiness.load(
+            'Состав версии: готовность данных',
+            async () => {},
+            async () => {
+                await this.content.waitFor({ state: 'visible', timeout: sectionReadyTimeoutMs });
+                await this.content
+                    .getByRole('status')
+                    .filter({ hasText: 'Загрузка состава…' })
+                    .waitFor({ state: 'hidden', timeout: sectionReadyTimeoutMs });
+                await expect(this.content.getByRole('alert'), 'Состав версии загрузился без ошибки').toHaveCount(0);
+            },
+            { requiredReads: ['project', 'members', 'versions', 'changes', 'tokens', 'tenants'] },
+        );
     }
 
     async waitForEditor(): Promise<void> {
-        await this.readiness.waitFor('Готовность цветового редактора', this.editorReady, {
-            timeout: sectionReadyTimeoutMs,
+        await this.readiness.section('Готовность цветового редактора', this.editorReady, {
+            requiredReads: ['project', 'tokens', 'token-values', 'tenants', 'palette'],
         });
         await expect(this.page.getByRole('alert'), 'Редактор загрузился без ошибки').toHaveCount(0);
     }
 
     async open(): Promise<void> {
         await this.readiness.run('Открытие списка версий', async () => {
-            await this.page.goto(this.editorURL);
+            await this.page.goto(this.editorURL, { waitUntil: 'commit' });
             await this.navigationButton.click();
             await this.readiness.waitFor('Появление списка версий', this.draftButton, {
                 timeout: sectionReadyTimeoutMs,

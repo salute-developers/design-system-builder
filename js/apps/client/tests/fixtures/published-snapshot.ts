@@ -15,6 +15,7 @@ type SnapshotData = {
     version: PublishedVersion;
     accentGroupId: string;
     shadowId: string;
+    typographyTokenId: string;
     historicalLight: string;
     publishedChanges: number;
 };
@@ -22,8 +23,17 @@ type SnapshotData = {
 const base = mergeTests(sizesTest, paletteTest);
 
 export const test = base.extend<{ snapshot: SnapshotData }>({
+    initialTheme: async ({ publicationSystem, versionsApi, themesApi }, use) => {
+        void publicationSystem;
+        await test.step('Зафиксировать техническую подготовку до создания темы снимка', async () => {
+            await versionsApi.publish('0.0.0', 'QA component-free baseline');
+            expect(await versionsApi.changes(), 'Проверяемая история начинается с пустого черновика').toEqual([]);
+        });
+        await use(await themesApi.create('Theme A'));
+    },
     snapshot: [
-        async ({ initialTheme, paletteApi, tokenValues, versionsApi, setupSession }, use) => {
+        async ({ initialTheme, paletteApi, tokenValues, versionsApi, setupSession, publicationSystem }, use) => {
+            void publicationSystem;
             const themeId = initialTheme.id;
             const accentGroup = paletteGroup(await paletteApi.prepare(), 'accent');
             await paletteApi.seedStep(accentGroup.id, green, 500, snapshotPalette.published);
@@ -84,6 +94,7 @@ export const test = base.extend<{ snapshot: SnapshotData }>({
                 version,
                 accentGroupId: accentGroup.id,
                 shadowId: shadow.id,
+                typographyTokenId: typography[0]!.id,
                 historicalLight,
                 publishedChanges,
             });
