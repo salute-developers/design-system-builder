@@ -11,6 +11,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.insertReturning
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
 
@@ -80,8 +81,9 @@ internal object AppearanceEditorConfigurationOperations {
     }
 
     /**
-     * Копия получает те же значения: значение `enum` не из списка или не литерал дублирование отклоняет. Читаются только
-     * значения свойств `enum` компонента.
+     * Копия получает те же значения: значение `enum` не из списка или не литерал дублирование отклоняет. Поправка
+     * значения — собственная или платформенная: `copyInvariantValues` и `copyVariationValues` копируют и платформенные.
+     * Читаются только значения свойств `enum` компонента.
      */
     private fun requireEnumValues(componentId: UUID, sourceId: UUID) {
         val enums = EnumValueGuard.definitions(componentId)
@@ -89,13 +91,37 @@ internal object AppearanceEditorConfigurationOperations {
         fun check(rows: Iterable<ResultRow>, propertyId: Column<UUID>, stored: (ResultRow) -> StoredPropertyValue) =
             rows.forEach { row -> enums[row[propertyId]]?.let { EnumValueGuard.require(it, stored(row)) } }
         with(InvariantPropertyValuesTable) {
-            check(selectAll().where { (appearanceId eq sourceId) and (propertyId inList enums.keys) }, propertyId) {
-                EnumValueGuard.stored(it[tokenId], it[value], it[alpha], it[adjustment], it[stateSetId])
+            val rows = selectAll().where { (appearanceId eq sourceId) and (propertyId inList enums.keys) }.toList()
+            val adjusted = InvariantPlatformParamAdjustmentsTable.select(InvariantPlatformParamAdjustmentsTable.ipvId)
+                .where { InvariantPlatformParamAdjustmentsTable.ipvId inList rows.map { it[id] } }
+                .mapTo(HashSet()) { it[InvariantPlatformParamAdjustmentsTable.ipvId] }
+            check(rows, propertyId) {
+                val platformAdjusted = it[id] in adjusted
+                EnumValueGuard.stored(
+                    it[tokenId],
+                    it[value],
+                    it[alpha],
+                    it[adjustment],
+                    it[stateSetId],
+                    platformAdjusted,
+                )
             }
         }
         with(VariationPropertyValuesTable) {
-            check(selectAll().where { (appearanceId eq sourceId) and (propertyId inList enums.keys) }, propertyId) {
-                EnumValueGuard.stored(it[tokenId], it[value], it[alpha], it[adjustment], it[stateSetId])
+            val rows = selectAll().where { (appearanceId eq sourceId) and (propertyId inList enums.keys) }.toList()
+            val adjusted = VariationPlatformParamAdjustmentsTable.select(VariationPlatformParamAdjustmentsTable.vpvId)
+                .where { VariationPlatformParamAdjustmentsTable.vpvId inList rows.map { it[id] } }
+                .mapTo(HashSet()) { it[VariationPlatformParamAdjustmentsTable.vpvId] }
+            check(rows, propertyId) {
+                val platformAdjusted = it[id] in adjusted
+                EnumValueGuard.stored(
+                    it[tokenId],
+                    it[value],
+                    it[alpha],
+                    it[adjustment],
+                    it[stateSetId],
+                    platformAdjusted,
+                )
             }
         }
         with(StyleCombinationsTable) {

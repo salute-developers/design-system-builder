@@ -10,6 +10,7 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.select
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
 
 /**
@@ -63,6 +64,52 @@ internal object EnumValueGuard {
     fun stored(tokenId: UUID?, value: String?, alpha: String?, adjustment: String?, stateSetId: UUID?) =
         StoredPropertyValue(value, tokenId != null, alpha, adjustment, hasStates(stateSetId))
 
+    /**
+     * Значение для проверки с учётом платформенных поправок: собственная поправка записи или, если её нет, метка
+     * [PLATFORM_ADJUSTMENT] при [platformAdjusted]. Правилу `enum` важно только наличие поправки.
+     */
+    fun stored(
+        tokenId: UUID?,
+        value: String?,
+        alpha: String?,
+        adjustment: String?,
+        stateSetId: UUID?,
+        platformAdjusted: Boolean,
+    ) = stored(
+        tokenId,
+        value,
+        alpha,
+        adjustment?.takeIf { it.isNotEmpty() } ?: PLATFORM_ADJUSTMENT.takeIf { platformAdjusted },
+        stateSetId,
+    )
+
+    /**
+     * Отклоняет платформенную поправку к значению инварианта [ipvId]: у литерала `enum` поправки быть не может.
+     * Значение свойства другого типа не проверяется.
+     */
+    fun checkInvariantAdjustment(ipvId: UUID) {
+        val row = InvariantPropertyValuesTable.selectAll().where { InvariantPropertyValuesTable.id eq ipvId }
+            .singleOrNull() ?: return
+        check(
+            row[InvariantPropertyValuesTable.propertyId],
+            with(InvariantPropertyValuesTable) {
+                stored(row[tokenId], row[value], row[alpha], row[adjustment], row[stateSetId], platformAdjusted = true)
+            },
+        )
+    }
+
+    /** Отклоняет платформенную поправку к значению вариации [vpvId], как [checkInvariantAdjustment]. */
+    fun checkVariationAdjustment(vpvId: UUID) {
+        val row = VariationPropertyValuesTable.selectAll().where { VariationPropertyValuesTable.id eq vpvId }
+            .singleOrNull() ?: return
+        check(
+            row[VariationPropertyValuesTable.propertyId],
+            with(VariationPropertyValuesTable) {
+                stored(row[tokenId], row[value], row[alpha], row[adjustment], row[stateSetId], platformAdjusted = true)
+            },
+        )
+    }
+
     /** Признак непустого набора состояний [stateSetId]. */
     fun hasStates(stateSetId: UUID?): Boolean = stateSetId != null && stateSetId != ComponentStateSetsTable.EMPTY_ID
 
@@ -91,3 +138,6 @@ internal object EnumValueGuard {
         invalid = true,
     )
 }
+
+/** Метка платформенной поправки для проверки записи `enum`: правилу важно только наличие поправки. */
+internal const val PLATFORM_ADJUSTMENT = "platform"
