@@ -98,6 +98,32 @@ describe('инспектор: рантайм-проп в группе «Пове
         expect((own.prop as EnumProp).isInvalid()).toBe(true);
         expect(own.appliedValue).toBe('inner');
     });
+
+    it('показывает литерал из списка с поправкой заданным и помеченным, применённым — значение слабее', () => {
+        const { config, api } = configOf((meta) => {
+            const combination = draft(meta).combinations![0].props[0];
+            combination.value = 'none';
+            combination.adjustment = '1';
+        });
+        const own = row(collectProperties(config, { size: 's-xs', labelPlacement: 'l-outer' }, api), 'labelPlacement')!;
+        expect(own.prop.getValue()).toBe('none');
+        expect(own.isSet).toBe(true);
+        expect((own.prop as EnumProp).hasExtras()).toBe(true);
+        expect((own.prop as EnumProp).isInvalid()).toBe(true);
+        expect(own.appliedValue).toBe('inner');
+    });
+
+    it('запись только с состояниями от прежнего типа не участвует в сведении и видна для замены', () => {
+        const { config, api } = configOf((meta) => {
+            const combination = draft(meta).combinations![0].props[0];
+            delete combination.value;
+            combination.states = [{ state: ['hovered'], value: 'outer' }];
+        });
+        const own = row(collectProperties(config, { size: 's-xs', labelPlacement: 'l-outer' }, api), 'labelPlacement')!;
+        expect(own.isSet).toBe(true);
+        expect((own.prop as EnumProp).isInvalid()).toBe(true);
+        expect(own.appliedValue).toBe('inner');
+    });
 });
 
 describe('инспектор: предупреждение о пересечении в превью', () => {

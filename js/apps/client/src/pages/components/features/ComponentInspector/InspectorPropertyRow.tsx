@@ -442,7 +442,7 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
                             !isSet
                                 ? undefined
                                 : prop.hasExtras()
-                                  ? `Значение «${current}» сохранено с поправкой, прозрачностью или состояниями: выберите значение из списка`
+                                  ? `Значение${current ? ` «${current}»` : ''} сохранено с поправкой, прозрачностью или состояниями: выберите значение из списка`
                                   : issues.some((i) => i.code === 'CORE_ENUM_VALUE_UNAVAILABLE')
                                     ? `Значение «${current}» недопустимо в выбранной версии библиотеки: выберите значение из списка`
                                     : undefined

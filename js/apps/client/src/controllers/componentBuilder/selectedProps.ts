@@ -65,7 +65,7 @@ const orderCombinations = (config: Config, combinations: Combination[]) =>
         )
         .map(({ combination }) => combination);
 
-/** Значение `enum` вне списка: при сведении оно отбрасывается, как в генераторе и превью. */
+/** Недопустимая запись `enum` (`EnumProp.isInvalid`): при сведении она отбрасывается, как в генераторе и превью. */
 export const isInvalidEnumValue = (prop: PropUnion) => prop instanceof EnumProp && prop.isInvalid();
 
 /** Источник базового значения или отдельного набора состояний. */
