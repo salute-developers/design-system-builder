@@ -211,6 +211,7 @@ import com.dsbuilder.ds.designsystems.presentation.designSystemChangeRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemVersionRoutes
 import com.dsbuilder.ds.designsystems.presentation.draftInvalidationRoutes
+import com.dsbuilder.ds.designsystems.presentation.themeImportRoutes
 import com.dsbuilder.ds.themes.application.CreateTenantUseCase
 import com.dsbuilder.ds.themes.application.DeleteTenantUseCase
 import com.dsbuilder.ds.themes.application.DuplicateTenantUseCase
@@ -348,6 +349,7 @@ fun dsDependencyModules(
         single<BaselineSeedScope> { ExposedBaselineSeedScope() }
     },
     designSystemsModule,
+    themeImportModule,
     themesModule,
     tokensModule,
     componentsModule,
@@ -438,6 +440,7 @@ private fun Application.installDsErrorPages(json: Json, validationErrors: Legacy
         }
         exception<Throwable> { call, cause ->
             if (cause is kotlinx.coroutines.CancellationException) throw cause
+            if (call.respondThemeImportFailure(cause)) return@exception
             applicationLog.error("Unhandled request failure", cause)
             call.markDsFailureOutcome("technical_failure")
             call.respondText(
@@ -716,6 +719,7 @@ private fun Route.registerHealthRoutes(runtime: DsRuntime) {
 }
 
 private fun Route.registerDesignSystemFeature(runtime: DsRuntime, json: Json, koin: Koin) {
+    themeImportRoutes(runtime.evaluator, koin.get(), json)
     designSystemRoutes(
         runtime.evaluator,
         koin.get<ListDesignSystemsUseCase>(),

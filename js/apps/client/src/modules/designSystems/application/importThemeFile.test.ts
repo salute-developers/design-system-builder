@@ -1,29 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { themeFileValues } from './importThemeFile';
+import { expect, it, vi } from 'vitest';
+const { upload } = vi.hoisted(() => ({ upload: vi.fn() }));
+vi.mock('../data/designSystemsApi', () => ({ designSystemsApi: { importArchive: upload } }));
+import { importThemeFile } from './importThemeFile';
 
-describe('themeFileValues', () => {
-    it('maps file values for theme creation, skips placeholders and reports unknown tokens', () => {
-        const { values, skipped } = themeFileValues(
-            {
-                meta: { name: 'brand', tokens: [] },
-                variations: {
-                    color: {
-                        web: { 'light.text.primary': '#FFF', 'dark.text.primary': '', 'light.brand.extra': '#000' },
-                        desktop: { 'light.text.primary': '#FFF' },
-                    },
-                    typography: { ios: { 'body.m': { fontSize: 16 } } },
-                },
-            },
-            [
-                { id: 'c1', name: 'text.primary', type: 'color' },
-                { id: 't1', name: 'body.m', type: 'typography' },
-            ],
-        );
-
-        expect(values).toEqual([
-            { tokenId: 'c1', platform: 'web', mode: 'light', paletteId: null, value: '#FFF' },
-            { tokenId: 't1', platform: 'ios', mode: null, paletteId: null, value: { fontSize: 16 } },
-        ]);
-        expect(skipped).toEqual(['brand.extra']);
-    });
+it('passes the original ZIP and retry key without parsing the archive', async () => {
+    const file = new File(['not parsed by the client'], 'theme.zip');
+    const result = { designSystemId: 'system', tenantId: 'theme', name: 'brand' };
+    upload.mockResolvedValueOnce(result);
+    expect(await importThemeFile('p', 'Project', '', file, 'retry-key')).toBe(result);
+    expect(upload).toHaveBeenCalledExactlyOnceWith('p', file, '', 'Project', 'retry-key');
 });

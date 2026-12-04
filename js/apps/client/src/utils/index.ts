@@ -5,7 +5,6 @@ export * from './other';
 export * from './menuItems';
 export * from './designSystemDraft';
 export * from './importTokens';
-export * from './importDesignSystem';
 export * from './baseName';
 export * from './debugMode';
 export * from './featureFlags';

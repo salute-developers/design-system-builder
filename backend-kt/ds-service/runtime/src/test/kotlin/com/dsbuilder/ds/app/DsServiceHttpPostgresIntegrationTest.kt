@@ -52,7 +52,7 @@ class DsServiceHttpPostgresIntegrationTest {
                     val operations = openApi.getValue("paths").jsonObject.flatMap { (template, pathItem) ->
                         pathItem.jsonObject.keys.map { method -> template to method }
                     }
-                    assertEquals(204, operations.size)
+                    assertEquals(205, operations.size)
                     operations.forEach { (template, method) ->
                         val path = template.replace(Regex("\\{[^}]+}"), MISSING_ID)
                         val response = client.request(path) { this.method = HttpMethod.parse(method.uppercase()) }
@@ -567,9 +567,8 @@ class DsServiceHttpPostgresIntegrationTest {
         }
         assertEquals(HttpStatusCode.OK, emptyTokenValuePatch.status, emptyTokenValuePatch.bodyAsText())
         assertEquals(
-            "#abcdef",
-            json.parseToJsonElement(emptyTokenValuePatch.bodyAsText()).jsonObject.getValue("value")
-                .jsonPrimitive.content,
+            json.parseToJsonElement("""["#abcdef"]"""),
+            json.parseToJsonElement(emptyTokenValuePatch.bodyAsText()).jsonObject.getValue("value"),
         )
         val tenantValues = client.get("/api/design-systems/$designSystemId/tenants/$tenantId/token-values") {
             trusted("project-a", "viewer")

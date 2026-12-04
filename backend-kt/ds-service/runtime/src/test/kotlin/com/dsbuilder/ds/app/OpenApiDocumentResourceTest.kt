@@ -21,6 +21,20 @@ class OpenApiDocumentResourceTest {
     private val paths = document.getValue("paths").jsonObject
 
     @Test
+    fun `token values document canonical persistence and unchanged empty semantics`() {
+        val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
+        val output = schemas.getValue("TokenValue").jsonObject.getValue("properties").jsonObject
+            .getValue("value").jsonObject.getValue("description").jsonPrimitive.content
+        assertTrue("массив" in output && "до записи" in output && "мигрирована" in output)
+        assertTrue("null" in output && "пустые" in output)
+        listOf("CreateTokenValue", "UpdateTokenValue").forEach { name ->
+            val input = schemas.getValue(name).jsonObject.getValue("properties").jsonObject
+                .getValue("value").jsonObject.getValue("description").jsonPrimitive.content
+            assertTrue("после предметной проверки" in input && "из одного элемента" in input)
+        }
+    }
+
+    @Test
     fun `specialized value writes document repeatable responses`() {
         val operations = listOf(
             "/api/design-systems/{designSystemId}/tenants/{tenantId}/size-tokens/{tokenId}/value" to "put",
@@ -299,7 +313,7 @@ class OpenApiDocumentResourceTest {
 
         // Включая шаблоны компонентов, пакет редактора, полный и адресный откат, цели инспектора, группы типографии,
         // каталог иконок, дублирование темы и состояния цветового токена.
-        assertEquals(204, operationCount)
+        assertEquals(205, operationCount)
         assertTrue("/api/design-systems/{designSystemId}/color-token-usages" in paths)
         assertTrue("/api/design-systems/{designSystemId}/tenants/{id}/duplicates" in paths)
         assertTrue("/api/design-systems/{designSystemId}/components/{componentId}/editor-bundle" in paths)

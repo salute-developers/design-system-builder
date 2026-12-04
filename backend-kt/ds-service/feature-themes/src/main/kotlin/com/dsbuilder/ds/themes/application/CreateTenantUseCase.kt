@@ -48,7 +48,14 @@ class CreateTenantUseCase(
         context: DsRequestContext,
         command: CreateTenant,
         idempotencyKey: String?,
-    ): DsResult<Tenant> = transactions.required(context) {
+    ): DsResult<Tenant> = transactions.required(context) { createInTransaction(context, command, idempotencyKey) }
+
+    /** Создаёт тему в общей транзакции серверного импорта; права проверяет вызывающий сценарий. */
+    suspend fun createInTransaction(
+        context: DsRequestContext,
+        command: CreateTenant,
+        idempotencyKey: String? = null,
+    ): DsResult<Tenant> {
         // Отказ проверки переданных значений возвращается из транзакции и откатывает созданную тему.
         var rejected: DsFailure? = null
         val created = repeatedCreates.execute(
@@ -81,7 +88,7 @@ class CreateTenantUseCase(
                 }
             },
         )
-        rejected?.let { DsResult.Failure(it) } ?: created
+        return rejected?.let { DsResult.Failure(it) } ?: created
     }
 
     /**
@@ -89,12 +96,13 @@ class CreateTenantUseCase(
      * ссылаются на чужой токен или недопустимы для палитры темы.
      */
     private suspend fun initialize(tenant: Tenant, values: List<TenantTokenValueInput>): DsFailure? {
-        if (!tokenValueInitializer.initialize(tenant, checks.storedForm(values))) {
+        val stored = checks.storedForm(values)
+        if (!tokenValueInitializer.initialize(tenant, stored)) {
             return DsFailure.InvalidRequest("invalid_tenant_token")
         }
         paletteRepository.initialize(tenant.id)
         tokenGroups.initializeColor(tenant.designSystemId)
         // Правило цветовых значений зависит от палитры темы, поэтому проверка идёт после её инициализации.
-        return checks.colorViolation(tenant.id, values)
+        return checks.colorViolation(tenant.id, stored)
     }
 }

@@ -22,7 +22,7 @@ data class BatchSaveTenantTokenValuesRequest(
         val mode: String? = null,
         /** Идентификатор палитры или null. */
         val paletteId: String? = null,
-        /** Явное JSON-значение. */
+        /** Явное JSON-значение: одиночная непустая строка или объект при записи становятся массивом из одного элемента. */
         val value: JsonElement,
         /** Базовая ревизия именно этого значения. */
         val baseRevision: Long = 0,

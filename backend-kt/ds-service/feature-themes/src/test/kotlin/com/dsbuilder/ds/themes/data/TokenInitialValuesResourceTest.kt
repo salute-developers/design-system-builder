@@ -25,8 +25,8 @@ class TokenInitialValuesResourceTest {
         val values = root.getValue("values").jsonArray
         val palettes = root.getValue("palettes").jsonArray
 
-        assertEquals("676ee3d49cb5ddafc0060bacd012a2498b8f756ed355494cd692387872e15f0b", bytes.sha256())
-        assertEquals(7_407, values.size)
+        assertEquals("3e2c44470d0e11a017312f90496ca9ad37b7bf29c6adbcfb357da8256e91eccd", bytes.sha256())
+        assertEquals(7_839, values.size)
         assertEquals(789, palettes.size)
 
         val paletteKeys = palettes.map { palette ->

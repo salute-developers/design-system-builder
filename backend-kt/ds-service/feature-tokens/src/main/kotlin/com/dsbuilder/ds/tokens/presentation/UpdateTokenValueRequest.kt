@@ -12,6 +12,6 @@ data class UpdateTokenValueRequest(
     val platform: String? = null,
     /** Mode carried by this contract. */
     val mode: String? = null,
-    /** Value carried by this contract. */
+    /** Одиночная непустая строка или объект после предметной проверки сохраняются массивом из одного элемента. */
     val value: JsonElement? = null,
 )

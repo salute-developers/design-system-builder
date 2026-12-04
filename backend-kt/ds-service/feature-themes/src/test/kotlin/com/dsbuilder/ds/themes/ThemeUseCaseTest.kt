@@ -34,6 +34,7 @@ import com.dsbuilder.ds.themes.domain.ThemePreview
 import com.dsbuilder.ds.themes.domain.ThemeTokenMode
 import com.dsbuilder.ds.themes.domain.ThemeTokenPlatform
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 import java.util.UUID
@@ -130,6 +131,37 @@ class ThemeUseCaseTest {
         com.dsbuilder.ds.themes.application.tokengroups.FakeTokenGroupRepository(designSystemId),
         FakeColorTokenRepository(designSystemId),
     )
+
+    @Test
+    fun `create tenant canonicalizes imported values before initialization`() = runBlocking {
+        val repository = RecordingTenantRepository()
+        val initializer = RecordingTokenValueInitializer()
+        val input = initialValue(UUID.randomUUID())
+        val command = CreateTenant(UUID.randomUUID(), "imported", null, ColorConfiguration(), listOf(input))
+
+        val result = createTenant(repository, initializer, FakeTenantPaletteRepository(null), command.designSystemId)
+            .execute(ownerContext(), command)
+
+        assertIs<DsResult.Success<Tenant>>(result)
+        assertEquals(listOf(input.copy(value = JsonArray(listOf(input.value)))), initializer.values)
+    }
+
+    @Test
+    fun `batch save passes canonical equivalent commands for single and array values`() = runBlocking {
+        val repository = RecordingTenantRepository().apply {
+            saveOutcome = TenantTokenValuesSaveOutcome.Saved(1, emptyList())
+        }
+        val input = initialValue(UUID.randomUUID())
+        val canonical = input.copy(value = JsonArray(listOf(input.value)))
+        val tenantId = UUID.randomUUID()
+        val useCase = saveValues(repository)
+
+        listOf(input, canonical).forEach { value ->
+            val result = useCase.execute(ownerContext(), tenantId, SaveTenantTokenValues(0, listOf(value)))
+            assertIs<DsResult.Success<TenantTokenValuesSaveOutcome.Saved>>(result)
+            assertEquals(SaveTenantTokenValues(0, listOf(canonical)), repository.saveCommand)
+        }
+    }
 
     private fun initialValue(tokenId: UUID) = TenantTokenValueInput(
         tokenId,
@@ -238,6 +270,7 @@ private class RecordingTenantRepository : TenantRepository {
     var createCommand: CreateTenant? = null
     var updateProject: ProjectId? = null
     var saveProject: ProjectId? = null
+    var saveCommand: SaveTenantTokenValues? = null
     var saveOutcome: TenantTokenValuesSaveOutcome = TenantTokenValuesSaveOutcome.NotFound
 
     override suspend fun listAccessible(projectId: ProjectId): List<Tenant> = emptyList()
@@ -276,6 +309,7 @@ private class RecordingTenantRepository : TenantRepository {
         command: com.dsbuilder.ds.themes.application.SaveTenantTokenValues,
     ): TenantTokenValuesSaveOutcome {
         saveProject = projectId
+        saveCommand = command
         return saveOutcome
     }
 }

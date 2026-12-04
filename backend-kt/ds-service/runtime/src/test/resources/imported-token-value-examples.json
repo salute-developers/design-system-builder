@@ -1,0 +1,139 @@
+[
+  {
+    "source": "latest",
+    "type": "color",
+    "platform": "web",
+    "value": "#FFCF70FF"
+  },
+  {
+    "source": "latest",
+    "type": "spacing",
+    "platform": "web",
+    "value": "120px"
+  },
+  {
+    "source": "latest",
+    "type": "spacing",
+    "platform": "android",
+    "value": {
+      "value": 120
+    }
+  },
+  {
+    "source": "latest",
+    "type": "typography",
+    "platform": "ios",
+    "value": {
+      "fontFamilyRef": "fontFamily.example",
+      "weight": "light",
+      "style": "normal",
+      "size": 88,
+      "lineHeight": 92,
+      "kerning": 0
+    }
+  },
+  {
+    "source": "latest",
+    "type": "shadow",
+    "platform": "web",
+    "value": [
+      "0px 4px 14px -4px #08080814",
+      "0px 1px 4px -1px #0000000A"
+    ]
+  },
+  {
+    "source": "latest",
+    "type": "gradient",
+    "platform": "ios",
+    "value": [
+      {
+        "kind": "linear",
+        "locations": [
+          0,
+          1
+        ],
+        "colors": [
+          "#FFFFFF",
+          "#000000"
+        ],
+        "angle": 90
+      }
+    ]
+  },
+  {
+    "source": "0.11.0",
+    "type": "color",
+    "platform": "android",
+    "value": "#D7C5BCFF"
+  },
+  {
+    "source": "0.11.0",
+    "type": "spacing",
+    "platform": "ios",
+    "value": {
+      "value": 120
+    }
+  },
+  {
+    "source": "0.11.0",
+    "type": "typography",
+    "platform": "web",
+    "value": {
+      "fontFamilyRef": "fontFamily.example",
+      "fontWeight": "600",
+      "fontStyle": "normal",
+      "fontSize": "2.125rem",
+      "lineHeight": "2.5625rem",
+      "letterSpacing": "normal"
+    }
+  },
+  {
+    "source": "0.11.0",
+    "type": "shadow",
+    "platform": "android",
+    "value": [
+      {
+        "color": "#08080814",
+        "offsetX": 0,
+        "offsetY": 4,
+        "spreadRadius": -4,
+        "blurRadius": 14,
+        "fallbackElevation": 2
+      },
+      {
+        "color": "#0000000A",
+        "offsetX": 0,
+        "offsetY": 1,
+        "spreadRadius": -1,
+        "blurRadius": 4,
+        "fallbackElevation": 0
+      }
+    ]
+  },
+  {
+    "source": "0.11.0",
+    "type": "fontFamily",
+    "platform": "web",
+    "value": {
+      "name": "Example",
+      "fonts": [
+        {
+          "src": [
+            "url('https://example.test/font.woff2') format('woff2')"
+          ],
+          "fontWeight": "400",
+          "fontStyle": "normal"
+        }
+      ]
+    }
+  },
+  {
+    "source": "0.11.0",
+    "type": "gradient",
+    "platform": "web",
+    "value": [
+      "linear-gradient(90deg, #FFFFFF 0%, #000000 100%)",
+      "#FFFFFF"
+    ]
+  }
+]

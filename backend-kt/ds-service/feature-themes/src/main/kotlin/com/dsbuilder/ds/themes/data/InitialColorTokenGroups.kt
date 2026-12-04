@@ -75,6 +75,8 @@ internal fun <T> List<Pair<ColorTokenFamily, T>>.byFamilyName(): List<Pair<Color
 internal fun initialSection(family: ColorTokenFamily): Int? =
     if (family.group == "surface" && family.name == "read-only") {
         6
+    } else if (family.group == "syntax") {
+        7
     } else {
         listOf("text", "surface", "outline", "background", "overlay", "data").indexOf(family.group).takeIf { it >= 0 }
     }
@@ -94,4 +96,5 @@ internal fun initialCategory(family: ColorTokenFamily, section: Int): String {
     return category + suffix
 }
 
-internal val SECTION_LABELS = listOf("Text & Icons", "Surfaces", "Outlines", "BG", "Overlays", "Data", "Technical")
+internal val SECTION_LABELS =
+    listOf("Text & Icons", "Surfaces", "Outlines", "BG", "Overlays", "Data", "Technical", "Syntax")

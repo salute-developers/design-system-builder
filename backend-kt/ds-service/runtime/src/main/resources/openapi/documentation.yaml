@@ -3,6 +3,69 @@ info:
   title: DS Builder Design System API
   version: 1.0.0
 paths:
+  "/api/design-systems/import":
+    post:
+      tags:
+        - Design Systems
+      summary: Импортировать ZIP темы атомарно
+      description: Сервер разбирает meta.json и значения Web/Android/iOS, создаёт систему и тему в одной транзакции. React Native игнорируется.
+      x-permission: design-systems:write
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archive]
+              properties:
+                archive:
+                  type: string
+                  format: binary
+                  description: ZIP до 8 MiB; до 64 MiB в распаковке, до 256 записей по 8 MiB.
+                name:
+                  type: string
+                  maxLength: 255
+                  description: При отсутствии используется meta.name.
+                projectName:
+                  type: string
+                  maxLength: 255
+                  description: Отображаемое имя; не заменяет доверенный проект запроса.
+      responses:
+        '201':
+          description: Созданы дизайн-система и тема
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [designSystemId, tenantId, name]
+                properties:
+                  designSystemId:
+                    type: string
+                    format: uuid
+                  tenantId:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+        '400':
+          description: Некорректный архив, объявления или значения; частичный импорт не сохранён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет прав создания системы или темы в проекте.
+        '409':
+          description: Конфликт имени либо Idempotency-Key с другой полезной нагрузкой.
+        '413':
+          description: Превышены ограничения размера архива или распаковки.
   "/api/design-systems":
     get:
       tags:
@@ -11914,6 +11977,10 @@ components:
             - dark
             - null
         value:
+          description: >-
+            Каноническая форма значения — массив одиночных значений или слоёв с сохранением их порядка.
+            Непустые одиночные строки и объекты нормализуются до записи, существующая история мигрирована.
+            SQL NULL, JSON null, пустые строки и массивы сохраняют прежнюю семантику отсутствия/очистки.
           anyOf:
             - type: string
             - type: number
@@ -12910,7 +12977,8 @@ components:
           type: array
           description: Значения, которые заменяют начальные значения профиля для своих
             комбинаций tokenId + platform + mode и записываются в той же транзакции
-            создания. Проверяются так же, как в PUT /api/design-systems/{designSystemId}/tenants/{id}/token-values.
+            создания. Одиночные непустые строки и объекты сохраняются массивами из одного элемента;
+            готовые массивы не оборачиваются повторно. Проверяются так же, как в PUT /api/design-systems/{designSystemId}/tenants/{id}/token-values.
           items:
             type: object
             properties:
@@ -13028,6 +13096,9 @@ components:
             - light
             - dark
         value:
+          description: >-
+            Непустая одиночная строка или объект после предметной проверки сохраняются массивом из одного элемента.
+            Готовые массивы не оборачиваются повторно; null и пустые значения сохраняют прежнюю семантику.
           nullable: true
     UpdateTokenValue:
       type: object
@@ -13047,6 +13118,9 @@ components:
             - light
             - dark
         value:
+          description: >-
+            Непустая одиночная строка или объект после предметной проверки сохраняются массивом из одного элемента.
+            Готовые массивы не оборачиваются повторно; null и пустые значения сохраняют прежнюю семантику.
           nullable: true
     CreateVariationPropertyValue:
       type: object
