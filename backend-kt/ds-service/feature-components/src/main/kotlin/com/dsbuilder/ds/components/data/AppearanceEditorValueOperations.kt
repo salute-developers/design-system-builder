@@ -703,32 +703,14 @@ internal class AppearanceEditorValueOperations(private val states: StateReposito
     /** Удаляет платформенные поправки значения инварианта или вариации [row]; у пересечения их нет. */
     private fun removeAdjustments(designSystemId: UUID, row: Row) {
         when (row.kind) {
-            EditorValueKind.INVARIANT -> removeInvariantAdjustments(designSystemId, row)
-            EditorValueKind.VARIATION -> removeVariationAdjustments(designSystemId, row)
+            EditorValueKind.INVARIANT -> EditorWrites.removeInvariantAdjustments(designSystemId, row.id)
+            EditorValueKind.VARIATION -> EditorWrites.removeVariationAdjustments(designSystemId, row.id)
             EditorValueKind.COMBINATION -> Unit
         }
     }
 
-    private fun removeInvariantAdjustments(designSystemId: UUID, row: Row) {
-        val adjustments = InvariantPlatformParamAdjustmentsTable.selectAll()
-            .where { InvariantPlatformParamAdjustmentsTable.ipvId eq row.id }.toList()
-        lock(designSystemId, "invariant-platform-param-adjustment", adjustments) {
-            it[InvariantPlatformParamAdjustmentsTable.id]
-        }
-        adjustments.forEach { EditorWrites.removeInvariantAdjustment(designSystemId, it) }
-    }
-
-    private fun removeVariationAdjustments(designSystemId: UUID, row: Row) {
-        val adjustments = VariationPlatformParamAdjustmentsTable.selectAll()
-            .where { VariationPlatformParamAdjustmentsTable.vpvId eq row.id }.toList()
-        lock(designSystemId, "variation-platform-param-adjustment", adjustments) {
-            it[VariationPlatformParamAdjustmentsTable.id]
-        }
-        adjustments.forEach { EditorWrites.removeVariationAdjustment(designSystemId, it) }
-    }
-
     private fun removeInvariant(designSystemId: UUID, row: Row) {
-        removeInvariantAdjustments(designSystemId, row)
+        EditorWrites.removeInvariantAdjustments(designSystemId, row.id)
         EditorWrites.removeInvariantValue(
             designSystemId,
             InvariantPropertyValuesTable.selectAll().where { InvariantPropertyValuesTable.id eq row.id }.single(),
@@ -736,7 +718,7 @@ internal class AppearanceEditorValueOperations(private val states: StateReposito
     }
 
     private fun removeVariation(designSystemId: UUID, row: Row) {
-        removeVariationAdjustments(designSystemId, row)
+        EditorWrites.removeVariationAdjustments(designSystemId, row.id)
         EditorWrites.removeVariationValue(
             designSystemId,
             VariationPropertyValuesTable.selectAll().where { VariationPropertyValuesTable.id eq row.id }.single(),

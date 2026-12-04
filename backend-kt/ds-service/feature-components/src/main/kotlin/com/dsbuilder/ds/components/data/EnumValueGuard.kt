@@ -30,6 +30,11 @@ internal object EnumValueGuard {
         check(PropertyRows.row(propertyId) ?: return, value)
     }
 
+    /** Признак свойства `enum`; неизвестное свойство — не `enum`. */
+    fun isEnum(
+        propertyId: UUID,
+    ): Boolean = PropertyRows.row(propertyId)?.get(PropertiesTable.type) == PropertyTypeDb.ENUM
+
     /** Проверяет [value] свойства из строки [property] таблицы `properties`. */
     fun check(property: ResultRow, value: StoredPropertyValue) {
         if (property[PropertiesTable.type] != PropertyTypeDb.ENUM) return

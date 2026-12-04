@@ -250,6 +250,10 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
             command.stateSetId ?: current[VariationPropertyValuesTable.stateSetId],
         )
         writeVariationRevision(current, command, deleted = false)
+        // У литерала `enum` поправок нет: запись снимает и платформенные поправки, сохранённые при прежнем типе.
+        if (EnumValueGuard.isEnum(current[VariationPropertyValuesTable.propertyId])) {
+            EditorWrites.removeVariationAdjustments(current[VariationPropertyValuesTable.designSystemId], id)
+        }
         return VariationPropertyValuesTable.selectAll().where { VariationPropertyValuesTable.id eq id }
             .singleOrNull()?.let(::variationPropertyValue)
     }
@@ -388,6 +392,10 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
             command.stateSetId ?: current[InvariantPropertyValuesTable.stateSetId],
         )
         writeInvariantRevision(current, command, deleted = false)
+        // У литерала `enum` поправок нет: запись снимает и платформенные поправки, сохранённые при прежнем типе.
+        if (EnumValueGuard.isEnum(current[InvariantPropertyValuesTable.propertyId])) {
+            EditorWrites.removeInvariantAdjustments(current[InvariantPropertyValuesTable.designSystemId], id)
+        }
         return InvariantPropertyValuesTable.selectAll().where { InvariantPropertyValuesTable.id eq id }
             .singleOrNull()?.let(::invariantPropertyValue)
     }

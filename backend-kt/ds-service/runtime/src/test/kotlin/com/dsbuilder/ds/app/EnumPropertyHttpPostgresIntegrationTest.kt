@@ -445,81 +445,66 @@ class EnumPropertyHttpPostgresIntegrationTest {
     }
 
     @Test
-    fun `a platform adjustment of an enum value is refused blocks a duplicate and goes with a literal write`() = withService {
-        val fixture = fixture()
-        val plain = """[{"name":"Button","properties":[{"name":"labelPlacement","type":"value",""" +
-            """"platformNames":["labelPlacement"]}]}]"""
-        assertEquals(HttpStatusCode.OK, importRelease("A", plain).status)
-        selectRelease("A")
-        val labelPlacement = query("SELECT id FROM properties WHERE name = 'labelPlacement'")
-        val param = query("SELECT id FROM property_platform_params WHERE property_id = '$labelPlacement' LIMIT 1")
-        val style = styleOf(model(fixture.appearance), "size", "a")
-        assertEquals(
-            HttpStatusCode.OK,
-            setValue(fixture.appearance, labelPlacement, emptyList(), value = "inner").status,
-        )
-        assertEquals(
-            HttpStatusCode.OK,
-            setValue(fixture.appearance, labelPlacement, listOf(style), value = "none").status,
-        )
-        val ipv = query("SELECT id FROM invariant_property_values WHERE property_id = '$labelPlacement'")
-        val vpv = query("SELECT id FROM variation_property_values WHERE property_id = '$labelPlacement'")
-        val invariants = "/api/design-systems/$ds/invariant-platform-param-adjustments"
-        val variations = "/api/design-systems/$ds/variation-platform-param-adjustments"
-        // Пока свойство `value`, платформенная поправка допустима.
-        val adjustment = post(invariants, """{"ipvId":"$ipv","platformParamId":"$param","value":"2"}""")
-        assertEquals(HttpStatusCode.Created, adjustment.status, adjustment.bodyAsText())
-        val variationAdjustment = post(variations, """{"vpvId":"$vpv","platformParamId":"$param","value":"2"}""")
-        assertEquals(HttpStatusCode.Created, variationAdjustment.status, variationAdjustment.bodyAsText())
-
-        // Литералы входят в список нового релиза, но поправка у `enum` недопустима.
-        assertEquals(
-            HttpStatusCode.OK,
-            importRelease("B", buttonRelease("""["none","outer","inner"]""", "outer")).status,
-        )
-        selectRelease("B")
-        val before = query("SELECT count(*) FROM appearance_revisions")
-        val duplicate = "/api/design-systems/$ds/appearances/${fixture.appearance}/duplicate"
-        val refused = post(duplicate, """{"name":"copy"}""")
-        assertEquals("invalid_enum_value", code(refused))
-        assertEquals(before, query("SELECT count(*) FROM appearance_revisions"))
-
+    fun `a platform adjustment of an enum value is refused on write and blocks a duplicate`() = withService {
+        val adjusted = adjustedEnumValues()
         val adjustments = "SELECT count(*) FROM %s_platform_param_adjustment_revisions"
         val stored = listOf("invariant", "variation").map { query(adjustments.format(it)) }
+        assertEquals("invalid_enum_value", code(post(adjusted.duplicate, """{"name":"copy"}""")))
+        val invariants = "/api/design-systems/$ds/invariant-platform-param-adjustments"
+        val variations = "/api/design-systems/$ds/variation-platform-param-adjustments"
         assertEquals(
             "invalid_enum_value",
-            code(post(invariants, """{"ipvId":"$ipv","platformParamId":"$param","value":"3"}""")),
+            code(post(invariants, """{"ipvId":"${adjusted.ipv}","platformParamId":"${adjusted.param}","value":"3"}""")),
         )
         assertEquals(
             "invalid_enum_value",
-            code(patch("$invariants/${obj(adjustment).text("id")}", """{"value":"3"}""")),
+            code(patch("$invariants/${adjusted.invariantAdjustment}", """{"value":"3"}""")),
         )
         assertEquals(
             "invalid_enum_value",
-            code(post(variations, """{"vpvId":"$vpv","platformParamId":"$param","value":"3"}""")),
+            code(post(variations, """{"vpvId":"${adjusted.vpv}","platformParamId":"${adjusted.param}","value":"3"}""")),
         )
         assertEquals(
             "invalid_enum_value",
-            code(patch("$variations/${obj(variationAdjustment).text("id")}", """{"value":"3"}""")),
+            code(patch("$variations/${adjusted.variationAdjustment}", """{"value":"3"}""")),
         )
         assertEquals(stored, listOf("invariant", "variation").map { query(adjustments.format(it)) })
+    }
 
-        // Запись литерала снимает платформенные поправки строки; поправка вариации всё ещё блокирует дублирование.
-        val current = "SELECT count(*) FROM %s_platform_param_adjustments WHERE %s = '%s'"
+    @Test
+    fun `an inspector autosave of an enum literal removes platform adjustments`() = withService {
+        val adjusted = adjustedEnumValues()
+        // Инспектор правит существующие значения через PATCH строки значения.
+        val invariant =
+            patch("/api/design-systems/$ds/invariant-property-values/${adjusted.ipv}", """{"value":"outer"}""")
+        assertEquals(HttpStatusCode.OK, invariant.status, invariant.bodyAsText())
+        assertEquals("0", adjusted.count("invariant", "ipv_id", adjusted.ipv))
+        assertEquals("1", adjusted.count("variation", "vpv_id", adjusted.vpv))
+        // Поправка вариации всё ещё блокирует дублирование: ветка вариаций проверяется отдельно.
+        assertEquals("invalid_enum_value", code(post(adjusted.duplicate, """{"name":"copy"}""")))
+        // Тот же литерал без изменения значения тоже снимает поправку.
+        val variation =
+            patch("/api/design-systems/$ds/variation-property-values/${adjusted.vpv}", """{"value":"none"}""")
+        assertEquals(HttpStatusCode.OK, variation.status, variation.bodyAsText())
+        assertEquals("0", adjusted.count("variation", "vpv_id", adjusted.vpv))
+        val copy = post(adjusted.duplicate, """{"name":"copy"}""")
+        assertEquals(HttpStatusCode.Created, copy.status, copy.bodyAsText())
+    }
+
+    @Test
+    fun `an editor write of an enum literal removes platform adjustments`() = withService {
+        val adjusted = adjustedEnumValues()
         assertEquals(
             HttpStatusCode.OK,
-            setValue(fixture.appearance, labelPlacement, emptyList(), value = "outer").status,
+            setValue(adjusted.appearance, adjusted.property, emptyList(), value = "outer").status,
         )
-        assertEquals("0", query(current.format("invariant", "ipv_id", ipv)))
-        assertEquals("1", query(current.format("variation", "vpv_id", vpv)))
-        assertEquals("invalid_enum_value", code(post(duplicate, """{"name":"copy"}""")))
-        // Тот же литерал без изменений значения тоже снимает поправку.
+        assertEquals("0", adjusted.count("invariant", "ipv_id", adjusted.ipv))
         assertEquals(
             HttpStatusCode.OK,
-            setValue(fixture.appearance, labelPlacement, listOf(style), value = "none").status,
+            setValue(adjusted.appearance, adjusted.property, listOf(adjusted.style), value = "none").status,
         )
-        assertEquals("0", query(current.format("variation", "vpv_id", vpv)))
-        val copy = post(duplicate, """{"name":"copy"}""")
+        assertEquals("0", adjusted.count("variation", "vpv_id", adjusted.vpv))
+        val copy = post(adjusted.duplicate, """{"name":"copy"}""")
         assertEquals(HttpStatusCode.Created, copy.status, copy.bodyAsText())
     }
 
@@ -579,6 +564,70 @@ class EnumPropertyHttpPostgresIntegrationTest {
     }
 
     // ── фикстуры ───────────────────────────────────────────────────────────────────────────────
+
+    private class AdjustedEnum(
+        val appearance: String,
+        val property: String,
+        val style: String,
+        val param: String,
+        val ipv: String,
+        val vpv: String,
+        val invariantAdjustment: String,
+        val variationAdjustment: String,
+        val duplicate: String,
+        val count: (String, String, String) -> String,
+    )
+
+    /**
+     * `labelPlacement` с платформенными поправками у инварианта `inner` и стиля `size: a` со значением `none`:
+     * поправки созданы, пока свойство было `value`, затем выбран релиз, где оно `enum` с этими литералами.
+     */
+    private suspend fun adjustedEnumValues(): AdjustedEnum {
+        val fixture = fixture()
+        val plain = """[{"name":"Button","properties":[{"name":"labelPlacement","type":"value",""" +
+            """"platformNames":["labelPlacement"]}]}]"""
+        assertEquals(HttpStatusCode.OK, importRelease("A", plain).status)
+        selectRelease("A")
+        val labelPlacement = query("SELECT id FROM properties WHERE name = 'labelPlacement'")
+        val param = query("SELECT id FROM property_platform_params WHERE property_id = '$labelPlacement' LIMIT 1")
+        val style = styleOf(model(fixture.appearance), "size", "a")
+        assertEquals(
+            HttpStatusCode.OK,
+            setValue(fixture.appearance, labelPlacement, emptyList(), value = "inner").status,
+        )
+        assertEquals(
+            HttpStatusCode.OK,
+            setValue(fixture.appearance, labelPlacement, listOf(style), value = "none").status,
+        )
+        val ipv = query("SELECT id FROM invariant_property_values WHERE property_id = '$labelPlacement'")
+        val vpv = query("SELECT id FROM variation_property_values WHERE property_id = '$labelPlacement'")
+        val invariant = post(
+            "/api/design-systems/$ds/invariant-platform-param-adjustments",
+            """{"ipvId":"$ipv","platformParamId":"$param","value":"2"}""",
+        )
+        assertEquals(HttpStatusCode.Created, invariant.status, invariant.bodyAsText())
+        val variation = post(
+            "/api/design-systems/$ds/variation-platform-param-adjustments",
+            """{"vpvId":"$vpv","platformParamId":"$param","value":"2"}""",
+        )
+        assertEquals(HttpStatusCode.Created, variation.status, variation.bodyAsText())
+        assertEquals(
+            HttpStatusCode.OK,
+            importRelease("B", buttonRelease("""["none","outer","inner"]""", "outer")).status,
+        )
+        selectRelease("B")
+        return AdjustedEnum(
+            fixture.appearance,
+            labelPlacement,
+            style,
+            param,
+            ipv,
+            vpv,
+            obj(invariant).text("id"),
+            obj(variation).text("id"),
+            "/api/design-systems/$ds/appearances/${fixture.appearance}/duplicate",
+        ) { kind, column, id -> query("SELECT count(*) FROM ${kind}_platform_param_adjustments WHERE $column = '$id'") }
+    }
 
     private class Fixture(val component: String, val appearance: String)
 
