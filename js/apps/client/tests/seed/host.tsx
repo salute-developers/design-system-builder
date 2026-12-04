@@ -35,6 +35,9 @@ async function run(
     tokenStore.save(tokens);
     authService.getSessionSignal();
     http.defaults.baseURL = '';
+    // Полный обход может пережить исходный access token: проверяем настоящий refresh заранее.
+    await authService.refreshAccessToken();
+    record('session-refreshed');
     const [snapshot, metadata] = await Promise.all([
         tokenRepository.loadTokenData(context),
         componentRepository.loadComposeComponentData(context),

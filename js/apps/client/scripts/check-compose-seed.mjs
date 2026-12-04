@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { freemem, totalmem } from 'node:os';
-import { finishDiagnostics } from './seed-browser-diagnostics.mjs';
+import { finishDiagnostics, redactJson } from './seed-browser-diagnostics.mjs';
 
 const required = (key) => {
     if (!process.env[key]) throw new Error(`Missing ${key}`);
@@ -20,6 +20,7 @@ const server = await createServer({
         'process.env': {},
         'import.meta.env.VITE_COMPONENT_EDITOR_ENABLED': JSON.stringify('true'),
         'import.meta.env.VITE_API_GATEWAY_URL': JSON.stringify(''),
+        'import.meta.env.VITE_CLIENT_ID': JSON.stringify('dsbuilder-api'),
     },
     server: {
         host: '127.0.0.1', port: 0, hmr: false, watch: null,
@@ -43,8 +44,7 @@ const resourceUrl = (raw) => {
     return url.origin + url.pathname;
 };
 const session = JSON.parse(required('DSB_SEED_SESSION'));
-const safeJson = (value) => [session.access_token, session.refresh_token].filter(Boolean)
-    .reduce((text, token) => text.replaceAll(token, '[redacted]'), JSON.stringify(value, null, 2));
+const safeJson = (value) => redactJson(value, [session.access_token, session.refresh_token]);
 const onDiagnosticError = (stage, error) => console.error(safeJson({ diagnosticError: stage, message: error.message }));
 try {
     await memorySample('before-browser');

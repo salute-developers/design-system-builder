@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finishDiagnostics, within } from './seed-browser-diagnostics.mjs';
+import { finishDiagnostics, within, redactJson } from './seed-browser-diagnostics.mjs';
 
 test('a frozen renderer cannot prevent saving resources and closing the browser/server', async () => {
     const calls = [];
@@ -40,4 +40,12 @@ test('diagnostic failure cannot silently turn a passing render into a successful
 
 test('synchronous collection errors are handled by the same deadline wrapper', async () => {
     await assert.rejects(() => within(() => { throw new Error('renderer gone'); }), /renderer gone/);
+});
+
+test('reports redact initial secrets and newly refreshed JWTs', () => {
+    const rotated = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.newSignature';
+    const result = redactJson({ message: 'initial-secret ' + rotated }, ['initial-secret']);
+    assert.equal(result.includes('initial-secret'), false);
+    assert.equal(result.includes(rotated), false);
+    assert.equal(result.includes('[redacted-jwt]'), true);
 });
