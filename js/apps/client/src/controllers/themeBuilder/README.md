@@ -158,7 +158,6 @@ web/web_color.json
 
 Содержит следующие методы:
 
--   `buildDefaultTheme` - отвечает за создание экземпляра базовой темы на основе выбранных пользователем параметров.
 -   `buildTheme` - отвечает за создание экземпляра темы на основе загруженных из хранилища zip-файлов.
 -   `buildMockTheme` - отвечает за создание экземпляра тестовой темы для демонстрации возможности взаимодействия посредством API.
 
@@ -245,7 +244,6 @@ type PlatformsVariations = Variations<
 
 ### Директория `color`
 
--   `default` - директория, которая содержит набор токенов вида 'цвет' для генерации базовой темы.
 -   `color` - содержит класс типа токена `ColorToken`, а также классы платформ `WebColor`, `IOSColor`, `AndroidColor`.
 -   `creators` - содержит методы для генерации токенов, которые возвращают экземпляр класса `ColorToken`.
 -   `types` - содержит типы для всех платформ.
@@ -274,7 +272,6 @@ interface AndroidColorToken {
 
 ### Директория `gradient`
 
--   `default` - директория, которая содержит набор токенов вида 'градиент' для генерации базовой темы.
 -   `gradient` - содержит класс типа токена `GradientToken`, а также классы платформ `WebGradient`, `IOSGradient`, `AndroidGradient`.
 -   `creators` - содержит методы для генерации токенов, которые возвращают экземпляр класса `GradientToken`.
 -   `types` - содержит типы для всех платформ.
@@ -364,7 +361,6 @@ interface AndroidGradientToken {
 
 ### Директория `shadow`
 
--   `default` - директория, которая содержит набор токенов вида 'тень' для генерации базовой темы.
 -   `shadow` - содержит класс типа токена `ShadowToken`, а также классы платформ `WebShadow`, `IOSShadow`, `AndroidShadow`.
 -   `creators` - содержит методы для генерации токенов, которые возвращают экземпляр класса `ShadowToken`.
 -   `types` - содержит типы для всех платформ.
@@ -404,7 +400,6 @@ interface AndroidShadowToken {
 
 ### Директория `shape`
 
--   `default` - директория, которая содержит набор токенов вида 'форма' для генерации базовой темы.
 -   `shape` - содержит класс типа токена `ShapeToken`, а также классы платформ `WebShape`, `IOSShape`, `AndroidShape`.
 -   `creators` - содержит методы для генерации токенов, которые возвращают экземпляр класса `ShapeToken`.
 -   `types` - содержит типы для всех платформ.
@@ -439,7 +434,6 @@ interface AndroidShapeToken {
 
 ### Директория `fontFamily`
 
--   `default` - директория, которая содержит набор токенов вида 'семейства шрифтов' для генерации базовой темы.
 -   `fontFamily` - содержит класс типа токена `FontFamilyToken`, а также классы платформ `WebFontFamily`, `IOSFontFamily`, `AndroidFontFamily`.
 -   `creators` - содержит методы для генерации токенов, которые возвращают экземпляр класса `FontFamilyToken`.
 -   `types` - содержит типы для всех платформ.
@@ -507,7 +501,6 @@ interface AndroidFontFamilyToken {
 
 ### Директория `typography`
 
--   `default` - директория, которая содержит набор токенов вида 'семейства шрифтов' для генерации базовой темы.
 -   `typography` - содержит класс типа токена `TypographyToken`, а также классы платформ `WebTypography`, `IOSTypography`, `AndroidTypography`.
 -   `creators` - содержит методы для генерации токенов, которые возвращают экземпляр класса `TypographyToken`.
 -   `types` - содержит типы для всех платформ.
@@ -561,7 +554,7 @@ interface AndroidTypographyToken {
 
 ### Создание базовой темы
 
-В файле `examples/buildDefaultThemeWithUserConfig.ts` реализован пример создания базовой темы на основе пользовательских выборов с использованием метода `buildDefaultTheme`.
+Значения базовой темы клиент не генерирует: их строит ds-service при создании темы (`POST /api/projects/{projectId}/design-systems/{designSystemId}/tenants`, вызов — `themesApi.create` в [`modules/themes/data/themesApi.ts`](../../modules/themes/data/themesApi.ts)), а клиент получает готовую тему и собирает экземпляр через `buildTheme`.
 
 ### Создание и изменение тестовой темы
 

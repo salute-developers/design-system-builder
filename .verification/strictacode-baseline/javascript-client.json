@@ -1,15 +1,15 @@
 {
   "project": {
     "lang": "javascript",
-    "loc": 66423,
-    "packages": 132,
-    "modules": 495,
-    "classes": 86,
-    "methods": 359,
-    "functions": 2114,
+    "loc": 59678,
+    "packages": 126,
+    "modules": 476,
+    "classes": 89,
+    "methods": 360,
+    "functions": 2117,
     "status": {
       "name": "warning",
-      "score": 49,
+      "score": 51,
       "reasons": [
         "High RP/OE imbalance - possibly spaghetti code",
         "Excessive refactoring pressure"
@@ -20,24 +20,24 @@
       "score": 18
     },
     "refactoring_pressure": {
-      "score": 63,
+      "score": 65,
       "stat(modules)": {
         "avg": 9,
         "min": 0,
         "max": 39,
-        "p50": 7,
-        "p90": 16
+        "p50": 8,
+        "p90": 17
       }
     },
     "complexity": {
-      "score": 7275,
-      "density": 10.95,
+      "score": 7449,
+      "density": 12.48,
       "stat(modules)": {
-        "avg": 15,
+        "avg": 16,
         "min": 1,
         "max": 193,
-        "p50": 6,
-        "p90": 38
+        "p50": 7,
+        "p90": 40
       }
     }
   }

@@ -1,30 +1,5 @@
 import { AndroidGradient, GradientToken, IOSGradient, WebGradient } from './gradient';
-import { gradientTokens, getWebTokens, getIOSTokens, getAndroidTokens } from './default';
-import { PlatformsVariations, ThemeConfig, TokenType } from '../../types';
-
-export const createDefaultGradientTokens = (config: ThemeConfig): GradientToken[] => {
-    const webTokens = getWebTokens(config);
-    const iosTokens = getIOSTokens(config);
-    const androidTokens = getAndroidTokens(config);
-
-    return gradientTokens.map((token) => {
-        const web = webTokens[token.name];
-        const ios = iosTokens[token.name];
-        const android = androidTokens[token.name];
-
-        if (web === undefined || ios === undefined || android === undefined) {
-            throw new Error(`Токен градиента '${token.name}' не найден`);
-        }
-
-        const values = {
-            web: new WebGradient(web),
-            ios: new IOSGradient(ios),
-            android: new AndroidGradient(android),
-        };
-
-        return new GradientToken(token, values);
-    });
-};
+import { PlatformsVariations, TokenType } from '../../types';
 
 // INFO: Данный метод нужен для того, чтобы на момент формирования инстанса класса Theme
 // не добавлять технические токены состояний active / hover в память объекта,

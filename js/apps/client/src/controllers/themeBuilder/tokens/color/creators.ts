@@ -1,30 +1,5 @@
 import { AndroidColor, ColorToken, IOSColor, WebColor } from './color';
-import { colorTokens, getWebTokens, getIOSTokens, getAndroidTokens } from './default';
-import { PlatformsVariations, ThemeConfig, TokenType } from '../../types';
-
-export const createDefaultColorTokens = (config: ThemeConfig): ColorToken[] => {
-    const webTokens = getWebTokens(config);
-    const iosTokens = getIOSTokens(config);
-    const androidTokens = getAndroidTokens(config);
-
-    return colorTokens.map((token) => {
-        const web = webTokens[token.name];
-        const ios = iosTokens[token.name];
-        const android = androidTokens[token.name];
-
-        if (web === undefined || ios === undefined || android === undefined) {
-            throw new Error(`Токен цвета '${token.name}' не найден`);
-        }
-
-        const values = {
-            web: new WebColor(web),
-            ios: new IOSColor(ios),
-            android: new AndroidColor(android),
-        };
-
-        return new ColorToken(token, values);
-    });
-};
+import { PlatformsVariations, TokenType } from '../../types';
 
 // INFO: Данный метод нужен для того, чтобы на момент формирования инстанса класса Theme
 // не добавлять технические токены состояний active / hover в память объекта,

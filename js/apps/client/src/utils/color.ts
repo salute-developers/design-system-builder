@@ -1,14 +1,12 @@
 import { ContrastRatioChecker } from 'contrast-ratio-checker';
-import { general as generalColors } from '@salutejs/plasma-colors';
 import {
     type ThemeMode,
     extractColors,
     getHEXAColor,
     getHSLARawColor,
 } from '@salutejs/plasma-tokens-utils';
-import type { PlasmaSaturation } from '@salutejs/plasma-colors';
 
-import type { ColorFormats, ComplexValue, FormulaMode, GeneralColor, OperationKind } from '../types';
+import type { ColorFormats, FormulaMode, OperationKind } from '../types';
 import { formulas } from './formulas';
 import { inRange, roundTo } from './other';
 import { restorePaletteColor } from '../palette/activePalette';
@@ -63,32 +61,6 @@ export const detectColorFormat = (color: string): ColorFormat => {
     }
 
     return 'hex';
-};
-
-// export const getPaletteColorByHEX = (inputColor: string) => {
-//     const hexInputColor = getHEXAColor(inputColor);
-
-//     for (const [shade, saturations] of Object.entries(generalColors)) {
-//         for (const [saturation, color] of Object.entries(saturations)) {
-//             const hexPaletteColor = getHEXAColor(color);
-
-//             if (!excludeColors.includes(hexInputColor) && hexInputColor === hexPaletteColor) {
-//                 return [shade, saturation] as unknown as [GeneralColor, PlasmaSaturation];
-//             }
-//         }
-//     }
-
-//     return [undefined, undefined];
-// };
-
-/**
- * Метод возвращает цвет в формате [general.shade.saturation] с обновлённым значением светлости.
- * @example value:`[general.red.500]`, saturation: `150` => `[general.red.150]`
- */
-export const updateColorSaturation = (value: string, saturation: PlasmaSaturation) => {
-    const [palette, shade] = value.replace(/\[|\]/g, '').split('.');
-
-    return `[${palette}.${shade}.${saturation}]`;
 };
 
 export const getTransparentColor = (color: string, type: FormulaMode, mode: ThemeMode) => {
@@ -149,17 +121,6 @@ export const getStateColor = (color: string, type: FormulaMode, mode: ThemeMode)
     return hsl.alpha() === 1 ? getSolidColor(color, type, mode) : getTransparentColor(color, type, mode);
 };
 
-export const getPaletteColorByValue = (value: ComplexValue) => {
-    if (typeof value === 'string' && value.startsWith('[') && value.endsWith(']')) {
-        const [, color] = extractColors(value);
-        const [, shade, saturation] = color.split('.');
-
-        return [shade, saturation] as unknown as [GeneralColor, PlasmaSaturation];
-    }
-
-    return [undefined, undefined];
-};
-
 /** `tokenName` — токен, для которого показывается цвет: ссылка разрешается по его группе палитры. */
 export const getNormalizedColor = (color: string, opacity?: number, preserveFormat?: boolean, tokenName?: string) => {
     if (/^(general|additional)\./.test(color)) {
@@ -176,24 +137,6 @@ export const getNormalizedColor = (color: string, opacity?: number, preserveForm
     }
 
     return convertColor(finalHex)[detectColorFormat(color)];
-};
-
-export const shiftAccentColor = (color: ComplexValue, theme: ThemeMode, opacity?: number) => {
-    const [min, max] = theme === 'dark' ? [150, 700] : [400, 800];
-    const shiftDirection = theme === 'dark' ? -1 : 1;
-    const [shade, saturation] = getPaletteColorByValue(color);
-
-    if (!shade || !saturation) {
-        return '#FFFFFF';
-    }
-
-    const shades = Object.keys(generalColors[shade]) as unknown as PlasmaSaturation[];
-    const colorIndex = shades.findIndex((item) => item === saturation);
-    const newSaturation = Number(shades[colorIndex + shiftDirection]);
-
-    const newValue = `[general.${shade}.${Math.min(max, Math.max(min, newSaturation))}]`;
-
-    return opacity ? `${newValue}[${opacity.toPrecision(2)}]` : newValue;
 };
 
 export const checkIsColorContrast = (color?: string, background?: string, threshold = 2) => {
