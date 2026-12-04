@@ -73,6 +73,11 @@ jobs:
         working-directory: js/apps/client
       - run: npx playwright install --with-deps chromium
         working-directory: js/apps/client
+      - name: Test browser diagnostic failure paths
+        run: |
+          node --test scripts/seed-browser-diagnostics.test.mjs
+          npx tsc --noEmit -p tests/seed/tsconfig.json
+        working-directory: js/apps/client
       - name: Verify generated backend seed with standard codec
         run: ./gradlew :feature-components:jvmTest --tests '*ComposeSeedResourceTest'
         working-directory: frontend-kt

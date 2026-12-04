@@ -27,6 +27,11 @@ async function run(
     preview: { pluginUrl: string },
     matrix: Case[],
 ) {
+    const events: Record<string, unknown>[] = [];
+    const record = (event: string, detail: Record<string, unknown> = {}) =>
+        events.push({ atMs: performance.now(), event, ...detail });
+    (window as unknown as { seedDiagnostics: unknown }).seedDiagnostics = { events };
+    record('start');
     tokenStore.save(tokens);
     authService.getSessionSignal();
     http.defaults.baseURL = '';
@@ -42,13 +47,26 @@ async function run(
     frame.width = '600'; frame.height = '400';
     document.body.append(frame);
     if (!frame.contentWindow) throw new Error('Нет окна плагина');
+    const shortText = (value: unknown) => typeof value === 'string' ? value.slice(0, 200) : undefined;
+    const observe = (event: MessageEvent) => {
+        if (event.source !== frame.contentWindow || event.origin !== plugin.entrypointUrl.origin) return;
+        const data = event.data;
+        if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
+        record('message', {
+            type: shortText(data.type), requestId: shortText(data.requestId ?? data.result?.requestId),
+            resultType: shortText(data.result?.type), code: shortText(data.result?.code),
+        });
+    };
+    window.addEventListener('message', observe);
     const session = new ComposePreviewSession(plugin, {
         targetWindow: frame.contentWindow, timeoutMs: 120_000, requestTimeoutMs: 20_000,
     });
     frame.src = plugin.entrypointUrl.href;
     const results: unknown[] = [];
+    let failed = false;
     try {
         await session.waitUntilReady();
+        record('ready');
         for (const entry of matrix) {
             const meta = metadata.find((m) => canonical(m.name) === canonical(entry.component));
             if (!meta) throw new Error(`Нет компонента ${entry.component}`);
@@ -76,18 +94,22 @@ async function run(
                 const assembled = assembleComposePreviewPayload(draft.draft);
                 if (!assembled.ok) throw new Error(JSON.stringify({ entry, combination, diagnostics: assembled.diagnostics }));
                 let response;
+                const started = performance.now();
                 try {
-                    response = await session.send(assembled.payload).result;
+                    const request = session.send(assembled.payload);
+                    record('send', { requestId: request.requestId, component: entry.component, style: entry.style, combination });
+                    response = await request.result;
                 } catch (error) {
                     const detail = {
                         component: entry.component, style: entry.style, combination,
+                        elapsedMs: performance.now() - started,
                         error: error instanceof Error ? error.message : String(error),
                         result: error instanceof ComposePreviewResultError ? error.result : undefined,
                     };
                     results.push(detail);
                     throw new Error(JSON.stringify(detail));
                 }
-                results.push({ component: entry.component, style: entry.style, combination, response });
+                results.push({ component: entry.component, style: entry.style, combination, elapsedMs: performance.now() - started, response });
                 // Любой новый код требует явной классификации; допустимых исключений пока нет.
                 if (response.type !== 'success' || response.warnings?.length)
                     throw new Error(JSON.stringify(results.at(-1)));
@@ -95,10 +117,15 @@ async function run(
         }
         return results;
     } catch (error) {
+        failed = true;
+        record('failure');
         (window as unknown as { seedResults: unknown[] }).seedResults = results;
         throw error;
     } finally {
-        session.dispose(); frame.remove();
+        window.removeEventListener('message', observe);
+        session.dispose();
+        // Сохраняем iframe до снимка Playwright: иначе диагностика показывает пустую страницу.
+        if (!failed) frame.remove();
     }
 }
 (window as unknown as { checkComposeSeed: typeof run }).checkComposeSeed = run;
