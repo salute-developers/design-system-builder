@@ -554,7 +554,7 @@ interface AndroidTypographyToken {
 
 ### Создание базовой темы
 
-Значения базовой темы клиент не генерирует: их строит ds-service при создании темы (`POST /tenants`), а клиент получает готовую тему и собирает экземпляр через `buildTheme`.
+Значения базовой темы клиент не генерирует: их строит ds-service при создании темы (`POST /api/projects/{projectId}/design-systems/{designSystemId}/tenants`, вызов — `themesApi.create` в [`modules/themes/data/themesApi.ts`](../../modules/themes/data/themesApi.ts)), а клиент получает готовую тему и собирает экземпляр через `buildTheme`.
 
 ### Создание и изменение тестовой темы
 
