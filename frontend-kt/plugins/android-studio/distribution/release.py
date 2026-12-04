@@ -34,6 +34,10 @@ def validate_plugin(archive, expected_version):
                             descriptors.append(descriptor)
         if len(descriptors) != 1 or descriptors[0].findtext("version") != expected_version:
             raise ValueError("Версия или идентификатор плагина в ZIP не соответствуют релизному тегу")
+        compatibility = descriptors[0].find("idea-version")
+        if compatibility is None or not all(compatibility.get(key) for key in ("since-build", "until-build")):
+            raise ValueError("В ZIP не задан диапазон совместимых сборок IDE")
+        return compatibility.attrib
 
 
 def package(tag, directory, output):
@@ -71,7 +75,7 @@ def publish(tag, directory, repository):
         raise ValueError("Некорректное имя репозитория")
     archive = directory / f"dsbuilder-ide-plugin-{release_version}.zip"
     sums = directory / "SHA256SUMS"
-    validate_plugin(archive, release_version)
+    compatibility = validate_plugin(archive, release_version)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if sums.read_text() != f"{digest}  {archive.name}\n":
         raise ValueError("Контрольная сумма ZIP не совпадает с SHA256SUMS")
@@ -80,8 +84,10 @@ def publish(tag, directory, repository):
     notes = (
         "Установка: скачайте ZIP и SHA256SUMS, проверьте сумму командой "
         "`shasum -a 256 -c SHA256SUMS` (Windows: `Get-FileHash <архив> -Algorithm SHA256`), "
-        "затем Settings → Plugins → Install Plugin from Disk. Поддерживаются IDE 243.* "
-        "(sinceBuild=243, untilBuild=243.*). Превью требует JBR с JCEF; просмотр и копирование "
+        "затем Settings → Plugins → Install Plugin from Disk. "
+        f"Поддерживаются сборки IDE {compatibility['since-build']}–{compatibility['until-build']} "
+        f"(sinceBuild={compatibility['since-build']}, untilBuild={compatibility['until-build']}). "
+        "Превью требует JBR с JCEF; просмотр и копирование "
         "доступны и без него."
     )
     created = gh("release", "create", tag, str(archive), str(sums), "--repo", repository,

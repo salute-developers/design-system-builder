@@ -21,13 +21,13 @@ class ComponentsStateTest {
     @Test
     fun navigationResetClearsComponentAndQueryTogetherWithTheSection() {
         val state = MainScreenState()
-        state.sectionIndex = 1
+        state.section = CatalogSection.COMPONENTS
         val components = state.components
         components.selected = CatalogComponent("id", "BasicButton")
         components.query = "button"
         components.selections = mapOf("size" to "m")
         state.reset()
-        assertEquals(0, state.sectionIndex)
+        assertEquals(CatalogSection.TOKENS, state.section)
         assertNotSame(components, state.components)
         assertNull(state.components.selected)
         assertEquals("", state.components.query)
