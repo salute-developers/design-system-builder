@@ -48,9 +48,14 @@ export class EnumProp extends Prop {
         this.states = null;
     }
 
-    /** Значение задано, но не входит в список: при сведении оно не учитывается. */
+    /**
+     * Запись, которую сведение не учитывает: значение задано, но не входит в список, или запись хранит поправку,
+     * прозрачность или состояния (`hasExtras`), в том числе без базового значения. Действует значение источника с
+     * меньшим приоритетом.
+     */
     public isInvalid() {
         const value = this.getValue();
-        return value !== undefined && value !== null && value !== '' && !this.values.includes(String(value));
+        const set = value !== undefined && value !== null && value !== '';
+        return this.hasExtras() || (set && !this.values.includes(String(value)));
     }
 }

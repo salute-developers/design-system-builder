@@ -57,6 +57,15 @@ describe('превью: рантайм-проп enum', () => {
         expect(properties.labelPlacement).toEqual({ base: { type: 'literal', value: 'inner' } });
     });
 
+    it('отбрасывает литерал из списка с поправкой от прежнего типа: действует значение слабее', () => {
+        const properties = assemble('WEB', { size: 's-xs', labelPlacement: 'l-outer' }, (meta) => {
+            const combination = draftOf(meta).combinations![0].props[0];
+            combination.value = 'none';
+            combination.adjustment = '1';
+        });
+        expect(properties.labelPlacement).toEqual({ base: { type: 'literal', value: 'inner' } });
+    });
+
     it('payload Compose не получает свойство enum', () => {
         const properties = assemble('COMPOSE', { size: 's-xs', labelPlacement: 'l-outer' });
         expect(properties).not.toHaveProperty('labelPlacement');
