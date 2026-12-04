@@ -88,18 +88,16 @@ export const ComponentTree = (props: ComponentTreeProps) => {
                 </div>
             </div>
             <div className="component-platform-filter" role="group" aria-label="Фильтр по платформе">
-                {PLATFORM_FILTERS.map(({ id, label }) => {
-                    const disabled = id === 'ios' || id === 'xml';
-                    const name = id === 'xml' ? 'Android View' : label;
-                    const reason = disabled ? `Превью для ${name} пока недоступно` : undefined;
+                {PLATFORM_FILTERS.map(({ id, label, previewEnabled }) => {
+                    const reason = previewEnabled ? undefined : `Превью для ${label} пока недоступно`;
                     return (
-                        <span key={id} title={reason ?? name}>
+                        <span key={id} title={reason ?? label}>
                             <button
                                 type="button"
-                                disabled={disabled}
+                                disabled={!previewEnabled}
                                 className={platform === id ? 'is-active' : ''}
                                 aria-pressed={platform === id}
-                                aria-label={name}
+                                aria-label={label}
                                 aria-description={reason}
                                 onClick={() => props.onPlatform(id)}
                             >
