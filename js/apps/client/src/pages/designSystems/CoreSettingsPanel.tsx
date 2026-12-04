@@ -5,17 +5,15 @@ import { http } from '../../api/http';
 import { apiRoot } from '../../api/editorHttp';
 import { invalidateEditorReads } from '../../api/editorReads';
 import type { CoreSettings, CoreRelease } from '../../api/coreCompatibilityRepository';
+import { COMPONENT_PLATFORM_LABELS } from '../../shared/componentPlatforms';
 
 type Selection = { channel: 'stable' | 'dev'; releaseId: string };
 const releaseLabel = (release: CoreRelease) =>
     release.provenance === 'migration-snapshot' ? 'Неизвестно' : release.version;
 export type CoreSaveState = { disabled: boolean; saving: boolean };
-const platforms = [
-    ['compose', 'Compose'],
-    ['web', 'Web'],
-    ['xml', 'Android View'],
-    ['ios', 'iOS'],
-] as const;
+const platforms = (['compose', 'web', 'xml', 'ios'] as const).map(
+    (id) => [id, COMPONENT_PLATFORM_LABELS[id]] as const,
+);
 const selectionOf = (current?: CoreRelease): Selection => ({
     channel: current?.channel ?? 'stable',
     releaseId: current?.selectionMode === 'latest' ? 'latest' : (current?.releaseId ?? ''),
