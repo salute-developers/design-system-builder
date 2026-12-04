@@ -64,6 +64,28 @@ class WebApiMetaNormalizerTest {
     }
 
     @Test
+    fun repeatsWithConflictingCorePropsAreReportedInAnyOrder() {
+        val string = """{"componentName":"Progress","params":[],"coreProps":[{"name":"title","kind":"string"}]}"""
+        val other = """{"componentName":"Progress","params":[],"coreProps":[{"name":"title","kind":"other"}]}"""
+        val bare = """{"componentName":"Progress","params":[]}"""
+        val empty = """{"componentName":"Progress","params":[],"coreProps":[]}"""
+        listOf(string to other, other to string, bare to empty, empty to bare, string to bare).forEach { (a, b) ->
+            assertEquals(listOf("Progress: conflicting coreProps"), normalized("[$a,$b]").conflicts, "$a $b")
+        }
+    }
+
+    @Test
+    fun repeatsWithEqualCorePropsInAnotherOrderAreMerged() {
+        val first = """{"componentName":"Progress","params":[],"coreProps":[
+            {"name":"title","kind":"other"},{"name":"labelPlacement","kind":"literals","values":["top","none"]}]}"""
+        val second = """{"componentName":"Progress","params":[],"coreProps":[
+            {"name":"labelPlacement","kind":"literals","values":["top","none"]},{"name":"title","kind":"other"}]}"""
+        val result = normalized("[$first,$second]")
+        assertTrue(result.conflicts.isEmpty(), result.conflicts.toString())
+        assertEquals(listOf("title", "labelPlacement"), result.manifest.components.single().coreProps?.map { it.name })
+    }
+
+    @Test
     fun aComponentWithoutTokensIsSentWithoutProperties() {
         // `AvatarGroup` — файл токенов без словаря: компонент в пакете есть, и в базе он нужен.
         val avatarGroup = normalized().manifest.components.single { it.name == "AvatarGroup" }
