@@ -80,6 +80,7 @@ vi.mock('../components/EditorVersionSelect', () => ({
     EditorVersionSelect: () => <span>Выбор версии</span>,
 }));
 
+import { http } from '../api/http';
 import { Main } from './Main';
 import { authService } from '../api/authService';
 import { themesApi } from '../modules/themes/data/themesApi';
@@ -126,6 +127,127 @@ afterEach(() => {
 });
 
 describe('Theme editor shell', () => {
+    it('прогревает один iframe во время загрузки редактора и сохраняет его до смены версии', async () => {
+        hookState.loading = true;
+        vi.stubEnv('VITE_COMPONENT_EDITOR_ENABLED', 'true');
+        vi.stubEnv('VITE_COMPOSE_PREVIEW_PLUGIN_URL', 'https://plugin.example/');
+        vi.spyOn(WebAssembly, 'validate').mockReturnValue(true);
+        const path = '/projects/project-1/design-systems/ds-1/themes/theme-1';
+        const Navigation = () => {
+            const navigate = useNavigate();
+            return (
+                <>
+                    <button onClick={() => navigate(path + '/components/compose-Accordion')}>Открыть Accordion</button>
+                    <button onClick={() => navigate(path + '/components/compose-Accordion?versionId=b')}>
+                        Версия B
+                    </button>
+                </>
+            );
+        };
+        render(
+            <MemoryRouter initialEntries={[path + '/colors']}>
+                <Navigation />
+                <Routes>
+                    <Route
+                        path="/projects/:projectId/design-systems/:designSystemId/themes/:tenantId"
+                        element={<Main />}
+                    >
+                        <Route path="colors" element={<SectionProbe />} />
+                        <Route path="components/:componentName" element={<div />} />
+                    </Route>
+                </Routes>
+            </MemoryRouter>,
+        );
+        expect(screen.queryByTitle('Compose component preview')).toBeNull();
+        act(() =>
+            rememberDsReadBoundary('/api/projects/project-1/design-systems/ds-1', {
+                designSystemId: 'ds-1',
+                accessMode: 'public',
+                version: '1.2.3',
+                versionId: 'a',
+            }),
+        );
+        const frame = screen.getByTitle('Compose component preview');
+        expect(screen.getByTestId('colors-section')).toHaveAttribute('data-pending', 'true');
+        fireEvent.click(screen.getByText('Открыть Accordion'));
+        expect(screen.getByTitle('Compose component preview')).toBe(frame);
+        fireEvent.click(screen.getByText('Версия B'));
+        expect(screen.getByTitle('Compose component preview')).not.toBe(frame);
+    });
+
+    it.each(['', '?version=1.2.3'])('прогревает разрешённую публикацию до конца загрузки темы (%s)', async (search) => {
+        hookState.loading = true;
+        vi.stubEnv('VITE_COMPONENT_EDITOR_ENABLED', 'true');
+        vi.spyOn(WebAssembly, 'validate').mockReturnValue(true);
+        const get = vi.spyOn(http, 'get').mockResolvedValue({ data: { pluginUrl: 'https://plugin.example/' } });
+        const path = '/projects/project-1/design-systems/ds-1/themes/theme-1/colors';
+        const Navigation = () => {
+            const navigate = useNavigate();
+            return (
+                <>
+                    <button onClick={() => navigate(path + '?versionId=publication')}>По UUID</button>
+                    <button onClick={() => navigate(-1)}>Назад</button>
+                </>
+            );
+        };
+        rememberDsReadBoundary('/api/projects/project-1/design-systems/ds-1', {
+            designSystemId: 'ds-1',
+            versionId: 'previous',
+            version: '1.0.0',
+            accessMode: 'public',
+        });
+        render(
+            <MemoryRouter initialEntries={[path + search]}>
+                <Navigation />
+                <Routes>
+                    <Route
+                        path="/projects/:projectId/design-systems/:designSystemId/themes/:tenantId"
+                        element={<Main />}
+                    >
+                        <Route path="colors" element={<SectionProbe />} />
+                    </Route>
+                </Routes>
+            </MemoryRouter>,
+        );
+        const requests = () => get.mock.calls.filter(([url]) => url.endsWith('/preview/compose'));
+        expect(requests()).toHaveLength(0);
+        const root = '/api/projects/project-1/design-systems/ds-1';
+        const publication = {
+            designSystemId: 'ds-1',
+            versionId: 'publication',
+            version: '1.2.3',
+            accessMode: 'public' as const,
+        };
+        act(() => rememberDsReadBoundary(root, publication, Boolean(search)));
+        const frame = await screen.findByTitle('Compose component preview');
+        expect(requests()).toHaveLength(1);
+        expect(requests()[0][1]?.params).toEqual({ versionId: 'publication' });
+        expect(screen.getByTestId('colors-section')).toHaveAttribute('data-pending', 'true');
+        fireEvent.click(screen.getByText('По UUID'));
+        act(() => rememberDsReadBoundary(root, publication, true));
+        fireEvent.click(screen.getByText('Назад'));
+        expect(requests()).toHaveLength(1);
+        expect(screen.getByTitle('Compose component preview')).toBe(frame);
+    });
+
+    it.each([true, false])('без доступного плагина оставляет раздел токенов доступным (Wasm %s)', async (supported) => {
+        vi.stubEnv('VITE_COMPONENT_EDITOR_ENABLED', 'true');
+        vi.spyOn(WebAssembly, 'validate').mockReturnValue(supported);
+        const get = vi.spyOn(http, 'get').mockRejectedValue({ isAxiosError: true, response: { status: 404 } });
+        renderEditor();
+        act(() =>
+            rememberDsReadBoundary('/api/projects/project-1/design-systems/ds-1', {
+                designSystemId: 'ds-1',
+                version: 'draft',
+                accessMode: 'project',
+            }),
+        );
+        await act(async () => undefined);
+        expect(get.mock.calls.filter(([url]) => url.endsWith('/preview/compose'))).toHaveLength(supported ? 1 : 0);
+        expect(screen.queryByTitle('Compose component preview')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Профиль' })).toBeVisible();
+    });
+
     it('shows a login icon instead of account actions and theme settings for guests', () => {
         vi.mocked(authService.isAuthenticated).mockReturnValue(false);
         hookState.readOnly = true;

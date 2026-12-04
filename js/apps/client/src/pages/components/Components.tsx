@@ -14,7 +14,7 @@ import { useLocation, useNavigate, useOutletContext, useParams } from 'react-rou
 
 import {
     ComposePreviewHostProvider,
-    isComposePreviewEnvironmentSupported,
+    useComposePreviewHost,
     loadComposePreviewManifest,
     parseComponentRoute,
     toComponentRoute,
@@ -38,6 +38,7 @@ import {
     type ComponentCatalogEntry,
     type ComponentTemplateEntry,
 } from '../../api/componentRepository';
+import { ComposePreviewModelProvider } from '../../composePreview/ComposePreviewHost';
 import { useModelPreviewUrl } from '../../composePreview/useModelPreviewUrl';
 import { useCoreCompatibility } from '../../hooks/useCoreCompatibility';
 import { useCorePreview } from '../../composePreview/useCorePreview';
@@ -123,7 +124,7 @@ export const Components = () => {
     const navigate = useNavigate();
     const parameters = designSystem?.getParameters();
     const selectedVersionId = new URLSearchParams(location.search).get('versionId') ?? undefined;
-    const composeLocation = useCorePreview('compose', parameters, Boolean(composeComponents?.length));
+    const composePluginUrl = useComposePreviewHost()?.pluginUrl;
     const webLocation = useCorePreview('web', parameters, Boolean(components?.length));
 
     const [configs, setConfigs] = useState<Config[] | undefined>([]);
@@ -131,7 +132,7 @@ export const Components = () => {
     const [pluginGroups, setPluginGroups] = useState<ComposePreviewComponentGroup[]>();
 
     useEffect(() => {
-        const pluginUrl = composeLocation.pluginUrl;
+        const pluginUrl = composePluginUrl;
         setPluginGroups(undefined);
         if (!pluginUrl || !composeComponents?.length) return;
 
@@ -145,7 +146,7 @@ export const Components = () => {
         return () => {
             cancelled = true;
         };
-    }, [composeComponents, composeLocation.pluginUrl]);
+    }, [composeComponents, composePluginUrl]);
 
     const componentGroups = useMemo(
         () => ({
@@ -497,29 +498,17 @@ export const Components = () => {
         [catalog, componentGroups],
     );
 
-    // Compose-плагин живёт на уровне раздела: запускается при входе, переживает смену компонента и уничтожается
-    // при уходе из раздела, смене адреса плагина или контекста дизайн-системы.
-    const composeEnvironmentSupported = useMemo(() => isComposePreviewEnvironmentSupported(), []);
-    const matchingComposeUrl = useModelPreviewUrl(
-        editorContext,
-        modelPlatform === 'compose' ? modelCore : undefined,
-        composeLocation,
-        reload,
-    );
-    const composePluginUrl = composeEnvironmentSupported ? matchingComposeUrl : undefined;
     const webPluginUrl = useModelPreviewUrl(
         editorContext,
         modelPlatform === 'web' ? modelCore : undefined,
         webLocation,
         reload,
     );
-    const composeHostScope = [
+    const webHostScope = [
         parameters?.projectId,
         parameters?.designSystemId,
         parameters?.tenantId,
         selectedVersionId,
-        composeLocation.coreRelease?.releaseId,
-        composeLocation.buildId,
         webLocation.coreRelease?.releaseId,
         webLocation.buildId,
     ].join(':');
@@ -1139,24 +1128,22 @@ export const Components = () => {
         );
 
     return (
-        <ComposePreviewHostProvider
-            pluginUrl={composePluginUrl}
-            scope={composeHostScope}
-            preload={composeEnvironmentSupported && Boolean(composeComponents?.length)}
-            error={composeLocation.error}
-            loading={composeLocation.loading}
+        <ComposePreviewModelProvider
+            context={editorContext}
+            modelCore={modelPlatform === 'compose' ? modelCore : undefined}
+            reload={reload}
         >
             <ComposePreviewHostProvider
                 platform="web"
                 pluginUrl={webPluginUrl}
-                scope={composeHostScope}
+                scope={webHostScope}
                 preload={Boolean(components?.length)}
                 error={webLocation.error}
                 loading={webLocation.loading}
             >
                 {section}
             </ComposePreviewHostProvider>
-        </ComposePreviewHostProvider>
+        </ComposePreviewModelProvider>
     );
 };
 

@@ -288,6 +288,27 @@ describe('публичная опубликованная граница', () =>
         expect(mocks.get).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+        ['components/compose-Accordion', true],
+        ['components/compose-Accordion?version=2.0.0', false],
+    ])('проверяет контекст незавершённого чтения при переходе в %s', async (section, sameVersion) => {
+        const previousLocation = window.location.href;
+        const editor = '/dev/design-system-builder/client/projects/project/design-systems/system/themes/main/';
+        try {
+            window.history.replaceState({}, '', editor + 'colors');
+            const pending = deferred();
+            mocks.get.mockReturnValue(pending.promise);
+            const read = readEditor(root);
+            await vi.runAllTimersAsync();
+            window.history.replaceState({}, '', editor + section);
+            pending.resolve(published());
+            await read;
+            expect(getDsReadBoundary('project', 'system')?.versionId).toBe(sameVersion ? versionId : undefined);
+        } finally {
+            window.history.replaceState({}, '', previousLocation);
+        }
+    });
+
     it('does not replace the current boundary with a late response after navigation', async () => {
         const pending = deferred();
         mocks.get.mockReturnValue(pending.promise);
