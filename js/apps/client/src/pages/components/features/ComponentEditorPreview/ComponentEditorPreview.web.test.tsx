@@ -203,11 +203,14 @@ describe('ComponentEditorPreview web plugin', () => {
         expect(screen.queryByText('React')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Рендерер/ })).not.toBeInTheDocument();
 
-        expect(lastWebPayload()).toMatchObject({
-            platform: 'WEB',
-            component: { id: 'Button', variations: { view: 'accent' } },
-            example: { id: 'Default', props: {} },
-            surface: { background: 'dark.background.default.primary' },
+        // Ждём асинхронную сборку payload после появления слота.
+        await waitFor(() => {
+            expect(lastWebPayload()).toMatchObject({
+                platform: 'WEB',
+                component: { id: 'Button', variations: { view: 'accent' } },
+                example: { id: 'Default', props: {} },
+                surface: { background: 'dark.background.default.primary' },
+            });
         });
         expect(lastWebPayload()).not.toHaveProperty('web');
         expect(pluginState.webAssemblies.at(-1)).toMatchObject({
