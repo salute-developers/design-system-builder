@@ -2,6 +2,7 @@ package com.dsbuilder.ds.designsystems.application
 
 import com.dsbuilder.ds.core.application.BaselineSeedScope
 import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
+import com.dsbuilder.ds.core.application.DesignSystemInitializationException
 import com.dsbuilder.ds.core.application.DesignSystemTokenInitializer
 import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
@@ -32,30 +33,38 @@ class CreateDesignSystemUseCase(
         when (val authorization = accessPolicy.require(context, "design-systems:write")) {
             is DsResult.Failure -> authorization
             is DsResult.Success -> transactions.required(context) {
-                repeatedCreates.execute(
-                    context,
-                    idempotencyKey,
-                    "create-design-system",
-                    command,
-                    { id -> repository.findAccessible(context.projectId, DesignSystemId(id)) },
-                    {
-                        repository.createOwned(context.projectId, command).also {
-                            versionBoundaries.initializeBaseline(it)
-                            // Раскладка шаблонов идёт в окне наполнения: построчные триггеры редакций
-                            // не вызываются, целостность проверяется один раз при закрытии окна.
-                            baselineSeed.begin(it.id.value)
-                            tokenInitializer.initialize(it.id.value)
-                            componentInitializer.initialize(it.id.value)
-                            baselineSeed.verify(it.id.value)
-                            versionBoundaries.initializeDraft(it.id)
-                        }
-                    },
-                    { it.id.value },
-                    validateCreate = {
-                        // Занятое имя отклоняется до раскладки; повтор по ключу сюда не доходит.
-                        if (repository.isNameTaken(command.name)) DsFailure.Conflict("constraint_conflict") else null
-                    },
-                )
+                try {
+                    repeatedCreates.execute(
+                        context,
+                        idempotencyKey,
+                        "create-design-system",
+                        command,
+                        { id -> repository.findAccessible(context.projectId, DesignSystemId(id)) },
+                        {
+                            repository.createOwned(context.projectId, command).also {
+                                versionBoundaries.initializeBaseline(it)
+                                // Раскладка шаблонов идёт в окне наполнения: построчные триггеры редакций
+                                // не вызываются, целостность проверяется один раз при закрытии окна.
+                                baselineSeed.begin(it.id.value)
+                                tokenInitializer.initialize(it.id.value)
+                                componentInitializer.initialize(it.id.value)
+                                baselineSeed.verify(it.id.value)
+                                versionBoundaries.initializeDraft(it.id)
+                            }
+                        },
+                        { it.id.value },
+                        validateCreate = {
+                            // Занятое имя отклоняется до раскладки; повтор по ключу сюда не доходит.
+                            if (repository.isNameTaken(command.name)) {
+                                DsFailure.Conflict("constraint_conflict")
+                            } else {
+                                null
+                            }
+                        },
+                    )
+                } catch (failure: DesignSystemInitializationException) {
+                    DsResult.Failure(failure.failure)
+                }
             }
         }
 }

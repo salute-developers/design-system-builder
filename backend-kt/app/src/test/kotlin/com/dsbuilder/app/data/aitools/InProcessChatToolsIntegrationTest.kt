@@ -7,6 +7,8 @@ import com.dsbuilder.authorization.ProjectActorType
 import com.dsbuilder.authorization.ProjectPrincipal
 import com.dsbuilder.ds.app.DsServiceConfiguration
 import com.dsbuilder.ds.app.module
+import com.dsbuilder.ds.components.data.GeneratedDesignSystemComponentInitializer
+import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -46,7 +48,17 @@ class InProcessChatToolsIntegrationTest {
             testApplication {
                 lateinit var koin: Koin
                 application {
-                    module(dsConfiguration(postgres))
+                    // This tool-contract fixture deliberately provides only a small Web catalog.
+                    module(
+                        dsConfiguration(postgres),
+                        dependencyOverrides = listOf(
+                            org.koin.dsl.module {
+                                single<DesignSystemComponentInitializer> {
+                                    GeneratedDesignSystemComponentInitializer()
+                                }
+                            },
+                        ),
+                    )
                     koin = getKoin()
                 }
                 call(client, "GET", ROOT)

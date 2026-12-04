@@ -21,10 +21,10 @@ import java.util.UUID
 internal class ComponentConfigImportSync {
     private val retained = mutableMapOf<ComponentRevisionTable, MutableSet<UUID>>()
 
-    /** Граница черновика каждой дизайн-системы импорта: блокировка и чтение выполняются один раз на систему. */
+    /** Граница записи каждой дизайн-системы импорта: блокировка и чтение выполняются один раз на систему. */
     private val drafts = mutableMapOf<UUID, ResultRow>()
 
-    /** Граница черновика дизайн-системы: блокировка и чтение выполняются один раз на импорт. */
+    /** Граница записи дизайн-системы: блокировка и чтение выполняются один раз на импорт. */
     fun draft(owner: UUID): ResultRow = drafts.getOrPut(owner) { componentDraft(owner) }
 
     /** Оформление, в которое импорт пишет сейчас: все изменения этого класса относятся к нему. */

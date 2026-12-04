@@ -46,7 +46,7 @@ class DsServiceHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             runTestWithRealTime(timeout = INTEGRATION_TEST_TIMEOUT) {
                 runTestApplication {
-                    application { module(configuration(postgres)) }
+                    application { partialCatalogModule(configuration(postgres)) }
 
                     val openApi = json.parseToJsonElement(client.get("/openapi.json").bodyAsText()).jsonObject
                     val operations = openApi.getValue("paths").jsonObject.flatMap { (template, pathItem) ->

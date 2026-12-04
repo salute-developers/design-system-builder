@@ -33,7 +33,7 @@ class ComponentConfigRoundTripHttpPostgresIntegrationTest {
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
             runTestWithRealTime(timeout = INTEGRATION_TEST_TIMEOUT) {
                 runTestApplication {
-                    application { module(configuration(database)) }
+                    application { partialCatalogModule(configuration(database)) }
                     val created = api(client, "POST", "/api/design-systems", DESIGN_SYSTEM)
                     assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
                     val system = Json.parseToJsonElement(created.bodyAsText()).field("id")

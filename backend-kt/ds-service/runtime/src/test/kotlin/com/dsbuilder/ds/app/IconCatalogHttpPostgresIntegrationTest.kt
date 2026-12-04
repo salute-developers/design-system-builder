@@ -421,7 +421,12 @@ class IconCatalogHttpPostgresIntegrationTest {
     ) {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database), iconStorage = storage ?: InMemoryIconStorage(false)) }
+                application {
+                    partialCatalogModule(
+                        configuration(database),
+                        iconStorage = storage ?: InMemoryIconStorage(false),
+                    )
+                }
                 this@IconCatalogHttpPostgresIntegrationTest.postgres = database
                 this@IconCatalogHttpPostgresIntegrationTest.builder = this
                 this@IconCatalogHttpPostgresIntegrationTest.storage = storage ?: InMemoryIconStorage(false)

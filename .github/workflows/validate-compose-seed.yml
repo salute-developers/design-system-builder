@@ -1,0 +1,108 @@
+name: Validate Compose seed
+
+on:
+  pull_request:
+    paths:
+      - 'local-dev/**'
+      - 'refresh-local-dev-assets.sh'
+      - 'check-compose-seed.sh'
+      - 'publish-*.sh'
+      - 'seed-local-design-system.sh'
+      - 'backend-kt/**'
+      - 'frontend-kt/**'
+      - 'js/apps/client/**'
+      - 'authorization/**'
+      - '.github/workflows/validate-compose-seed.yml'
+  push:
+    branches: [dev, master]
+    paths:
+      - 'local-dev/**'
+      - 'refresh-local-dev-assets.sh'
+      - 'check-compose-seed.sh'
+      - 'publish-*.sh'
+      - 'seed-local-design-system.sh'
+      - 'backend-kt/**'
+      - 'frontend-kt/**'
+      - 'js/apps/client/**'
+      - 'authorization/**'
+      - '.github/workflows/validate-compose-seed.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  files:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate files and tests
+        run: |
+          python3 -m unittest discover -s local-dev -p 'test_compose_seed.py' -v
+          python3 local-dev/validate_compose_seed.py --check
+          bash -n refresh-local-dev-assets.sh check-compose-seed.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compose-seed-files
+          path: .agent-workflow/validate-compose-seed/reports/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  full:
+    needs: files
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+          cache: npm
+          cache-dependency-path: js/apps/client/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --no-progress
+        working-directory: js/apps/client
+      - run: npx playwright install --with-deps chromium
+        working-directory: js/apps/client
+      - name: Test browser diagnostic failure paths
+        run: |
+          node --test scripts/seed-browser-diagnostics.test.mjs
+          npx tsc --noEmit -p tests/seed/tsconfig.json
+        working-directory: js/apps/client
+      - name: Verify generated backend seed with standard codec
+        run: ./gradlew :feature-components:jvmTest --tests '*ComposeSeedResourceTest'
+        working-directory: frontend-kt
+      - name: Isolated import, generation and browser
+        run: ./check-compose-seed.sh --full
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compose-seed-full
+          path: .agent-workflow/validate-compose-seed/reports/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  upstream:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect upstream versions
+        run: python3 local-dev/validate_compose_seed.py --check-upstream
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compose-seed-upstream
+          path: .agent-workflow/validate-compose-seed/reports/
+          include-hidden-files: true
+          if-no-files-found: error

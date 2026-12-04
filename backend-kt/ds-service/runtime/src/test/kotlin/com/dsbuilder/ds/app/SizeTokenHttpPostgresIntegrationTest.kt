@@ -50,7 +50,7 @@ class SizeTokenHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             runTestWithRealTime(timeout = INTEGRATION_TEST_TIMEOUT) {
                 runTestApplication {
-                    application { module(configuration(postgres)) }
+                    application { partialCatalogModule(configuration(postgres)) }
                     val api = Api(client)
                     // Компоненты дизайн-системы сидятся при её создании из каталога компонентов.
                     ComponentSeedFixture.seed(postgres.jdbcUrl, postgres.username, postgres.password)
@@ -81,7 +81,7 @@ class SizeTokenHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             runTestWithRealTime(timeout = INTEGRATION_TEST_TIMEOUT) {
                 runTestApplication {
-                    application { module(configuration(postgres)) }
+                    application { partialCatalogModule(configuration(postgres)) }
                     val api = Api(client)
                     val designSystemId = api.create(
                         "/api/design-systems",

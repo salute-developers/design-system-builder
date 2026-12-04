@@ -310,6 +310,7 @@ fun Application.module(
     configuration: DsServiceConfiguration = DsServiceConfiguration.fromEnvironment(),
     pluginStorages: Map<PreviewPluginPlatform, PluginBuildStorage> = emptyMap(),
     iconStorage: IconAssetStorage? = null,
+    dependencyOverrides: List<org.koin.core.module.Module> = emptyList(),
 ) {
     com.dsbuilder.ds.core.presentation.configureDsServiceEntry(this)
     val runtime = createDsRuntime(configuration)
@@ -320,7 +321,7 @@ fun Application.module(
         ignoreUnknownKeys = false
         explicitNulls = true
     }
-    installDependencyGraph(configuration, runtime, pluginStorages, iconStorage)
+    installDependencyGraph(configuration, runtime, pluginStorages, iconStorage, dependencyOverrides)
     installDsHttpPlugins(json, runtime.metrics)
     installDsRoutes(runtime, json)
     launchViewAxisBackfill(runtime)
@@ -374,10 +375,12 @@ private fun Application.installDependencyGraph(
     runtime: DsRuntime,
     pluginStorages: Map<PreviewPluginPlatform, PluginBuildStorage>,
     iconStorage: IconAssetStorage?,
+    dependencyOverrides: List<org.koin.core.module.Module>,
 ) {
+    val dependencies = dsDependencyModules(configuration, runtime, pluginStorages, iconStorage = iconStorage)
     install(Koin) {
         slf4jLogger()
-        modules(dsDependencyModules(configuration, runtime, pluginStorages, iconStorage = iconStorage))
+        modules(dependencies + dependencyOverrides)
     }
 }
 
