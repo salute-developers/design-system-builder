@@ -12,12 +12,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /** В новых IDE фабрика OSR перенесена в JBCefBrowserBase; обе реализации сохраняют private request context. */
-internal fun previewOsrFactoryMethod(): Method {
-    val legacy = try {
-        Class.forName("com.intellij.ui.jcef.CefOsrBrowserFactory", false, JBCefBrowserBase::class.java.classLoader)
-    } catch (_: ClassNotFoundException) {
-        null
-    }
+internal fun previewOsrFactoryMethod(owner: Class<*> = previewOsrFactoryOwner()): Method {
     val parameters = arrayOf(
         JBCefOSRHandlerFactory::class.java,
         CefClient::class.java,
@@ -28,17 +23,30 @@ internal fun previewOsrFactoryMethod(): Method {
         Boolean::class.javaPrimitiveType,
         CefBrowserSettings::class.java,
     )
-    val owner = legacy ?: JBCefBrowserBase::class.java
-    return owner.declaredMethods.single { it.name == "createOsrBrowser" && it.parameterTypes.contentEquals(parameters) }
+    return owner.declaredMethods.singleOrNull {
+        it.name == "createOsrBrowser" && it.parameterTypes.contentEquals(parameters) &&
+            it.returnType == CefBrowser::class.java
+    } ?: throw JcefRuntimeUnavailableException(NoSuchMethodException("${owner.name}.createOsrBrowser"))
+}
+
+private fun previewOsrFactoryOwner(): Class<*> {
+    val legacy = try {
+        Class.forName("com.intellij.ui.jcef.CefOsrBrowserFactory", false, JBCefBrowserBase::class.java.classLoader)
+    } catch (_: ClassNotFoundException) {
+        null
+    }
+    return legacy ?: JBCefBrowserBase::class.java
 }
 
 internal fun createPreviewOsrBrowser(
     client: CefClient,
     url: String,
     context: CefRequestContext,
-): CefBrowser = unwrapOsrInvocation {
+): CefBrowser = withOsrFactoryAccess {
     val method = previewOsrFactoryMethod()
-    check(method.trySetAccessible()) { "Эта версия IDE не предоставляет фабрику изолированного превью" }
+    if (!method.trySetAccessible()) {
+        throw JcefRuntimeUnavailableException(IllegalAccessException("${method.declaringClass.name}.${method.name}"))
+    }
     val receiver = if (Modifier.isStatic(method.modifiers)) {
         null
     } else {
@@ -49,6 +57,16 @@ internal fun createPreviewOsrBrowser(
         receiver, JBCefOSRHandlerFactory.getInstance(), client, url, context, null, null, true,
         CefBrowserSettings().apply { windowless_frame_rate = 30 },
     ) as CefBrowser
+}
+
+private fun <T> withOsrFactoryAccess(action: () -> T): T = try {
+    unwrapOsrInvocation(action)
+} catch (error: ReflectiveOperationException) {
+    throw JcefRuntimeUnavailableException(error)
+} catch (error: java.lang.reflect.InaccessibleObjectException) {
+    throw JcefRuntimeUnavailableException(error)
+} catch (error: SecurityException) {
+    throw JcefRuntimeUnavailableException(error)
 }
 
 /** Method.invoke оборачивает также LinkageError и отмену; внешний runtime guard должен видеть исходную причину. */

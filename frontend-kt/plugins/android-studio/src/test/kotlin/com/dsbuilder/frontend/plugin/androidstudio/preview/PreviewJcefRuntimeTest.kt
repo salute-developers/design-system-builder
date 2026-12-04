@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 
 class PreviewJcefRuntimeTest {
@@ -21,7 +22,7 @@ class PreviewJcefRuntimeTest {
 
     @Test
     fun reflectedFactoryLinkageErrorIncludesTheRuntimeGuidance() = runBlocking {
-        val cause = NoSuchMethodError("JCefAppConfig.isRemoteEnabled")
+        val cause = NoSuchMethodError("com.jetbrains.cef.JCefAppConfig.isRemoteEnabled")
         val error = assertFailsWith<IllegalStateException> { callFactory(cause) }
         assertSame(cause, error.cause)
         assertEquals(jcefRuntimeHelp, error.message)
@@ -35,7 +36,7 @@ class PreviewJcefRuntimeTest {
 
     @Test
     fun incompatibleJcefApiBecomesRecoverableErrorWithOriginalCause() = runBlocking {
-        val cause = NoSuchMethodError("JCefAppConfig.isRemoteEnabled")
+        val cause = NoSuchMethodError("com.jetbrains.cef.JCefAppConfig.isRemoteEnabled")
         val error = assertFailsWith<IllegalStateException> { withJcefRuntime<Unit> { throw cause } }
         assertSame(cause, error.cause)
         assertEquals(jcefRuntimeHelp, error.message)
@@ -51,5 +52,48 @@ class PreviewJcefRuntimeTest {
     @Test
     fun compatibleRuntimeReturnsResult() = runBlocking {
         assertEquals("ready", withJcefRuntime { "ready" })
+    }
+
+    @Test
+    fun unrelatedLinkageDoesNotRecommendChangingRuntime() = runBlocking {
+        listOf(
+            NoSuchMethodError("com.sdds.compose.uikit.TextField"),
+            NoSuchMethodError("'void com.sdds.Example.use(org.cef.CefApp)'"),
+            UnsatisfiedLinkError("'void com.sdds.Example.use(com.intellij.ui.jcef.JBCefApp)'"),
+        ).forEach { cause ->
+            val error = assertFailsWith<IllegalStateException> { withJcefRuntime<Unit> { throw cause } }
+            assertSame(cause, error.cause)
+            assertFalse(error is JcefRuntimeUnavailableException)
+            assertFalse(error.message.orEmpty().contains("Choose Boot Java Runtime"))
+        }
+    }
+
+    @Test
+    fun missingJcefClassAndNativeLibraryHaveRuntimeGuidance() = runBlocking {
+        listOf(
+            NoSuchMethodError("'java.lang.String org.cef.CefApp.getVersion()'"),
+            NoClassDefFoundError("org/cef/CefApp"),
+            UnsatisfiedLinkError("no jcef in java.library.path"),
+            ExceptionInInitializerError(UnsatisfiedLinkError("no jcef in java.library.path")),
+        )
+            .forEach { cause ->
+                val error = assertFailsWith<JcefRuntimeUnavailableException> {
+                    withJcefRuntime<Unit> { throw cause }
+                }
+                assertSame(cause, error.cause)
+            }
+    }
+
+    @Test
+    fun unsupportedRuntimeBecomesTypedFailure() = runBlocking<Unit> {
+        assertFailsWith<JcefRuntimeUnavailableException> { requireJcefSupported { false } }
+    }
+
+    @Test
+    fun unrelatedSupportCheckLinkageDoesNotRecommendRuntime() = runBlocking {
+        val cause = NoSuchMethodError("com.sdds.compose.uikit.TextField")
+        val error = assertFailsWith<IllegalStateException> { requireJcefSupported { throw cause } }
+        assertSame(cause, error.cause)
+        assertFalse(error is JcefRuntimeUnavailableException)
     }
 }

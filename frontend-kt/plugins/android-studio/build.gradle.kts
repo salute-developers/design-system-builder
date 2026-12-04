@@ -1,3 +1,4 @@
+import tasks.VerifyOsrApiAction
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.RunIdeTask
@@ -95,18 +96,12 @@ tasks.named("check") { dependsOn("releaseToolsTest") }
 
 // Plugin Verifier cannot see reflected method calls, so also check their exact target ABI.
 tasks.named<VerifyPluginTask>("verifyPlugin") {
-    doFirst {
-        ides.files.forEach { ide ->
-            val result = providers.exec {
-                commandLine(
-                    "python3",
-                    layout.projectDirectory.file("distribution/verify_osr_api.py").asFile.absolutePath,
-                    "--ide", ide.absolutePath,
-                    "--javap", "${System.getProperty("java.home")}/bin/javap",
-                )
-            }
-            logger.lifecycle(result.standardOutput.asText.get())
-            result.result.get().assertNormalExitValue()
-        }
-    }
+    val verifierScript = layout.projectDirectory.file("distribution/verify_osr_api.py").asFile
+    inputs.file(verifierScript)
+    doFirst(
+        objects.newInstance<VerifyOsrApiAction>(
+            verifierScript,
+            "${System.getProperty("java.home")}/bin/javap",
+        ),
+    )
 }

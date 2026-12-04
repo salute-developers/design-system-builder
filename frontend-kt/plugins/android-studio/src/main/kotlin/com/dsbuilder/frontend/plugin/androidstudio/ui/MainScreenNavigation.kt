@@ -50,7 +50,7 @@ internal fun MainScreenToolbar(state: MainScreenState, onSelect: (Step) -> Unit,
 
 @Composable
 internal fun BackNavigation(state: MainScreenState, onSelect: (Step) -> Unit) {
-    val componentOpen = state.step is Step.ShowTokens && state.sectionIndex == 1 &&
+    val componentOpen = state.step is Step.ShowTokens && state.section == CatalogSection.COMPONENTS &&
         state.components.selected != null
     if (!componentOpen && state.history.isEmpty()) return
     Button(

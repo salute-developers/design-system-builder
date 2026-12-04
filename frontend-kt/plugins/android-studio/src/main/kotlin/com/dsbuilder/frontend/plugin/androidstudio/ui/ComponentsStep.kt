@@ -38,10 +38,9 @@ import com.dsbuilder.frontend.plugin.androidstudio.components.defaultSelections
 import com.dsbuilder.frontend.plugin.androidstudio.preview.AssemblyResult
 import com.dsbuilder.frontend.plugin.androidstudio.preview.PayloadAssembler
 import com.dsbuilder.frontend.plugin.androidstudio.preview.PreviewBrowser
-import com.dsbuilder.frontend.plugin.androidstudio.preview.isJcefSupported
-import com.dsbuilder.frontend.plugin.androidstudio.preview.jcefRuntimeHelp
 import com.dsbuilder.frontend.plugin.androidstudio.preview.loadPreviewManifest
 import com.dsbuilder.frontend.plugin.androidstudio.preview.previewExampleProps
+import com.dsbuilder.frontend.plugin.androidstudio.preview.requireJcefSupported
 import com.dsbuilder.frontend.plugin.androidstudio.preview.text
 import com.dsbuilder.frontend.plugin.androidstudio.tokens.TokenMode
 import com.sdds.compose.uikit.Button
@@ -61,7 +60,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 
-internal class ComponentsPreviewState(val supported: Boolean) {
+internal class ComponentsPreviewState {
     var state: LoadState<PreviewBrowser> by mutableStateOf(LoadState.Loading)
 }
 
@@ -120,8 +119,7 @@ internal fun ComponentsStep(
     when (val current = catalogState) {
         LoadState.Loading -> LoadingText("Загружаем компоненты…")
         is LoadState.Failed -> ComponentError(
-            current.message,
-            current.isSessionExpired,
+            current,
             onSessionExpired,
         ) { attempt++ }
         is LoadState.Loaded -> {
@@ -225,8 +223,7 @@ private fun ComponentWindow(
         when (val current = data) {
             LoadState.Loading -> Text("Загружаем конфигурации…")
             is LoadState.Failed -> ComponentError(
-                current.message,
-                current.isSessionExpired,
+                current,
                 onSessionExpired,
                 retry,
             )
@@ -333,19 +330,18 @@ private fun rememberSectionPreview(
     context: ComponentContext,
     attempt: Int,
 ): ComponentsPreviewState {
-    val holder = remember(context, attempt) { ComponentsPreviewState(isJcefSupported()) }
+    val holder = remember(context, attempt) { ComponentsPreviewState() }
     DisposableEffect(holder) {
         onDispose { (holder.state as? LoadState.Loaded)?.value?.close() }
     }
     LaunchedEffect(holder) {
-        if (holder.supported) {
-            holder.state = runCatchingLoad {
-                val location = PluginServices.componentCatalog.previewLocation(context)
-                val manifest = HttpClient(CIO) { followRedirects = false }.use { http ->
-                    loadPreviewManifest(http, location.pluginUrl).copy(coreReleaseId = location.coreReleaseId)
-                }
-                PreviewBrowser.create(manifest)
+        holder.state = runCatchingLoad {
+            requireJcefSupported()
+            val location = PluginServices.componentCatalog.previewLocation(context)
+            val manifest = HttpClient(CIO) { followRedirects = false }.use { http ->
+                loadPreviewManifest(http, location.pluginUrl).copy(coreReleaseId = location.coreReleaseId)
             }
+            PreviewBrowser.create(manifest)
         }
     }
     return holder
@@ -361,15 +357,11 @@ private fun ComponentPreview(
     onSessionExpired: () -> Unit,
     retry: () -> Unit,
 ) {
-    if (!holder.supported) {
-        Text(jcefRuntimeHelp, textColor = SddsServTheme.colors.textDefaultWarning)
-        return
-    }
     when (val current = holder.state) {
         LoadState.Loading -> Box(Modifier.fillMaxWidth().height(350.dp), contentAlignment = Alignment.Center) {
             Text("Загружаем превью…")
         }
-        is LoadState.Failed -> ComponentError(current.message, current.isSessionExpired, onSessionExpired, retry)
+        is LoadState.Failed -> ComponentError(current, onSessionExpired, retry)
         is LoadState.Loaded -> {
             if (bundle.component.name !in current.value.manifest.components) {
                 Text("Компонент не поддерживается опубликованным плагином превью")
@@ -442,14 +434,13 @@ private fun BrowserPreview(
 
 @Composable
 private fun ComponentError(
-    message: String,
-    sessionExpired: Boolean,
+    failure: LoadState.Failed,
     onSessionExpired: () -> Unit,
     retry: () -> Unit,
 ) {
     Text(
-        message,
-        textColor = if (message == jcefRuntimeHelp) {
+        failure.message,
+        textColor = if (failure.kind == LoadFailureKind.JCEF_RUNTIME) {
             SddsServTheme.colors.textDefaultWarning
         } else {
             SddsServTheme.colors.textDefaultPrimary
@@ -457,8 +448,8 @@ private fun ComponentError(
     )
     Row {
         Button(
-            label = if (sessionExpired) "Войти" else "Повторить",
-            onClick = if (sessionExpired) onSessionExpired else retry,
+            label = if (failure.isSessionExpired) "Войти" else "Повторить",
+            onClick = if (failure.isSessionExpired) onSessionExpired else retry,
             style = BasicButtonStyles.BasicButtonSSecondary.style(),
         )
     }

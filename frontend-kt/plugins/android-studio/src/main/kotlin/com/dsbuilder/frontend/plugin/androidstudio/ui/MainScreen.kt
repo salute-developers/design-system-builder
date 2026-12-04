@@ -25,6 +25,7 @@ import com.dsbuilder.frontend.feature.theme.application.DesignSystemTenantsError
 import com.dsbuilder.frontend.feature.theme.application.DesignSystemTenantsResult
 import com.dsbuilder.frontend.feature.theme.application.TokenCodeReferenceResult
 import com.dsbuilder.frontend.plugin.androidstudio.api.SessionExpiredException
+import com.dsbuilder.frontend.plugin.androidstudio.preview.JcefRuntimeUnavailableException
 import com.dsbuilder.frontend.plugin.androidstudio.tokens.DesignSystem
 import com.dsbuilder.frontend.plugin.androidstudio.tokens.GetDesignSystemTokensUseCase
 import com.dsbuilder.frontend.plugin.androidstudio.tokens.ListDesignSystemsUseCase
@@ -49,6 +50,11 @@ internal sealed interface Step {
     data class ShowTokens(val project: Project, val designSystem: DesignSystem, val tenant: DesignSystemTenant) : Step
 }
 
+internal enum class CatalogSection(val label: String) {
+    TOKENS("Токены"),
+    COMPONENTS("Компоненты"),
+}
+
 /**
  * Полный путь выбора для крошек: подпись выбранного элемента и шаг, на который он возвращает
  * (тот, где этот элемент выбирался). Авто-выбранные шаги в путь попадают, но не в историю.
@@ -59,7 +65,7 @@ internal sealed interface Step {
  * возвращался бы на первый шаг вместо экрана, на котором ушёл (например списка токенов).
  */
 public class MainScreenState {
-    internal var sectionIndex: Int by mutableIntStateOf(0)
+    internal var section: CatalogSection by mutableStateOf(CatalogSection.TOKENS)
     internal var components = ComponentsState()
     internal var step: Step by mutableStateOf(Step.PickProject)
     internal val history: SnapshotStateList<Step> = mutableStateListOf()
@@ -69,7 +75,7 @@ public class MainScreenState {
 
     /** Возвращает навигацию к выбору проекта (после выхода или истёкшей сессии). */
     public fun reset() {
-        sectionIndex = 0
+        section = CatalogSection.TOKENS
         components = ComponentsState()
         step = Step.PickProject
         history.clear()
@@ -79,10 +85,16 @@ public class MainScreenState {
     }
 }
 
+internal enum class LoadFailureKind { GENERAL, JCEF_RUNTIME }
+
 internal sealed interface LoadState<out T> {
     data object Loading : LoadState<Nothing>
     data class Loaded<T>(val value: T) : LoadState<T>
-    data class Failed(val message: String, val isSessionExpired: Boolean = false) : LoadState<Nothing>
+    data class Failed(
+        val message: String,
+        val isSessionExpired: Boolean = false,
+        val kind: LoadFailureKind = LoadFailureKind.GENERAL,
+    ) : LoadState<Nothing>
 }
 
 /**
@@ -111,7 +123,7 @@ public fun MainScreen(
         if (!replaceCurrent) history.add(state.step)
         // Стартовый режим всегда светлый, независимо от темы IDE; дальше переключается явно.
         if (next is Step.ShowTokens) {
-            state.sectionIndex = 0
+            state.section = CatalogSection.TOKENS
             state.components = ComponentsState()
             state.tokenMode = TokenMode.LIGHT
             state.tokenTabIndex = 0
@@ -179,13 +191,13 @@ private fun DesignSystemSection(
     onSessionExpired: () -> Unit,
 ) {
     FilterSegment(
-        items = listOf("Токены", "Компоненты"),
-        selectedIndex = state.sectionIndex,
-        label = { it },
-        onSelect = { state.sectionIndex = it },
+        items = CatalogSection.entries,
+        selectedIndex = CatalogSection.entries.indexOf(state.section),
+        label = { it.label },
+        onSelect = { state.section = CatalogSection.entries[it] },
         modifier = Modifier.padding(SddsServTheme.spacing.spacing4x),
     )
-    if (state.sectionIndex == 0) {
+    if (state.section == CatalogSection.TOKENS) {
         TokensStep(
             getDesignSystemTokens,
             currentStep.project,
@@ -328,6 +340,8 @@ internal suspend fun <T> runCatchingLoad(block: suspend () -> T): LoadState<T> =
     LoadState.Loaded(block())
 } catch (exception: kotlinx.coroutines.CancellationException) {
     throw exception
+} catch (exception: JcefRuntimeUnavailableException) {
+    LoadState.Failed(exception.message.orEmpty(), kind = LoadFailureKind.JCEF_RUNTIME)
 } catch (exception: SessionExpiredException) {
     LoadState.Failed(exception.message ?: "Сессия истекла.", isSessionExpired = true)
 } catch (exception: Exception) {

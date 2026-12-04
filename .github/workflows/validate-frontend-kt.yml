@@ -6,8 +6,6 @@ on:
       - 'frontend-kt/**'
       - '.github/workflows/validate-frontend-kt.yml'
       - '.github/workflows/publish-cli-release.yml'
-      - '.github/workflows/publish-ide-plugin-release.yml'
-      - '.github/workflows/verify-ide-plugin-compatibility.yml'
       - 'backend-kt/docker/minio/Dockerfile'
   push:
     branches:
@@ -17,8 +15,6 @@ on:
       - 'frontend-kt/**'
       - '.github/workflows/validate-frontend-kt.yml'
       - '.github/workflows/publish-cli-release.yml'
-      - '.github/workflows/publish-ide-plugin-release.yml'
-      - '.github/workflows/verify-ide-plugin-compatibility.yml'
       - 'backend-kt/docker/minio/Dockerfile'
   workflow_dispatch:
 
@@ -26,9 +22,6 @@ permissions:
   contents: read
 
 jobs:
-  ide-plugin-compatibility:
-    uses: ./.github/workflows/verify-ide-plugin-compatibility.yml
-
   analysis:
     name: Analysis
     runs-on: macos-15
