@@ -88,7 +88,12 @@ internal class AppearanceEditorValueOperations(private val states: StateReposito
         val reference = referenceOf(projectId, systemAdmin, appearance, propertyType, command, existing?.let(::source))
         val literal = (reference?.text ?: command.value).takeIf { command.tokenId == null }
         val row = existing ?: create(designSystemId, componentId, appearanceId, scope, stateSetId, command, literal)
-        if (existing != null) update(designSystemId, existing, command, literal)
+        if (existing != null) {
+            update(designSystemId, existing, command, literal)
+            // У литерала `enum` поправок нет: запись литерала снимает и платформенные поправки, сохранённые, пока
+            // свойство имело другой тип. Иначе запись осталась бы недопустимой, а убрать поправку было бы нечем.
+            if (scope.property[PropertiesTable.type] == PropertyTypeDb.ENUM) removeAdjustments(designSystemId, existing)
+        }
         linkProperty(scope.propertyId, scope.axisIds)
         StyleReferenceWriter.write(designSystemId, source(row), reference, componentId)
         return AppearanceEditorModelReader.read(projectId, systemAdmin, appearanceId, null)!!
@@ -695,13 +700,35 @@ internal class AppearanceEditorValueOperations(private val states: StateReposito
         }
     }
 
-    private fun removeInvariant(designSystemId: UUID, row: Row) {
+    /** Удаляет платформенные поправки значения инварианта или вариации [row]; у пересечения их нет. */
+    private fun removeAdjustments(designSystemId: UUID, row: Row) {
+        when (row.kind) {
+            EditorValueKind.INVARIANT -> removeInvariantAdjustments(designSystemId, row)
+            EditorValueKind.VARIATION -> removeVariationAdjustments(designSystemId, row)
+            EditorValueKind.COMBINATION -> Unit
+        }
+    }
+
+    private fun removeInvariantAdjustments(designSystemId: UUID, row: Row) {
         val adjustments = InvariantPlatformParamAdjustmentsTable.selectAll()
             .where { InvariantPlatformParamAdjustmentsTable.ipvId eq row.id }.toList()
         lock(designSystemId, "invariant-platform-param-adjustment", adjustments) {
             it[InvariantPlatformParamAdjustmentsTable.id]
         }
         adjustments.forEach { EditorWrites.removeInvariantAdjustment(designSystemId, it) }
+    }
+
+    private fun removeVariationAdjustments(designSystemId: UUID, row: Row) {
+        val adjustments = VariationPlatformParamAdjustmentsTable.selectAll()
+            .where { VariationPlatformParamAdjustmentsTable.vpvId eq row.id }.toList()
+        lock(designSystemId, "variation-platform-param-adjustment", adjustments) {
+            it[VariationPlatformParamAdjustmentsTable.id]
+        }
+        adjustments.forEach { EditorWrites.removeVariationAdjustment(designSystemId, it) }
+    }
+
+    private fun removeInvariant(designSystemId: UUID, row: Row) {
+        removeInvariantAdjustments(designSystemId, row)
         EditorWrites.removeInvariantValue(
             designSystemId,
             InvariantPropertyValuesTable.selectAll().where { InvariantPropertyValuesTable.id eq row.id }.single(),
@@ -709,12 +736,7 @@ internal class AppearanceEditorValueOperations(private val states: StateReposito
     }
 
     private fun removeVariation(designSystemId: UUID, row: Row) {
-        val adjustments = VariationPlatformParamAdjustmentsTable.selectAll()
-            .where { VariationPlatformParamAdjustmentsTable.vpvId eq row.id }.toList()
-        lock(designSystemId, "variation-platform-param-adjustment", adjustments) {
-            it[VariationPlatformParamAdjustmentsTable.id]
-        }
-        adjustments.forEach { EditorWrites.removeVariationAdjustment(designSystemId, it) }
+        removeVariationAdjustments(designSystemId, row)
         EditorWrites.removeVariationValue(
             designSystemId,
             VariationPropertyValuesTable.selectAll().where { VariationPropertyValuesTable.id eq row.id }.single(),

@@ -497,6 +497,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
     ): VariationPlatformParamAdjustment? {
         if (!canWriteVpv(projectId, systemAdmin, command.vpvId)) return null
         if (!canWritePlatformParam(projectId, systemAdmin, command.platformParamId)) return null
+        EnumValueGuard.checkVariationAdjustment(command.vpvId)
         val designSystemId = VariationPropertyValuesTable.selectAll()
             .where { VariationPropertyValuesTable.id eq command.vpvId }
             .single()[VariationPropertyValuesTable.designSystemId]
@@ -545,6 +546,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
                     systemAdmin,
                 )
         }.singleOrNull() ?: return null
+        EnumValueGuard.checkVariationAdjustment(existing[VariationPlatformParamAdjustmentsTable.vpvId])
         val designSystemId = StableVariationPlatformParamAdjustmentsTable.selectAll()
             .where { StableVariationPlatformParamAdjustmentsTable.id eq id }
             .single()[StableVariationPlatformParamAdjustmentsTable.designSystemId]
@@ -649,6 +651,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
     ): InvariantPlatformParamAdjustment? {
         if (!canWriteIpv(projectId, systemAdmin, command.ipvId)) return null
         if (!canWritePlatformParam(projectId, systemAdmin, command.platformParamId)) return null
+        EnumValueGuard.checkInvariantAdjustment(command.ipvId)
         val designSystemId = InvariantPropertyValuesTable.selectAll()
             .where { InvariantPropertyValuesTable.id eq command.ipvId }
             .single()[InvariantPropertyValuesTable.designSystemId]
@@ -697,6 +700,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
                     systemAdmin,
                 )
         }.singleOrNull() ?: return null
+        EnumValueGuard.checkInvariantAdjustment(existing[InvariantPlatformParamAdjustmentsTable.ipvId])
         val designSystemId = StableInvariantPlatformParamAdjustmentsTable.selectAll()
             .where { StableInvariantPlatformParamAdjustmentsTable.id eq id }
             .single()[StableInvariantPlatformParamAdjustmentsTable.designSystemId]

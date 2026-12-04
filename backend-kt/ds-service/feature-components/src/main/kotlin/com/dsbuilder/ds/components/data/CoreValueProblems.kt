@@ -41,13 +41,13 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
     private fun enumProblem(property: ResultRow, value: EditorPropertyValue): String? {
         if (property[PropertiesTable.type] != PropertyTypeDb.ENUM) return null
         if (value.tokenId != null || value.reference != null) return null
-        val platformAdjusted = catalog.adjustments[value.id].orEmpty().isNotEmpty()
         val stored = EnumValueGuard.stored(
             null,
             value.value,
             value.alpha,
-            value.adjustment?.takeIf { it.isNotEmpty() } ?: PLATFORM_ADJUSTMENT.takeIf { platformAdjusted },
+            value.adjustment,
             value.stateSetId,
+            platformAdjusted = catalog.adjustments[value.id].orEmpty().isNotEmpty(),
         )
         return CORE_ENUM_VALUE_UNAVAILABLE.takeIf {
             EnumPropertyRules.validateValue(EnumValueGuard.definition(property), stored) != null
@@ -102,9 +102,6 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
         }
     }
 }
-
-/** Метка платформенной поправки для проверки записи `enum`: правилу важно только наличие поправки. */
-private const val PLATFORM_ADJUSTMENT = "platform"
 
 /** Код проблемы совместимости: значение `enum` не принимает список выбранного Core или правило литерала. */
 internal const val CORE_ENUM_VALUE_UNAVAILABLE = "CORE_ENUM_VALUE_UNAVAILABLE"

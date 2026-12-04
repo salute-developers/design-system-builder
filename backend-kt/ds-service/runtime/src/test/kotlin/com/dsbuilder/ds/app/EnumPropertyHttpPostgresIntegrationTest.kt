@@ -444,6 +444,85 @@ class EnumPropertyHttpPostgresIntegrationTest {
         assertEquals(0, compatibility().getValue("blockingCount").jsonPrimitive.int)
     }
 
+    @Test
+    fun `a platform adjustment of an enum value is refused blocks a duplicate and goes with a literal write`() = withService {
+        val fixture = fixture()
+        val plain = """[{"name":"Button","properties":[{"name":"labelPlacement","type":"value",""" +
+            """"platformNames":["labelPlacement"]}]}]"""
+        assertEquals(HttpStatusCode.OK, importRelease("A", plain).status)
+        selectRelease("A")
+        val labelPlacement = query("SELECT id FROM properties WHERE name = 'labelPlacement'")
+        val param = query("SELECT id FROM property_platform_params WHERE property_id = '$labelPlacement' LIMIT 1")
+        val style = styleOf(model(fixture.appearance), "size", "a")
+        assertEquals(
+            HttpStatusCode.OK,
+            setValue(fixture.appearance, labelPlacement, emptyList(), value = "inner").status,
+        )
+        assertEquals(
+            HttpStatusCode.OK,
+            setValue(fixture.appearance, labelPlacement, listOf(style), value = "none").status,
+        )
+        val ipv = query("SELECT id FROM invariant_property_values WHERE property_id = '$labelPlacement'")
+        val vpv = query("SELECT id FROM variation_property_values WHERE property_id = '$labelPlacement'")
+        val invariants = "/api/design-systems/$ds/invariant-platform-param-adjustments"
+        val variations = "/api/design-systems/$ds/variation-platform-param-adjustments"
+        // Пока свойство `value`, платформенная поправка допустима.
+        val adjustment = post(invariants, """{"ipvId":"$ipv","platformParamId":"$param","value":"2"}""")
+        assertEquals(HttpStatusCode.Created, adjustment.status, adjustment.bodyAsText())
+        val variationAdjustment = post(variations, """{"vpvId":"$vpv","platformParamId":"$param","value":"2"}""")
+        assertEquals(HttpStatusCode.Created, variationAdjustment.status, variationAdjustment.bodyAsText())
+
+        // Литералы входят в список нового релиза, но поправка у `enum` недопустима.
+        assertEquals(
+            HttpStatusCode.OK,
+            importRelease("B", buttonRelease("""["none","outer","inner"]""", "outer")).status,
+        )
+        selectRelease("B")
+        val before = query("SELECT count(*) FROM appearance_revisions")
+        val duplicate = "/api/design-systems/$ds/appearances/${fixture.appearance}/duplicate"
+        val refused = post(duplicate, """{"name":"copy"}""")
+        assertEquals("invalid_enum_value", code(refused))
+        assertEquals(before, query("SELECT count(*) FROM appearance_revisions"))
+
+        val adjustments = "SELECT count(*) FROM %s_platform_param_adjustment_revisions"
+        val stored = listOf("invariant", "variation").map { query(adjustments.format(it)) }
+        assertEquals(
+            "invalid_enum_value",
+            code(post(invariants, """{"ipvId":"$ipv","platformParamId":"$param","value":"3"}""")),
+        )
+        assertEquals(
+            "invalid_enum_value",
+            code(patch("$invariants/${obj(adjustment).text("id")}", """{"value":"3"}""")),
+        )
+        assertEquals(
+            "invalid_enum_value",
+            code(post(variations, """{"vpvId":"$vpv","platformParamId":"$param","value":"3"}""")),
+        )
+        assertEquals(
+            "invalid_enum_value",
+            code(patch("$variations/${obj(variationAdjustment).text("id")}", """{"value":"3"}""")),
+        )
+        assertEquals(stored, listOf("invariant", "variation").map { query(adjustments.format(it)) })
+
+        // Запись литерала снимает платформенные поправки строки; поправка вариации всё ещё блокирует дублирование.
+        val current = "SELECT count(*) FROM %s_platform_param_adjustments WHERE %s = '%s'"
+        assertEquals(
+            HttpStatusCode.OK,
+            setValue(fixture.appearance, labelPlacement, emptyList(), value = "outer").status,
+        )
+        assertEquals("0", query(current.format("invariant", "ipv_id", ipv)))
+        assertEquals("1", query(current.format("variation", "vpv_id", vpv)))
+        assertEquals("invalid_enum_value", code(post(duplicate, """{"name":"copy"}""")))
+        // Тот же литерал без изменений значения тоже снимает поправку.
+        assertEquals(
+            HttpStatusCode.OK,
+            setValue(fixture.appearance, labelPlacement, listOf(style), value = "none").status,
+        )
+        assertEquals("0", query(current.format("variation", "vpv_id", vpv)))
+        val copy = post(duplicate, """{"name":"copy"}""")
+        assertEquals(HttpStatusCode.Created, copy.status, copy.bodyAsText())
+    }
+
     // ── откат ───────────────────────────────────────────────────────────────────────────────────
 
     @Test
@@ -484,6 +563,14 @@ class EnumPropertyHttpPostgresIntegrationTest {
         assertEquals("outer", invariantValue("property_id = '$labelPlacement'"))
         assertEquals("4", invariantValue("property_id = '$padding'"))
         assertEquals("1", query("SELECT count(*) FROM style_combinations WHERE property_id = '$labelPlacement'"))
+        // Ограничения списка из `V35` остаются: после повторной выкатки Flyway их не вернул бы.
+        assertEquals(
+            "core_release_properties_enum_values_check,properties_enum_values_check",
+            query(
+                "SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint " +
+                    "WHERE conname IN ('properties_enum_values_check', 'core_release_properties_enum_values_check')",
+            ),
+        )
         // Триггер неизменяемости снимка релиза снова включён.
         val update = runCatching {
             execute("UPDATE core_release_properties SET description = 'x'")
