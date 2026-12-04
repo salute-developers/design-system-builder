@@ -19,7 +19,7 @@ def plugin(path, version):
     jar = io.BytesIO()
     with zipfile.ZipFile(jar, "w") as library:
         library.writestr("META-INF/plugin.xml", "<idea-plugin><id>com.dsbuilder.frontend.plugin.androidstudio</id>"
-                         f"<version>{version}</version></idea-plugin>")
+                         f'<version>{version}</version><idea-version since-build="243" until-build="261.*"/></idea-plugin>')
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("DS Builder/lib/plugin.jar", jar.getvalue())
 
@@ -86,6 +86,8 @@ class ReleaseTests(unittest.TestCase):
                          subprocess.CompletedProcess([], 0, "", "")]
             with patch.object(release, "gh", side_effect=responses) as gh:
                 release.publish("idea-plugin-v1.2.3", root / "out", "owner/repo")
+                notes = gh.call_args_list[1].args
+                self.assertIn("sinceBuild=243, untilBuild=261.*", notes[notes.index("--notes") + 1])
                 self.assertIn("draft=false", gh.call_args.args)
                 self.assertIn("make_latest=false", gh.call_args.args)
                 self.assertIn("repos/owner/repo/releases/123", gh.call_args_list[3].args)

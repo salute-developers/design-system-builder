@@ -1,3 +1,6 @@
+import tasks.VerifyOsrApiAction
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.RunIdeTask
 
 plugins {
@@ -49,12 +52,29 @@ dependencies {
 }
 
 intellijPlatform {
+    pluginVerification {
+        ides {
+            val localIde = providers.gradleProperty("idePluginVerificationPath").orNull
+            val version = providers.gradleProperty("idePluginVerificationVersion").orNull
+            when {
+                localIde != null -> local(localIde)
+                version != null -> create(IntelliJPlatformType.AndroidStudio, version)
+                else -> listOf(
+                    "2024.3.2.15",
+                    "2025.1.4.8",
+                    "2025.2.2.7",
+                    "2025.3.4.7",
+                    "2026.1.4.8",
+                ).forEach { create(IntelliJPlatformType.AndroidStudio, it) }
+            }
+        }
+    }
     pluginConfiguration {
         name = "DS Builder"
         version = providers.gradleProperty("idePluginVersion").orElse("0.1.0-dev")
         ideaVersion {
             sinceBuild = "243"
-            untilBuild = "243.*"
+            untilBuild = "261.*"
         }
     }
 }
@@ -73,3 +93,15 @@ tasks.register<Exec>("releaseToolsTest") {
 }
 
 tasks.named("check") { dependsOn("releaseToolsTest") }
+
+// Plugin Verifier cannot see reflected method calls, so also check their exact target ABI.
+tasks.named<VerifyPluginTask>("verifyPlugin") {
+    val verifierScript = layout.projectDirectory.file("distribution/verify_osr_api.py").asFile
+    inputs.file(verifierScript)
+    doFirst(
+        objects.newInstance<VerifyOsrApiAction>(
+            verifierScript,
+            "${System.getProperty("java.home")}/bin/javap",
+        ),
+    )
+}

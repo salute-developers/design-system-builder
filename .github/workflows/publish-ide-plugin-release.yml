@@ -23,6 +23,8 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
+    outputs:
+      plugin-version: ${{ steps.package.outputs.version }}
     steps:
       - name: Require the selected release tag
         shell: bash
@@ -40,10 +42,12 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Build and test the plugin from the exact tag
+        id: package
         working-directory: frontend-kt
         shell: bash
         run: |
           plugin_version=$(python3 plugins/android-studio/distribution/release.py version --tag "$IDE_PLUGIN_TAG")
+          echo "version=$plugin_version" >> "$GITHUB_OUTPUT"
           ./gradlew :plugins:android-studio:test :plugins:android-studio:releaseToolsTest :plugins:android-studio:buildPlugin -PidePluginVersion="$plugin_version"
           python3 plugins/android-studio/distribution/release.py package --tag "$IDE_PLUGIN_TAG" \
             --directory plugins/android-studio/build/distributions --output plugins/android-studio/build/release
@@ -53,8 +57,14 @@ jobs:
           path: frontend-kt/plugins/android-studio/build/release/
           if-no-files-found: error
 
-  publish:
+  compatibility:
     needs: build
+    uses: ./.github/workflows/verify-ide-plugin-compatibility.yml
+    with:
+      plugin-version: ${{ needs.build.outputs.plugin-version }}
+
+  publish:
+    needs: [build, compatibility]
     runs-on: ubuntu-22.04
     permissions:
       contents: write

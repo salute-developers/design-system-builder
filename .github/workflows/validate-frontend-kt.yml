@@ -6,7 +6,6 @@ on:
       - 'frontend-kt/**'
       - '.github/workflows/validate-frontend-kt.yml'
       - '.github/workflows/publish-cli-release.yml'
-      - '.github/workflows/publish-ide-plugin-release.yml'
       - 'backend-kt/docker/minio/Dockerfile'
   push:
     branches:
@@ -16,7 +15,6 @@ on:
       - 'frontend-kt/**'
       - '.github/workflows/validate-frontend-kt.yml'
       - '.github/workflows/publish-cli-release.yml'
-      - '.github/workflows/publish-ide-plugin-release.yml'
       - 'backend-kt/docker/minio/Dockerfile'
   workflow_dispatch:
 

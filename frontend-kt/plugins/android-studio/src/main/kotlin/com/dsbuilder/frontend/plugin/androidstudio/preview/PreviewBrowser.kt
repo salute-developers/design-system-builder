@@ -2,12 +2,10 @@ package com.dsbuilder.frontend.plugin.androidstudio.preview
 
 import com.dsbuilder.frontend.plugin.androidstudio.api.ApiJson
 import com.intellij.openapi.application.PathManager
-import com.intellij.ui.jcef.CefOsrBrowserFactory
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
-import com.intellij.ui.jcef.JBCefOSRHandlerFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,11 +17,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import org.cef.CefApp
-import org.cef.CefBrowserSettings
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.browser.CefRequestContext
 import org.cef.handler.CefLifeSpanHandlerAdapter
+import org.cef.handler.CefRequestContextHandlerAdapter
 import java.nio.file.Path
 import java.util.UUID
 
@@ -34,17 +32,10 @@ internal class PreviewBrowser private constructor(val manifest: PreviewManifest)
     private val key = UUID.randomUUID().toString()
     private val wrapperUrl = "${manifest.entrypoint.scheme}://dsbuilder-preview.invalid/${UUID.randomUUID()}/index.html"
     private val client = JBCefApp.getInstance().createClient()
-    private val context = CefRequestContext.createContext(null)
-    private val nativeBrowser = CefOsrBrowserFactory.getInstance().createOsrBrowser(
-        JBCefOSRHandlerFactory.getInstance(),
-        client.cefClient,
-        wrapperUrl,
-        context,
-        null,
-        null,
-        true,
-        CefBrowserSettings().apply { windowless_frame_rate = 30 },
-    )
+
+    // В remote JCEF null handler означает общий контекст; непустой handler сохраняет изоляцию.
+    private val context = CefRequestContext.createContext(object : CefRequestContextHandlerAdapter() {})
+    private val nativeBrowser = createPreviewOsrBrowser(client.cefClient, wrapperUrl, context)
     val browser = JBCefBrowser.createBuilder().setClient(client).setCefBrowser(nativeBrowser)
         .setOffScreenRendering(true).build()
 
@@ -139,20 +130,22 @@ internal class PreviewBrowser private constructor(val manifest: PreviewManifest)
     }
     companion object {
         suspend fun create(manifest: PreviewManifest): PreviewBrowser = withContext(Dispatchers.Swing) {
-            val initializer = JBCefBrowser.createBuilder().setOffScreenRendering(
-                true,
-            ).setCreateImmediately(true).build()
-            try {
-                if (CefApp.getState() != CefApp.CefAppState.INITIALIZED) {
-                    val initialized = CompletableDeferred<Unit>()
-                    CefApp.getInstance().onInitialization { state ->
-                        if (state == CefApp.CefAppState.INITIALIZED) initialized.complete(Unit)
+            withJcefRuntime {
+                val initializer = JBCefBrowser.createBuilder().setOffScreenRendering(
+                    true,
+                ).setCreateImmediately(true).build()
+                try {
+                    if (CefApp.getState() != CefApp.CefAppState.INITIALIZED) {
+                        val initialized = CompletableDeferred<Unit>()
+                        CefApp.getInstance().onInitialization { state ->
+                            if (state == CefApp.CefAppState.INITIALIZED) initialized.complete(Unit)
+                        }
+                        withTimeout(30_000) { initialized.await() }
                     }
-                    withTimeout(30_000) { initialized.await() }
+                    PreviewBrowser(manifest)
+                } finally {
+                    initializer.dispose()
                 }
-                PreviewBrowser(manifest)
-            } finally {
-                initializer.dispose()
             }
         }
     }

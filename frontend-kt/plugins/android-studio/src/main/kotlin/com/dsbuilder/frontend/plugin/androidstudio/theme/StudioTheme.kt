@@ -1,6 +1,9 @@
 package com.dsbuilder.frontend.plugin.androidstudio.theme
 
+import androidx.compose.foundation.LocalScrollbarStyle
+import androidx.compose.foundation.defaultScrollbarStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import com.sdds.serv.theme.SddsServColors
 import com.sdds.serv.theme.SddsServTheme
 import com.sdds.serv.theme.darkSddsServColors
@@ -19,5 +22,13 @@ public fun studioColors(isBrightIde: Boolean): SddsServColors =
  */
 @Composable
 public fun StudioTheme(isBrightIde: Boolean, content: @Composable () -> Unit) {
-    SddsServTheme(colors = studioColors(isBrightIde), content = content)
+    SddsServTheme(colors = studioColors(isBrightIde)) {
+        CompositionLocalProvider(
+            LocalScrollbarStyle provides defaultScrollbarStyle().copy(
+                unhoverColor = SddsServTheme.colors.textDefaultSecondary,
+                hoverColor = SddsServTheme.colors.textDefaultPrimary,
+            ),
+            content = content,
+        )
+    }
 }
