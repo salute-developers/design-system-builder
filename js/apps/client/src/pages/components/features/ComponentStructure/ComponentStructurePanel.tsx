@@ -31,6 +31,8 @@ interface ComponentStructurePanelProps {
     /** `undefined` снимает выбор вариации. */
     onSelectionChange: (variationName: string, styleID: string | undefined) => void;
     onConfigurationSelect: (configurationId: string | undefined) => void;
+    /** Вариация из ссылки на проблему: её строка раскрывается, прокручивается в видимую область и подсвечивается. */
+    focusedVariationId?: string;
 }
 
 interface PendingDelete {
@@ -86,6 +88,9 @@ const DELETE_AXIS_ERRORS: Record<string, string> = { axis_locked: 'Вариац�
 const DELETE_VALUE_ERRORS: Record<string, string> = {
     axis_locked: 'Нельзя удалить единственное значение цветовой схемы',
 };
+
+/** Узел строки вариации: цель перехода к проблеме вариации из отчёта совместимости. */
+const variationNodeId = (axisId: string) => `core-variation-${encodeURIComponent(axisId)}`;
 
 const errorText = (error: unknown, errors?: Record<string, string>) =>
     structureErrorText(error, { ...ERRORS, ...errors });
@@ -177,7 +182,7 @@ const SectionHead = ({ title, children }: { title: string; children?: ReactNode 
  * конфигурации со значениями. Операции выполняются сразу через редакторский API, затем компонент перечитывается.
  */
 export const ComponentStructurePanel = (props: ComponentStructurePanelProps) => {
-    const { config, structure, selection, onSelectionChange, onConfigurationSelect } = props;
+    const { config, structure, selection, onSelectionChange, onConfigurationSelect, focusedVariationId } = props;
     const appearanceId = config.getConfigurationId();
     const componentId = config.getComponentId();
     const configurations = config.getConfigurations();
@@ -223,6 +228,26 @@ export const ComponentStructurePanel = (props: ComponentStructurePanelProps) => 
         setEdit(undefined);
         setPendingDelete(undefined);
     }, [appearanceId]);
+
+    // Переход к проблеме вариации: строка раскрывается и получает фокус один раз, когда модель оформления загружена.
+    const focusedAxisId = axes?.find((axis) => axis.variationId === focusedVariationId)?.id;
+    const focusedKey = focusedAxisId ? `${appearanceId}:${focusedAxisId}` : undefined;
+    const lastFocused = useRef<string>();
+    useEffect(() => {
+        if (!focusedKey || !focusedAxisId) {
+            lastFocused.current = undefined;
+            return;
+        }
+        if (lastFocused.current === focusedKey) return;
+        lastFocused.current = focusedKey;
+        setCollapsed((current) => (current[focusedAxisId] ? { ...current, [focusedAxisId]: false } : current));
+        const timer = window.setTimeout(() => {
+            const node = document.getElementById(variationNodeId(focusedAxisId));
+            node?.scrollIntoView?.({ block: 'center' });
+            node?.focus({ preventScroll: true });
+        }, 50);
+        return () => window.clearTimeout(timer);
+    }, [focusedKey, focusedAxisId]);
 
     const run = async (operation: StructureOperation, errors?: Record<string, string>) => {
         setBusy(true);
@@ -442,6 +467,9 @@ export const ComponentStructurePanel = (props: ComponentStructurePanelProps) => 
                 key={axis.id}
                 className={`component-axis-group ${axis.isColorScheme ? 'is-base-view' : ''} ${isCollapsed ? 'is-collapsed' : ''} ${drag?.axisId === axis.id ? 'is-dragging' : ''} ${dropClass}`}
                 aria-label={`Вариация ${axis.name}`}
+                {...(axis.id === focusedAxisId
+                    ? { id: variationNodeId(axis.id), tabIndex: -1, 'data-core-invalid': true }
+                    : {})}
             >
                 <div className="component-axis-head">
                     {editing(key) ? (

@@ -7766,6 +7766,10 @@ paths:
       tags:
         - Appearance editor
       summary: Set a property value for a scope and a state set
+      description: >-
+        Значение свойства `enum` — только литерал `value` из списка `values` свойства, без `tokenId`, `alpha`,
+        `adjustment` и состояний; иначе 400 с кодом `invalid_enum_value` и допустимыми значениями в
+        `details.allowed`.
       parameters:
         - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
@@ -12408,6 +12412,17 @@ components:
             "type": "integer",
             "format": "int64",
             "nullable": true
+          },
+          "variationId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "ID вариации у проблемы уровня вариации (CORE_VARIATION_PROP_CONFLICT). Проблема строится для каждого оформления, которое экспортирует вариацию с нарушением (issueId appearance:<appearanceId>:variation:<variationId>:CORE_VARIATION_PROP_CONFLICT); вариация вне оформлений с нарушением в каталожных именах — без оформления (appearanceId = null, issueId variation:<variationId>:CORE_VARIATION_PROP_CONFLICT)"
+          },
+          "variationName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Имя вариации у проблемы уровня вариации: имя, которое экспортирует оформление appearanceId (имя в оформлении, а при пустом — каталожное); у проблемы без оформления — каталожное имя"
           }
         },
         "required": [
@@ -12550,6 +12565,12 @@ components:
                 "transfer"
               ]
             }
+          },
+          "details": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "Подробности причины. У CORE_VARIATION_PROP_CONFLICT: variation, coreProp, kind (reserved, boolean или values), у values — styles вне списка и allowed. Та же форма у отказа записи 422 VARIATION_CORE_PROP_CONFLICT при создании или переименовании вариации и стиля, в том числе в оформлении; у нарушения в именах оформления отказ записи добавляет appearanceId"
           }
         },
         "required": [
@@ -12726,13 +12747,21 @@ components:
           },
           "defaultValue": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "Значение по умолчанию, объявленное Core; у свойства `enum` — значение из `values`."
           },
           "componentTargets": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Допустимые значения свойства `enum` в порядке меты; обязательны только у `enum` и запрещены у остальных типов. Отсутствующий, пустой список, повторы или `defaultValue` вне списка отклоняют весь релиз с `CORE_META_INVALID_PROPERTY`."
           }
         },
         "required": [
@@ -12887,11 +12916,17 @@ components:
           minimum: 0
         details:
           type: object
+          description: >-
+            Подробности отказа. У `invalid_enum_value` — `property`, `value` или `field` (`tokenId`, `alpha`,
+            `adjustment`, `states`) и список допустимых значений `allowed`.
           additionalProperties:
             anyOf:
               - type: array
                 items:
                   type: integer
+              - type: array
+                items:
+                  type: string
               - type: string
         draftId:
           type: string
@@ -13302,6 +13337,7 @@ components:
             - icon
             - boolean
             - integer
+            - enum
         defaultValue:
           type: string
           nullable: true
@@ -13321,6 +13357,13 @@ components:
             - $ref: '#/components/schemas/PropertyStateSupport'
           nullable: true
           description: Признак поддержки состояний из меты платформы; `null` — признак ещё не задан
+        values:
+          type: array
+          items:
+            type: string
+          description: >-
+            Упорядоченный список допустимых значений; поле есть только у свойства `enum`. Значение по умолчанию
+            свойства `enum` — `defaultValue`, оно входит в список.
       required:
         - id
         - componentId
@@ -14931,11 +14974,21 @@ components:
             - icon
             - boolean
             - integer
+            - enum
         defaultValue:
           type: string
         description:
           type: string
           maxLength: 1000
+        values:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+          description: >-
+            Упорядоченный список допустимых значений: обязателен у `enum`, запрещён у других типов. `defaultValue`
+            свойства `enum` должен входить в список. Нарушение — 400 с кодом `invalid_enum_declaration`.
       required:
         - name
         - type
@@ -14960,11 +15013,22 @@ components:
             - icon
             - boolean
             - integer
+            - enum
         defaultValue:
           type: string
         description:
           type: string
           maxLength: 1000
+        values:
+          type: array
+          nullable: true
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+          description: >-
+            Новый список допустимых значений `enum`; `null` снимает список. Тип свойства, у которого есть значения,
+            не меняется с `enum` или на `enum`. Нарушение — 400 с кодом `invalid_enum_declaration`.
     CreatePropertyPlatformParam:
       type: object
       properties:

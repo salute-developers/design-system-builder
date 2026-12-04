@@ -1,0 +1,87 @@
+{
+    "components": [
+        {
+            "name": "TextField",
+            "appearances": [
+                "default",
+                "clear"
+            ],
+            "combinations": [
+                {
+                    "styles": {
+                        "size": "xs",
+                        "labelPlacement": "inner"
+                    },
+                    "props": {
+                        "labelPlacement": {
+                            "type": "enum",
+                            "value": "none"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Select",
+            "appearances": [
+                "default",
+                "clear"
+            ],
+            "combinations": [
+                {
+                    "styles": {
+                        "size": "xs",
+                        "labelPlacement": "inner"
+                    },
+                    "props": {
+                        "labelPlacement": {
+                            "type": "enum",
+                            "value": "none"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Combobox",
+            "appearances": [
+                "default"
+            ],
+            "combinations": [
+                {
+                    "styles": {
+                        "size": "xs",
+                        "labelPlacement": "inner"
+                    },
+                    "props": {
+                        "labelPlacement": {
+                            "type": "enum",
+                            "value": "none"
+                        }
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Autocomplete",
+            "appearances": [
+                "default",
+                "clear"
+            ],
+            "combinations": [
+                {
+                    "styles": {
+                        "size": "xs",
+                        "labelPlacement": "inner"
+                    },
+                    "props": {
+                        "labelPlacement": {
+                            "type": "enum",
+                            "value": "none"
+                        }
+                    }
+                }
+            ]
+        }
+    ]
+}

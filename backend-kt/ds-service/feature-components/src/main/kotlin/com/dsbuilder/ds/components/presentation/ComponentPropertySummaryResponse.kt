@@ -30,6 +30,9 @@ data class ComponentPropertySummaryResponse(
     /** Платформенные параметры при явном include. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val platformParams: List<PropertyPlatformParamResponse>? = null,
+    /** Упорядоченный список допустимых значений; пишется только у `enum`. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val values: List<String>? = null,
 ) {
     companion object {
         /** Performs the from operation. */
@@ -47,6 +50,7 @@ data class ComponentPropertySummaryResponse(
             value.updatedAt.toString(),
             value.stateSupport?.let(PropertyStateSupportResponse::from),
             platformParams,
+            value.enumValues,
         )
     }
 }

@@ -7,16 +7,20 @@
  * Из сидов ds-service заполняет каждую новую дизайн-систему. Команда переносит в них только названные компоненты
  * (`--component=<Имя>` — компонент целиком) и appearance (`--component=<Имя>:<appearance>`); остальные записи файла
  * не меняются. Значение с именем токена из `token-definitions.json` пишется как `token`, остальное — строкой в `value`;
- * состояния — отдельными значениями с `state`. Шаблоны web-параметров (`adjust`) не пишутся: они живут в
- * `web-adapter.json`.
+ * состояния — отдельными значениями с `state`; значение рантайм-пропа (`enum`) — всегда литералом в `value`. Шаблоны
+ * web-параметров (`adjust`) не пишутся: они живут в `web-adapter.json`.
+ *
+ * Поверх данных пакета накладываются дополнения сидов `local/data/seed-overrides.json` (`--overrides`): значения, которых
+ * нет в пакете plasma, но которые нужны каждой новой дизайн-системе (правило `size: xs` + `labelPlacement: inner` →
+ * `labelPlacement: none` у `TextField`, `Select`, `Combobox`, `Autocomplete`, повторяющее прежнее поведение ядра).
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { componentKebab, type NativeConfig, type PackageMeta } from './component-package.ts';
-import { isEntrypoint } from './entrypoint.ts';
-import { cliDirectory } from './package-output.ts';
+import { isEntrypoint } from '../src/entrypoint.ts';
+import { cliDirectory } from '../src/package-output.ts';
 
 const DS_SERVICE = path.join(cliDirectory, '..', '..', 'backend-kt', 'ds-service');
 export const DEFAULT_SEEDS = path.join(
@@ -27,6 +31,9 @@ export const DEFAULT_SEEDS = path.join(
     'resources',
     'component-seeds.json',
 );
+/** Дополнения сидов, которые `seeds:update` накладывает на данные пакета. */
+export const DEFAULT_SEED_OVERRIDES = path.join(cliDirectory, 'local', 'data', 'seed-overrides.json');
+
 export const DEFAULT_TOKEN_DEFINITIONS = path.join(
     DS_SERVICE,
     'feature-tokens',
@@ -66,6 +73,18 @@ export type ComponentSeed = {
 export type DependencySeed = { parent: string; child: string; type: string; order: number };
 export type SeedPackage = { components: ComponentSeed[]; dependencies: DependencySeed[] };
 
+/**
+ * Дополнения сидов: значения пересечений в native-форме по компонентам и appearance. Накладываются на компонент, который
+ * переносится из пакета, — и на его новые, и на сохранённые appearance.
+ */
+export type SeedOverrides = {
+    components: Array<{
+        name: string;
+        appearances: string[];
+        combinations: Array<{ styles: Record<string, string>; props: Record<string, NativeEntry> }>;
+    }>;
+};
+
 /** Компонент или один его appearance, которые переносятся в сиды. */
 export type SeedSelection = { component: string; appearance?: string };
 
@@ -80,7 +99,9 @@ const toValueSeeds = (
 ): ValueSeed[] => {
     const seed = (raw: unknown, state?: string[]): ValueSeed => {
         const text = raw === undefined || raw === null ? '' : String(raw);
-        const target = typeof raw === 'string' && tokens.has(raw) ? { token: text } : { value: text };
+        // Рантайм-проп — литерал из списка ядра, даже если строка совпала с именем токена.
+        const isToken = native.type !== 'enum' && typeof raw === 'string' && tokens.has(raw);
+        const target = isToken ? { token: text } : { value: text };
         return { prop, ...target, ...(state ? { state: state.length === 1 ? state[0] : state } : {}), ...extra };
     };
     return [
@@ -133,7 +154,7 @@ export const toAppearanceSeed = (name: string, config: NativeConfig, tokens: Set
             for (const prop of Object.keys(props)) propertyVariations.push({ property: prop, variation });
             continue;
         }
-        const styles = Object.fromEntries(entry.binding.map(({ name: axis, value }) => [axis, String(value)]));
+        const styles = Object.fromEntries(entry.binding.map(({ name: variation, value }) => [variation, String(value)]));
         combinations.push(
             ...Object.entries(props).flatMap(([prop, native]) => toValueSeeds(prop, native, tokens, { styles })),
         );
@@ -160,6 +181,62 @@ export const toAppearanceSeed = (name: string, config: NativeConfig, tokens: Set
     return { appearance, variations, propertyVariations };
 };
 
+const sameStyles = (left: Record<string, string> = {}, right: Record<string, string> = {}) => {
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length && keys.every((key) => right[key] === left[key]);
+};
+
+const sameState = (left?: string | string[], right?: string | string[]) => JSON.stringify(left) === JSON.stringify(right);
+
+/**
+ * Накладывает дополнения сидов на компонент: значение пересечения заменяет значение того же свойства, состояния и
+ * сочетания стилей или добавляется в конец. Дополнение для appearance, которого нет, или со стилем, которого нет среди
+ * вариаций appearance, пропускается с предупреждением.
+ */
+export const applySeedOverrides = (component: ComponentSeed, overrides: SeedOverrides, tokens: Set<string>): ComponentSeed => {
+    const own = overrides.components.filter((item) => item.name === component.name);
+    if (own.length === 0) return component;
+    const componentVariations = component.variations.map((item) => item.name);
+    const appearances = component.appearances.map((appearance) => {
+        let next = appearance;
+        for (const override of own.filter((item) => item.appearances.includes(appearance.name))) {
+            const names = appearance.variations ?? componentVariations;
+            for (const { styles, props } of override.combinations) {
+                const missing = Object.entries(styles).find(
+                    ([variation, style]) =>
+                        !names.includes(variation) ||
+                        !component.variations.find((item) => item.name === variation)?.styles.some((item) => item.name === style),
+                );
+                if (missing) {
+                    console.warn(
+                        `Дополнение сидов ${component.name}:${appearance.name} пропущено: нет стиля ${missing[0]}=${missing[1]}.`,
+                    );
+                    continue;
+                }
+                const added = Object.entries(props).flatMap(([prop, native]) => toValueSeeds(prop, native, tokens, { styles }));
+                const kept = (next.combinations ?? []).filter(
+                    (seed) =>
+                        !added.some(
+                            (item) => item.prop === seed.prop && sameState(item.state, seed.state) && sameStyles(item.styles, seed.styles),
+                        ),
+                );
+                next = { ...next, combinations: [...kept, ...added] };
+            }
+        }
+        return next;
+    });
+    for (const override of own) {
+        for (const name of override.appearances.filter((item) => !component.appearances.some((a) => a.name === item))) {
+            console.warn(`Дополнение сидов ${component.name}:${name} пропущено: в сидах нет такого appearance.`);
+        }
+    }
+    return { ...component, appearances };
+};
+
+/** Дополнения сидов из файла; без файла — пустые. */
+export const readSeedOverrides = (file: string): SeedOverrides =>
+    fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as SeedOverrides) : { components: [] };
+
 const unique = <T>(items: T[], key: (item: T) => string) => {
     const seen = new Set<string>();
     return items.filter((item) => (seen.has(key(item)) ? false : (seen.add(key(item)), true)));
@@ -175,6 +252,7 @@ export const mergeSeeds = (
     selections: SeedSelection[],
     dependencies: DependencySeed[],
     tokens: Set<string>,
+    overrides: SeedOverrides = { components: [] },
 ): SeedPackage => {
     const meta = JSON.parse(fs.readFileSync(path.join(packageDir, 'meta.json'), 'utf8')) as PackageMeta;
     const describe = variationDescriptions(seeds);
@@ -254,7 +332,7 @@ export const mergeSeeds = (
                 .map(fresh),
         ];
 
-        const next: ComponentSeed = { name: component, propertyVariations, variations, appearances };
+        const next = applySeedOverrides({ name: component, propertyVariations, variations, appearances }, overrides, tokens);
         if (index >= 0) components[index] = next;
         else components.push(next);
     }
@@ -285,12 +363,24 @@ export const parseDependencies = (values: string[]): DependencySeed[] => {
     });
 };
 
+/**
+ * Только дополнения сидов, без данных пакета: компоненты из дополнений, которые уже есть в сидах, получают их значения,
+ * остальное не меняется. Нужен, когда дополнения изменились, а пакета, из которого записаны сиды, локально нет.
+ */
+export const applyOverridesToSeeds = (seeds: SeedPackage, overrides: SeedOverrides, tokens: Set<string>): SeedPackage => ({
+    ...seeds,
+    components: seeds.components.map((component) => applySeedOverrides(component, overrides, tokens)),
+});
+
 const usage = `Usage: npm run seeds:update -- --from <components dir> --component=<Name>[:<appearance>] ... [options]
+       npm run seeds:update -- --overrides-only [--overrides <file>] [--seeds <file>] [--dry-run]
   --from <dir>                 Component package: meta.json and <component>_<style>_config.json (components fetch)
   --component <Name[:app]>     Component to replace entirely, or one appearance to add or replace; repeatable
   --dependency <P:C:type>      Dependency of a listed parent (reuse|compose); replaces the parent's dependencies
   --seeds <file>               Seeds file (default: ds-service component-seeds.json)
   --token-definitions <file>   Token names for token references (default: ds-service token-definitions.json)
+  --overrides <file>           Seed additions laid over the package data (default: local/data/seed-overrides.json)
+  --overrides-only             Lay the seed additions over the current seeds without a package
   --dry-run                    Print what would change without writing`;
 
 export async function main(args: string[] = process.argv.slice(2)) {
@@ -302,11 +392,14 @@ export async function main(args: string[] = process.argv.slice(2)) {
             dependency: { type: 'string', multiple: true, default: [] },
             seeds: { type: 'string', default: DEFAULT_SEEDS },
             'token-definitions': { type: 'string', default: DEFAULT_TOKEN_DEFINITIONS },
+            overrides: { type: 'string', default: DEFAULT_SEED_OVERRIDES },
+            'overrides-only': { type: 'boolean', default: false },
             'dry-run': { type: 'boolean', default: false },
             help: { type: 'boolean', short: 'h', default: false },
         },
     });
-    if (values.help || !values.from || values.component.length === 0) {
+    const overridesOnly = values['overrides-only'];
+    if (values.help || (!overridesOnly && (!values.from || values.component.length === 0))) {
         console.log(usage);
         if (!values.help) process.exitCode = 1;
         return;
@@ -316,13 +409,11 @@ export async function main(args: string[] = process.argv.slice(2)) {
         return { component, ...(appearance ? { appearance } : {}) };
     });
     const seeds = JSON.parse(fs.readFileSync(values.seeds, 'utf8')) as SeedPackage;
-    const merged = mergeSeeds(
-        seeds,
-        path.resolve(values.from),
-        selections,
-        parseDependencies(values.dependency),
-        readTokenNames(values['token-definitions']),
-    );
+    const tokens = readTokenNames(values['token-definitions']);
+    const overrides = readSeedOverrides(values.overrides);
+    const merged = overridesOnly
+        ? applyOverridesToSeeds(seeds, overrides, tokens)
+        : mergeSeeds(seeds, path.resolve(values.from!), selections, parseDependencies(values.dependency), tokens, overrides);
     const appearances = (data: SeedPackage) => data.components.reduce((sum, item) => sum + item.appearances.length, 0);
     console.log(
         `components ${seeds.components.length} → ${merged.components.length}, appearances ${appearances(seeds)} → ${appearances(merged)}, ` +

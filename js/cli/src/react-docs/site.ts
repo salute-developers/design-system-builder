@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, posix, relative, sep } from 'node:path';
-import { componentKebab } from '../component-package.ts';
+import { componentKebab } from '../component-name.ts';
 import { pageMetadata, type DocsNode, type DocsStructure } from './schema.ts';
 import { readReactDoc } from './render.ts';
 import { EmbeddedImages } from './assets.ts';

@@ -124,7 +124,7 @@ private fun ImportApiMetaResult.Imported.render(): String = buildString {
     appendLine("Channel: $channel")
     if (!dryRun) report.releaseId?.let { appendLine("Core release ID: $it") }
     appendLine(report.render())
-    appendSection("Conflicting duplicates in the API meta (the first kept)", conflicts)
+    appendSection("Conflicting duplicates in the API meta", conflicts)
     if (conflicts.isNotEmpty()) appendLine()
     // Пропущенное нормализатором не отклоняется backend'ом, поэтому в отчёте его не видно: без этих
     // строк о неимпортированных свойствах узнать было бы неоткуда.

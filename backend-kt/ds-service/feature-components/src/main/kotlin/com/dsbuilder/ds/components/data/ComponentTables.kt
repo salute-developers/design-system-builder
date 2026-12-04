@@ -100,7 +100,7 @@ internal object PropertiesTable : PropertyCatalogTable(
         "properties",
         "core_release_properties",
         "property_id",
-        listOf("component_id", "name", "type", "default_value", "description", "state_combinations"),
+        listOf("component_id", "name", "type", "default_value", "description", "state_combinations", "enum_values"),
     ),
 )
 
@@ -118,6 +118,9 @@ internal open class PropertyCatalogTable(sourceSql: String? = null) : ResolvedRe
 
     /** Флаг сочетаний признака поддержки состояний; `null` — признак не задан. */
     val stateCombinations = bool("state_combinations").nullable()
+
+    /** Упорядоченный список допустимых значений; есть только у типа `enum`. */
+    val enumValues = array<String>("enum_values").nullable()
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -367,6 +370,9 @@ internal object InvariantPropertyValuesTable : ResolvedRevisionTable(
 }
 
 internal object ComponentStateSetsTable : Table("state_sets") {
+    /** Набор без состояний: строка-сентинел базовой миграции с фиксированным идентификатором. */
+    val EMPTY_ID: UUID = UUID.fromString("00000000-0000-4000-8000-0000000000ff")
+
     val id = uuid("id")
     val stateIds = array<UUID>("state_ids")
     val ownerComponentId = reference("owner_component_id", ComponentsTable.id).nullable()
@@ -623,6 +629,7 @@ internal enum class PropertyTypeDb(val wireValue: String) {
     ICON("icon"),
     BOOLEAN("boolean"),
     INTEGER("integer"),
+    ENUM("enum"),
     ;
 
     companion object {

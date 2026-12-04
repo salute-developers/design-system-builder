@@ -526,6 +526,27 @@ class OpenApiDocumentResourceTest {
 
     /** Required fields cannot refer to properties absent from the same concrete schema. */
     @Test
+    fun `enum properties document their values in the model and the Core meta`() {
+        val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
+        fun properties(name: String) = schemas.getValue(name).jsonObject.getValue("properties").jsonObject
+        listOf("Property", "CreateProperty", "UpdateProperty").forEach { name ->
+            val types = properties(name).getValue("type").jsonObject.getValue("enum").jsonArray
+                .map { it.jsonPrimitive.content }
+            assertTrue("enum" in types, name)
+            assertTrue("values" in properties(name), name)
+            assertTrue("defaultValue" in properties(name), name)
+        }
+        val metaProperty = properties("CoreMetaProperty")
+        assertTrue(metaProperty.keys.containsAll(listOf("values", "defaultValue")))
+        assertFalse("default" in metaProperty)
+        assertTrue(schemas.keys.none { it == "ImportApiMetaRequest" || it == "ImportApiMetaReport" })
+        assertFalse("invalidEnumValues" in properties("ImportApiMetaResponse"))
+        val put = paths.getValue("/api/design-systems/{designSystemId}/appearances/{id}/property-values").jsonObject
+            .getValue("put").jsonObject
+        assertTrue("invalid_enum_value" in put.getValue("description").jsonPrimitive.content)
+    }
+
+    @Test
     fun `schema required fields are declared`() {
         val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
         schemas.forEach { (name, element) ->

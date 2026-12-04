@@ -1,5 +1,6 @@
 import type { ComponentAPI, PlatformTokens, PropConfig, PropType, PropUnion } from '../type';
 import { ColorProp } from './color';
+import { EnumProp } from './enum';
 import { DimensionProp } from './dimension';
 import { FloatProp } from './float';
 import { IntegerProp } from './integer';
@@ -11,20 +12,22 @@ import { TypographyProp } from './typography';
 import { ValueProp } from './value';
 
 /** Единое соответствие типа API и клиентской модели свойства. */
-const PROP_CONSTRUCTORS = new Map<PropType, new (name: string, data: PropConfig, tokens?: PlatformTokens) => PropUnion>(
-    [
-        ['color', ColorProp],
-        ['dimension', DimensionProp],
-        ['float', FloatProp],
-        ['integer', IntegerProp],
-        ['icon', IconProp],
-        ['shadow', ShadowProp],
-        ['shape', ShapeProp],
-        ['typography', TypographyProp],
-        ['value', ValueProp],
-        ['component_style', StyleReferenceProp],
-    ],
-);
+const PROP_CONSTRUCTORS = new Map<
+    PropType,
+    new (name: string, data: PropConfig, tokens?: PlatformTokens, api?: ComponentAPI) => PropUnion
+>([
+    ['color', ColorProp],
+    ['dimension', DimensionProp],
+    ['float', FloatProp],
+    ['integer', IntegerProp],
+    ['icon', IconProp],
+    ['shadow', ShadowProp],
+    ['shape', ShapeProp],
+    ['typography', TypographyProp],
+    ['value', ValueProp],
+    ['component_style', StyleReferenceProp],
+    ['enum', EnumProp],
+]);
 
 export class Props {
     private list: PropUnion[] = [];
@@ -94,6 +97,6 @@ export class Props {
 
     private getConfigToken(token: ComponentAPI, item: PropConfig) {
         const Constructor = PROP_CONSTRUCTORS.get(token.type);
-        return Constructor ? new Constructor(token.name, item, token.platformMappings) : null;
+        return Constructor ? new Constructor(token.name, item, token.platformMappings, token) : null;
     }
 }

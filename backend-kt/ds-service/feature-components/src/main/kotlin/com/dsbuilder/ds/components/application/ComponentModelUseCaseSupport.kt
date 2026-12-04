@@ -49,11 +49,16 @@ internal suspend fun <T> guardEditorRules(block: suspend () -> DsResult<T>): DsR
 } catch (violation: EditorRuleViolationException) {
     DsResult.Failure(
         if (violation.invalid) {
-            DsFailure.InvalidRequest(violation.code, message = violation.message)
+            DsFailure.InvalidRequest(
+                violation.code,
+                violation.details,
+                message = violation.message,
+                listDetails = violation.listDetails,
+            )
         } else if (violation.conflict) {
             DsFailure.Conflict(violation.code, message = violation.message)
         } else {
-            DsFailure.Unprocessable(violation.code, violation.message.orEmpty())
+            DsFailure.Unprocessable(violation.code, violation.message.orEmpty(), violation.unprocessableDetails)
         },
     )
 }

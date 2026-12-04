@@ -779,6 +779,40 @@ class DsBuilderMcpServerCoreTest {
     }
 
     @Test
+    fun compactComponentPropertiesKeepTheValuesOfAnEnumProperty() = runTest {
+        val core = server(
+            modelReadUseCase = modelReader { _, _, path ->
+                modelResponse(path).copy(
+                    body = """
+                        [{"id":"property-1","name":"labelPlacement","type":"enum","defaultValue":"outer",
+                          "values":["none","outer","inner"],"description":null,
+                          "createdAt":"2026-01-01","updatedAt":"2026-01-02"},
+                         {"id":"property-2","name":"height","type":"dimension","defaultValue":null,
+                          "description":null,"createdAt":"2026-01-01","updatedAt":"2026-01-02"}]
+                    """.trimIndent(),
+                )
+            },
+        )
+        val compact = core.callTool(
+            "component_properties_get",
+            JsonObject(mapOf("componentId" to JsonPrimitive("550e8400-e29b-41d4-a716-446655440002"))),
+        )
+
+        assertFalse(compact.isError, compact.body)
+        val properties = (json.parseToJsonElement(compact.body).jsonObject.getValue("data") as JsonArray)
+            .map { it.jsonObject }
+        val labelPlacement = properties.single { it.getValue("name").jsonPrimitive.content == "labelPlacement" }
+        assertEquals(
+            listOf("none", "outer", "inner"),
+            (labelPlacement.getValue("values") as JsonArray).map { it.jsonPrimitive.content },
+        )
+        assertEquals("outer", labelPlacement.getValue("defaultValue").jsonPrimitive.content)
+        assertFalse(properties.single { it.getValue("name").jsonPrimitive.content == "height" }.containsKey("values"))
+        val setTool = core.tools().single { it.name == "component_property_set" }
+        assertTrue("enum property" in setTool.description, setTool.description)
+    }
+
+    @Test
     fun backendErrorsMapToStableMcpCodesWithoutStackTraces() = runTest {
         val server = server(
             docsReadUseCases = docsReadUseCases(

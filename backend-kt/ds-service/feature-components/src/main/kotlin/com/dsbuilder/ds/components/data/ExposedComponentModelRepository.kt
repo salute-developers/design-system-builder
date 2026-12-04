@@ -7,6 +7,7 @@ import com.dsbuilder.ds.components.application.EditorRuleViolationException
 import com.dsbuilder.ds.components.domain.ComponentPropertySummary
 import com.dsbuilder.ds.components.domain.ComponentStyleSummary
 import com.dsbuilder.ds.components.domain.ComponentVariationSummary
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.components.domain.InvariantPlatformParamAdjustment
 import com.dsbuilder.ds.components.domain.PropertyPlatformParam
 import com.dsbuilder.ds.components.domain.PropertyStateSupport
@@ -15,6 +16,7 @@ import com.dsbuilder.ds.components.domain.VariationPlatformParamAdjustment
 import com.dsbuilder.ds.core.domain.ProjectId
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.UUIDColumnType
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
@@ -22,6 +24,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.updateReturning
 import java.time.Instant
 import java.util.UUID
@@ -230,12 +233,15 @@ class ExposedComponentModelRepository : ComponentModelRepository {
         ) {
             return null
         }
+        EnumPropertyRules.validateDeclaration(command.type, command.values, command.defaultValue)
+            ?.let { throw EnumValueGuard.declaration(it) }
         return StablePropertiesTable.insertReturning {
             it[componentId] = command.componentId
             it[name] = command.name
             it[type] = requireNotNull(PropertyTypeDb.fromWire(command.type))
             it[defaultValue] = command.defaultValue
             it[description] = command.description
+            it[enumValues] = command.values
         }.single().let { propertyModel(it, StablePropertiesTable) }
     }
 
@@ -245,19 +251,76 @@ class ExposedComponentModelRepository : ComponentModelRepository {
         id: UUID,
         command: ComponentModelRepository.PropertyUpdate,
     ): ComponentPropertySummary? {
-        return StablePropertiesTable.updateReturning(where = {
+        val current = StablePropertiesTable.selectAll().where {
             (StablePropertiesTable.id eq id) and
                 ComponentOwnership.writableProperty(StablePropertiesTable.id, projectId, systemAdmin)
-        }) {
+        }.singleOrNull() ?: return null
+        requireOutsideCoreRelease(current, command)
+        val values = nextEnumValues(current, command)
+        return StablePropertiesTable.updateReturning(where = { StablePropertiesTable.id eq id }) {
             command.name?.let { value -> it[name] = value }
             command.type?.let { value -> it[type] = requireNotNull(PropertyTypeDb.fromWire(value)) }
             if (command.defaultValuePresent) it[defaultValue] = command.defaultValue
             if (command.descriptionPresent) it[description] = command.description
+            it[enumValues] = values
             it[updatedAt] = Instant.now()
         }.singleOrNull()?.let {
             propertyModel(it, StablePropertiesTable)
         }?.let { PropertyStateSupportStore.attach(listOf(it)).single() }
     }
+
+    /**
+     * Список значений после изменения [command] свойства [current], проверенный правилами объявления `enum`:
+     * список есть только у `enum`, значение по умолчанию из него, а тип свойства со значениями не пересекает `enum`.
+     * Свойство, уходящее с `enum` без значений, теряет список.
+     */
+    private fun nextEnumValues(current: ResultRow, command: ComponentModelRepository.PropertyUpdate): List<String>? {
+        val currentType = current[StablePropertiesTable.type].wireValue
+        val nextType = command.type ?: currentType
+        val values = when {
+            command.valuesPresent -> command.values
+            nextType == EnumPropertyRules.TYPE -> current[StablePropertiesTable.enumValues]
+            else -> null
+        }
+        val defaultValue = if (command.defaultValuePresent) {
+            command.defaultValue
+        } else {
+            current[StablePropertiesTable.defaultValue]
+        }
+        // Значения нужны только при смене типа через `enum`: иначе три запроса по таблицам значений лишние.
+        val crossesEnum = currentType != nextType && EnumPropertyRules.TYPE in setOf(currentType, nextType)
+        val stored = crossesEnum && hasStoredValues(current[StablePropertiesTable.id])
+        val violation = EnumPropertyRules.validateDeclaration(nextType, values, defaultValue)
+            ?: EnumPropertyRules.validateTypeChange(currentType, nextType, stored)
+        violation?.let { throw EnumValueGuard.declaration(it) }
+        return values
+    }
+
+    /**
+     * Тип и список значений свойства из снимка релиза Core меняет только новый релиз: для дизайн-систем действует
+     * описание релиза, и правка каталога создала бы видимость изменения, которого нет. Проверка идёт раньше
+     * проверок объявления `enum`.
+     */
+    private fun requireOutsideCoreRelease(current: ResultRow, command: ComponentModelRepository.PropertyUpdate) {
+        val typeChanged = command.type != null && command.type != current[StablePropertiesTable.type].wireValue
+        val valuesChanged = command.valuesPresent && command.values != current[StablePropertiesTable.enumValues]
+        if (!typeChanged && !valuesChanged) return
+        if (!propertyInCoreRelease(current[StablePropertiesTable.id])) return
+        throw EditorRuleViolationException(
+            CORE_RELEASE_PROPERTY_IMMUTABLE,
+            "The property type and values are defined by Core releases",
+            conflict = true,
+        )
+    }
+
+    /** У свойства есть значения в какой-либо дизайн-системе и редакции: устойчивые строки значений не удаляются. */
+    private fun hasStoredValues(propertyId: UUID): Boolean =
+        StableInvariantPropertyValuesTable.selectAll()
+            .where { StableInvariantPropertyValuesTable.propertyId eq propertyId }.limit(1).any() ||
+            StableVariationPropertyValuesTable.selectAll()
+                .where { StableVariationPropertyValuesTable.propertyId eq propertyId }.limit(1).any() ||
+            StableStyleCombinationsTable.selectAll()
+                .where { StableStyleCombinationsTable.propertyId eq propertyId }.limit(1).any()
 
     override suspend fun deleteProperty(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean =
         StablePropertiesTable.deleteWhere {
@@ -434,6 +497,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
     ): VariationPlatformParamAdjustment? {
         if (!canWriteVpv(projectId, systemAdmin, command.vpvId)) return null
         if (!canWritePlatformParam(projectId, systemAdmin, command.platformParamId)) return null
+        EnumValueGuard.checkVariationAdjustment(command.vpvId)
         val designSystemId = VariationPropertyValuesTable.selectAll()
             .where { VariationPropertyValuesTable.id eq command.vpvId }
             .single()[VariationPropertyValuesTable.designSystemId]
@@ -482,6 +546,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
                     systemAdmin,
                 )
         }.singleOrNull() ?: return null
+        EnumValueGuard.checkVariationAdjustment(existing[VariationPlatformParamAdjustmentsTable.vpvId])
         val designSystemId = StableVariationPlatformParamAdjustmentsTable.selectAll()
             .where { StableVariationPlatformParamAdjustmentsTable.id eq id }
             .single()[StableVariationPlatformParamAdjustmentsTable.designSystemId]
@@ -586,6 +651,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
     ): InvariantPlatformParamAdjustment? {
         if (!canWriteIpv(projectId, systemAdmin, command.ipvId)) return null
         if (!canWritePlatformParam(projectId, systemAdmin, command.platformParamId)) return null
+        EnumValueGuard.checkInvariantAdjustment(command.ipvId)
         val designSystemId = InvariantPropertyValuesTable.selectAll()
             .where { InvariantPropertyValuesTable.id eq command.ipvId }
             .single()[InvariantPropertyValuesTable.designSystemId]
@@ -634,6 +700,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
                     systemAdmin,
                 )
         }.singleOrNull() ?: return null
+        EnumValueGuard.checkInvariantAdjustment(existing[InvariantPlatformParamAdjustmentsTable.ipvId])
         val designSystemId = StableInvariantPlatformParamAdjustmentsTable.selectAll()
             .where { StableInvariantPlatformParamAdjustmentsTable.id eq id }
             .single()[StableInvariantPlatformParamAdjustmentsTable.designSystemId]
@@ -732,6 +799,7 @@ private fun propertyModel(row: ResultRow, table: PropertyCatalogTable) = Compone
     row[table.createdAt],
     row[table.updatedAt],
     row[table.stateCombinations]?.let { PropertyStateSupport(emptyList(), it) },
+    row[table.enumValues],
 )
 
 private fun componentStyle(row: ResultRow) = ComponentStyleSummary(
@@ -848,3 +916,12 @@ private fun canWriteIpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): B
     ) && row[InvariantPropertyValuesTable.componentId] in
         ComponentOwnership.writableComponentIds(projectId, systemAdmin)
 }
+
+/** Код отказа `PATCH` свойства, чьи тип и список значений задаёт снимок релиза Core. */
+internal const val CORE_RELEASE_PROPERTY_IMMUTABLE = "CORE_RELEASE_PROPERTY_IMMUTABLE"
+
+/** Свойство входит в снимок хотя бы одного релиза Core, включая технический `migration-snapshot`. */
+private fun propertyInCoreRelease(propertyId: UUID): Boolean = TransactionManager.current().exec(
+    "SELECT EXISTS(SELECT 1 FROM core_release_properties WHERE property_id = ?)",
+    listOf(UUIDColumnType() to propertyId),
+) { rows -> rows.next() && rows.getBoolean(1) } ?: false

@@ -288,4 +288,109 @@ describe('seeds:update', () => {
     it('останавливается, если в пакете нет названного appearance', async () => {
         await assert.rejects(run('--component=TextField:transparent'), /appearance «transparent».*TextField/);
     });
+    describe('дополнения сидов и рантайм-пропсы', () => {
+        let overrides = '';
+        const overlay = {
+            components: [
+                {
+                    name: 'TextField',
+                    appearances: ['default', 'clear'],
+                    combinations: [
+                        {
+                            styles: { size: 'xs', labelPlacement: 'inner' },
+                            props: { labelPlacement: { type: 'enum', value: 'none' } },
+                        },
+                    ],
+                },
+            ],
+        };
+        const textFieldConfig = (labelValue: string) => ({
+            props: {},
+            bindings: [
+                { name: 'size', type: 'enum' as const, values: ['m', 'xs'], defaultValue: 'm' },
+                { name: 'labelPlacement', type: 'enum' as const, values: ['outer', 'inner'], defaultValue: 'outer' },
+            ],
+            variations: [
+                {
+                    id: 'outer',
+                    binding: [{ name: 'labelPlacement', value: 'outer' }],
+                    // Значение `enum`, совпавшее с именем токена, остаётся литералом.
+                    props: { labelPlacement: { type: 'enum', value: labelValue } },
+                },
+            ],
+        });
+        const combination = { prop: 'labelPlacement', value: 'none', styles: { size: 'xs', labelPlacement: 'inner' } };
+
+        beforeEach(() => {
+            overrides = join(dir, 'seed-overrides.json');
+            writeFileSync(overrides, JSON.stringify(overlay));
+            writeComponentEntries(
+                pkg,
+                'TextField',
+                [
+                    { styleName: 'default', config: textFieldConfig('round.m') },
+                    { styleName: 'clear', config: textFieldConfig('inner') },
+                ],
+                false,
+            );
+        });
+
+        it('накладывает пересечение на оба appearance, enum — литералом, повторный запуск не меняет файл', async () => {
+            await run('--component=TextField', '--overrides', overrides);
+            const once = readFileSync(seeds, 'utf8');
+            const textField = read().components.find((item) => item.name === 'TextField')!;
+
+            assert.deepEqual(textField.appearances.map((item) => item.combinations), [[combination], [combination]]);
+            assert.deepEqual(textField.appearances[0].values, {
+                labelPlacement: { outer: [{ prop: 'labelPlacement', value: 'round.m' }] },
+            });
+
+            await run('--component=TextField', '--overrides', overrides);
+            assert.equal(readFileSync(seeds, 'utf8'), once);
+        });
+
+        it('дополнение получает и сохранённый appearance компонента', async () => {
+            await run('--component=TextField:default', '--overrides', overrides);
+            writeComponentEntries(pkg, 'TextField', [{ styleName: 'clear', config: textFieldConfig('outer') }], false);
+            await run('--component=TextField:clear', '--overrides', overrides);
+            const textField = read().components.find((item) => item.name === 'TextField')!;
+
+            assert.deepEqual(
+                textField.appearances.map((item) => [item.name, item.combinations]),
+                [
+                    ['default', [combination]],
+                    ['clear', [combination]],
+                ],
+            );
+        });
+
+        it('пропускает дополнение без нужного стиля', async () => {
+            writeComponentEntries(
+                pkg,
+                'TextField',
+                [{ styleName: 'default', config: { ...textFieldConfig('outer'), bindings: textFieldConfig('outer').bindings.slice(1) } }],
+                false,
+            );
+            await run('--component=TextField', '--overrides', overrides);
+
+            assert.equal(read().components.find((item) => item.name === 'TextField')!.appearances[0].combinations, undefined);
+        });
+
+        it('--overrides-only накладывает дополнения на текущие сиды без пакета', async () => {
+            await run('--component=TextField', '--overrides', join(dir, 'missing.json'));
+            const before = read();
+            assert.equal(before.components.find((item) => item.name === 'TextField')!.appearances[0].combinations, undefined);
+
+            await main(['--overrides-only', '--seeds', seeds, '--token-definitions', tokens, '--overrides', overrides]);
+            const after = read();
+            assert.deepEqual(
+                after.components.find((item) => item.name === 'TextField')!.appearances.map((item) => item.combinations),
+                [[combination], [combination]],
+            );
+            assert.deepEqual(
+                after.components.filter((item) => item.name !== 'TextField'),
+                before.components.filter((item) => item.name !== 'TextField'),
+            );
+        });
+    });
 });

@@ -1,9 +1,13 @@
 import axios from 'axios';
 
+import type { VariationCorePropDetails } from '../../../../api/coreCompatibilityRepository';
+import { variationCorePropText } from '../../../../features/coreCompatibility/variationCoreProp';
+
 interface ErrorBody {
     code?: string;
     error?: string;
     message?: string;
+    details?: unknown;
 }
 
 const CYRILLIC = /[а-яё]/i;
@@ -32,6 +36,9 @@ export const structureErrorText = (error: unknown, codes: Record<string, string>
     const data = error.response?.data;
     const code = data?.code ?? data?.error;
     if (code && codes[code]) return codes[code];
+    // Вариация не подходит пропу компонента в библиотеке: причина и допустимые значения — в `details`.
+    if (code === 'VARIATION_CORE_PROP_CONFLICT')
+        return variationCorePropText(data?.details as VariationCorePropDetails);
     if (data?.message && CYRILLIC.test(data.message)) return data.message;
     if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT')
         return 'Сервер не ответил вовремя. Повторите попытку';

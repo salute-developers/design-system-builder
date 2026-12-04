@@ -87,7 +87,16 @@ export const InspectorSections = (props: InspectorSectionsProps) => {
         const key = issue.location.valueId ?? issue.issueId;
         missingByValue.set(key, [...(missingByValue.get(key) ?? []), issue]);
     }
-    const row = ({ prop, source, isSet, linked, inheritedFrom, inheritedStateSources }: InspectorProperty) => (
+    const row = ({
+        prop,
+        source,
+        isSet,
+        linked,
+        inheritedFrom,
+        inheritedStateSources,
+        appliedValue,
+        previewWarning,
+    }: InspectorProperty) => (
         <InspectorPropertyRow
             key={`${sourceKey(source)}:${prop.getID()}`}
             config={config}
@@ -99,6 +108,8 @@ export const InspectorSections = (props: InspectorSectionsProps) => {
             linked={linked}
             inheritedFrom={inheritedFrom}
             inheritedStateSources={inheritedStateSources}
+            appliedValue={appliedValue}
+            previewWarning={previewWarning}
             onLinkProperty={onLinkProperty}
             tokens={tokens}
             onConfigUpdate={onConfigUpdate}

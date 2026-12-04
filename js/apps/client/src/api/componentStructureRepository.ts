@@ -170,7 +170,8 @@ export const componentStructureRepository = {
 
     /**
      * Значение свойства пересечения стилей `styleIds`: первое значение создаёт пересечение. Ссылка на токен
-     * (`[light.text.default.primary]`) пишется ID токена, остальное — литералом, как в автосохранении.
+     * (`[light.text.default.primary]`) пишется ID токена, остальное — литералом, как в автосохранении. `literal` —
+     * значение `enum`: строка уходит как есть, без срезания скобок и поиска токена.
      */
     async setCombinationValue(
         context: EditorContextKey,
@@ -182,10 +183,11 @@ export const componentStructureRepository = {
         states?: string[],
         alpha?: number,
         reference?: StyleReferenceInput,
+        literal = false,
     ) {
-        const raw = value.replace(/^\[|\]$/g, '');
+        const raw = literal ? value : value.replace(/^\[|\]$/g, '');
         const tokenId =
-            !reference && TOKEN_REFERENCE.test(raw)
+            !literal && !reference && TOKEN_REFERENCE.test(raw)
                 ? await tokenIdOf(context, raw.replace(/^(light|dark)\./, ''))
                 : null;
         await http.put(
