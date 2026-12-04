@@ -32,6 +32,10 @@ import kotlinx.serialization.json.Json
  *   (`state` в kebab-case), сочетания запрещены, потому что у токена одно поле `state` и значение для сочетания в
  *   web-мете описать нельзя. Поля `stateSupport` у web-меты нет, и `interactionStates` в манифест не идут.
  *
+ * - повторы компонента обязаны нести одинаковые `coreProps` (без учёта порядка пропсов, отсутствие описания и пустой
+ *   список различаются, как в `ds-service`): иначе описание зависело бы от порядка записей, и расхождение попадает
+ *   в `conflicts`;
+ *
  * - рантайм-проп ядра (`type: 'enum'`) несёт `values` и `default`: они уходят в манифест без изменений, а проверку
  *   списка делает backend (некорректный параметр отклоняется по одному свойству);
  *
@@ -51,10 +55,14 @@ internal class WebApiMetaNormalizer : ApiMetaNormalizer {
         val conflicts = mutableListOf<String>()
         val byName = LinkedHashMap<String, MutableComponent>()
         source.filter { it.componentName.isNotBlank() }.forEach { component ->
-            val target = byName.getOrPut(component.componentName) { MutableComponent() }
-            if (target.coreProps == null) {
-                target.coreProps = component.coreProps?.map { ApiMetaCoreProp(it.name, it.kind, it.values) }
+            val coreProps = component.coreProps?.map { ApiMetaCoreProp(it.name, it.kind, it.values) }
+            val known = byName[component.componentName]
+            if (known == null) {
+                byName[component.componentName] = MutableComponent().also { it.coreProps = coreProps }
+            } else if (known.coreProps?.sortedBy(ApiMetaCoreProp::name) != coreProps?.sortedBy(ApiMetaCoreProp::name)) {
+                conflicts += "${component.componentName}: conflicting coreProps"
             }
+            val target = byName.getValue(component.componentName)
             component.params.filter { it.id.isNotBlank() && it.type.isNotBlank() }.forEach { param ->
                 target.add(component.componentName, param, typeMap, conflicts)
             }
