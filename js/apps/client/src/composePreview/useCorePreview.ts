@@ -1,5 +1,5 @@
-import { getDsReadBoundary } from '../api/dsReadBoundary';
-import { useEffect, useState } from 'react';
+import { getDsReadBoundary, subscribeDsReadBoundary } from '../api/dsReadBoundary';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import { http } from '../api/http';
@@ -13,10 +13,23 @@ export const useCorePreview = (platform: 'web' | 'compose', parameters?: Partial
     const location = useLocation();
     const projectId = parameters?.projectId;
     const designSystemId = parameters?.designSystemId;
-    const boundary = projectId && designSystemId ? getDsReadBoundary(projectId, designSystemId) : undefined;
-    const versionId = new URLSearchParams(location.search).get('versionId') ?? boundary?.versionId;
-    const key = JSON.stringify([platform, projectId, designSystemId, versionId, enabled]);
+    const boundary = useSyncExternalStore(subscribeDsReadBoundary, () =>
+        projectId && designSystemId ? getDsReadBoundary(projectId, designSystemId) : undefined,
+    );
+    // На новом входе публичный адрес без версии может уже указывать на другую публикацию.
+    const boundaryAtEntry = useMemo(() => boundary, [projectId, designSystemId, parameters?.tenantId]);
+    const search = new URLSearchParams(location.search);
+    const requestedVersion = search.get('version') ?? undefined;
+    const explicitId = search.get('versionId') ?? undefined;
     const override = platform === 'compose' ? getComposePreviewPluginOverride() : getWebPreviewPluginOverride();
+    // Корневой GET разрешает как номер версии, так и вход без селектора (черновик или публичная версия).
+    // Ждём именно его ответа, а не окончания загрузки темы и каталога компонентов.
+    const matchingBoundary =
+        boundary && (requestedVersion ? requestedVersion === boundary.version : !boundary.requiresVersionSelector);
+    const resolvingVersion =
+        platform === 'compose' && !explicitId && (!matchingBoundary || boundary === boundaryAtEntry);
+    const versionId = explicitId ?? boundary?.versionId;
+    const key = JSON.stringify([platform, projectId, designSystemId, versionId, resolvingVersion, enabled]);
     const [state, setState] = useState<{
         key: string;
         pluginUrl?: string;
@@ -27,7 +40,7 @@ export const useCorePreview = (platform: 'web' | 'compose', parameters?: Partial
         loading?: boolean;
     }>({ key: '' });
     useEffect(() => {
-        if (!enabled || override || !projectId || !designSystemId) return;
+        if (resolvingVersion || !enabled || override || !projectId || !designSystemId) return;
         let controller: AbortController | undefined;
         const read = () => {
             controller?.abort();
@@ -63,6 +76,7 @@ export const useCorePreview = (platform: 'web' | 'compose', parameters?: Partial
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, override]);
+    if (resolvingVersion) return { key, loading: enabled };
     if (override) return { pluginUrl: override, key, developmentOverride: true };
     return state.key === key ? state : { key, loading: enabled };
 };
