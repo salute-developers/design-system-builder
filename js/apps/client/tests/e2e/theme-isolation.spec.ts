@@ -5,11 +5,15 @@ test(
     { annotation: { type: 'zephyr', description: 'PLASMABLDR-T560' } },
     async ({ page, colors, colorSteps, twoThemes, colorData, tokenValues, createdSystem, systems }) => {
         const { first, second } = twoThemes;
-        const editorURL = (themeId: string) =>
-            systems.systemURL(createdSystem.id) + '/themes/' + encodeURIComponent(themeId) + '/colors';
+        const editorURL = (themeId: string, selected = true) =>
+            systems.systemURL(createdSystem.id) +
+            '/themes/' +
+            encodeURIComponent(themeId) +
+            '/colors' +
+            (selected ? '?tokenId=' + encodeURIComponent(colorData.accent.id) : '');
         await colors.open();
         await test.step('Сохранить красный Light textAccent в Theme A', async () => {
-            await expect(page).toHaveURL(editorURL(first.id));
+            await expect(page).toHaveURL(editorURL(first.id, false));
             await colors.token('textAccent').click();
             await expect(colors.light).toHaveValue('171717');
             await expect(colors.dark).toHaveValue('F5F5F5');
@@ -19,7 +23,6 @@ test(
         await test.step('Перейти в Theme B через UI и сохранить синий Light', async () => {
             await colors.switchTheme(createdSystem.name, second.name);
             await expect(page).toHaveURL(editorURL(second.id));
-            await colors.token('textAccent').click();
             await expect(colors.light, 'Запись A не изменила исходный цвет B').toHaveValue('171717');
             await expect(colors.dark).toHaveValue('F5F5F5');
             await colorSteps.saveLight('#0000FF', tokenValues.colorURL(second.id, colorData.accent.id));
@@ -34,7 +37,6 @@ test(
                 await colors.switchTheme(createdSystem.name, theme.name);
                 await expect(page).toHaveURL(editorURL(theme.id));
                 await expect(colors.breadcrumb.getByText(theme.name, { exact: true })).toBeVisible();
-                await colors.token('textAccent').click();
                 await expect(colors.light).toHaveValue(hex);
                 await expect(colors.dark).toHaveValue('F5F5F5');
             }
