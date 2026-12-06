@@ -1272,6 +1272,7 @@ describe('design system and Theme workflow', () => {
     });
 
     it('opens explicit optional Core selection after creation without a full-page skeleton flash', async () => {
+        vi.spyOn(authService, 'getUserKey').mockReturnValue('owner-1');
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
         vi.spyOn(projectsApi, 'list').mockResolvedValue([project('owner')]);
         vi.spyOn(designSystemsApi, 'list').mockResolvedValue([]);

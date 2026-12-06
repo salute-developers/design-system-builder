@@ -21,7 +21,7 @@ import java.util.UUID
 
 /** Заполняет новую дизайн-систему компонентными конфигурациями из ресурса ds-service. */
 class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializer {
-    override suspend fun initialize(designSystemId: UUID) {
+    override suspend fun initialize(designSystemId: UUID, composeReleaseId: UUID?) {
         if (StableDesignSystemComponentsTable.selectAll().where {
                 StableDesignSystemComponentsTable.designSystemId eq designSystemId
             }.limit(1).any()

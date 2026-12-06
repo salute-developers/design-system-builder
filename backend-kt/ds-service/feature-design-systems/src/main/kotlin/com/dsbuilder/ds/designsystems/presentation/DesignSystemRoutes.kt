@@ -46,6 +46,7 @@ fun Route.designSystemRoutes(
     list: ListDesignSystemsUseCase,
     get: GetDesignSystemUseCase,
     create: CreateDesignSystemUseCase,
+    options: com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase,
     update: UpdateDesignSystemUseCase,
     delete: DeleteDesignSystemUseCase,
     listComponents: ListDesignSystemComponentsUseCase,
@@ -60,6 +61,22 @@ fun Route.designSystemRoutes(
             ) ?: return@get call.respondFailure(DsFailure.Forbidden)
             when (val result = list.execute(context)) {
                 is DsResult.Success -> call.respondSuccess(result, result.value.map(DesignSystemResponse::from))
+                is DsResult.Failure -> call.respondFailure(result.error)
+            }
+        }
+        get("/compose-core-options") {
+            val context = TrustedDsRequestContextMapper.map(call.dsTrustedHeaders(), evaluator, null)
+                ?: return@get call.respondFailure(DsFailure.Forbidden)
+            val cursor = call.request.queryParameters["cursor"]?.let {
+                it.canonicalUuid() ?: return@get call.respondFailure(
+                    DsFailure.InvalidRequest(
+                        "INVALID_CORE_CURSOR",
+                        message = "Некорректный курсор. Обновите список версий.",
+                    ),
+                )
+            }
+            when (val result = options.execute(context, cursor)) {
+                is DsResult.Success -> call.respondSuccess(result, ComposeSeedOptionsResponse.from(result.value))
                 is DsResult.Failure -> call.respondFailure(result.error)
             }
         }
@@ -85,7 +102,22 @@ fun Route.designSystemRoutes(
             val createContext = context.withIdempotentResponse<DesignSystem> {
                 json.encodeToString(DesignSystemResponse.serializer(), DesignSystemResponse.from(it))
             }
-            when (val result = create.execute(createContext, command, call.dsTrustedHeaders()["Idempotency-Key"])) {
+            val release = request.composeCoreReleaseId?.let {
+                it.canonicalUuid() ?: return@post call.respondFailure(
+                    DsFailure.InvalidRequest(
+                        "INVALID_COMPOSE_RELEASE",
+                        message = "Некорректный идентификатор Core. Выберите версию из списка.",
+                    ),
+                )
+            }
+            when (
+                val result = create.execute(
+                    createContext,
+                    command,
+                    call.dsTrustedHeaders()["Idempotency-Key"],
+                    release,
+                )
+            ) {
                 is DsResult.Success -> call.respondSuccess(
                     result,
                     HttpStatusCode.Created,
@@ -219,3 +251,5 @@ private fun UpdateDesignSystemRequest.toCommand(descriptionPresent: Boolean): Up
 }
 
 private fun String.toUuid(): UUID? = runCatching { UUID.fromString(this) }.getOrNull()
+
+private fun String.canonicalUuid(): UUID? = toUuid()?.takeIf { it.toString().equals(this, ignoreCase = true) }

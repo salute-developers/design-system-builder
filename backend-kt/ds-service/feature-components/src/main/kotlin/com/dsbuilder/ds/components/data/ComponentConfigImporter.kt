@@ -1,6 +1,7 @@
 package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.application.ComponentConfigRepository
+import com.dsbuilder.ds.components.application.EditorRuleViolationException
 import com.dsbuilder.ds.components.application.ImportComponentConfig
 import com.dsbuilder.ds.components.domain.ComponentConfig
 import com.dsbuilder.ds.components.domain.ConfigurationName
@@ -49,7 +50,9 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         ComponentConfigRepository.ImportAttempt.Success(
             context.report.toDomain(context.paintTypes.mapValues { it.value.toSet() }),
         )
-    }.getOrElse { ComponentConfigRepository.ImportAttempt.Failed(it.message ?: it.toString()) }
+    }.getOrElse {
+        ComponentConfigRepository.ImportAttempt.Failed(it.message ?: it.toString(), it is EditorRuleViolationException)
+    }
 
     private fun createContext(command: ImportComponentConfig) = ComponentConfigImportContext(
         command.designSystemId,
@@ -89,6 +92,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             entry,
             "Component '${entry.componentName}' is not present in the global layer for platform " +
                 "'${context.platform.wireValue}'",
+            componentMissing = true,
         )
         val componentId = component[ComponentsTable.id]
         link(ds, componentId, context)
@@ -123,8 +127,8 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         val styles = upsertStyles(ds, config, axes, names, context)
         declareAxes(appearanceId, config, axes, styles, names, context, trailing)
         val properties = properties(componentId, entry, context)
-        writeInvariants(ds, componentId, appearanceId, config, properties, context)
-        writeVariations(appearanceId, config, axes, styles, properties, context, trailing)
+        writeInvariants(descriptor, config, properties, context)
+        writeVariations(descriptor, config, axes, styles, properties, context, trailing)
         dependencies(componentId, entry.config, context)
         if (underivable(
                 entry.config,
@@ -660,7 +664,10 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         context: ComponentConfigImportContext,
     ): Pair<String, UUID>? {
         if (row == null) {
-            error("Property '$name' is absent from the selected Core")
+            throw EditorRuleViolationException(
+                "unknown_property",
+                "Свойство ${entry.componentName}.$name отсутствует в выбранном Core",
+            )
         }
         val global = row[PropertiesTable.type].wireValue
         context.propertyTypes[row[PropertiesTable.id]] = global
@@ -671,40 +678,41 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         }
         if (declared.isNotEmpty() && declared.none { compatible(global, it) }) {
             val configTypes = declared.sorted().joinToString("/")
-            error("Property '$name' has Core type '$global', config types '$configTypes'")
+            throw EditorRuleViolationException(
+                "CORE_VALUE_TYPE_CONFLICT",
+                "${entry.componentName}.$name имеет тип $global в Core, в стиле указан $configTypes",
+            )
         }
         return name to row[PropertiesTable.id]
     }
 
     private fun writeInvariants(
-        ds: UUID,
-        component: UUID,
-        appearance: UUID,
+        appearance: ConfigAppearance,
         config: ComponentConfig,
         properties: Map<String, UUID>,
         context: ComponentConfigImportContext,
     ) = config.invariants.forEach { (name, property) ->
         val propertyId = properties[name] ?: return@forEach
         expand(property).forEach { value ->
-            val states = stateSet(value.states, context) ?: return@forEach
+            val states = stateSet(value.states, appearance, name, context)
             context.validateAssignment(propertyId, token(value.token, value.tokenType, context), value.value)
             val id = context.sync.idOrCreate(
                 InvariantPropertyValuesTable,
                 InvariantPropertyValuesTable.id,
-                InvariantPropertyValuesTable.appearanceId to appearance,
+                InvariantPropertyValuesTable.appearanceId to appearance.id,
                 InvariantPropertyValuesTable.propertyId to propertyId,
                 InvariantPropertyValuesTable.stateSetId to states,
             ) {
                 context.sync.stable(
-                    ds,
+                    appearance.designSystemId,
                     StableInvariantPropertyValuesTable,
                     StableInvariantPropertyValuesTable.id,
                     StableInvariantPropertyValuesTable.createdAt,
                 ) { statement ->
                     statement[StableInvariantPropertyValuesTable.propertyId] = propertyId
-                    statement[designSystemId] = ds
-                    statement[componentId] = component
-                    statement[appearanceId] = appearance
+                    statement[designSystemId] = appearance.designSystemId
+                    statement[componentId] = appearance.componentId
+                    statement[appearanceId] = appearance.id
                 }
             }
             context.sync.write(
@@ -712,7 +720,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 InvariantPropertyValuesTable,
                 InvariantPropertyValueRevisionsTable.entityId,
                 id,
-                ds,
+                appearance.designSystemId,
             ) { statement ->
                 val token = token(value.token, value.tokenType, context)
                 statement[tokenId] = token
@@ -728,7 +736,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
 
     @Suppress("LongMethod", "NestedBlockDepth")
     private fun writeVariations(
-        appearance: UUID,
+        descriptor: ConfigAppearance,
         config: ComponentConfig,
         axes: Map<String, UUID>,
         styles: Map<String, UUID>,
@@ -736,6 +744,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         context: ComponentConfigImportContext,
         trailingAxisId: String?,
     ) {
+        val appearance = descriptor.id
         val declarations = linkedMapOf<String, Pair<List<UUID>, String?>>()
         config.variations.forEach { axis ->
             axis.values.forEach { value ->
@@ -748,7 +757,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                     val propertyId = properties[name] ?: return@forEach
                     linkProperty(propertyId, axes.getValue(axis.id), context)
                     expand(property, allowStateOnly = targets.isNotEmpty()).forEach { expanded ->
-                        val states = stateSet(expanded.states, context) ?: return@forEach
+                        val states = stateSet(expanded.states, descriptor, name, context)
                         if (targets.isEmpty()) {
                             direct(appearance, propertyId, own, property, expanded, states, context)
                         } else {
@@ -948,10 +957,19 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         }
     }
 
-    private fun stateSet(names: List<String>, context: ComponentConfigImportContext): UUID? {
+    private fun stateSet(
+        names: List<String>,
+        appearance: ConfigAppearance,
+        property: String,
+        context: ComponentConfigImportContext,
+    ): UUID {
         val ids = names.map { name ->
             context.interactionStates[name.canonical()] ?: context.componentStates[name.canonical()] ?: run {
-                error("State '$name' is absent from the selected Core")
+                throw EditorRuleViolationException(
+                    "unknown_state",
+                    "${appearance.componentName}/${appearance.name}/$property: " +
+                        "состояние '$name' отсутствует в выбранном Core",
+                )
             }
         }.distinct().sorted()
         return context.stateSets[ids] ?: ComponentStateSetsTable.insertReturning {
@@ -996,7 +1014,14 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             if (target == null || targetStyles == null) {
                 context.report.unresolvedComponentStyles += pending.reference
             } else {
-                validateCoreReference(pending.propertyId, target)
+                try {
+                    validateCoreReference(pending.propertyId, target)
+                } catch (failure: EditorRuleViolationException) {
+                    throw EditorRuleViolationException(
+                        failure.code,
+                        "${pending.reference}: Core запрещает этот вложенный стиль (${failure.code})",
+                    )
+                }
                 writeReference(ds, pending, target, targetStyles, context)
             }
         }

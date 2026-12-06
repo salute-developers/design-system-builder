@@ -102,10 +102,11 @@ paths:
       summary: Create design system
       description: >-
         Creates initial tokens and component configurations in the baseline before opening the first draft.
-        Includes the bundled sdds_serv Compose styles and pins their exact Core in the baseline and first draft.
-        The system administrator must register that exact Core with the matching metadata hash before creation.
+        Imports the bundled sdds_serv Compose styles. Without composeCoreReleaseId, it checks the latest registered uikit-compose release in the configured channel.
+        With composeCoreReleaseId, it checks the selected release in that channel. Successful creation pins the checked release in the baseline and first draft.
         Missing Compose Core returns 409 COMPOSE_SEED_CORE_UNAVAILABLE;
-        incompatible seed data returns 422 COMPOSE_SEED_INVALID. Both failures roll back the entire creation.
+        incompatible Core returns 422 COMPOSE_SEED_CORE_INCOMPATIBLE with details.version and details.channel.
+        Invalid bundled data returns 422 COMPOSE_SEED_INVALID. A failed initialization rolls back the entire creation.
         Existing systems are not migrated when creating a theme.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -134,13 +135,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: COMPOSE_SEED_INVALID — bundled Compose styles are incompatible with their Core; creation rolled back
+          description: COMPOSE_SEED_CORE_INCOMPATIBLE permits selecting another Core. COMPOSE_SEED_INVALID indicates a bundled resource error.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: COMPOSE_SEED_CORE_UNAVAILABLE — exact Compose seed Core has not been registered; creation rolled back
+          description: COMPOSE_SEED_CORE_UNAVAILABLE for an empty channel or COMPOSE_SEED_RELEASE_UNAVAILABLE for an unavailable explicit choice.
           content:
             application/json:
               schema:
@@ -152,6 +153,68 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-permission: design-systems:write
+  "/api/design-systems/compose-core-options":
+    get:
+      summary: Check the next Compose Core release against the complete starter styles
+      description: >-
+        Checks at most one candidate per request, in descending registration time and ascending UUID order.
+        The cursor continues after the last checked candidate, including a candidate with incompatible styles.
+        A successful empty page without a continuation cursor ends the search.
+      tags: [Design Systems]
+      x-permission: design-systems:write
+      parameters:
+        - name: cursor
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: A page can be empty before the end of the search. Continue with nextCursor when present.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channel, releases]
+                properties:
+                  channel: {type: string}
+                  releases:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, version]
+                      properties:
+                        id: {type: string, format: uuid}
+                        version: {type: string}
+                  nextCursor: {type: string, format: uuid, nullable: true}
+        '400':
+          description: INVALID_CORE_CURSOR. Restart the search without the invalid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Project permission to create design systems is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: COMPOSE_SEED_CORE_UNAVAILABLE means no registered Core exists in this channel. COMPOSE_SEED_RELEASE_UNAVAILABLE means the cursor is unavailable in this channel. The message names the configured channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: COMPOSE_SEED_INVALID identifies a broken starter package. The message explains the package problem. Contact the administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: The compatibility check failed. Retry this page. The response omits internal diagnostic details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   "/api/design-systems/{designSystemId}":
     get:
       tags:
@@ -14907,6 +14970,10 @@ components:
     CreateDesignSystem:
       type: object
       properties:
+        composeCoreReleaseId:
+          type: string
+          format: uuid
+          description: Optional release from the configured channel. Omit to use the latest registered release.
         name:
           type: string
           minLength: 1

@@ -52,3 +52,35 @@ export const formatThemeCount = (count: number) => {
               : 'тем';
     return `${count} ${noun}`;
 };
+
+/** Данные команды создания. Выбор релиза допустим в настроенном канале проекта. */
+export interface CreateDesignSystemInput {
+    name: string;
+    projectName: string;
+    description?: string;
+    composeCoreReleaseId?: string;
+}
+
+/** Релиз, на котором сервер проверил стартовые стили. */
+export interface ComposeCoreOption {
+    id: string;
+    version: string;
+}
+
+/** Отсутствие совпадений окончательно только при завершённом обходе каталога. */
+export interface ComposeCoreOptionsPage {
+    channel: string;
+    releases: ComposeCoreOption[];
+    nextCursor?: string | null;
+}
+
+/** Коды, для которых создание ДС или проверка каталога допускают предметное восстановление. */
+export type DesignSystemCreationErrorCode =
+    | 'COMPOSE_SEED_CORE_INCOMPATIBLE'
+    | 'COMPOSE_SEED_RELEASE_UNAVAILABLE'
+    | 'COMPOSE_SEED_INVALID'
+    | 'COMPOSE_SEED_CORE_UNAVAILABLE'
+    | 'INVALID_COMPOSE_RELEASE'
+    | 'INVALID_CORE_CURSOR'
+    | 'constraint_conflict'
+    | 'IDEMPOTENCY_KEY_REUSED';

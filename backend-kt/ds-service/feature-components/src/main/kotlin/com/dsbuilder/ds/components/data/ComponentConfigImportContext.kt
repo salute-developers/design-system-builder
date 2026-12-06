@@ -111,8 +111,10 @@ internal class ComponentConfigImportReport {
     val typeMismatches = linkedSetOf<String>()
     val underivableVariationIds = linkedSetOf<String>()
 
-    fun reject(entry: ImportComponentConfig.Entry, reason: String) {
-        rejected += ComponentConfigImportResult.Rejection(entry.componentName, entry.styleName, reason)
+    fun reject(entry: ImportComponentConfig.Entry, reason: String, componentMissing: Boolean = false) {
+        rejected += ComponentConfigImportResult.Rejection(
+            entry.componentName, entry.styleName, reason, componentMissing,
+        )
     }
 
     fun toDomain(paintTypes: Map<String, Set<String>>) = ComponentConfigImportResult(

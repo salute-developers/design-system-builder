@@ -99,8 +99,6 @@ private fun DsFailure.publicMessage() = when (this) {
     DsFailure.TechnicalFailure -> "Internal server error"
 }
 
-private fun DsFailure.details() = (this as? DsFailure.Unprocessable)?.message
-
 /** Предметный код отказа (`INVALID_TOKEN_VALUE`) — в отличие от legacy-кодов проверки полей (`invalid_body`). */
 private fun DsFailure.InvalidRequest.isDomainCode() = DOMAIN_CODE.matches(code) || code in LOWERCASE_DOMAIN_CODES
 
@@ -150,10 +148,13 @@ private fun DsFailure.toErrorResponse() = when (this) {
             }
         },
     )
-    is DsFailure.Unprocessable -> if (details == null) {
-        ErrorResponse(publicMessage(), details())
-    } else {
-        ErrorResponse(error = JsonPrimitive(code), message = message, code = code, details = details)
-    }
-    else -> ErrorResponse(publicMessage(), details())
+    is DsFailure.Unprocessable -> ErrorResponse(
+        error = JsonPrimitive(code),
+        code = code.takeIf { details != null || fields.isNotEmpty() },
+        message = message,
+        details = details ?: fields.takeIf { it.isNotEmpty() }?.let { values ->
+            buildJsonObject { values.forEach { (name, value) -> put(name, value) } }
+        },
+    )
+    else -> ErrorResponse(publicMessage())
 }

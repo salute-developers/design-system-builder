@@ -53,6 +53,7 @@ sealed interface DsFailure {
         val code: String,
         val message: String,
         val details: kotlinx.serialization.json.JsonObject? = null,
+        val fields: Map<String, String> = emptyMap(),
     ) : DsFailure
 
     /** Required external [dependency] is unavailable. */

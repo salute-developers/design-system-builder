@@ -11,6 +11,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -26,7 +27,57 @@ import kotlin.test.assertTrue
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComposeBaselineHttpPostgresIntegrationTest {
     @Test
-    fun `missing pinned Core rejects create and rolls back all initial data`() = withService { db ->
+    fun `options use the write permission and an isolated import before explicit selection`() = withService { db ->
+        val options = "/api/design-systems/compose-core-options"
+        assertEquals(HttpStatusCode.Forbidden, api("GET", options, administrator = false, role = "viewer").status)
+        assertEquals(HttpStatusCode.Conflict, api("GET", options).status)
+        registerCore("1.0.0")
+        registerCore("1.1.0") { properties ->
+            properties.filterNot { it.getValue("name").jsonPrimitive.content == "textColor" }
+        }
+        registerCore("2.0.0", channel = "stable")
+        val response = api("GET", options, administrator = false)
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        val first = json(response.bodyAsText())
+        assertEquals(0, first.getValue("releases").jsonArray.size)
+        val cursor = first.getValue("nextCursor").jsonPrimitive.content
+        val second = api("GET", "$options?cursor=$cursor")
+        assertEquals(HttpStatusCode.OK, second.status, second.bodyAsText())
+        val release = json(second.bodyAsText()).getValue("releases").jsonArray.single().jsonObject
+        assertEquals("1.0.0", release.getValue("version").jsonPrimitive.content)
+        assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+        val selected = release.getValue("id").jsonPrimitive.content
+        fun body(id: String) = """{"name":"choice","projectName":"project","composeCoreReleaseId":"$id"}"""
+        val wrong = query(db, "SELECT id FROM core_releases WHERE version='2.0.0'")
+        for (id in listOf(wrong, UUID.randomUUID().toString())) {
+            val rejected = api("POST", "/api/design-systems", body(id))
+            assertEquals(HttpStatusCode.Conflict, rejected.status)
+            assertEquals(
+                "COMPOSE_SEED_RELEASE_UNAVAILABLE",
+                json(rejected.bodyAsText()).getValue("code").jsonPrimitive.content,
+            )
+        }
+        val incompatible = api("POST", "/api/design-systems", body(cursor))
+        assertEquals(HttpStatusCode.UnprocessableEntity, incompatible.status)
+        val diagnostic = json(incompatible.bodyAsText())
+        assertEquals("COMPOSE_SEED_CORE_INCOMPATIBLE", diagnostic.getValue("code").jsonPrimitive.content)
+        assertEquals("1.1.0", diagnostic.getValue("details").jsonObject.getValue("version").jsonPrimitive.content)
+        assertTrue("textColor" in diagnostic.getValue("message").jsonPrimitive.content)
+        val key = UUID.randomUUID().toString()
+        val accepted = api("POST", "/api/design-systems", body(selected), key)
+        assertEquals(HttpStatusCode.Created, accepted.status, accepted.bodyAsText())
+        assertEquals(accepted.bodyAsText(), api("POST", "/api/design-systems", body(selected), key).bodyAsText())
+        assertEquals(HttpStatusCode.Conflict, api("POST", "/api/design-systems", body(cursor), key).status)
+        assertEquals("1", query(db, "SELECT count(*) FROM design_systems"))
+        assertEquals(
+            "2",
+            query(db, "SELECT count(*) FROM design_system_version_core_releases WHERE release_id='$selected'"),
+        )
+    }
+
+    @Test
+    fun `missing channel Core rejects create and rolls back all initial data`() = withService { db ->
+        registerCore("1.0.0", channel = "stable")
         val response = api("POST", "/api/design-systems", """{"name":"missing","projectName":"missing"}""")
         assertEquals(HttpStatusCode.Conflict, response.status, response.bodyAsText())
         assertEquals(
@@ -39,9 +90,15 @@ class ComposeBaselineHttpPostgresIntegrationTest {
     }
 
     @Test
-    fun `new system receives full Compose baseline and exact Core without manual import`() = withService { db ->
-        registerCore()
-        registerCore("0.58.0")
+    fun `new system receives full Compose baseline and latest channel Core without manual import`() = withService { db ->
+        registerCore("0.9.0")
+        registerCore("0.8.0")
+        registerCore("0.99.0", channel = "stable")
+        query(
+            db,
+            """INSERT INTO core_releases (library_id, platform, version, normalized_meta, provenance, channel)
+               VALUES ('migration-snapshot', 'compose', 'snapshot', '{}', 'migration-snapshot', 'dev') RETURNING id""",
+        )
         ComponentSeedFixture.seed(db.jdbcUrl, db.username, db.password)
         val key = UUID.randomUUID().toString()
         val body = """{"name":"compose","projectName":"compose"}"""
@@ -50,6 +107,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         }
         assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
         val system = json(response.bodyAsText()).getValue("id").jsonPrimitive.content
+        registerCore("0.10.0")
         assertEquals(
             response.bodyAsText(),
             api("POST", "/api/design-systems", body, key, administrator = false).bodyAsText(),
@@ -78,7 +136,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
             "2",
             query(
                 db,
-                "SELECT count(*) FROM design_system_version_core_releases b JOIN core_releases r ON r.id=b.release_id WHERE r.platform='compose' AND r.version='0.57.0' AND b.selection_mode='pinned'",
+                "SELECT count(*) FROM design_system_version_core_releases b JOIN core_releases r ON r.id=b.release_id WHERE r.platform='compose' AND r.version='0.8.0' AND b.selection_mode='pinned'",
             ),
         )
         val export =
@@ -117,12 +175,20 @@ class ComposeBaselineHttpPostgresIntegrationTest {
 
     @Test
     fun `unresolved seed target rolls back without storing the failed create key`() = withService { db ->
-        registerCore(omitTextColor = true)
+        registerCore()
+        registerCore("0.99.1") { properties ->
+            properties.filterNot { it.getValue("name").jsonPrimitive.content == "textColor" }
+        }
         val key = UUID.randomUUID().toString()
         val body = """{"name":"retry","projectName":"retry"}"""
         val failed = api("POST", "/api/design-systems", body, key)
         assertEquals(HttpStatusCode.UnprocessableEntity, failed.status, failed.bodyAsText())
-        assertEquals("COMPOSE_SEED_INVALID", json(failed.bodyAsText()).getValue("error").jsonPrimitive.content)
+        assertTrue(failed.bodyAsText().contains("0.99.1"), failed.bodyAsText())
+        assertTrue(failed.bodyAsText().contains("textColor"), failed.bodyAsText())
+        assertEquals(
+            "COMPOSE_SEED_CORE_INCOMPATIBLE",
+            json(failed.bodyAsText()).getValue("error").jsonPrimitive.content,
+        )
         for (table in listOf("design_systems", "design_system_versions", "tokens", "appearances")) {
             assertEquals("0", query(db, "SELECT count(*) FROM $table"))
         }
@@ -130,6 +196,91 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         val repeated = api("POST", "/api/design-systems", body, key)
         assertEquals(HttpStatusCode.UnprocessableEntity, repeated.status, repeated.bodyAsText())
         assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+    }
+
+    @Test
+    fun `incompatible nested target reports the reference and rolls back`() = withService { db ->
+        registerCore { properties ->
+            properties.map { property ->
+                if (property.getValue("name").jsonPrimitive.content == "editableStyle") {
+                    JsonObject(property + ("componentTargets" to JsonArray(listOf(JsonPrimitive("Avatar")))))
+                } else {
+                    property
+                }
+            }
+        }
+        val response = api("POST", "/api/design-systems", """{"name":"target","projectName":"target"}""")
+        assertEquals(HttpStatusCode.UnprocessableEntity, response.status, response.bodyAsText())
+        val message = json(response.bodyAsText()).getValue("message").jsonPrimitive.content
+        assertTrue("editable" in message && "target" in message, message)
+        assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+    }
+
+    @Test
+    fun `state removed from property support rolls back even if component still declares it`() = withService { db ->
+        registerCore { properties ->
+            properties.map { property ->
+                if (property.getValue("name").jsonPrimitive.content == "messageBackground") {
+                    val support = property.getValue("stateSupport").jsonObject
+                    val states = support.getValue(
+                        "states",
+                    ).jsonArray.filterNot { it.jsonPrimitive.content == "in-edit" }
+                    JsonObject(property + ("stateSupport" to JsonObject(support + ("states" to JsonArray(states)))))
+                } else {
+                    property
+                }
+            }
+        }
+        val response = api("POST", "/api/design-systems", """{"name":"states","projectName":"states"}""")
+        assertEquals(HttpStatusCode.UnprocessableEntity, response.status, response.bodyAsText())
+        val message = json(response.bodyAsText()).getValue("message").jsonPrimitive.content
+        assertTrue(listOf("CORE_STATE_SET_UNSUPPORTED", "messageBackground", "in-edit").all(message::contains), message)
+        assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+    }
+
+    @Test
+    fun `removed component state identifies the offending style and property`() = withService { db ->
+        registerCore(withoutState = "in-edit") { properties ->
+            properties.map { property ->
+                val support = property["stateSupport"]?.jsonObject ?: return@map property
+                val states = support.getValue("states").jsonArray.filterNot { it.jsonPrimitive.content == "in-edit" }
+                JsonObject(property + ("stateSupport" to JsonObject(support + ("states" to JsonArray(states)))))
+            }
+        }
+        val response = api("POST", "/api/design-systems", """{"name":"removed-state","projectName":"project"}""")
+        assertEquals(HttpStatusCode.UnprocessableEntity, response.status, response.bodyAsText())
+        val result = json(response.bodyAsText())
+        assertEquals("COMPOSE_SEED_CORE_INCOMPATIBLE", result.getValue("code").jsonPrimitive.content)
+        val message = result.getValue("message").jsonPrimitive.content
+        assertTrue(listOf("AiUserMessage/", "in-edit", "messageBackground").all(message::contains), message)
+        assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+    }
+
+    @Test
+    fun `broken starter package rejects both options and creation`() {
+        IsolatedPostgresDatabase.create().use { db ->
+            val core = """"core":{"libraryId":"uikit-compose","platform":"compose"}"""
+            for (resource in listOf("{$core}", """{$core,"components":[]}""", """{$core,"components":[{}]}""")) {
+                integrationTestApplication {
+                    application {
+                        val override = org.koin.dsl.module {
+                            single { com.dsbuilder.ds.components.data.ComposeComponentSeedResource { resource } }
+                        }
+                        module(configuration(db), dependencyOverrides = listOf(override))
+                    }
+                    val path = "/api/design-systems"
+                    val options = api("GET", "$path/compose-core-options")
+                    val create = api("POST", path, """{"name":"broken","projectName":"project"}""")
+                    for (response in listOf(options, create)) {
+                        assertEquals(HttpStatusCode.UnprocessableEntity, response.status, response.bodyAsText())
+                        val result = json(response.bodyAsText())
+                        assertEquals("COMPOSE_SEED_INVALID", result.getValue("code").jsonPrimitive.content)
+                        assertTrue("components" in result.getValue("message").jsonPrimitive.content)
+                    }
+                    assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+                }
+            }
+        }
     }
 
     @Test
@@ -184,12 +335,15 @@ class ComposeBaselineHttpPostgresIntegrationTest {
 
     private suspend fun io.ktor.server.testing.ApplicationTestBuilder.registerCore(
         version: String? = null,
-        omitTextColor: Boolean = false,
+        channel: String = "dev",
+        withoutState: String? = null,
+        aiProperties: (List<JsonObject>) -> List<JsonObject> = { it },
     ) {
         val source = requireNotNull(javaClass.getResourceAsStream("/compose-seed/core-import.json"))
             .bufferedReader().use { json(it.readText()) }
         val body = JsonObject(
             source + mapOf(
+                "channel" to JsonPrimitive(channel),
                 "coreRelease" to JsonObject(
                     source.getValue("coreRelease").jsonObject.let {
                         if (version == null) it else it + ("version" to JsonPrimitive(version))
@@ -198,16 +352,12 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                 "components" to kotlinx.serialization.json.JsonArray(
                     source.getValue("components").jsonArray.map {
                         val component = it.jsonObject
-                        if (omitTextColor && component.getValue("name").jsonPrimitive.content == "AiUserMessage") {
-                            JsonObject(
-                                component + (
-                                    "properties" to kotlinx.serialization.json.JsonArray(
-                                        component.getValue("properties").jsonArray.filter { property ->
-                                            property.jsonObject.getValue("name").jsonPrimitive.content != "textColor"
-                                        },
-                                    )
-                                    ),
-                            )
+                        if (component.getValue("name").jsonPrimitive.content == "AiUserMessage") {
+                            val properties = component.getValue("properties").jsonArray.map { it.jsonObject }
+                            val states = component.getValue("states").jsonArray.filterNot {
+                                it.jsonPrimitive.content == withoutState
+                            }
+                            JsonObject(component + mapOf("states" to JsonArray(states), "properties" to JsonArray(aiProperties(properties))))
                         } else {
                             component
                         }
@@ -233,6 +383,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         body: String? = null,
         key: String = UUID.randomUUID().toString(),
         administrator: Boolean = true,
+        role: String = "owner",
     ) =
         client.request(path) {
             this.method = HttpMethod.parse(method)
@@ -240,7 +391,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
             header("X-User-Id", "admin")
             header("X-System-Admin", administrator.toString())
             header("X-Project-Id", "project")
-            header("X-Project-Role", "owner")
+            header("X-Project-Role", role)
             if (method != "GET") header("Idempotency-Key", key)
             contentType(ContentType.Application.Json)
             if (body != null) setBody(body)
@@ -257,7 +408,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
     private fun configuration(db: IsolatedPostgresDatabase) = DsServiceConfiguration(
         port = 0, databaseUrl = db.jdbcUrl, databaseUser = db.username,
         databasePassword = db.password, databasePoolSize = 4, databaseConnectionTimeoutMs = 5000,
-        authorizationPolicyPath = null, runFlyway = true, adoptExistingSchema = false, expectedSchemaFingerprint = null,
+        composeSeedCoreChannel = "dev", authorizationPolicyPath = null, runFlyway = true, adoptExistingSchema = false, expectedSchemaFingerprint = null,
     )
 
     private fun withService(

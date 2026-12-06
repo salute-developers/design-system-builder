@@ -41,7 +41,9 @@ const Login = () => {
     };
 
     const onResetReason = () => {
-        setSearchParams({}, { replace: true });
+        const next = new URLSearchParams(searchParams);
+        next.delete('reason');
+        setSearchParams(next, { replace: true });
     };
 
     const renderContent = () => {

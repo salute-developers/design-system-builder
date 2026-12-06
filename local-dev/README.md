@@ -19,11 +19,11 @@
 Происхождение текущих файлов:
 
 <!-- provenance:start -->
-- Compose Core: `uikit-compose/compose` `0.57.0`, api-meta SHA-256 `1457b62d34448f7ab302cb0721c673e4574511c850a033ff54c70932b63f33e1`.
-- Compose plugin: build `eff481e0f030`, SHA-256 `27bada59b3f108285724bf13bccdfd92e6962a256de519fa341752776e4d563e`.
-- theme: `sdds_serv` `0.9.0`, source `d9165523894a92657eb6a40996a43fba7a241b66`, archive SHA-256 `2bd7bdefa3c4c378a5886a3e3f734b2b5112b10783ca010df12b93ae2f4930e2`.
-- components: `sdds_serv` `0.18.0`, source `d9165523894a92657eb6a40996a43fba7a241b66`, archive SHA-256 `f9e97c23cf215ca42531fe68f6f9fdb19e4c0ce3364d9e0872efb3487b46f498`.
-- Adaptation: `local-dev/design-system/legacy-core-overrides.json`, SHA-256 `91d76aee58f7ad63ea0ba011b4d795271d26b5d1d4a8cbd939183c905f2ba249`.
+- Compose Core: `uikit-compose/compose` `0.58.0-dev.012c2f23440754452438164d29783c968597d45a`, api-meta SHA-256 `1457b62d34448f7ab302cb0721c673e4574511c850a033ff54c70932b63f33e1`.
+- Compose plugin: build `f01250a67373`, SHA-256 `a5153cc4bee9ca355477b39cab0a323254caef656c6f0a929a2f24679bbbd132`.
+- theme: `sdds_serv` `0.9.0`, source `c19f56145435a9bbed5d0f3f9c54a2d63e24fea3`, archive SHA-256 `2bd7bdefa3c4c378a5886a3e3f734b2b5112b10783ca010df12b93ae2f4930e2`.
+- components: `sdds_serv` `0.19.0`, source `c19f56145435a9bbed5d0f3f9c54a2d63e24fea3`, archive SHA-256 `7e5e04ae8656230f3d37ff81a3056d392baae41840fe8658ce4e91483b771e97`.
+- Adaptation: `local-dev/design-system/legacy-core-overrides.json`, SHA-256 `4b02fb29f9c056b59cffac44bc7b590b936c8fcaea22d3e2faf39954a6631998`.
 <!-- provenance:end -->
 
 <!-- web-provenance:start -->
@@ -300,10 +300,11 @@ GitHub Actions запускает проверки при изменении р�
 сохраняют штатное поведение. Стили входят в базовое состояние и не появляются как
 пользовательские изменения. Ранее созданные ДС автоматически не заполняются.
 
-До создания ДС требуется зарегистрировать точный Compose Core из манифеста:
-обычный `setup-local.sh` делает это при публикации комплектного плагина.
-При отсутствии этого Core создание возвращает 409 `COMPOSE_SEED_CORE_UNAVAILABLE` с полным откатом. Неприменимый ресурс возвращает
-422 `COMPOSE_SEED_INVALID`.
+При создании ДС бэкенд выбирает последний зарегистрированный релиз `uikit-compose` канала
+`DS_COMPOSE_SEED_CORE_CHANNEL` по времени регистрации и закрепляет его в базовой версии и черновике.
+Для локальной установки и dev задайте `dev`, для промышленного контура — `stable`.
+Пустой канал даёт 409 `COMPOSE_SEED_CORE_UNAVAILABLE`, несовместимый Core — 422 `COMPOSE_SEED_CORE_INCOMPATIBLE`, а дефект стартового пакета — 422 `COMPOSE_SEED_INVALID`.
+В обоих случаях создание полностью откатывается.
 
 Backend читает включённый в JAR ресурс `compose-component-seeds.json`, а не файлы
 из `local-dev` во время запроса. Для обновления производного ресурса и тестового

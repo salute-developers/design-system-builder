@@ -2,6 +2,8 @@ package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.application.ImportComponentConfig
 import com.dsbuilder.ds.components.domain.ComponentConfig
+import com.dsbuilder.ds.core.application.DesignSystemInitializationException
+import com.dsbuilder.ds.core.application.DsFailure
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -13,22 +15,56 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Производный ресурс: native преобразуется штатным клиентским кодеком до сборки backend. */
-internal object ComposeComponentSeedResource {
-    private val resource by lazy {
-        requireNotNull(javaClass.getResourceAsStream("/dsbuilder/ds/seeds/compose-component-seeds.json"))
-            .bufferedReader().use { Json.parseToJsonElement(it.readText()).jsonObject }
-    }
-    val core: Map<String, String> by lazy {
-        resource.getValue("core").jsonObject.mapValues { it.value.jsonPrimitive.content }
-    }
-    val entries: List<ImportComponentConfig.Entry> by lazy {
-        resource.array("components").map { entry ->
-            ImportComponentConfig.Entry(
-                entry.text("componentName"),
-                entry.text("styleName"),
-                config(entry.getValue("config").jsonObject),
-            )
+class ComposeComponentSeedResource(
+    private val read: () -> String = {
+        val path = "/dsbuilder/ds/seeds/compose-component-seeds.json"
+        requireNotNull(ComposeComponentSeedResource::class.java.getResourceAsStream(path))
+            .bufferedReader().use { it.readText() }
+    },
+) {
+    internal data class Contents(val core: Map<String, String>, val entries: List<ImportComponentConfig.Entry>)
+
+    internal val contents: Contents by lazy {
+        val root = checked("Не удалось прочитать JSON пакета") { Json.parseToJsonElement(read()).jsonObject }
+        val core = checked("В разделе core отсутствует библиотека или платформа") {
+            val value = root.getValue("core").jsonObject
+            listOf("libraryId", "platform").associateWith { key -> value.requiredName(key) }
         }
+        val components = checked("Раздел components должен содержать непустой массив стилей") {
+            root.getValue("components").jsonArray.also { require(it.isNotEmpty()) }
+        }
+        val entries = components.mapIndexed { index, item ->
+            checked("Проверьте поля componentName, styleName и config в записи components[$index]") {
+                val entry = item.jsonObject
+                ImportComponentConfig.Entry(
+                    entry.requiredName("componentName"),
+                    entry.requiredName("styleName"),
+                    config(entry.getValue("config").jsonObject),
+                )
+            }
+        }
+        Contents(core, entries)
+    }
+
+    private inline fun <T> checked(reason: String, load: () -> T): T = try {
+        load()
+    } catch (cause: java.io.IOException) {
+        throw invalid(reason, cause)
+    } catch (cause: IllegalArgumentException) {
+        throw invalid(reason, cause)
+    } catch (cause: NoSuchElementException) {
+        throw invalid(reason, cause)
+    }
+
+    private fun invalid(reason: String, cause: Exception): DesignSystemInitializationException {
+        org.slf4j.LoggerFactory.getLogger(javaClass).error("Invalid bundled Compose seed: {}", reason, cause)
+        return DesignSystemInitializationException(
+            DsFailure.Unprocessable(
+                "COMPOSE_SEED_INVALID",
+                "Ошибка стартового набора sdds_serv. $reason. Передайте сообщение администратору.",
+                mapOf("seed" to "sdds_serv"),
+            ),
+        )
     }
 
     private fun config(value: JsonObject): ComponentConfig = ComponentConfig(
@@ -90,6 +126,12 @@ internal object ComposeComponentSeedResource {
         is JsonArray -> ComponentConfig.Scalar.ArrayValue(value.map(::scalar))
         is JsonObject -> ComponentConfig.Scalar.ObjectValue(value.mapValues { scalar(it.value) })
     }
+    private fun JsonObject.requiredName(key: String): String {
+        val value = getValue(key).jsonPrimitive
+        require(value.isString && value.content.isNotBlank())
+        return value.content
+    }
+
     private fun JsonObject.text(name: String): String = getValue(name).jsonPrimitive.content
     private fun JsonObject.optional(name: String): String? =
         get(name)?.takeUnless { it == JsonNull }?.jsonPrimitive?.content

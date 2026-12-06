@@ -13,6 +13,7 @@ import com.dsbuilder.ds.core.application.ImportedTokenDefinition
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.designsystems.domain.DesignSystem
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
+import java.util.UUID
 
 /** Creates a design system owned by the trusted project. */
 class CreateDesignSystemUseCase(
@@ -30,11 +31,12 @@ class CreateDesignSystemUseCase(
         context: DsRequestContext,
         command: CreateDesignSystem,
         idempotencyKey: String? = null,
+        composeReleaseId: UUID? = null,
     ): DsResult<DesignSystem> =
         when (val authorization = accessPolicy.require(context, "design-systems:write")) {
             is DsResult.Failure -> authorization
             is DsResult.Success -> transactions.required(context) {
-                createInTransaction(context, command, idempotencyKey)
+                createInTransaction(context, command, idempotencyKey, composeReleaseId = composeReleaseId)
             }
         }
 
@@ -44,25 +46,15 @@ class CreateDesignSystemUseCase(
         command: CreateDesignSystem,
         idempotencyKey: String? = null,
         definitions: List<ImportedTokenDefinition> = emptyList(),
+        composeReleaseId: UUID? = null,
     ): DsResult<DesignSystem> = try {
         repeatedCreates.execute(
             context,
             idempotencyKey,
             "create-design-system",
-            command,
+            composeReleaseId?.let { command to it } ?: command,
             { id -> repository.findAccessible(context.projectId, DesignSystemId(id)) },
-            {
-                repository.createOwned(context.projectId, command).also {
-                    versionBoundaries.initializeBaseline(it)
-                    // Раскладка шаблонов идёт в окне наполнения: построчные триггеры редакций
-                    // не вызываются, целостность проверяется один раз при закрытии окна.
-                    baselineSeed.begin(it.id.value)
-                    tokenInitializer.initialize(it.id.value, definitions)
-                    componentInitializer.initialize(it.id.value)
-                    baselineSeed.verify(it.id.value)
-                    versionBoundaries.initializeDraft(it.id)
-                }
-            },
+            { initialize(context, command, composeReleaseId, definitions) },
             { it.id.value },
             validateCreate = {
                 // Занятое имя отклоняется до раскладки; повтор по ключу сюда не доходит.
@@ -72,4 +64,22 @@ class CreateDesignSystemUseCase(
     } catch (failure: DesignSystemInitializationException) {
         DsResult.Failure(failure.failure)
     }
+
+    /** Общая раскладка внутри транзакции создания или откатываемой пробы. */
+    internal suspend fun initialize(
+        context: DsRequestContext,
+        command: CreateDesignSystem,
+        composeReleaseId: UUID?,
+        definitions: List<ImportedTokenDefinition> = emptyList(),
+    ): DesignSystem =
+        repository.createOwned(context.projectId, command).also {
+            versionBoundaries.initializeBaseline(it)
+            // Раскладка шаблонов идёт в окне наполнения: построчные триггеры редакций
+            // не вызываются, целостность проверяется один раз при закрытии окна.
+            baselineSeed.begin(it.id.value)
+            tokenInitializer.initialize(it.id.value, definitions)
+            componentInitializer.initialize(it.id.value, composeReleaseId)
+            baselineSeed.verify(it.id.value)
+            versionBoundaries.initializeDraft(it.id)
+        }
 }

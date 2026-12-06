@@ -121,7 +121,7 @@ class CreateDesignSystemUseCaseTest {
                 }
             },
             object : DesignSystemComponentInitializer {
-                override suspend fun initialize(designSystemId: UUID) {
+                override suspend fun initialize(designSystemId: UUID, composeReleaseId: UUID?) {
                     calls += "components:$designSystemId"
                 }
             },

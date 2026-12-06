@@ -21,8 +21,9 @@ class ComposeComponentSeedResourceTest {
             put("components", raw.getValue("components"))
         }
         val request = Json.decodeFromJsonElement(ImportComponentConfigRequest.serializer(), body)
-        assertEquals(request.toCommand(UUID.randomUUID()).components, ComposeComponentSeedResource.entries)
-        assertEquals(144, ComposeComponentSeedResource.entries.size)
-        assertEquals(74, ComposeComponentSeedResource.entries.map { it.componentName }.distinct().size)
+        val entries = ComposeComponentSeedResource().contents.entries
+        assertEquals(request.toCommand(UUID.randomUUID()).components, entries)
+        assertEquals(144, entries.size)
+        assertEquals(74, entries.map { it.componentName }.distinct().size)
     }
 }

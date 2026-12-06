@@ -125,7 +125,8 @@ class Run:
         environment = config['services']['backend']['environment']
         require(environment['DS_DATABASE_URL'] == 'jdbc:postgresql://ds-db:5432/ds_registry'
                 and environment['PROJECTS_DATABASE_URL'] == 'jdbc:postgresql://projects-db:5432/projects_service'
-                and environment['DS_PLUGIN_S3_ENDPOINT'] == 'http://minio:9000',
+                and environment['DS_PLUGIN_S3_ENDPOINT'] == 'http://minio:9000'
+                and environment['DS_COMPOSE_SEED_CORE_CHANNEL'] == 'dev',
                 'Compose направляет тестовый backend за пределы изолированного проекта')
         self.command('backend-build', ['./gradlew', '-p', 'app', 'shadowJar'], ROOT / 'backend-kt')
         self.command('cli-build', ['./gradlew', ':cli:installJvmDist'], ROOT / 'frontend-kt')

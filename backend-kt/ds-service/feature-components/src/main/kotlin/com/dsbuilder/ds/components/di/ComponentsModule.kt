@@ -79,9 +79,18 @@ val componentsModule = module {
     componentDraftChangeHandlers().forEach { handler ->
         single<DraftChangeHandler>(named(handler.entityType)) { handler }
     }
+    single { com.dsbuilder.ds.components.data.ComposeComponentSeedResource() }
+    single { com.dsbuilder.ds.components.data.ExposedComposeSeedCatalog(get(named("composeSeedCoreChannel")), get()) }
+    single<com.dsbuilder.ds.core.application.ComposeSeedCatalog> {
+        get<com.dsbuilder.ds.components.data.ExposedComposeSeedCatalog>()
+    }
     single { GeneratedDesignSystemComponentInitializer() }
     single<DesignSystemComponentInitializer> {
-        com.dsbuilder.ds.components.data.BaselineDesignSystemComponentInitializer(get())
+        com.dsbuilder.ds.components.data.BaselineDesignSystemComponentInitializer(
+            get(),
+            get(named("composeSeedCoreChannel")),
+            get(),
+        )
     }
     single<ComponentTemplateRepository> { ExposedComponentTemplateRepository(get(), get()) }
     single<ComponentRepository> { ExposedComponentRepository() }

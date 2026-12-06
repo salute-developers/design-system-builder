@@ -25,6 +25,12 @@ class ExposedCompatibilityChecker : CompatibilityChecker {
     override suspend fun check(projectId: ProjectId, designSystemId: UUID, versionId: UUID?): CoreCompatibilityReport =
         withCoreReadScope(designSystemId, versionId) { checkSelected(designSystemId, versionId) }
 
+    /** Проверяет заполненный Compose-сид в области чтения выбранной базовой версии. */
+    internal suspend fun firstComposeSeedProblem(designSystemId: UUID, baseline: UUID): CoreCompatibilityIssue? =
+        checkSelected(designSystemId, baseline).items.firstOrNull {
+            it.severity == "blocking" && it.location.platform == "compose"
+        }
+
     private suspend fun checkSelected(
         designSystemId: UUID,
         versionId: UUID?,

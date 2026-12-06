@@ -338,6 +338,7 @@ fun dsDependencyModules(
 ): List<org.koin.core.module.Module> = listOf(
     module {
         single { configuration }
+        single(org.koin.core.qualifier.named("composeSeedCoreChannel")) { configuration.composeSeedCoreChannel }
         single<PluginBuildStorages> { configuration.composePreviewPlugin.createStorages(pluginStorages) }
         single<IconAssetStorage> { iconStorage ?: configuration.composePreviewPlugin.createIconStorage() }
         single { configuration.composePreviewPlugin.iconSettings() }
@@ -758,6 +759,7 @@ private fun Route.registerDesignSystemFeature(runtime: DsRuntime, json: Json, ko
         koin.get<ListDesignSystemsUseCase>(),
         koin.get<GetDesignSystemUseCase>(),
         koin.get<CreateDesignSystemUseCase>(),
+        koin.get<com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase>(),
         koin.get<UpdateDesignSystemUseCase>(),
         koin.get<DeleteDesignSystemUseCase>(),
         koin.get<ListDesignSystemComponentsUseCase>(),
