@@ -1271,34 +1271,29 @@ describe('design system and Theme workflow', () => {
         expect(screen.getByRole('button', { name: 'Создать' })).toBeDisabled();
     });
 
-    it('opens explicit optional Core selection after creation without a full-page skeleton flash', async () => {
+    it('opens themes immediately after creation without a full-page skeleton flash', async () => {
         vi.spyOn(authService, 'getUserKey').mockReturnValue('owner-1');
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
         vi.spyOn(projectsApi, 'list').mockResolvedValue([project('owner')]);
         vi.spyOn(designSystemsApi, 'list').mockResolvedValue([]);
-        vi.spyOn(designSystemsApi, 'create').mockResolvedValue({
+        vi.spyOn(designSystemsApi, 'startCreation').mockResolvedValue({ id: 'operation', state: 'succeeded', system: {
             id: 'ds-new',
             projectId: 'project-1',
             name: 'New System',
             tenantCount: 0,
             themePreviews: [],
-        });
-        vi.spyOn(designSystemsApi, 'get').mockImplementation(() => new Promise(() => {}));
+        } });
+        vi.spyOn(designSystemsApi, 'get').mockResolvedValue({ id: 'ds-new', name: 'New System', projectId: 'project-1', tenantCount: 0, themePreviews: [] });
         vi.spyOn(designSystemsApi, 'tenants').mockImplementation(() => new Promise(() => {}));
         const view = atCreateDesignSystem();
         fireEvent.change(await screen.findByPlaceholderText('Название дизайн-системы'), {
             target: { value: 'New System' },
         });
         fireEvent.click(screen.getByRole('button', { name: 'Создать' }));
-        expect(await screen.findByText('Выберите Core для нужных платформ')).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: 'Пропустить и перейти к темам' })).toHaveAttribute(
-            'href',
-            '/projects/project-1/design-systems/ds-new',
-        );
+        expect(await screen.findAllByText('Создать тему')).not.toHaveLength(0);
+        expect(screen.queryByText('Выберите Core для нужных платформ')).not.toBeInTheDocument();
         expect(view.container.querySelector('.catalog-loading-grid')).not.toBeInTheDocument();
-        expect(screen.getByText('DS Builder').parentElement).toHaveTextContent(
-            'DS Builder/Проекты/Platform/New System/Настройки',
-        );
+        expect(screen.getByText('DS Builder').parentElement).toHaveTextContent('DS Builder/Проекты/Platform/New System');
     });
 
     it('renders the current project in the project catalog breadcrumb', async () => {

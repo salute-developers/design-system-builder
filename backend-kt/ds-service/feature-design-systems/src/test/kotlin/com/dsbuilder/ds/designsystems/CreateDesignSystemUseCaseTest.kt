@@ -98,6 +98,7 @@ class CreateDesignSystemUseCaseTest {
                 key: String,
                 operation: String,
                 requestHash: String,
+                creationLease: java.util.UUID?,
             ): IdempotentRequestLookup = replay?.let(IdempotentRequestLookup::Replayed) ?: IdempotentRequestLookup.New
 
             override suspend fun save(
@@ -121,7 +122,7 @@ class CreateDesignSystemUseCaseTest {
                 }
             },
             object : DesignSystemComponentInitializer {
-                override suspend fun initialize(designSystemId: UUID, composeReleaseId: UUID?) {
+                override suspend fun initialize(designSystemId: UUID, composeReleaseId: UUID?, channel: String?) {
                     calls += "components:$designSystemId"
                 }
             },
@@ -135,6 +136,11 @@ class CreateDesignSystemUseCaseTest {
                 }
             },
             IdempotentCreateExecutor(requests),
+            object : com.dsbuilder.ds.core.application.ComposeSeedCatalog {
+                override fun awaitCreationSlot() = Unit
+                override fun tryStartProbe() = error("unexpected probe")
+                override fun page(after: UUID?, channel: String?) = error("unexpected fallback")
+            },
         )
     }
 

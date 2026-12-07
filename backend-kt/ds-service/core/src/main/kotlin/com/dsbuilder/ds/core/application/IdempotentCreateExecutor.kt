@@ -16,6 +16,7 @@ class IdempotentCreateExecutor(private val requests: IdempotentRequestRepository
         id: (T) -> UUID,
         encodeResponse: (T) -> String = { value -> "\"${id(value)}\"" },
         validateCreate: suspend () -> DsFailure? = { null },
+        creationLease: UUID? = null,
     ): DsResult<T> {
         if (key.isNullOrBlank()) {
             validateCreate()?.let { return DsResult.Failure(it) }
@@ -26,7 +27,7 @@ class IdempotentCreateExecutor(private val requests: IdempotentRequestRepository
         }
         val scopedOperation = context.scopedOperation(operation)
         val hash = RequestHash.canonical(requestBody)
-        return when (val lookup = requests.lookup(context.projectId, key, scopedOperation, hash)) {
+        return when (val lookup = requests.lookup(context.projectId, key, scopedOperation, hash, creationLease)) {
             IdempotentRequestLookup.PayloadMismatch ->
                 DsResult.Failure(DsFailure.Conflict("IDEMPOTENCY_KEY_REUSED"))
             is IdempotentRequestLookup.Replayed -> throw IdempotentReplayException(lookup.response)

@@ -104,6 +104,7 @@ internal class AuthorizeProjectRequestUseCase(
                 projectId = context.projectId,
                 projectRole = context.projectRole.headerValue,
                 systemAdmin = actor.isSystemAdmin.toString(),
+                oauthClient = actor.oauthClient,
             ),
         )
     }

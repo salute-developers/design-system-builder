@@ -230,7 +230,7 @@ bootstrap_projects_lookup_client() {
       "http://localhost:${KEYCLOAK_LOCAL_PORT:-8090}/admin/realms/$lookup_realm/clients/$realm_management_client_id/roles" | \
       ruby -rjson -e '
         data = JSON.parse(STDIN.read)
-        selected = data.select { |role| ["query-users", "view-users"].include?(role["name"]) }
+        selected = data.select { |role| ["query-users", "view-users", "view-clients"].include?(role["name"]) }
         print JSON.generate(selected)
       '
   )"

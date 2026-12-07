@@ -7,6 +7,9 @@ interface ComposeSeedCatalog {
     /** Занимает место для одного пробного импорта до конца текущей транзакции. */
     fun tryStartProbe(): Boolean
 
+    /** Ожидает общего слота тяжёлого создания до конца синхронной транзакции. */
+    fun awaitCreationSlot()
+
     /** Страница после последней проверенной записи. */
-    fun page(after: UUID?): DsResult<ComposeSeedPage>
+    fun page(after: UUID?, channel: String? = null): DsResult<ComposeSeedPage>
 }

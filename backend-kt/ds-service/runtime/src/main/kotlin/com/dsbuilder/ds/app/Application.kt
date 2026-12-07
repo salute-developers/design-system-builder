@@ -343,7 +343,12 @@ fun dsDependencyModules(
         single<IconAssetStorage> { iconStorage ?: configuration.composePreviewPlugin.createIconStorage() }
         single { configuration.composePreviewPlugin.iconSettings() }
         single { runtime.database }
-        if (registerSharedPolicy) single { runtime.evaluator }
+        if (registerSharedPolicy) {
+            single { runtime.evaluator }
+            single<com.dsbuilder.ds.designsystems.application.CreationProjectRole> {
+                HttpCreationProjectRole(configuration.projectsServiceUrl, configuration.projectsInternalApiKey)
+            }
+        }
         single { runtime.accessPolicy }
         single<DraftInvalidationStream> { runtime.draftInvalidations }
         single<TransactionRunner> {
@@ -472,6 +477,7 @@ private fun Application.installDsErrorPages(json: Json, validationErrors: Legacy
 
 /** Регистрирует маршруты DS с необязательной закрытой диагностикой. */
 fun Application.installDsRoutes(runtime: DsRuntime, json: Json, diagnostics: Boolean = true) {
+    startCreationWorker(json)
     routing {
         if (diagnostics) registerHealthRoutes(runtime)
         if (diagnostics) get("/openapi.json") { call.respond(OpenApiDocumentResource(json).create()) }
@@ -759,6 +765,8 @@ private fun Route.registerDesignSystemFeature(runtime: DsRuntime, json: Json, ko
         koin.get<ListDesignSystemsUseCase>(),
         koin.get<GetDesignSystemUseCase>(),
         koin.get<CreateDesignSystemUseCase>(),
+        koin.get<com.dsbuilder.ds.designsystems.application.StartCreationUseCase>(),
+        koin.get<com.dsbuilder.ds.designsystems.application.GetCreationStatusUseCase>(),
         koin.get<com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase>(),
         koin.get<UpdateDesignSystemUseCase>(),
         koin.get<DeleteDesignSystemUseCase>(),

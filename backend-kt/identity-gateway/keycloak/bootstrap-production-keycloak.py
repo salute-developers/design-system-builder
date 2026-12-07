@@ -173,7 +173,7 @@ def bootstrap(env, sleep=time.sleep):
         api.call("POST", "/roles", {"name": "user", "description": "Default DS Builder user"})
     offline_access = api.call("GET", "/roles/offline_access")
     api.call("POST", "/roles/user/composites", [offline_access])
-    api.grant_roles(projects_id, ["query-users", "view-users"], "realm-management")
+    api.grant_roles(projects_id, ["query-users", "view-users", "view-clients"], "realm-management")
     if env.get("PREVIEW_PUBLISHER_CLIENT_SECRET"):
         role = "compose_preview_publisher"
         if api.call("GET", "/roles/" + role, missing_ok=True) is None:

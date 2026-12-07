@@ -4,6 +4,7 @@ Kotlin implementation of the DS Builder domain API. The service owns Flyway migr
 
 Required production configuration:
 
+- Standalone ds-service requires `PROJECTS_INTERNAL_API_KEY` matching projects-service. Set `PROJECTS_SERVICE_URL` when its internal address differs from `http://projects-service:8082`. The creation worker uses it to recheck the initiating user’s current access.
 - `DS_DATABASE_URL`, `DS_DATABASE_USER`, `DS_DATABASE_PASSWORD` — PostgreSQL JDBC connection;
 - `AUTHORIZATION_POLICY_PATH` — optional immutable policy override; the embedded `authorization-core` policy is the default;
 - `DS_SERVICE_PORT` — HTTP port, default `8085`;

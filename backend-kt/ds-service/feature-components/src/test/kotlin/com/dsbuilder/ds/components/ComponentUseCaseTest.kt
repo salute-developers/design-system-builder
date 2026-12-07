@@ -64,7 +64,13 @@ class ComponentUseCaseTest {
 }
 
 private class NoopIdempotentRequestRepository : IdempotentRequestRepository {
-    override suspend fun lookup(projectId: ProjectId, key: String, operation: String, requestHash: String) =
+    override suspend fun lookup(
+        projectId: ProjectId,
+        key: String,
+        operation: String,
+        requestHash: String,
+        creationLease: java.util.UUID?,
+    ) =
         IdempotentRequestLookup.New
 
     override suspend fun save(

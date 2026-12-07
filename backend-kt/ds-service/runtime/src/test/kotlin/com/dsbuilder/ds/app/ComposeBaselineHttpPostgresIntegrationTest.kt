@@ -11,6 +11,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -27,6 +28,162 @@ import kotlin.test.assertTrue
 /** Проверяет production-создание с полным настоящим Core и отсутствие частичного результата при отказе. */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComposeBaselineHttpPostgresIntegrationTest {
+    @Test
+    fun `async creation pins a compatible Core and exposes one result only to its creator`() = withService { db ->
+        registerCore("1.0.0")
+        registerCore("1.1.0") { properties ->
+            properties.filterNot { it.getValue("name").jsonPrimitive.content == "textColor" }
+        }
+        val path = "/api/design-systems"
+        val body = """{"name":"background","projectName":"project"}"""
+        val key = UUID.randomUUID().toString()
+        val accepted = api("POST", path, body, key, asynchronous = true)
+        assertEquals(HttpStatusCode.Accepted, accepted.status, accepted.bodyAsText())
+        val reference = requireNotNull(accepted.headers["Location"])
+        val location = java.net.URI(path).resolve(reference).path
+        assertEquals(
+            "/api/projects/project${location.removePrefix("/api")}",
+            java.net.URI("/api/projects/project/design-systems").resolve(reference).path,
+        )
+        assertEquals(reference, api("POST", path, body, key, asynchronous = true).headers["Location"])
+        assertEquals(
+            HttpStatusCode.Conflict,
+            api("POST", path, body.replace("background", "changed"), key, asynchronous = true).status,
+        )
+        assertEquals(HttpStatusCode.Conflict, api("POST", path, body.replace("background", "changed"), key).status)
+        assertEquals(HttpStatusCode.NotFound, api("GET", location, user = "other").status)
+        assertEquals(HttpStatusCode.NotFound, api("GET", location, project = "other-project").status)
+        assertEquals(HttpStatusCode.Forbidden, api("GET", location, administrator = false, role = "viewer").status)
+        val result = awaitOperation(location)
+        assertEquals("succeeded", result.getValue("state").jsonPrimitive.content, result.toString())
+        assertEquals(result.getValue("system"), json(api("POST", path, body, key).bodyAsText()))
+        assertEquals("1", query(db, "SELECT count(*) FROM design_systems"))
+        assertEquals(
+            "2",
+            query(
+                db,
+                "SELECT count(*) FROM design_system_version_core_releases " +
+                    "WHERE release_id=(SELECT id FROM core_releases WHERE version='1.0.0')",
+            ),
+        )
+    }
+
+    @Test
+    fun `synchronous and queued requests respect the same import slot`() = withService { db ->
+        registerCore()
+        val path = "/api/design-systems"
+        kotlinx.coroutines.coroutineScope {
+            DriverManager.getConnection(db.jdbcUrl, db.username, db.password).use { holder ->
+                holder.autoCommit = false
+                holder.createStatement().use {
+                    it.execute("SELECT pg_advisory_xact_lock(hashtextextended('ds-builder:compose-create', 0))")
+                }
+                val sync = async(kotlinx.coroutines.Dispatchers.IO) {
+                    api("POST", path, """{"name":"sync","projectName":"project"}""")
+                }
+                val queued = api("POST", path, """{"name":"queued","projectName":"project"}""", asynchronous = true)
+                assertEquals(HttpStatusCode.Accepted, queued.status)
+                val location = java.net.URI(path).resolve(requireNotNull(queued.headers["Location"])).path
+                kotlinx.coroutines.withTimeout(15_000L) {
+                    while (query(db, "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory' AND query LIKE '%ds-builder:compose-create%'") == "0") {
+                        kotlinx.coroutines.delay(100)
+                    }
+                }
+                assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+                holder.rollback()
+                assertEquals(HttpStatusCode.Created, sync.await().status)
+                assertEquals("succeeded", awaitOperation(location).getValue("state").jsonPrimitive.content)
+                assertEquals("2", query(db, "SELECT count(*) FROM design_systems"))
+            }
+        }
+    }
+
+    @Test
+    fun `worker resumes an expired lease in its original channel after the default changes`() = withService { db ->
+        registerCore("1.0.0", "stable")
+        registerCore("2.0.0", "dev")
+        registerCore("3.0.0", "stable")
+        val id = UUID.randomUUID()
+        val command = com.dsbuilder.ds.designsystems.application.CreateDesignSystem("resumed", "project", null)
+        val hash = com.dsbuilder.ds.core.application.RequestHash.canonical(command)
+        query(
+            db,
+            """INSERT INTO design_system_creation_operations
+                (id, project_id, actor_id, is_admin, request_key, request_hash, name, project_name, channel, state, owner, lease_until, candidate_id)
+                VALUES ('$id', 'project', 'admin', true, '$id', '$hash', 'resumed', 'project', 'stable',
+                    'running', gen_random_uuid(), now() - interval '1 minute', (SELECT id FROM core_releases WHERE version='1.0.0')) RETURNING id""",
+        )
+        val state = awaitOperation("/api/design-systems/creation-operations/$id")
+        assertEquals("succeeded", state.getValue("state").jsonPrimitive.content, state.toString())
+        assertEquals(
+            "2",
+            query(
+                db,
+                "SELECT count(*) FROM design_system_version_core_releases b JOIN core_releases r ON r.id=b.release_id WHERE r.channel='stable' AND r.version='1.0.0'",
+            ),
+        )
+    }
+
+    @Test
+    fun `sync replay of a reserved async request cannot bypass revoked rights`() {
+        val authorize = java.util.concurrent.CountDownLatch(1)
+        withService(role = {
+            check(authorize.await(30, java.util.concurrent.TimeUnit.SECONDS))
+            null
+        }) { db ->
+            val path = "/api/design-systems"
+            val command = """{"name":"reserved","projectName":"project"}"""
+            val key = UUID.randomUUID().toString()
+            val accepted = api("POST", path, command, key, asynchronous = true)
+            val reference = requireNotNull(accepted.headers["Location"])
+            try {
+                val replay = api("POST", path, command, key)
+                assertEquals(HttpStatusCode.Accepted, replay.status, replay.bodyAsText())
+                assertEquals(reference, replay.headers["Location"])
+                assertEquals(json(accepted.bodyAsText()).getValue("id"), json(replay.bodyAsText()).getValue("id"))
+            } finally {
+                authorize.countDown()
+            }
+            val result = awaitOperation(java.net.URI(path).resolve(reference).path)
+            assertEquals(403, result.getValue("status").jsonPrimitive.content.toInt())
+            assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+        }
+    }
+
+    @Test
+    fun `revocation during import rolls back the system and records a terminal denial`() {
+        val checks = java.util.concurrent.atomic.AtomicInteger()
+        withService(
+            role = { client -> if (client == "builder" && checks.incrementAndGet() == 1) "owner" else null },
+        ) { db ->
+            registerCore()
+            val accepted = api(
+                "POST",
+                "/api/design-systems",
+                """{"name":"revoked","projectName":"project"}""",
+                asynchronous = true,
+                oauthClient = "builder",
+            )
+            val state =
+                awaitOperation(
+                    java.net.URI("/api/design-systems").resolve(requireNotNull(accepted.headers["Location"])).path,
+                )
+            assertEquals(2, checks.get())
+            assertEquals(403, state.getValue("status").jsonPrimitive.content.toInt())
+            assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+        }
+    }
+
+    private suspend fun io.ktor.server.testing.ApplicationTestBuilder.awaitOperation(location: String): JsonObject =
+        kotlinx.coroutines.withTimeout(240_000L) {
+            var state = json(api("GET", location).bodyAsText())
+            while (state.getValue("state").jsonPrimitive.content in setOf("pending", "running")) {
+                kotlinx.coroutines.delay(300)
+                state = json(api("GET", location).bodyAsText())
+            }
+            state
+        }
+
     @Test
     fun `options use the write permission and an isolated import before explicit selection`() = withService(
         seed = """{
@@ -191,32 +348,30 @@ class ComposeBaselineHttpPostgresIntegrationTest {
     }
 
     @Test
-    fun `unresolved seed target rolls back without storing the failed create key`() = withService { db ->
-        registerCore()
-        registerCore("0.99.1") { properties ->
-            properties.filterNot { it.getValue("name").jsonPrimitive.content == "textColor" }
+    fun `automatic selection skips incompatible releases and replays the pinned result`() = withService { db ->
+        registerCore("1.0.0")
+        for (version in listOf("1.1.0", "1.2.0")) {
+            registerCore(version) { properties ->
+                properties.filterNot { it.getValue("name").jsonPrimitive.content == "textColor" }
+            }
         }
         val key = UUID.randomUUID().toString()
         val body = """{"name":"retry","projectName":"retry"}"""
-        val failed = api("POST", "/api/design-systems", body, key)
-        assertEquals(HttpStatusCode.UnprocessableEntity, failed.status, failed.bodyAsText())
+        val created = api("POST", "/api/design-systems", body, key)
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        assertEquals(created.bodyAsText(), api("POST", "/api/design-systems", body, key).bodyAsText())
+        val resumed = api("POST", "/api/design-systems", body, key, asynchronous = true)
+        assertEquals(HttpStatusCode.Accepted, resumed.status, resumed.bodyAsText())
+        assertEquals(json(created.bodyAsText()), json(resumed.bodyAsText()).getValue("system"))
+        assertEquals("1", query(db, "SELECT count(*) FROM design_systems"))
         assertEquals(
-            query(db, "SELECT id FROM core_releases WHERE version='0.99.1'"),
-            json(failed.bodyAsText()).getValue("details").jsonObject.getValue("nextCursor").jsonPrimitive.content,
+            "2",
+            query(
+                db,
+                "SELECT count(*) FROM design_system_version_core_releases " +
+                    "WHERE release_id=(SELECT id FROM core_releases WHERE version='1.0.0')",
+            ),
         )
-        assertTrue(failed.bodyAsText().contains("0.99.1"), failed.bodyAsText())
-        assertTrue(failed.bodyAsText().contains("textColor"), failed.bodyAsText())
-        assertEquals(
-            "COMPOSE_SEED_CORE_INCOMPATIBLE",
-            json(failed.bodyAsText()).getValue("error").jsonPrimitive.content,
-        )
-        for (table in listOf("design_systems", "design_system_versions", "tokens", "appearances")) {
-            assertEquals("0", query(db, "SELECT count(*) FROM $table"))
-        }
-        assertEquals("0", query(db, "SELECT count(*) FROM idempotent_requests WHERE idempotency_key='$key'"))
-        val repeated = api("POST", "/api/design-systems", body, key)
-        assertEquals(HttpStatusCode.UnprocessableEntity, repeated.status, repeated.bodyAsText())
-        assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
     }
 
     @Test
@@ -271,7 +426,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         val response = api("POST", "/api/design-systems", """{"name":"removed-state","projectName":"project"}""")
         assertEquals(HttpStatusCode.UnprocessableEntity, response.status, response.bodyAsText())
         val result = json(response.bodyAsText())
-        assertEquals("COMPOSE_SEED_CORE_INCOMPATIBLE", result.getValue("code").jsonPrimitive.content)
+        assertEquals("COMPOSE_SEED_NO_COMPATIBLE_CORE", result.getValue("code").jsonPrimitive.content)
         val message = result.getValue("message").jsonPrimitive.content
         assertTrue(listOf("AiUserMessage/", "in-edit", "messageBackground").all(message::contains), message)
         assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
@@ -402,13 +557,19 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         key: String = UUID.randomUUID().toString(),
         administrator: Boolean = true,
         role: String = "owner",
+        asynchronous: Boolean = false,
+        user: String = "admin",
+        project: String = "project",
+        oauthClient: String? = null,
     ) =
         client.request(path) {
             this.method = HttpMethod.parse(method)
             header("X-Actor-Type", "user")
-            header("X-User-Id", "admin")
+            header("X-User-Id", user)
+            oauthClient?.let { header("X-Verified-OAuth-Client", it) }
+            if (asynchronous) header("Prefer", "respond-async")
             header("X-System-Admin", administrator.toString())
-            header("X-Project-Id", "project")
+            header("X-Project-Id", project)
             header("X-Project-Role", role)
             if (method != "GET") header("Idempotency-Key", key)
             contentType(ContentType.Application.Json)
@@ -435,11 +596,21 @@ class ComposeBaselineHttpPostgresIntegrationTest {
 
     private fun withService(
         seed: String? = null,
+        role: (String?) -> String? = { "owner" },
         block: suspend io.ktor.server.testing.ApplicationTestBuilder.(IsolatedPostgresDatabase) -> Unit,
     ) {
         IsolatedPostgresDatabase.create().use { db ->
             integrationTestApplication {
-                application { module(configuration(db), dependencyOverrides = seed?.let(::seedOverrides).orEmpty()) }
+                application {
+                    module(
+                        configuration(db),
+                        dependencyOverrides = seed?.let(::seedOverrides).orEmpty() + org.koin.dsl.module {
+                            single<com.dsbuilder.ds.designsystems.application.CreationProjectRole> {
+                                com.dsbuilder.ds.designsystems.application.CreationProjectRole { _, _, _, client -> role(client) }
+                            }
+                        },
+                    )
+                }
                 block(db)
             }
         }

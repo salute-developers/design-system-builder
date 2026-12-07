@@ -24,6 +24,11 @@ const changed = async <T>(projectId: string, operation: () => Promise<{ data: T 
     return value;
 };
 
+export type CreationStatus =
+    | { id: string; state: 'pending' | 'running' }
+    | { id: string; state: 'succeeded'; system: DesignSystem }
+    | { id: string; state: 'failed'; status: number; error: { code?: string; message?: string } };
+
 export const designSystemsApi = {
     list: (projectId: string, signal?: AbortSignal) =>
         apiRequest<DesignSystem[]>(() =>
@@ -44,6 +49,19 @@ export const designSystemsApi = {
                 { ...body, projectId },
                 { headers: { 'Idempotency-Key': key } },
             ),
+        ),
+    startCreation: (projectId: string, body: CreateDesignSystemInput, key: string, signal: AbortSignal) =>
+        apiRequest<CreationStatus>(async () => {
+            const response = await http.post(dsPath(projectId, '/design-systems'), { ...body, projectId }, {
+                headers: { 'Idempotency-Key': key, Prefer: 'respond-async' }, signal,
+            });
+            return response.status === 201
+                ? { data: { id: response.data.id, state: 'succeeded', system: response.data } }
+                : response;
+        }),
+    creationStatus: (projectId: string, id: string, signal: AbortSignal) =>
+        apiRequest<CreationStatus>(() =>
+            http.get(dsPath(projectId, `/design-systems/creation-operations/${encodeURIComponent(id)}`), { signal }),
         ),
     importArchive: (projectId: string, archive: File, name: string, projectName: string, key: string) => {
         const body = new FormData();

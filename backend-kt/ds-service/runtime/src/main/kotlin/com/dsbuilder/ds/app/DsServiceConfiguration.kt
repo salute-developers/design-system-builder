@@ -14,6 +14,8 @@ package com.dsbuilder.ds.app
  * @property adoptExistingSchema whether the verified legacy schema is baselined
  * @property expectedSchemaFingerprint reviewed fingerprint required for adoption
  * @property composeSeedCoreChannel канал библиотеки UIKit Compose для новых дизайн-систем
+ * @property projectsServiceUrl адрес standalone projects-service для повторной проверки прав.
+ * @property projectsInternalApiKey ключ внутреннего access-check standalone сервиса.
  * @property composePreviewPlugin storages and limits of Compose and web preview plugin publication
  */
 data class DsServiceConfiguration(
@@ -28,6 +30,8 @@ data class DsServiceConfiguration(
     val adoptExistingSchema: Boolean,
     val expectedSchemaFingerprint: String?,
     val composePreviewPlugin: ComposePreviewPluginConfiguration = ComposePreviewPluginConfiguration(),
+    val projectsServiceUrl: String = "http://projects-service:8082",
+    val projectsInternalApiKey: String = "",
     val composeSeedCoreChannel: String = "stable",
 ) {
     init {
@@ -51,6 +55,8 @@ data class DsServiceConfiguration(
                 runFlyway = environment["DS_FLYWAY_ENABLED"]?.toBooleanStrictOrNull() ?: true,
                 adoptExistingSchema = environment["DS_FLYWAY_ADOPT_EXISTING"]?.toBooleanStrictOrNull() ?: false,
                 expectedSchemaFingerprint = environment["DS_EXPECTED_SCHEMA_SHA256"],
+                projectsServiceUrl = environment["PROJECTS_SERVICE_URL"] ?: "http://projects-service:8082",
+                projectsInternalApiKey = environment["PROJECTS_INTERNAL_API_KEY"].orEmpty(),
                 composeSeedCoreChannel = environment["DS_COMPOSE_SEED_CORE_CHANNEL"] ?: "stable",
                 composePreviewPlugin = ComposePreviewPluginConfiguration.fromEnvironment(environment),
             )

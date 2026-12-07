@@ -14,6 +14,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
+import io.ktor.http.encodeURLPathPart
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.SerialName
@@ -66,6 +67,46 @@ internal class KeycloakIdentityUserLookup(
                 else -> throw IdentityProviderUnavailableException()
             }
         }
+
+    override suspend fun activeAdmin(
+        userId: String,
+        checkAdmin: Boolean,
+        oauthClient: String?,
+    ): Boolean? = withAccessToken { token ->
+        val url = "${configuration.baseUrl}/admin/realms/${configuration.realm}/users/${userId.encodeURLPathPart()}"
+        val user = client.get(url) { bearerAuth(token) }
+        when (user.status) {
+            HttpStatusCode.NotFound -> null
+            HttpStatusCode.OK -> {
+                val account = user.body<KeycloakUserRepresentation>()
+                when {
+                    account.enabled != true || account.id != userId -> null
+                    !checkAdmin -> false
+                    else -> hasAdminRole("$url/role-mappings/realm/composite", token) ||
+                        hasClientAdminRole(url, oauthClient, token)
+                }
+            }
+            else -> throw IdentityProviderUnavailableException()
+        }
+    }
+
+    private suspend fun hasAdminRole(url: String, token: String): Boolean {
+        val response = client.get(url) { bearerAuth(token) }
+        if (response.status != HttpStatusCode.OK) throw IdentityProviderUnavailableException()
+        return response.body<List<RealmRole>>().any { it.name == "system_admin" }
+    }
+
+    private suspend fun hasClientAdminRole(userUrl: String, oauthClient: String?, token: String): Boolean {
+        if (oauthClient == null) return false
+        val response = client.get("${configuration.baseUrl}/admin/realms/${configuration.realm}/clients") {
+            bearerAuth(token)
+            parameter("clientId", oauthClient)
+        }
+        if (response.status != HttpStatusCode.OK) throw IdentityProviderUnavailableException()
+        val registered = response.body<List<KeycloakClient>>()
+            .singleOrNull { it.clientId == oauthClient } ?: return false
+        return hasAdminRole("$userUrl/role-mappings/clients/${registered.id.encodeURLPathPart()}/composite", token)
+    }
 
     override suspend fun searchRegisteredUsers(query: String, limit: Int): List<IdentityUser> =
         withAccessToken { accessToken ->
@@ -135,6 +176,12 @@ private data class KeycloakAccessTokenResponse(
     @SerialName("expires_in")
     val expiresInSeconds: Long = 60,
 )
+
+@Serializable
+private data class KeycloakClient(val id: String, val clientId: String)
+
+@Serializable
+private data class RealmRole(val name: String)
 
 @Serializable
 private data class KeycloakUserRepresentation(

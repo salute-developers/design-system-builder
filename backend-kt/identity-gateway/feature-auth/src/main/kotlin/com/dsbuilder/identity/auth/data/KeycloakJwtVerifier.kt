@@ -56,6 +56,7 @@ internal class KeycloakJwtVerifier(
                 userId = subject,
                 email = getClaim("email").asString(),
                 globalRoles = keycloakRoles(),
+                oauthClient = getClaim("azp").asString(),
             ),
         )
     }

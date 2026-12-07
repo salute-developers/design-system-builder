@@ -88,7 +88,6 @@ val componentsModule = module {
     single<DesignSystemComponentInitializer> {
         com.dsbuilder.ds.components.data.BaselineDesignSystemComponentInitializer(
             get(),
-            get(named("composeSeedCoreChannel")),
             get(),
         )
     }

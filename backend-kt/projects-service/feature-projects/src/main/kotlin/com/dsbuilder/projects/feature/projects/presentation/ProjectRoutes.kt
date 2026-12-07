@@ -234,24 +234,37 @@ private fun Route.internalProjectRoutes(
     getEffectiveProjectRole: GetEffectiveProjectRoleUseCase,
     internalApiKey: String?,
 ) {
+    val refresh by inject<com.dsbuilder.projects.feature.projects.application.RefreshProjectRole>()
     route("/internal/projects") {
         get("{projectId}/access-check") {
             runCatching {
                 call.requireInternalAccess(internalApiKey)
                 val actor = call.requireActor()
-                val projectRole = getEffectiveProjectRole.execute(
-                    GetEffectiveRoleInput(
-                        userId = actor.userId,
-                        projectId = call.parameters["projectId"].orEmpty(),
-                        isSystemAdmin = actor.isSystemAdmin,
-                    ),
-                )
+                val projectId = call.parameters["projectId"].orEmpty()
+                val projectRole = if (call.request.headers["X-Refresh-Actor"] == "true") {
+                    refresh.resolve(
+                        actor.userId,
+                        projectId,
+                        actor.isSystemAdmin,
+                        call.request.headers["X-Verified-OAuth-Client"],
+                    ).also {
+                        call.response.headers.append("X-Actor-Refreshed", "true")
+                    }
+                } else {
+                    getEffectiveProjectRole.execute(
+                        GetEffectiveRoleInput(
+                            userId = actor.userId,
+                            projectId = projectId,
+                            isSystemAdmin = actor.isSystemAdmin,
+                        ),
+                    )?.name?.lowercase()
+                }
                 if (projectRole == null) {
                     call.respond(HttpStatusCode.Forbidden, ErrorResponse("Project access denied"))
                 } else {
                     call.respond(
                         HttpStatusCode.OK,
-                        ProjectAccessCheckResponse(projectRole = projectRole.name.lowercase()),
+                        ProjectAccessCheckResponse(projectRole = projectRole),
                     )
                 }
             }.onFailure { call.respondProjectError(it) }

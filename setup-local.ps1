@@ -151,8 +151,8 @@ function Initialize-ProjectsLookupClient {
     $realmManagement = @(Invoke-Json 'GET' "$clientUrl`?clientId=realm-management" $headers $null | Where-Object { $null -ne $_ })[0]
     if (-not $realmManagement) { throw 'Keycloak realm-management client is missing' }
     $roles = @(Invoke-Json 'GET' "$clientUrl/$($realmManagement.id)/roles" $headers $null) |
-        Where-Object { $_.name -in @('query-users', 'view-users') }
-    if (@($roles).Count -ne 2) { throw 'Keycloak query-users/view-users roles are missing' }
+        Where-Object { $_.name -in @('query-users', 'view-users', 'view-clients') }
+    if (@($roles).Count -ne 3) { throw 'Keycloak query-users/view-users/view-clients roles are missing' }
     Invoke-Json 'POST' "$base/users/$($serviceAccount.id)/role-mappings/clients/$($realmManagement.id)" `
         $headers @($roles) | Out-Null
 }

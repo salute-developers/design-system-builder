@@ -10,6 +10,9 @@ import io.ktor.server.netty.Netty
 /** Запускает сохранённую самостоятельную точку входа DS. */
 fun main() {
     val configuration = DsServiceConfiguration.fromEnvironment()
+    require(configuration.projectsInternalApiKey.isNotBlank()) {
+        "Standalone ds-service requires PROJECTS_INTERNAL_API_KEY"
+    }
     embeddedServer(
         Netty,
         configure = {

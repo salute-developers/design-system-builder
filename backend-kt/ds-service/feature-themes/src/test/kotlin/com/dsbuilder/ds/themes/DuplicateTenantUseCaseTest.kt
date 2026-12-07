@@ -204,6 +204,7 @@ private class NewRequests : IdempotentRequestRepository {
         key: String,
         operation: String,
         requestHash: String,
+        creationLease: java.util.UUID?,
     ): IdempotentRequestLookup = IdempotentRequestLookup.New
 
     override suspend fun save(

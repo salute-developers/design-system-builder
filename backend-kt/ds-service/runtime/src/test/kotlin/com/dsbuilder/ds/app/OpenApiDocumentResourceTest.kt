@@ -399,7 +399,7 @@ class OpenApiDocumentResourceTest {
 
         // Включая шаблоны компонентов, пакет редактора, полный и адресный откат, цели инспектора, группы типографии,
         // каталог иконок, дублирование темы и состояния цветового токена.
-        assertEquals(221, operationCount)
+        assertEquals(222, operationCount)
         val options = paths.getValue("/api/design-systems/compose-core-options").jsonObject.getValue("get").jsonObject
         assertEquals("design-systems:write", options.getValue("x-permission").jsonPrimitive.content)
         assertTrue("/api/design-systems/{designSystemId}/color-token-usages" in paths)

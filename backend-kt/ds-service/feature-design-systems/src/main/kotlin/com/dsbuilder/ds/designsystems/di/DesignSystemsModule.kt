@@ -43,6 +43,28 @@ val designSystemsModule = module {
         com.dsbuilder.ds.designsystems.data.ExposedDesignSystemCatalogCounts(get())
     }
     single<DraftChangeHandler>(named("design-system")) { designSystemDraftChangeHandler() }
+    single<com.dsbuilder.ds.designsystems.application.CreationQueue> {
+        com.dsbuilder.ds.designsystems.data.PostgresCreationQueue()
+    }
+    factory {
+        com.dsbuilder.ds.designsystems.application.ProcessCreationUseCase(
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+        )
+    }
+    factory {
+        com.dsbuilder.ds.designsystems.application.StartCreationUseCase(
+            get(),
+            get(),
+            get(),
+            get(named("composeSeedCoreChannel")),
+        )
+    }
+    factory { com.dsbuilder.ds.designsystems.application.GetCreationStatusUseCase(get(), get(), get()) }
     single<DesignSystemRepository> { ExposedDesignSystemRepository() }
     single<DesignSystemVersionRepository> { ExposedDesignSystemVersionRepository(get(), get()) }
     single<DesignSystemAggregateRepository> { ExposedDesignSystemAggregateRepository() }
@@ -62,7 +84,13 @@ val designSystemsModule = module {
     }
     factory { GetDesignSystemDraftCursorUseCase(get(), get(), get()) }
     factory {
-        CreateDesignSystemUseCase(get(), get(), get(), get(), get(), get(), get(), IdempotentCreateExecutor(get()))
+        CreateDesignSystemUseCase(
+            get(), get(), get(), get(), get(), get(), get(),
+            IdempotentCreateExecutor(
+                get(),
+            ),
+            get(),
+        )
     }
     factory { UpdateDesignSystemUseCase(get(), get(), get()) }
     factory { DeleteDesignSystemUseCase(get(), get(), get()) }

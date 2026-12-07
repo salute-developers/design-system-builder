@@ -1,32 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { authService, designSystemsApi } from '../../api';
 import { createDesignSystem } from '../../modules/designSystems/application/createDesignSystem';
-import { setQueryCache } from '../../shared/data/useLoad';
-import { creationFeedback } from './createSystemFeedback';
-import { createDraftStorage, type CreateDraft } from './createSystemDraft';
+import { abortableDelay } from '../../api/abortableDelay';
+import { invalidateQueryCache, setQueryCache } from '../../shared/data/useLoad';
+import { creationFeedback, TerminalCreationError } from './createSystemFeedback';
+import { createDraftStorage, type CreateDraft, type CreateAttempt } from './createSystemDraft';
 import { formControls, type CreatePhase } from './createSystemState';
-import type { ComposeCoreOption } from '../../modules/designSystems/domain/designSystem';
-
-interface Search {
-    reason: string;
-    releases: ComposeCoreOption[];
-    cursor?: string | null;
-    action: string;
-    /** Релизы предыдущих страниц текущего обхода. При обновлении список собирается заново. */
-    previousPages: ComposeCoreOption[];
-}
-const initialSearch: Search = { reason: '', releases: [], previousPages: [], action: '' };
 
 interface FormFeedback {
     phase: CreatePhase;
     error: string;
-    progress?: string;
 }
 
 export function useCreateDesignSystem(projectId: string, projectName: string, onCreated: (id: string) => void) {
     const storage = createDraftStorage(projectId, authService.getUserKey());
     const [draft, setDraft] = useState(storage.read);
     const [feedback, setFeedback] = useState<FormFeedback>(() => {
+        if (draft.asynchronous && draft.attempt) return { phase: 'replaying', error: '' };
         if (!draft.attempt) return { phase: 'editing', error: '' };
         return {
             phase: 'unconfirmed',
@@ -39,13 +29,18 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
                 .join(' '),
         };
     });
-    const [options, setOptions] = useState(initialSearch);
-    const [choice, select] = useState('');
-    const selected = options.releases.find((release) => release.id === choice) ?? options.releases[0];
     const operation = useRef<AbortController>();
     const controls = formControls[feedback.phase];
 
-    useEffect(() => () => operation.current?.abort(), []);
+    useEffect(() => {
+        const resume = feedback.phase === 'replaying' ? window.setTimeout(() => void run(create), 0) : undefined;
+        return () => {
+            window.clearTimeout(resume);
+            operation.current?.abort();
+        };
+        // После возврата в форму возобновляем сохранённую команду один раз.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     function save(value: CreateDraft) {
         storage.write(value);
         setDraft(value);
@@ -61,50 +56,25 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
         }
     }
 
-    function showOptions(result: Search, message: string) {
-        setOptions(result);
-        setFeedback({ phase: result.releases.length ? 'choosing' : 'noChoice', error: message });
+    async function completeCreation(attempt: CreateAttempt, signal: AbortSignal) {
+        const { key, ...body } = attempt;
+        let status = draft.operationId
+            ? await designSystemsApi.creationStatus(projectId, draft.operationId, signal)
+            : await designSystemsApi.startCreation(projectId, body, key, signal);
+        signal.throwIfAborted();
+        save({ name: draft.name, attempt, asynchronous: true, operationId: status.id });
+        while (['pending', 'running'].includes(status.state)) {
+            await abortableDelay(1000, signal);
+            signal.throwIfAborted();
+            status = await designSystemsApi.creationStatus(projectId, status.id, signal);
+        }
+        if (status.state === 'succeeded') return status.system;
+        if (status.state === 'failed') {
+            throw new TerminalCreationError(status.status, status.error.code, status.error.message);
+        }
+        throw new Error('Неизвестный статус создания');
     }
 
-    async function findOptions(start: Search, signal: AbortSignal) {
-        setFeedback({ phase: 'checking', error: start.reason });
-        let cursor = start.cursor;
-        try {
-            let page;
-            let checked = 0;
-            while (true) {
-                page = await designSystemsApi.composeCoreOptions(projectId, cursor, signal);
-                signal.throwIfAborted();
-                checked += 1;
-                cursor = page.nextCursor;
-                if (!cursor || page.releases.length) break;
-                setFeedback({
-                    phase: 'checking',
-                    error: start.reason,
-                    progress: `Проверено релизов в канале ${page.channel}: ${checked}. Проверяем следующий релиз.`,
-                });
-            }
-            const releases = start.previousPages.concat(page.releases);
-            showOptions(
-                {
-                    reason: start.reason,
-                    releases,
-                    previousPages: cursor ? releases : [],
-                    cursor,
-                    action: cursor ? 'Найти другие версии' : 'Обновить список версий',
-                },
-                releases.length
-                    ? start.reason
-                    : `${start.reason} В канале ${page.channel} не найдено совместимых релизов. Попросите администратора обновить стартовые стили или зарегистрировать совместимый Core.`,
-            );
-        } catch (failure) {
-            if (signal.aborted) return;
-            const problem = creationFeedback(failure, 'search');
-            const retained =
-                problem.recovery === 'replay' ? { ...start, cursor } : { ...initialSearch, reason: start.reason };
-            showOptions({ ...retained, action: 'Повторить проверку версий' }, [start.reason, problem.text].join(' '));
-        }
-    }
     async function create(signal: AbortSignal) {
         let attempt = draft.attempt;
         if (attempt) {
@@ -114,10 +84,8 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
                 name: draft.name.trim(),
                 projectName,
                 key: crypto.randomUUID(),
-                composeCoreReleaseId: selected?.id,
             };
-            const coreLabel = selected ? `на Core ${selected.version}` : 'на последнем Core канала';
-            const snapshot = { name: draft.name, attempt, coreLabel };
+            const snapshot = { name: draft.name, attempt, asynchronous: true };
             if (!storage.write(snapshot)) {
                 setFeedback({
                     phase: feedback.phase,
@@ -129,39 +97,32 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
             setFeedback({ phase: 'creating', error: '' });
         }
         try {
-            const system = await createDesignSystem(designSystemsApi, { projectId, ...attempt });
+            const asynchronous = !draft.attempt || draft.asynchronous;
+            const system = asynchronous
+                ? await completeCreation(attempt, signal)
+                : await createDesignSystem(designSystemsApi, { projectId, ...attempt });
+
             signal.throwIfAborted();
             storage.clear();
+            invalidateQueryCache('projects', `project:${projectId}`, `systems:${projectId}`);
             setQueryCache(`system:${projectId}:${system.id}`, system);
-            setQueryCache(`themes:${projectId}:${system.id}`, []);
+            if (!draft.attempt) setQueryCache(`themes:${projectId}:${system.id}`, []);
             onCreated(system.id);
         } catch (failure) {
             if (signal.aborted) return;
-            const { text: reason, recovery, nextCursor } = creationFeedback(failure, 'create');
+            const { text: reason, recovery } = creationFeedback(failure);
             if (recovery === 'replay') {
                 setFeedback({ phase: 'unconfirmed', error: reason });
                 return;
             }
             save({ name: draft.name });
-            if (recovery === 'edit') {
-                setFeedback({ phase: selected ? 'choosing' : 'editing', error: reason });
-            } else {
-                select('');
-                const start = { ...initialSearch, reason, cursor: attempt.composeCoreReleaseId ? undefined : nextCursor };
-                setOptions(start);
-                await findOptions(start, signal);
-            }
+            setFeedback({ phase: 'editing', error: reason });
         }
-    }
-    function search() {
-        return run((signal) => findOptions(options, signal));
     }
     const submitDisabled = !controls.canSubmit || !draft.name.trim();
     function restart() {
         storage.clear();
         setDraft({ name: '' });
-        select('');
-        setOptions(initialSearch);
         setFeedback({ phase: 'editing', error: '' });
     }
     function cancel() {
@@ -176,18 +137,12 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
         setName: (name: string) => save({ name }),
         error: feedback.error,
         locked: !controls.canEdit,
-        canSearch: controls.canSearch,
-        releases: options.releases,
-        selected: selected?.id,
-        select,
-        searchAction: options.action,
-        search,
         submit,
         cancel,
         restart,
         canRestart: feedback.phase === 'unconfirmed',
         submitDisabled,
         submitLabel: controls.submitLabel,
-        status: feedback.progress ?? controls.status,
+        status: controls.status,
     };
 }

@@ -69,7 +69,7 @@ const CreateForm = ({ project }: ProjectOutletContext) => {
     const projectId = project.id;
     const navigate = useNavigate();
     const form = useCreateDesignSystem(projectId, project.name, (id) => {
-        navigate(`/projects/${projectId}/design-systems/${id}/settings?section=core&onboarding=1`);
+        navigate(`/projects/${projectId}/design-systems/${id}`);
     });
     const { name, setName, locked, error, submit } = form;
     return (
@@ -98,35 +98,6 @@ const CreateForm = ({ project }: ProjectOutletContext) => {
                 <p id="create-design-system-error" role="alert">
                     {error}
                 </p>
-            </Visible>
-            <Visible when={form.releases.length > 0}>
-                <label className="create-design-system-field">
-                    Совместимый Compose Core
-                    <select
-                        id="compose-core-options"
-                        aria-describedby="create-design-system-error create-design-system-status"
-                        value={form.selected}
-                        disabled={locked}
-                        onChange={(event) => form.select(event.target.value)}
-                    >
-                        {form.releases.map((release) => (
-                            <option key={release.id} value={release.id}>
-                                {release.version}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-            </Visible>
-            <Visible when={Boolean(form.searchAction)}>
-                <button
-                    type="button"
-                    className="core-search"
-                    aria-controls="compose-core-options create-design-system-status"
-                    disabled={!form.canSearch}
-                    onClick={form.search}
-                >
-                    {form.searchAction}
-                </button>
             </Visible>
             <footer>
                 <Visible when={form.canRestart}>

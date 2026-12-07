@@ -13,7 +13,7 @@ import java.util.UUID
 
 /** Ограничивает выбор библиотекой, платформой и каналом даже при явном UUID. */
 internal class ExposedComposeSeedCatalog(
-    private val channel: String,
+    val channel: String,
     val seed: ComposeComponentSeedResource,
 ) : ComposeSeedCatalog {
     private val scope = "FROM core_releases WHERE library_id = ? AND platform::text = ? AND channel = ?"
@@ -31,12 +31,27 @@ internal class ExposedComposeSeedCatalog(
         } ?: throw DesignSystemInitializationException(if (id == null) emptyChannel() else unavailable())
     }
 
+    override fun awaitCreationSlot() {
+        TransactionManager.current().exec(
+            "SELECT pg_advisory_xact_lock(hashtextextended('ds-builder:compose-create', 0))",
+        ) {}
+    }
+
     override fun tryStartProbe(): Boolean = TransactionManager.current().exec(
         "SELECT pg_try_advisory_xact_lock(hashtextextended('ds-builder:compose-seed-probe', 0))",
     ) { rows -> rows.next() && rows.getBoolean(1) } == true
 
-    override fun page(after: UUID?): DsResult<ComposeSeedPage> = try {
-        readPage(after)
+    fun forChannel(saved: String?) = if (saved == null || saved == channel) {
+        this
+    } else {
+        ExposedComposeSeedCatalog(
+            saved,
+            seed,
+        )
+    }
+
+    override fun page(after: UUID?, channel: String?): DsResult<ComposeSeedPage> = try {
+        forChannel(channel).readPage(after)
     } catch (error: DesignSystemInitializationException) {
         DsResult.Failure(error.failure)
     }

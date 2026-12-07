@@ -12,6 +12,20 @@ import kotlin.test.assertTrue
 
 class KeycloakJwtVerifierTest {
     @Test
+    fun `client administrator keeps the authorized party of the verified token`() = kotlinx.coroutines.runBlocking {
+        val token = JWT.decode(
+            JWT.create()
+                .withSubject("actor")
+                .withClaim("azp", "builder")
+                .withClaim("resource_access", mapOf("builder" to mapOf("roles" to listOf("system_admin"))))
+                .sign(Algorithm.HMAC256("test")),
+        )
+        val actor = assertIs<JwtVerificationResult.Valid>(verifierFor(token).verify("token")).actor
+        assertTrue(actor.isSystemAdmin)
+        assertEquals("builder", actor.oauthClient)
+    }
+
+    @Test
     fun `maps malformed token to invalid token`() {
         kotlinx.coroutines.runBlocking {
             val verifier = KeycloakJwtVerifier(

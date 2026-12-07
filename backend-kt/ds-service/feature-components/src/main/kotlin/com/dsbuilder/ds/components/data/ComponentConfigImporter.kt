@@ -3,6 +3,21 @@ package com.dsbuilder.ds.components.data
 import com.dsbuilder.ds.components.application.ComponentConfigRepository
 import com.dsbuilder.ds.components.application.EditorRuleViolationException
 import com.dsbuilder.ds.components.application.ImportComponentConfig
+import com.dsbuilder.ds.components.data.ImportConfigValues.Expanded
+import com.dsbuilder.ds.components.data.ImportConfigValues.allProperties
+import com.dsbuilder.ds.components.data.ImportConfigValues.axes
+import com.dsbuilder.ds.components.data.ImportConfigValues.axisValues
+import com.dsbuilder.ds.components.data.ImportConfigValues.compatible
+import com.dsbuilder.ds.components.data.ImportConfigValues.componentStyle
+import com.dsbuilder.ds.components.data.ImportConfigValues.expand
+import com.dsbuilder.ds.components.data.ImportConfigValues.invalidType
+import com.dsbuilder.ds.components.data.ImportConfigValues.numericTypes
+import com.dsbuilder.ds.components.data.ImportConfigValues.paintTypes
+import com.dsbuilder.ds.components.data.ImportConfigValues.propertyNames
+import com.dsbuilder.ds.components.data.ImportConfigValues.propertyTypes
+import com.dsbuilder.ds.components.data.ImportConfigValues.raw
+import com.dsbuilder.ds.components.data.ImportConfigValues.text
+import com.dsbuilder.ds.components.data.ImportConfigValues.underivable
 import com.dsbuilder.ds.components.domain.ComponentConfig
 import com.dsbuilder.ds.components.domain.ConfigurationName
 import com.dsbuilder.ds.components.domain.EditorAxisValue
@@ -11,7 +26,6 @@ import com.dsbuilder.ds.components.domain.RootCandidate
 import com.dsbuilder.ds.components.domain.StateNames
 import com.dsbuilder.ds.components.domain.StoredPropertyValue
 import com.dsbuilder.ds.components.domain.fallbackRoot
-import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -1227,163 +1241,10 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             null
         }
     }
-    private fun invalidType(entry: ImportComponentConfig.Entry) = allProperties(entry.config)
-        .flatMap { listOf(it.type) + it.states.mapNotNull(ComponentConfig.State::type) }
-        .firstOrNull { it !in valueTypes }
-
-    /**
-     * Оси конфигурации по порядку: объявленные вариации, затем оси, заданные только в `targets`. Ось `trailingAxisId`
-     * (`view`, добавленная импортом) ставится последней.
-     */
-    private fun axes(config: ComponentConfig, trailingAxisId: String? = null): List<Pair<String, String>> {
-        val ordered = buildList {
-            addAll(config.variations.map { it.id to it.name })
-            config.variations.flatMap { it.values }.flatMap { it.targets.orEmpty() }.flatMap { it.properties }
-                .forEach { if (none { axis -> axis.first == it.id }) add(it.id to it.id) }
-        }
-        val (trailing, rest) = ordered.partition { it.first == trailingAxisId }
-        return rest + trailing
-    }
-    private fun axisValues(config: ComponentConfig) = buildList {
-        config.defaults.filter { it.value is ComponentConfig.Scalar.BooleanValue }.forEach {
-            add(
-                it.id to it.value.text(),
-            )
-        }
-        config.variations.forEach { axis ->
-            axis.values.forEach { value ->
-                add(axis.id to value.name)
-                value.targets.orEmpty().flatMap { it.properties }.forEach { add(it.id to it.value.text()) }
-            }
-        }
-    }.distinct()
-    private fun propertyNames(
-        config: ComponentConfig,
-    ) = config.invariants.keys + config.variations.flatMap { it.values }.flatMap { it.properties.keys }
-    private fun propertyTypes(
-        config: ComponentConfig,
-    ): Map<String, Set<String>> = buildMap<String, MutableSet<String>> {
-        fun add(
-            name: String,
-            p: ComponentConfig.Property,
-        ) {
-            getOrPut(name) { linkedSetOf() }.apply {
-                add(p.type)
-                addAll(p.states.mapNotNull { it.type })
-            }
-        }
-        config.invariants.forEach(::add)
-        config.variations.flatMap { it.values }.forEach { it.properties.forEach(::add) }
-    }
-    private fun allProperties(
-        config: ComponentConfig,
-    ) = config.invariants.values +
-        config.variations.flatMap { it.values }.flatMap { it.properties.values }
-    private fun underivable(
-        config: ComponentConfig,
-    ) = config.variations.any { axis ->
-        axis.id != config.colorSchemeVariationId && axis.values.any { value ->
-            value.authoredId?.let {
-                val coordinates = value.targets.orEmpty().flatMap { target -> target.properties }
-                    .map { property -> property.value.text() } + value.name
-                it != coordinates.joinToString(".")
-            } == true
-        }
-    }
-
-    /** One row per state set: a repeated state set in the config is collapsed, the last one wins. */
-    private fun expand(p: ComponentConfig.Property, allowStateOnly: Boolean = false): List<Expanded> =
-        expandAll(p, allowStateOnly).associateBy { it.states }.values.toList()
-
-    private fun expandAll(
-        p: ComponentConfig.Property,
-        allowStateOnly: Boolean,
-    ): List<Expanded> {
-        val stateOnly = allowStateOnly && p.value == ComponentConfig.Scalar.Null &&
-            p.alpha?.raw() == null && p.adjustment?.raw() == null && p.states.any { it.state.isNotEmpty() }
-        return listOfNotNull(
-            Expanded(
-                p.value.raw(),
-                tokenName(p.type, p.value),
-                p.type,
-                p.alpha?.raw(),
-                p.adjustment?.raw(),
-                emptyList(),
-                0,
-            ).takeUnless { stateOnly },
-        ) +
-            p.states.mapIndexedNotNull { index, state ->
-                state.state.sorted().takeIf { it.isNotEmpty() }?.let {
-                    Expanded(
-                        state.value.raw(),
-                        tokenName(state.type ?: p.type, state.value),
-                        state.type ?: p.type,
-                        state.alpha?.raw(),
-                        null,
-                        it,
-                        index + if (stateOnly) 0 else 1,
-                    )
-                }
-            }
-    }
-    private fun tokenName(
-        type: String,
-        value: ComponentConfig.Scalar,
-    ) = (value as? ComponentConfig.Scalar.Text)?.value
-        ?.takeIf { type in tokenTypes && it.isNotEmpty() }
-    private fun compatible(
-        a: String,
-        b: String,
-    ) = a == b || (a in numericTypes && b in numericTypes) || (a in paintTypes && b in paintTypes)
-    private data class Expanded(
-        val value: String?,
-        val token: String?,
-        val tokenType: String?,
-        val alpha: String?,
-        val adjustment: String?,
-        val states: List<String>,
-        val position: Int,
-    )
-    private companion object {
-        const val componentStyle = "component_style"
-        val valueTypes =
-            setOf(
-                "color", "gradient", "typography", "shape", "shadow", "dimension", "float", "integer",
-                "boolean", "icon", componentStyle, "value", EnumPropertyRules.TYPE,
-            )
-        val tokenTypes = setOf("color", "gradient", "typography", "shape", "shadow", "dimension")
-        val numericTypes = setOf("integer", "float", "dimension", "value")
-        val paintTypes = setOf("color", "gradient")
-    }
 }
 
 private fun styleKey(axis: String, value: String) = "$axis\u0000$value"
 
 /** Каноническое имя состояния; общие состояния разрешаются раньше собственных (см. [StateNames.resolve]). */
 private fun String.canonical() = StateNames.canonical(this)
-private fun ComponentConfig.Scalar.text() = when (this) {
-    is ComponentConfig.Scalar.Text -> value
-    is ComponentConfig.Scalar.Number -> value
-    is ComponentConfig.Scalar.BooleanValue -> value.toString()
-    ComponentConfig.Scalar.Null -> "null"
-    else -> raw().orEmpty()
-}
-private fun ComponentConfig.Scalar.raw(): String? = when (this) {
-    is ComponentConfig.Scalar.Text -> value
-    is ComponentConfig.Scalar.Number -> value
-    is ComponentConfig.Scalar.BooleanValue -> value.toString()
-    ComponentConfig.Scalar.Null -> null
-    is ComponentConfig.Scalar.ArrayValue -> value.joinToString(prefix = "[", postfix = "]") { it.json() }
-    is ComponentConfig.Scalar.ObjectValue -> value.entries.joinToString(prefix = "{", postfix = "}") {
-        "${JsonPrimitive(it.key)}:${it.value.json()}"
-    }
-}
-private fun ComponentConfig.Scalar.json() = if (this is ComponentConfig.Scalar.Text) {
-    JsonPrimitive(
-        value,
-    ).toString()
-} else {
-    raw().orEmpty()
-}
-
 private val RANK: Comparator<Pair<Int, Int>> = compareBy({ it.first }, { it.second })

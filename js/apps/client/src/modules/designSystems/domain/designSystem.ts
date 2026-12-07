@@ -76,6 +76,7 @@ export interface ComposeCoreOptionsPage {
 
 /** Коды, для которых создание ДС или проверка каталога допускают предметное восстановление. */
 export type DesignSystemCreationErrorCode =
+    | 'COMPOSE_SEED_NO_COMPATIBLE_CORE'
     | 'COMPOSE_SEED_PROBE_BUSY'
     | 'COMPOSE_SEED_CORE_INCOMPATIBLE'
     | 'COMPOSE_SEED_RELEASE_UNAVAILABLE'

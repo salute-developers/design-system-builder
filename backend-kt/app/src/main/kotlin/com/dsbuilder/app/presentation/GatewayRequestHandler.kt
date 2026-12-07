@@ -250,12 +250,13 @@ internal class GatewayRequestHandler(
         call.response.header(
             HttpHeaders.AccessControlAllowHeaders,
             "Authorization, Content-Type, Accept, X-Requested-With, If-None-Match, " +
-                "X-Consent-Key, X-DS-Base-Revision, X-DS-Core-Selection-Revision, X-DS-Client-Id, Idempotency-Key",
+                "X-Consent-Key, X-DS-Base-Revision, X-DS-Core-Selection-Revision, X-DS-Client-Id, " +
+                "Prefer, Idempotency-Key",
         )
         call.response.header(
             HttpHeaders.AccessControlExposeHeaders,
             "X-DS-Journal-Total, X-DS-Mutation-Metadata, X-DS-Mutation-Metadata-Truncated, " +
-                "X-DS-Read-Context, X-DS-Page-Limit, X-DS-Next-Cursor, ETag",
+                "X-DS-Read-Context, X-DS-Page-Limit, X-DS-Next-Cursor, ETag, Location",
         )
         call.response.header("X-Request-Id", UUID.randomUUID().toString())
     }

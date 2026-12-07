@@ -8,6 +8,8 @@ export interface CreateDraft {
     name: string;
     attempt?: CreateAttempt;
     coreLabel?: string;
+    asynchronous?: boolean;
+    operationId?: string;
 }
 
 /** Черновик ограничен вкладкой, пользователем и проектом. Токены входа здесь не хранятся. */
