@@ -232,7 +232,7 @@
   },
   "themeExceptions": {
     "path": "local-dev/design-system/theme-placeholder-exceptions.json",
-    "sha256": "4d5370075ffbca2c3d740ace0da7d9333d12fa81aa6447cd45b762fe95aa0ba1"
+    "sha256": "5688416019a8dcf4037efb42c6d68031082d391e364efe650e7ac38c8d13fb5a"
   },
   "backendSeed": {
     "path": "backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json",
