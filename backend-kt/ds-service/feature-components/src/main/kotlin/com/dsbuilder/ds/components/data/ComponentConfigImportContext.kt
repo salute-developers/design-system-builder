@@ -65,6 +65,7 @@ internal class ComponentConfigImportContext(
     val linkedProperties = hashMapOf<UUID, MutableSet<UUID>>()
     val paintTypes = linkedMapOf<String, MutableSet<String>>()
     val sync = ComponentConfigImportSync()
+    val combinationMembers = ImportedCombinationMembers(designSystemId, sync)
     val appearances = linkedSetOf<UUID>()
     val completed = mutableListOf<() -> Unit>()
 }

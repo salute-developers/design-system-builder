@@ -45,7 +45,9 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         ComponentSeedFixture.seed(db.jdbcUrl, db.username, db.password)
         val key = UUID.randomUUID().toString()
         val body = """{"name":"compose","projectName":"compose"}"""
-        val response = api("POST", "/api/design-systems", body, key, administrator = false)
+        val response = QueryCounter.withMemberReads(0) {
+            api("POST", "/api/design-systems", body, key, administrator = false)
+        }
         assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
         val system = json(response.bodyAsText()).getValue("id").jsonPrimitive.content
         assertEquals(
@@ -97,7 +99,8 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         // Повторный штатный импорт этого же ресурса не должен менять конфигурации.
         val resource = requireNotNull(javaClass.getResourceAsStream("/dsbuilder/ds/seeds/compose-component-seeds.json"))
             .bufferedReader().use { json(it.readText()) }
-        val imported =
+        val beforeMembers = memberFingerprint(db, system)
+        val imported = QueryCounter.withMemberReads(1) {
             api(
                 "POST",
                 "/api/design-systems/$system/component-config/import",
@@ -105,6 +108,8 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                     "components",
                 )}}""",
             )
+        }
+        assertEquals(beforeMembers, memberFingerprint(db, system))
         assertEquals(HttpStatusCode.OK, imported.status, imported.bodyAsText())
         assertEquals("144", json(imported.bodyAsText()).getValue("unchanged").jsonPrimitive.content)
         assertEquals("0", json(imported.bodyAsText()).getValue("updated").jsonPrimitive.content)
@@ -213,6 +218,13 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         val response = api("POST", "/api/admin/component-config/import-api-meta", body)
         assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
     }
+
+    /** Идентификаторы всех редакций меняются даже при замене с тем же значением и тем же UUID участника. */
+    private fun memberFingerprint(db: IsolatedPostgresDatabase, system: String): String = query(
+        db,
+        "SELECT md5(string_agg(id::text || style_combination_member_id::text, ',' ORDER BY id)) " +
+            "FROM style_combination_member_revisions WHERE design_system_id='$system'",
+    )
 
     private fun json(raw: String): JsonObject = Json.parseToJsonElement(raw).jsonObject
     private suspend fun io.ktor.server.testing.ApplicationTestBuilder.api(

@@ -6,6 +6,7 @@ import org.jetbrains.exposed.v1.core.statements.StatementContext
 import org.jetbrains.exposed.v1.core.statements.api.PreparedStatementApi
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.test.assertEquals
 
 /**
  * Считает обращения Exposed к базе во всех транзакциях тестового процесса. Подключается через ServiceLoader
@@ -50,11 +51,28 @@ class QueryCounter : GlobalStatementInterceptor {
         /** Текущие показания. */
         fun snapshot() = Snapshot(executions.get(), statements.get(), byKind.mapValues { it.value.get() })
 
+        /** Проверяет число прямых чтений участников внутри одного HTTP-запроса. */
+        suspend fun <T> withMemberReads(expected: Long, request: suspend () -> T): T {
+            profile(true)
+            try {
+                val before = snapshot()
+                val result = request()
+                val measured = snapshot() - before
+                assertEquals(expected, measured.byKind.getOrDefault("SELECT style_combination_members", 0L))
+                return result
+            } finally {
+                profile(false)
+            }
+        }
+
         private fun kind(sql: String): String {
             val trimmed = sql.trimStart()
             val verb = trimmed.substringBefore(' ').uppercase()
             return when (verb) {
                 "SELECT" -> {
+                    if (trimmed.contains(") AS style_combination_members WHERE ", ignoreCase = true)) {
+                        return "SELECT style_combination_members"
+                    }
                     val from = Regex("(?i)\\bfrom\\s+\"?([a-z_]+)\"?").find(trimmed)?.groupValues?.get(1)
                     if (trimmed.contains("pg_advisory", ignoreCase = true) ||
                         trimmed.contains("set_config", ignoreCase = true) ||

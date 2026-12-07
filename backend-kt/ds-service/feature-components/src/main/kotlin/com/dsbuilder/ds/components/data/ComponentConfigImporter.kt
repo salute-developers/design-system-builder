@@ -40,7 +40,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         // Всё, что записано в оформление, созданное этим импортом, удерживается им же: очищать нечего.
         context.appearances.filterNot { it in context.newAppearances }.forEach {
             context.sync.appearance = it
-            clear(it, context.sync)
+            clear(it, context)
         }
         context.sync.flush()
         context.completed.forEach { it() }
@@ -267,9 +267,9 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
     }.singleOrNull()
 
     @Suppress("CyclomaticComplexMethod", "LongMethod")
-    private fun clear(id: UUID, sync: ComponentConfigImportSync) {
-        val ds = StableAppearancesTable.selectAll().where { StableAppearancesTable.id eq id }
-            .single()[StableAppearancesTable.designSystemId]
+    private fun clear(id: UUID, context: ComponentConfigImportContext) {
+        val sync = context.sync
+        val ds = context.designSystemId
 
         val variationValues = VariationPropertyValuesTable.selectAll().where {
             VariationPropertyValuesTable.appearanceId eq id
@@ -382,22 +382,8 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 ds,
             )
         }
-        val styleMembers = if (styleCombinations.isEmpty()) {
-            emptyMap()
-        } else {
-            StyleCombinationMembersTable.selectAll().where {
-                StyleCombinationMembersTable.combinationId inList styleCombinations
-            }.groupBy { it[StyleCombinationMembersTable.combinationId] }
-        }
         styleCombinations.forEach { combinationId ->
-            styleMembers[combinationId].orEmpty().forEach { row ->
-                sync.remove(
-                    StyleCombinationMemberRevisionsTable,
-                    StyleCombinationMemberRevisionsTable.entityId,
-                    row[StyleCombinationMembersTable.id],
-                    ds,
-                )
-            }
+            context.combinationMembers.removeUnused(combinationId)
             sync.remove(StyleCombinationRevisionsTable, StyleCombinationRevisionsTable.entityId, combinationId, ds)
         }
         val appearanceCombinations = AppearanceCombinationsTable.selectAll()
@@ -945,26 +931,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             statement[position] = value.position
             statement[stateSetId] = states
         }
-        members.forEach { style ->
-            val memberId = c.sync.idOrCreate(
-                StyleCombinationMembersTable,
-                StyleCombinationMembersTable.id,
-                StyleCombinationMembersTable.combinationId to id,
-                StyleCombinationMembersTable.styleId to style,
-            ) {
-                StableStyleCombinationMembersTable.insertReturning {
-                    it[combinationId] = id
-                    it[designSystemId] = ds
-                }.single()[StableStyleCombinationMembersTable.id]
-            }
-            c.sync.write(
-                StyleCombinationMemberRevisionsTable,
-                StyleCombinationMembersTable,
-                StyleCombinationMemberRevisionsTable.entityId,
-                memberId,
-                ds,
-            ) { statement -> statement[styleId] = style }
-        }
+        members.forEach { style -> c.combinationMembers.include(id, style) }
         reference(p, property, value, ComponentStyleSource.Combination(id), c)
     }
 
