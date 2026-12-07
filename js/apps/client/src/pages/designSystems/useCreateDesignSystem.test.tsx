@@ -28,7 +28,7 @@ afterEach(() => {
 it('сохраняет причину и название, пропускает пустую промежуточную страницу, передаёт явный выбор', async () => {
     const create = vi
         .spyOn(designSystemsApi, 'create')
-        .mockRejectedValueOnce(incompatible)
+        .mockRejectedValueOnce(new ApiError(422, incompatible.code, incompatible.publicMessage, undefined, 'latest'))
         .mockRejectedValueOnce(new ApiError(403));
     const options = vi
         .spyOn(designSystemsApi, 'composeCoreOptions')
@@ -38,6 +38,7 @@ it('сохраняет причину и название, пропускает 
     await act(() => result.current.submit(event));
     expect(result.current.error).toContain('pressed');
     expect(result.current.name).toBe('Новая ДС');
+    expect(options.mock.calls[0][1]).toBe('latest');
     expect(options.mock.calls[1][1]).toBe('continue');
     expect(result.current.selected).toBe('first');
     await act(() => result.current.submit(event));
@@ -186,4 +187,18 @@ it('поздний успех закрытой формы оставляет к�
     expect(next.result.current.submitLabel).toBe('Проверить результат создания');
     await act(() => next.result.current.submit(event));
     expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+});
+
+it('после постоянного отказа можно начать новую попытку с новым ключом', async () => {
+    const create = vi.spyOn(designSystemsApi, 'create').mockRejectedValue(new ApiError(403));
+    const { result } = form();
+    await act(() => result.current.submit(event));
+    expect(result.current.canRestart).toBe(true);
+    act(() => result.current.restart());
+    expect(result.current.locked).toBe(false);
+    expect(result.current.name).toBe('');
+    expect(sessionStorage.length).toBe(0);
+    act(() => result.current.setName('Другая ДС'));
+    await act(() => result.current.submit(event));
+    expect(create.mock.calls[1][2]).not.toBe(create.mock.calls[0][2]);
 });

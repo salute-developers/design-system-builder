@@ -129,6 +129,9 @@ const CreateForm = ({ project }: ProjectOutletContext) => {
                 </button>
             </Visible>
             <footer>
+                <Visible when={form.canRestart}>
+                    <button type="button" className="secondary" onClick={form.restart}>Начать заново</button>
+                </Visible>
                 <Link className="secondary" to={`/projects/${projectId}`} onClick={form.cancel}>
                     Отмена
                 </Link>

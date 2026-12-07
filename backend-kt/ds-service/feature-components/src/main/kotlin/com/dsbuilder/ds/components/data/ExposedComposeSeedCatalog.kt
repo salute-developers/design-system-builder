@@ -31,6 +31,10 @@ internal class ExposedComposeSeedCatalog(
         } ?: throw DesignSystemInitializationException(if (id == null) emptyChannel() else unavailable())
     }
 
+    override fun tryStartProbe(): Boolean = TransactionManager.current().exec(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('ds-builder:compose-seed-probe', 0))",
+    ) { rows -> rows.next() && rows.getBoolean(1) } == true
+
     override fun page(after: UUID?): DsResult<ComposeSeedPage> = try {
         readPage(after)
     } catch (error: DesignSystemInitializationException) {

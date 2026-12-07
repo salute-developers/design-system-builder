@@ -46,7 +46,7 @@ export const formControls: Record<CreatePhase, FormControls> = {
         canSearch: true,
     },
     unconfirmed: {
-        status: 'При повторе сервер проверит исходный запрос с тем же названием и выбором Core.',
+        status: 'Проверьте результат исходной попытки. Перед новой попыткой проверьте список ДС проекта: система уже могла быть создана.',
         submitLabel: 'Проверить результат создания',
         canEdit: false,
         canSubmit: true,

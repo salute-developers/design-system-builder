@@ -105,7 +105,7 @@ paths:
         Imports the bundled sdds_serv Compose styles. Without composeCoreReleaseId, it checks the latest registered uikit-compose release in the configured channel.
         With composeCoreReleaseId, it checks the selected release in that channel. Successful creation pins the checked release in the baseline and first draft.
         Missing Compose Core returns 409 COMPOSE_SEED_CORE_UNAVAILABLE;
-        incompatible Core returns 422 COMPOSE_SEED_CORE_INCOMPATIBLE with details.version and details.channel.
+        incompatible Core returns 422 COMPOSE_SEED_CORE_INCOMPATIBLE with details.version and details.channel. Automatic selection also returns details.nextCursor to continue after the failed release.
         Invalid bundled data returns 422 COMPOSE_SEED_INVALID. A failed initialization rolls back the entire creation.
         Existing systems are not migrated when creating a theme.
       parameters:
@@ -198,7 +198,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: COMPOSE_SEED_CORE_UNAVAILABLE means no registered Core exists in this channel. COMPOSE_SEED_RELEASE_UNAVAILABLE means the cursor is unavailable in this channel. The message names the configured channel.
+          description: COMPOSE_SEED_CORE_UNAVAILABLE means no registered Core exists in this channel. COMPOSE_SEED_RELEASE_UNAVAILABLE means the cursor is unavailable in this channel. COMPOSE_SEED_PROBE_BUSY means another import is running. Retry with the same cursor.
           content:
             application/json:
               schema:

@@ -134,7 +134,7 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
             onCreated(system.id);
         } catch (failure) {
             if (signal.aborted) return;
-            const { text: reason, recovery } = creationFeedback(failure, 'create');
+            const { text: reason, recovery, nextCursor } = creationFeedback(failure, 'create');
             if (recovery === 'replay') {
                 setFeedback({ phase: 'unconfirmed', error: reason });
                 return;
@@ -144,7 +144,7 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
                 setFeedback({ phase: selected ? 'choosing' : 'editing', error: reason });
             } else {
                 select('');
-                const start = { ...initialSearch, reason };
+                const start = { ...initialSearch, reason, cursor: attempt.composeCoreReleaseId ? undefined : nextCursor };
                 setOptions(start);
                 await findOptions(start, signal);
             }
@@ -159,6 +159,13 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
         return run((signal) => findOptions(start, signal));
     }
     const submitDisabled = !controls.canSubmit || !draft.name.trim();
+    function restart() {
+        storage.clear();
+        setDraft({ name: '' });
+        select('');
+        setOptions(initialSearch);
+        setFeedback({ phase: 'editing', error: '' });
+    }
     function cancel() {
         if (!draft.attempt) storage.clear();
     }
@@ -179,6 +186,8 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
         search,
         submit,
         cancel,
+        restart,
+        canRestart: feedback.phase === 'unconfirmed',
         submitDisabled,
         submitLabel: controls.submitLabel,
         status: feedback.progress ?? controls.status,

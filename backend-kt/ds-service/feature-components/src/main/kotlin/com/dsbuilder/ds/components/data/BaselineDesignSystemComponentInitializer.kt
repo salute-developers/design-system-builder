@@ -44,6 +44,12 @@ internal class BaselineDesignSystemComponentInitializer(
                     compatibilityFailure(version, it)
                 }
         }
+        if (composeReleaseId == null && failure is DsFailure.Unprocessable &&
+            failure.code == "COMPOSE_SEED_CORE_INCOMPATIBLE"
+        ) {
+            val details = failure.fields + ("nextCursor" to releaseId.toString())
+            throw DesignSystemInitializationException(failure.copy(fields = details))
+        }
         failure?.let { throw DesignSystemInitializationException(it) }
     }
 

@@ -7,12 +7,15 @@ export class ApiError extends Error {
     readonly publicMessage?: string;
     readonly correlationId?: string;
 
-    constructor(status: number | null, code?: string, publicMessage?: string, correlationId?: string) {
+    readonly nextCursor?: string;
+
+    constructor(status: number | null, code?: string, publicMessage?: string, correlationId?: string, nextCursor?: string) {
         super(publicMessage ?? (status === null ? 'Сервис недоступен' : `Ошибка API (${status})`));
         this.status = status;
         this.code = code;
         this.publicMessage = publicMessage;
         this.correlationId = correlationId;
+        this.nextCursor = nextCursor;
     }
 }
 
@@ -24,12 +27,13 @@ export const apiRequest = async <T>(operation: () => Promise<{ data: T }>): Prom
     } catch (error) {
         if (!axios.isAxiosError(error) || !error.response) throw new ApiError(null);
         const { status, data, headers = {} } = error.response;
-        const { error: legacyCode, code = legacyCode, message } = data ?? {};
+        const { code, message, details } = data ?? {};
         throw new ApiError(
             status,
             responseText(code),
             responseText(message),
             responseText(headers['x-correlation-id']),
+            responseText(details?.nextCursor),
         );
     }
 };

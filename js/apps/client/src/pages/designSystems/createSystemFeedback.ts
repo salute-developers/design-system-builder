@@ -5,6 +5,7 @@ type Recovery = 'choose' | 'edit' | 'replay';
 type Operation = 'create' | 'search';
 
 interface Feedback {
+    nextCursor?: string;
     text: string;
     recovery: Recovery;
 }
@@ -31,6 +32,12 @@ const knownCodes = new Map<string, DomainProblem>(
             create: 'Обновите список и подтвердите доступный Core.',
             search: 'Каталог изменился во время проверки. Начните поиск версий заново.',
             recovery: 'choose',
+        },
+        COMPOSE_SEED_PROBE_BUSY: {
+            reason: 'Сервер уже проверяет стартовые стили.',
+            create: 'Повторите попытку позже.',
+            search: 'Повторите проверку этой страницы через несколько секунд.',
+            recovery: 'replay',
         },
         COMPOSE_SEED_INVALID: {
             reason: 'В стартовом наборе sdds_serv обнаружена ошибка.',
@@ -165,7 +172,7 @@ export function creationFeedback(failure: unknown, operation: Operation): Feedba
     const known = knownCodes.get(String(code));
     if (known) {
         const reason = publicMessage ?? known.reason;
-        return { recovery: known.recovery, text: [reason, known[operation]].join(' ') };
+        return { recovery: known.recovery, text: [reason, known[operation]].join(' '), nextCursor: failure.nextCursor };
     }
     const http = requestErrors[status] ?? unexpectedStatus(status);
     const reference = correlationId && `Номер запроса для поддержки: ${correlationId}.`;

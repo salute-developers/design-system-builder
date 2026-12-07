@@ -28,6 +28,14 @@ class ListComposeSeedOptionsUseCase(
     private suspend fun checkPage(context: DsRequestContext, page: ComposeSeedPage): DsResult<ComposeSeedPage> {
         val compatible = page.releases.filter { release ->
             transactions.rollback(context) {
+                if (!catalog.tryStartProbe()) {
+                    return@rollback DsResult.Failure(
+                        DsFailure.Conflict(
+                            "COMPOSE_SEED_PROBE_BUSY",
+                            message = "Проверка занята. Повторите запрос этой версии позже.",
+                        ),
+                    )
+                }
                 try {
                     val probe = CreateDesignSystem("compose-probe-${UUID.randomUUID()}", "compose-probe", null)
                     create.initialize(context, probe, release.id)

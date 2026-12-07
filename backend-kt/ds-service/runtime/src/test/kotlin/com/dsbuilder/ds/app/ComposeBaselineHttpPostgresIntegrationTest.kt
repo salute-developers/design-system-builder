@@ -43,6 +43,15 @@ class ComposeBaselineHttpPostgresIntegrationTest {
             properties.filterNot { it.getValue("name").jsonPrimitive.content == "textColor" }
         }
         registerCore("2.0.0", channel = "stable")
+        DriverManager.getConnection(db.jdbcUrl, db.username, db.password).use { other ->
+            other.autoCommit = false
+            other.createStatement().use {
+                it.execute("SELECT pg_advisory_xact_lock(hashtextextended('ds-builder:compose-seed-probe', 0))")
+            }
+            val busy = api("GET", options)
+            assertEquals(HttpStatusCode.Conflict, busy.status)
+            assertEquals("COMPOSE_SEED_PROBE_BUSY", json(busy.bodyAsText()).getValue("code").jsonPrimitive.content)
+        }
         val response = api("GET", options, administrator = false)
         assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
         val first = json(response.bodyAsText())
@@ -70,6 +79,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         assertEquals("COMPOSE_SEED_CORE_INCOMPATIBLE", diagnostic.getValue("code").jsonPrimitive.content)
         assertEquals("1.1.0", diagnostic.getValue("details").jsonObject.getValue("version").jsonPrimitive.content)
         assertTrue("textColor" in diagnostic.getValue("message").jsonPrimitive.content)
+        assertTrue("nextCursor" !in diagnostic.getValue("details").jsonObject)
         val key = UUID.randomUUID().toString()
         val accepted = api("POST", "/api/design-systems", body(selected), key)
         assertEquals(HttpStatusCode.Created, accepted.status, accepted.bodyAsText())
@@ -190,6 +200,10 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         val body = """{"name":"retry","projectName":"retry"}"""
         val failed = api("POST", "/api/design-systems", body, key)
         assertEquals(HttpStatusCode.UnprocessableEntity, failed.status, failed.bodyAsText())
+        assertEquals(
+            query(db, "SELECT id FROM core_releases WHERE version='0.99.1'"),
+            json(failed.bodyAsText()).getValue("details").jsonObject.getValue("nextCursor").jsonPrimitive.content,
+        )
         assertTrue(failed.bodyAsText().contains("0.99.1"), failed.bodyAsText())
         assertTrue(failed.bodyAsText().contains("textColor"), failed.bodyAsText())
         assertEquals(
