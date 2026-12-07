@@ -2407,8 +2407,10 @@ button:disabled {
 }
 .create-design-system-dialog .core-search {
     align-self: flex-start;
-    color: inherit;
-    text-decoration: underline;
+}
+.create-design-system-dialog .core-search:disabled {
+    color: #a4a5a8;
+    cursor: default;
 }
 .create-design-system-field select {
     color: inherit;
@@ -2530,6 +2532,7 @@ button:disabled {
     justify-content: flex-end;
     gap: 12px;
 }
+.create-design-system-dialog .core-search,
 .create-design-system-dialog footer a,
 .create-design-system-dialog footer button {
     height: 24px;
@@ -2542,6 +2545,7 @@ button:disabled {
     font: 400 12px/16px Inter;
     text-decoration: none;
 }
+.create-design-system-dialog .core-search,
 .create-design-system-dialog footer .secondary {
     border: 1px solid #3d3f42;
     background: #27282c;
