@@ -24,7 +24,7 @@ internal data class ModelReadHttpRequest(val url: String, val paged: Boolean, va
                 ModelReadOperation.VERSIONS ->
                     "$ds/versions"
                 ModelReadOperation.VERSION -> versionPath(command, ds)
-                ModelReadOperation.CHANGES -> "$ds/changes"
+                ModelReadOperation.CHANGES -> "$ds/changes/actions"
                 ModelReadOperation.TENANTS -> "$ds/tenants"
                 ModelReadOperation.TOKENS -> "$ds/tokens"
                 ModelReadOperation.TOKEN_GROUPS -> "$ds/token-groups"

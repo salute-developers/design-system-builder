@@ -27,11 +27,12 @@ import { TypographyBoard, TypographyBoardSkeleton } from './ui/TypographyBoard';
 import { TypographyInspector } from './ui/TypographyInspector';
 import { TypographyTree, type CreatingStyle } from './ui/TypographyTree';
 import { useTokenReset } from '../../features/versionJournal/tokenReset';
+import { TokenResetJournalLink } from '../../features/versionJournal/TokenResetJournalLink';
 import {
     TokenPlatformMenu,
     useHideDisabled,
     usePanelWidths,
-    useTokenPlatform,
+    useTokenPlatforms,
     type TokenPlatform,
 } from '../../components/tokenWorkspace';
 import { useReportEditorFocus } from '../../features/aiChat/EditorFocusContext';
@@ -115,6 +116,7 @@ const styleForPlatform = (style: TypographyStyle, platform: TokenPlatform): Typo
     }
     return {
         ...style,
+        fontFamily: own.fontFamily ?? style.fontFamily,
         sizePx: own.sizePx ?? style.sizePx,
         lineHeightPx: own.lineHeightPx ?? style.lineHeightPx,
         letterSpacingEm: own.letterSpacingEm ?? style.letterSpacingEm,
@@ -185,7 +187,13 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
         rerender();
     });
     const [hideDisabled, setHideDisabled] = useHideDisabled();
-    const [platform, setPlatform] = useTokenPlatform();
+    const {
+        previewPlatform: platform,
+        editPlatform: platformScope,
+        setPreviewPlatform,
+        setEditPlatform,
+    } = useTokenPlatforms();
+    const inspectorPlatform = platformScope === 'all' ? 'web' : platformScope;
     const current = screenStyles(styles, screen);
     const changedStyles = new Set(
         [...(changedTokenNames ?? [])]
@@ -298,6 +306,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
             {tokenReset.error && (
                 <div className="ty-banner" role="alert">
                     {tokenReset.error}
+                    {tokenReset.groupActionId && <TokenResetJournalLink context={context} />}
                 </div>
             )}
         </>
@@ -352,7 +361,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                 />
                 <header className="typography-editor-header">
                     <strong>Предпросмотр</strong>
-                    <TokenPlatformMenu platform={platform} onSelect={setPlatform} />
+                    <TokenPlatformMenu platform={platform} onSelect={setPreviewPlatform} />
                 </header>
                 <main className="typography-canvas">
                     {styles && (
@@ -391,7 +400,10 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                         {selected && styles && (
                             <TypographyInspector
                                 style={selected}
-                                platform={platform}
+                                platform={inspectorPlatform}
+                                allPlatforms={platformScope === 'all'}
+                                editingPlatform={platformScope}
+                                onSelectPlatform={setEditPlatform}
                                 families={styles.families}
                                 themeCount={styles.themeCount}
                                 editable={!readOnly}
@@ -414,7 +426,14 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                                 }
                                 resetDisabled={tokenReset.busy || !changedStyles.has(styleKey(selected))}
                                 error={(field, platform) => editor.fieldError(selected, field, platform)}
-                                onChange={(change) => editor.edit(selected, change)}
+                                onChange={(change) =>
+                                    editor.edit(selected, {
+                                        ...change,
+                                        ...(platformScope === 'all'
+                                            ? { allPlatforms: true }
+                                            : { platform: inspectorPlatform }),
+                                    })
+                                }
                                 onOpenComponent={(name) =>
                                     navigate(
                                         `../components/${name}${context.versionId ? `?versionId=${encodeURIComponent(context.versionId)}` : ''}`,

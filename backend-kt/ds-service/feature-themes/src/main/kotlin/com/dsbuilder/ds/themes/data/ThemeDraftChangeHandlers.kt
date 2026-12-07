@@ -34,7 +34,7 @@ fun themeDraftChangeHandlers(
     familyTypes: ColorTokenFamilyTypeSync = ColorTokenFamilyTypeSync(ExposedColorTokenRepository()),
 ): List<DraftChangeHandler> = listOf(tenantDraftChangeHandler(familyTypes)) + paletteDraftChangeHandlers()
 
-/** Скрывает технические создания начальных значений новой темы за одной записью tenant. */
+/** Скрывает сохранённые начальные значения новой темы; значения добавленных позднее токенов остаются видимыми. */
 fun themeDraftChangePolicy(): DraftChangePolicy =
     object : DraftChangePolicy, LiteralValueBatchParticipant, JournalCandidateExclusionPolicy {
         override fun permits(exclusion: String): Boolean = exclusion == THEME_CREATION_EXCLUSION
@@ -100,7 +100,7 @@ private fun visibleThemeChanges(versionId: UUID, candidates: List<DraftChangeCan
             return@mapNotNull candidate
         }
         val current = candidate.change.currentValue ?: return@mapNotNull null
-        val baseline = baselines[candidate.change.entityId] ?: return@mapNotNull null
+        val baseline = baselines[candidate.change.entityId] ?: return@mapNotNull candidate
         val previous = JsonObject(
             current + mapOf(
                 "palette_id" to baseline.paletteId.json(),

@@ -11,23 +11,36 @@ import com.dsbuilder.ds.core.application.DraftValueBatchReverter
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.JournalCandidateProjection
+import com.dsbuilder.ds.core.application.JournalProjectionScope
+import com.dsbuilder.ds.core.application.JournalValuePresenter
 import com.dsbuilder.ds.core.application.LiteralValueBatchParticipant
 import com.dsbuilder.ds.core.application.ModelReadItems
 import com.dsbuilder.ds.core.application.ModelReadQuery
+import com.dsbuilder.ds.core.data.BatchJdbc
 import com.dsbuilder.ds.core.data.DraftRevertBatch
 import com.dsbuilder.ds.core.data.checkDraftRevertConstraints
 import com.dsbuilder.ds.core.data.discardRevertedEntityEditTracking
 import com.dsbuilder.ds.core.data.literalValueBatchParticipants
+import com.dsbuilder.ds.core.data.lockDesignSystemPublication
 import com.dsbuilder.ds.core.data.lockDraftSubject
 import com.dsbuilder.ds.core.data.modelReadJournalPage
 import com.dsbuilder.ds.core.data.populatedDraftHandlers
+import com.dsbuilder.ds.core.data.resolvedDraftRevision
+import com.dsbuilder.ds.core.domain.JournalMutationOrigin
+import com.dsbuilder.ds.core.domain.JournalValuePresentation
 import com.dsbuilder.ds.core.domain.ProjectId
 import com.dsbuilder.ds.designsystems.application.DraftAddressTarget
 import com.dsbuilder.ds.designsystems.application.DraftChangeBatchRevertResult
 import com.dsbuilder.ds.designsystems.application.DraftChangeLimitExceededException
 import com.dsbuilder.ds.designsystems.application.DraftChangeRepository
 import com.dsbuilder.ds.designsystems.application.DraftChangeRevertTarget
+import com.dsbuilder.ds.designsystems.application.DraftJournalRead
 import com.dsbuilder.ds.designsystems.application.DraftTokenTargetPage
+import com.dsbuilder.ds.designsystems.application.JournalActionCursor
+import com.dsbuilder.ds.designsystems.application.JournalActionDetails
+import com.dsbuilder.ds.designsystems.application.JournalActionPage
+import com.dsbuilder.ds.designsystems.application.JournalActionSnapshot
+import com.dsbuilder.ds.designsystems.application.page
 import com.dsbuilder.ds.designsystems.application.toFailure
 import com.dsbuilder.ds.designsystems.data.DraftJournalQueries.BoundaryRow
 import com.dsbuilder.ds.designsystems.data.DraftJournalQueries.EditRow
@@ -40,13 +53,25 @@ import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DesignSystemVersionId
 import com.dsbuilder.ds.designsystems.domain.DraftChange
 import com.dsbuilder.ds.designsystems.domain.DraftChangeRevertResult
+import com.dsbuilder.ds.designsystems.domain.JournalActionCollector
+import com.dsbuilder.ds.designsystems.domain.JournalPreview
+import com.dsbuilder.ds.designsystems.domain.JournalRelatedSubject
+import com.dsbuilder.ds.designsystems.domain.JournalRevertSubject
+import com.dsbuilder.ds.designsystems.domain.JournalSubjectAddress
+import com.dsbuilder.ds.designsystems.domain.draftChangeDisplayPaths
+import com.dsbuilder.ds.designsystems.domain.draftChangePreview
+import com.dsbuilder.ds.designsystems.domain.journalRevertOrder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.core.UUIDColumnType
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.nio.charset.StandardCharsets
 import java.sql.SQLException
 import java.util.UUID
-
 /** PostgreSQL implementation of a journal computed from typed subject revision tables. */
 class ExposedDraftChangeRepository(
     private val handlers: List<DraftChangeHandler> = listOf(designSystemDraftChangeHandler()),
@@ -54,7 +79,446 @@ class ExposedDraftChangeRepository(
     private val dependencies: List<DraftChangeDependencyValidator> = emptyList(),
     private val valueBatches: List<DraftValueBatchReverter> = emptyList(),
     private val journalProjections: List<JournalCandidateProjection> = emptyList(),
+    private val valuePresenters: List<JournalValuePresenter> = emptyList(),
 ) : DraftChangeRepository {
+    @Suppress("ReturnCount") // Граница и курсор проверяются до выбора общего или индексного пути.
+    override suspend fun actionPage(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        read: ModelReadQuery,
+        source: String?,
+    ): DsResult<JournalActionPage> {
+        val target = boundary(projectId, systemAdmin, designSystemId, versionId)
+            ?: return DsResult.Failure(DsFailure.NotFound)
+        val revision = if (versionId == null) resolvedDraftRevision(target.id) else null
+        val snapshot = "${target.id}/${revision ?: "published"}"
+        val cursor = when (
+            val result = JournalActionCursor.decode(
+                read.cursor,
+                read.scope,
+                snapshot,
+                source,
+            )
+        ) {
+            is DsResult.Failure -> return result
+            is DsResult.Success -> result.value
+        }
+        if (cursor?.indexed != true) {
+            return withActionOrigins(
+                actions(projectId, systemAdmin, designSystemId, versionId)?.page(read, source)
+                    ?: DsResult.Failure(DsFailure.NotFound),
+                target.id,
+            )
+        }
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        val scope = JournalActionReadScope(designSystemId.value, target.id, target.sequenceNumber, previous, snapshot)
+        val reader = compactReader(designSystemId, target)
+        val projection = journalProjections.singleOrNull { it.entityType == "token-value" && it.supports(policies) }
+        val projectionScope = JournalProjectionScope(
+            designSystemId.value,
+            target.id,
+            target.sequenceNumber,
+            previous,
+            null,
+        )
+        return withActionOrigins(
+            JournalActionContinuationReader(
+                scope,
+                { addresses -> addressedChanges(target, designSystemId, previous, addresses) },
+                reader::tokenTypes,
+                ::valuePresentation,
+                { group, type, after, limit -> projection?.page(projectionScope, group, type, after, limit) },
+            ).read(read, source),
+            target.id,
+        )
+    }
+
+    private fun withActionOrigins(
+        result: DsResult<JournalActionPage>,
+        boundary: UUID,
+    ): DsResult<JournalActionPage> {
+        if (result !is DsResult.Success) return result
+        val ids = result.value.items.filter { it.grouped }.map { UUID.fromString(it.actionId.removePrefix("g_")) }
+        if (ids.isEmpty()) return result
+        val jdbc = BatchJdbc()
+        val origins = jdbc.read(
+            "SELECT action_id, origins::text FROM journal_actions " +
+                "WHERE design_system_version_id=? AND action_id=ANY(?)",
+            boundary,
+            jdbc.uuids(ids),
+        ) { row ->
+            row.getObject(1, UUID::class.java) to Json.parseToJsonElement(row.getString(2)).jsonArray.map { value ->
+                val item = value.jsonObject
+                JournalMutationOrigin(
+                    UUID.fromString(item.getValue("tokenId").jsonPrimitive.content),
+                    UUID.fromString(item.getValue("tenantId").jsonPrimitive.content),
+                    item.getValue("platform").jsonPrimitive.content,
+                    item.getValue("mode").jsonPrimitive.content,
+                )
+            }
+        }.toMap()
+        return result.copy(
+            value = result.value.copy(
+                items = result.value.items.map { action ->
+                    action.copy(
+                        origins = if (action.grouped) {
+                            origins[UUID.fromString(action.actionId.removePrefix("g_"))].orEmpty()
+                        } else {
+                            emptyList()
+                        },
+                    )
+                },
+            ),
+        )
+    }
+
+    override suspend fun actionPreviews(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        actionIds: List<String>,
+    ): Map<String, JournalPreview> {
+        val addresses = actionIds.mapNotNull { id ->
+            JournalSubjectAddress.parse(id)?.let { id to it }
+        }.toMap()
+        if (addresses.isEmpty()) return emptyMap()
+        val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return emptyMap()
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        val changes = addressedChanges(
+            target,
+            designSystemId,
+            previous,
+            addresses.values.map { it.entityType to it.entityId }.distinct(),
+        ).associateBy { it.entityType to it.entityId }
+        val tokenIds = changes.values.filter { it.entityType == "token-value" }.mapNotNull {
+            ((it.currentValue ?: it.previousValue)?.get("token_id") as? JsonPrimitive)
+                ?.content?.let(UUID::fromString)
+        }.distinct()
+        val types = compactReader(designSystemId, target).tokenTypes(tokenIds)
+        return addresses.mapNotNull { (id, address) ->
+            changes[address.entityType to address.entityId]?.let { change ->
+                val presentation = valuePresentation(change, types)
+                if (presentation == null) {
+                    draftChangePreview(change, types, address.path)
+                } else {
+                    presentation.fields?.firstOrNull { it.id == address.path }?.let {
+                        JournalPreview(it.id, it.before, it.after, it.label)
+                    }
+                }
+            }?.let { id to it }
+        }.toMap()
+    }
+
+    @Suppress("ReturnCount") // Проверки владельца, черновика и состава предшествуют первой мутации.
+    override suspend fun revertAction(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        actionId: UUID,
+        fingerprint: String,
+    ): DsResult<Unit> {
+        val target = lockedBoundary(projectId, systemAdmin, designSystemId)
+            ?: return DsResult.Failure(DsFailure.NotFound)
+        if (target.id != draftId) return DsResult.Failure(DsFailure.Conflict("DRAFT_CHANGED"))
+        val revision = BatchJdbc().read(
+            "SELECT revision FROM journal_actions WHERE design_system_version_id=? AND action_id=?",
+            draftId, actionId,
+        ) { it.getLong(1) }.singleOrNull() ?: return DsResult.Failure(DsFailure.NotFound)
+        if (fingerprint != "$actionId/$revision") {
+            return DsResult.Failure(DsFailure.Conflict("JOURNAL_GROUP_STALE"))
+        }
+        val snapshot = "${target.id}/${resolvedDraftRevision(target.id)}"
+        when (
+            val visible = actionDetails(
+                projectId,
+                systemAdmin,
+                designSystemId,
+                null,
+                "g_$actionId",
+                snapshot,
+                1,
+                null,
+            )
+        ) {
+            is DsResult.Failure -> return visible
+            is DsResult.Success -> Unit
+        }
+        val members = BatchJdbc().read(
+            "SELECT entity_type, entity_id FROM entity_edit_states " +
+                "WHERE design_system_version_id=? AND journal_action_id=? ORDER BY entity_type, entity_id",
+            draftId,
+            actionId,
+        ) { it.getString(1) to it.getObject(2, UUID::class.java) }
+        if (members.isEmpty()) return DsResult.Failure(DsFailure.NotFound)
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        return JournalRevertGuard(target.id, actionId).execute(
+            { revertJournalSubjects(projectId, systemAdmin, designSystemId, target, members) },
+            { addresses -> addressedChanges(target, designSystemId, previous, addresses).isNotEmpty() },
+        )
+    }
+
+    override suspend fun revertDraft(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+    ): DsResult<Unit> {
+        val target = lockedBoundary(projectId, systemAdmin, designSystemId)
+            ?: return DsResult.Failure(DsFailure.NotFound)
+        if (target.id != draftId || resolvedDraftRevision(draftId) != revision) {
+            return DsResult.Failure(DsFailure.Conflict("DRAFT_CHANGED"))
+        }
+        val members = BatchJdbc().read(
+            "SELECT entity_type, entity_id FROM entity_edit_states " +
+                "WHERE design_system_version_id=? AND revision>0 ORDER BY entity_type, entity_id",
+            draftId,
+        ) { it.getString(1) to it.getObject(2, UUID::class.java) }.toMutableSet()
+        compactReader(designSystemId, target).visitVisible { handler, batch ->
+            batch.forEach { members.add(handler.entityType to it.entityId) }
+        }
+        return revertJournalSubjects(projectId, systemAdmin, designSystemId, target, members.toList())
+    }
+
+    @Suppress("ReturnCount") // Проверки границы и пустой выборки завершаются до первой мутации.
+    override suspend fun revertSource(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        source: String,
+    ): DsResult<Unit> {
+        val target = lockedBoundary(projectId, systemAdmin, designSystemId)
+            ?: return DsResult.Failure(DsFailure.NotFound)
+        if (target.id != draftId || resolvedDraftRevision(draftId) != revision) {
+            return DsResult.Failure(DsFailure.Conflict("DRAFT_CHANGED"))
+        }
+        // Используем ту же видимость и группировку, что и подтверждение первой страницы.
+        val snapshot = actions(projectId, systemAdmin, designSystemId, null)
+            ?: return DsResult.Failure(DsFailure.NotFound)
+        val selected = snapshot.actions.filter { source in it.sources }
+        val members = linkedSetOf<Pair<String, UUID>>()
+        selected.filterNot { it.grouped }.forEach { action ->
+            members.add(action.entityType to action.entityId)
+            action.relatedSubject?.let { members.add(it.entityType to it.entityId) }
+        }
+        val jdbc = BatchJdbc()
+        selected.filter { it.grouped }.map { UUID.fromString(it.actionId.removePrefix("g_")) }
+            .chunked(500).forEach { groups ->
+                members.addAll(
+                    jdbc.read(
+                        "SELECT entity_type, entity_id FROM entity_edit_states " +
+                            "WHERE design_system_version_id=? AND journal_action_id=ANY(?) " +
+                            "ORDER BY entity_type, entity_id",
+                        draftId,
+                        jdbc.uuids(groups),
+                    ) { it.getString(1) to it.getObject(2, UUID::class.java) },
+                )
+            }
+        if (members.isEmpty()) return DsResult.Success(Unit)
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        // Отдельный маркер собирает все затронутые адреса, затем guard исключает подтверждённый состав.
+        return JournalRevertGuard(target.id, UUID.randomUUID(), members).execute(
+            { revertJournalSubjects(projectId, systemAdmin, designSystemId, target, members.toList()) },
+            { addresses -> addressedChanges(target, designSystemId, previous, addresses).isNotEmpty() },
+        )
+    }
+
+    private suspend fun revertJournalSubjects(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        target: BoundaryRow,
+        members: List<Pair<String, UUID>>,
+    ): DsResult<Unit> {
+        val byType = handlers.associateBy { it.entityType }
+        val subjects = members.mapNotNull { (type, id) -> byType[type]?.let { TrackedSubject(it, id) } }
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        val result = inBatchSavepoint {
+            when (val bulk = revertJournalValues(projectId, systemAdmin, designSystemId, target.id, members)) {
+                is DsResult.Failure -> DraftChangeBatchRevertResult.Failed(
+                    null,
+                    DraftChangeRevertResult.DependencyConflict,
+                )
+                is DsResult.Success -> {
+                    val remaining = subjects.filter { (it.handler.entityType to it.entityId) !in bulk.value }
+                    val (tokenDefinitions, otherSubjects) = remaining.partition { it.handler.entityType == "token" }
+                    val definitions = tokenDefinitions.chunked(500).flatMap { batch ->
+                        addressedChanges(target, designSystemId, previous, batch.map { "token" to it.entityId })
+                            .map(JournalRevertSubject::from)
+                    }
+                    val createdTokenIds = definitions.filter { it.created }
+                        .mapTo(hashSetOf()) { it.address.second.toString() }
+                    val plan = definitions + otherSubjects.chunked(500).flatMap { batch ->
+                        addressedChanges(
+                            target,
+                            designSystemId,
+                            previous,
+                            batch.map { it.handler.entityType to it.entityId },
+                            createdTokenIds = createdTokenIds,
+                        )
+                            .map(JournalRevertSubject::from)
+                    }
+                    val tracked = remaining.associateBy { it.handler.entityType to it.entityId }
+                    val ordered = journalRevertOrder(plan)
+                        .map { tracked.getValue(it) }
+                    revertInOrder(projectId, systemAdmin, designSystemId, target, previous, ordered, createdTokenIds)
+                }
+            }
+        }
+        return when (result) {
+            DraftChangeBatchRevertResult.Reverted -> DsResult.Success(Unit)
+            is DraftChangeBatchRevertResult.Failed -> DsResult.Failure(result.result.toFailure(result.index))
+        }
+    }
+
+    private suspend fun revertJournalValues(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        owner: DesignSystemId,
+        boundary: UUID,
+        members: List<Pair<String, UUID>>,
+    ): DsResult<Set<Pair<String, UUID>>> {
+        val handler = handlers.firstOrNull { it.entityType == "token-value" }
+        val participants = literalValueBatchParticipants(listOfNotNull(handler) + policies + dependencies)
+            ?: return DsResult.Success(emptySet())
+        val reverted = mutableSetOf<Pair<String, UUID>>()
+        val jdbc = BatchJdbc()
+        for (chunk in members.filter { it.first == "token-value" }.chunked(200)) {
+            val revisions = jdbc.read(
+                "SELECT entity_id, revision FROM entity_edit_states WHERE design_system_version_id=? " +
+                    "AND entity_type='token-value' AND entity_id=ANY(?)",
+                boundary,
+                jdbc.uuids(chunk.map { it.second }),
+            ) { it.getObject(1, UUID::class.java) to it.getLong(2) }.toMap()
+            val request = DraftValueBatchRequest(
+                owner.value,
+                boundary,
+                projectId.value,
+                systemAdmin,
+                chunk.map { it.second to (revisions[it.second] ?: 0L) },
+            )
+            when (val outcome = revertValueBatch(request, participants)) {
+                is DsResult.Success -> reverted.addAll(chunk)
+                is DsResult.Failure -> return outcome
+                null -> Unit
+            }
+        }
+        return DsResult.Success(reverted)
+    }
+
+    override suspend fun actionDetails(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        actionId: String,
+        snapshot: String,
+        limit: Int,
+        cursor: String?,
+    ): DsResult<JournalActionDetails> {
+        val target = boundary(projectId, systemAdmin, designSystemId, versionId)
+            ?: return DsResult.Failure(DsFailure.NotFound)
+        val revision = if (versionId == null) resolvedDraftRevision(target.id) else null
+        val currentSnapshot = "${target.id}/${revision ?: "published"}"
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        val subjectAddress = JournalSubjectAddress.parse(actionId)
+        val related = if (currentSnapshot == snapshot) {
+            legacyRelatedSubject(projectId, systemAdmin, designSystemId, versionId, actionId)
+        } else {
+            null
+        }
+        val projection = journalProjections.singleOrNull { it.entityType == "token-value" && it.supports(policies) }
+        val projectionScope = JournalProjectionScope(
+            designSystemId.value,
+            target.id,
+            target.sequenceNumber,
+            previous,
+            null,
+        )
+        return JournalActionDetailReader(
+            target.id,
+            currentSnapshot,
+            { group, after, size -> projection?.page(projectionScope, group, null, after, size) },
+        ) { addresses ->
+            val expanded = addresses + listOfNotNull(related?.let { it.entityType to it.entityId })
+            addressedChanges(target, designSystemId, previous, expanded).filter { change ->
+                if (subjectAddress == null) return@filter true
+                if (editState(target.id, change.entityType, change.entityId)?.actionId != null) return@filter false
+                val tokenId = (
+                    (change.currentValue ?: change.previousValue)?.get("token_id")
+                        as? JsonPrimitive
+                    )?.content?.let(UUID::fromString)
+                val types = compactReader(designSystemId, target).tokenTypes(listOfNotNull(tokenId))
+                val presentation = valuePresentation(change, types)
+                val paths = if (presentation == null) {
+                    draftChangeDisplayPaths(change, types)
+                } else {
+                    presentation.fields?.map { it.id }
+                }
+                if (subjectAddress.path == null) paths == null else subjectAddress.path in paths.orEmpty()
+            }
+        }.read(actionId, snapshot, limit, cursor)
+    }
+
+    /** Только старые самостоятельные структуры требуют вычисляемой склейки без дозаполнения истории. */
+    private suspend fun legacyRelatedSubject(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        actionId: String,
+    ): JournalRelatedSubject? {
+        val address = JournalSubjectAddress.parse(actionId) ?: return null
+        if (address.path != null || address.entityType !in setOf("style", "variation")) return null
+        return actions(projectId, systemAdmin, designSystemId, versionId)?.actions
+            ?.firstOrNull { it.actionId == actionId }?.relatedSubject
+    }
+
+    override suspend fun actions(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+    ): JournalActionSnapshot? {
+        val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
+        val reader = compactReader(designSystemId, target)
+        val collector = JournalActionCollector()
+        var indexed = handlers.all { it.supportsAddressedRevert }
+        reader.visitVisible { handler, batch ->
+            val edits = editStates(target.id, batch.map { it.entityId }.distinct())
+            val ids = when (handler.entityType) {
+                "token" -> batch.map { it.entityId }
+                "token-value" -> batch.mapNotNull {
+                    (it.currentValue ?: it.previousValue)?.get("token_id")
+                        ?.let { value -> (value as? JsonPrimitive)?.content }
+                        ?.let(UUID::fromString)
+                }
+                else -> emptyList()
+            }
+            val types = reader.tokenTypes(ids.distinct())
+            for (difference in batch) {
+                val edit = edits[handler.entityType to difference.entityId]
+                if (edit == null || edit.revision == 0L) indexed = false
+                val change = change(handler, difference, designSystemId, target, edit)
+                val presentation = if (edit?.actionId == null) valuePresentation(change, types) else null
+                collector.add(change, edit?.actionId, types, presentation)
+            }
+        }
+        val revision = if (versionId == null) resolvedDraftRevision(target.id) else null
+        val result = collector.result()
+        return JournalActionSnapshot(
+            "${target.id}/${revision ?: "published"}",
+            result,
+            indexed && result.none { it.relatedSubject != null },
+        )
+    }
+
     @Suppress("ReturnCount") // Отказы проверки адресов и черновика остаются явными защитными условиями.
     override suspend fun revertAddressed(
         projectId: ProjectId,
@@ -63,7 +527,7 @@ class ExposedDraftChangeRepository(
         draftId: UUID,
         targets: List<DraftAddressTarget>,
     ): DsResult<Unit> {
-        val target = boundary(projectId, systemAdmin, designSystemId, null)
+        val target = lockedBoundary(projectId, systemAdmin, designSystemId)
             ?: return DsResult.Failure(DsFailure.NotFound)
         if (target.id != draftId) return DsResult.Failure(DsFailure.Conflict("DRAFT_CHANGED"))
         val byType = handlers.associateBy { it.entityType }
@@ -74,6 +538,10 @@ class ExposedDraftChangeRepository(
                 return DsResult.Failure(DsFailure.InvalidRequest("invalid_entity_type"))
             }
             TrackedSubject(handler, address.entityId)
+        }
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        if (hasGroupedSubject(target, designSystemId, previous, subjects)) {
+            return DsResult.Failure(DsFailure.Conflict("GROUP_REVERT_REQUIRED"))
         }
         val batchParticipants = if (targets.all { it.entityType == "token-value" }) {
             literalValueBatchParticipants(listOfNotNull(byType["token-value"]) + policies + dependencies)
@@ -90,7 +558,6 @@ class ExposedDraftChangeRepository(
             )
             revertValueBatch(request, batchParticipants)?.let { return it }
         }
-        val previous = previousSequence(designSystemId, target.sequenceNumber)
         val checks = targets.map {
             DraftChangeRevertTarget(stableChangeId(draftId, it.entityType, it.entityId), it.expectedRevision)
         }
@@ -123,6 +590,7 @@ class ExposedDraftChangeRepository(
         return null
     }
 
+    @Suppress("ReturnCount") // Недоступный черновик и ошибка адресного чтения возвращаются до обогащения целей.
     override suspend fun tokenTargets(
         projectId: ProjectId,
         systemAdmin: Boolean,
@@ -138,9 +606,24 @@ class ExposedDraftChangeRepository(
         val previous = previousSequence(designSystemId, target.sequenceNumber)
         val byType = handlers.associateBy { it.entityType }
         val scope = TokenTargetScope(designSystemId.value, draftId, target.sequenceNumber, previous, tenantId, tokenIds)
-        return AddressedTokenTargetReader(scope, byType) { addresses ->
+        val result = AddressedTokenTargetReader(scope, byType) { addresses ->
             addressedChanges(target, designSystemId, previous, addresses)
         }.read(cursor)
+        if (result !is DsResult.Success || result.value.targets.isEmpty()) return result
+        val jdbc = BatchJdbc()
+        val groups = jdbc.read(
+            "SELECT entity_type, entity_id, journal_action_id FROM entity_edit_states " +
+                "WHERE design_system_version_id=? AND journal_action_id IS NOT NULL AND entity_id=ANY(?)",
+            draftId,
+            jdbc.uuids(result.value.targets.map { it.target.entityId }),
+        ) { (it.getString(1) to it.getObject(2, UUID::class.java)) to "g_${it.getObject(3, UUID::class.java)}" }.toMap()
+        return result.copy(
+            value = result.value.copy(
+                targets = result.value.targets.map {
+                    it.copy(actionId = groups[it.target.entityType to it.target.entityId])
+                },
+            ),
+        )
     }
 
     private fun addressedChanges(
@@ -148,10 +631,11 @@ class ExposedDraftChangeRepository(
         designSystemId: DesignSystemId,
         previous: Long,
         addresses: List<Pair<String, UUID>>,
+        createdTokenIds: Set<String> = emptySet(),
     ): List<DraftChange> {
         val byType = handlers.associateBy(DraftChangeHandler::entityType)
         val differences = addresses.groupBy({ it.first }, { it.second }).flatMap { (type, ids) ->
-            byType.getValue(type).describeEntities(designSystemId.value, target.sequenceNumber, previous, ids.toSet())
+            byType[type]?.describeEntities(designSystemId.value, target.sequenceNumber, previous, ids.toSet()).orEmpty()
                 .map { (type to it.entityId) to it }
         }.toMap()
         val known = addresses.associateWith { differences[it] }.toMutableMap()
@@ -167,7 +651,8 @@ class ExposedDraftChangeRepository(
             val candidate = policies.fold(initial) { current, policy ->
                 current?.let { policy.visibleEntity(target.id, it, ::related) }
             }
-            candidate?.let { TypedDifference(byType.getValue(type), it.change) }
+            (candidate ?: initial?.takeIf { it.isHiddenCreatedTokenValue(createdTokenIds) })
+                ?.let { TypedDifference(byType.getValue(type), it.change) }
         }
         val edits = editStates(target.id, visible.map { it.difference.entityId }.distinct())
         return visible.map { (subject, difference) ->
@@ -244,10 +729,10 @@ class ExposedDraftChangeRepository(
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
         read: ModelReadQuery,
-    ): com.dsbuilder.ds.designsystems.application.DraftJournalRead? {
+    ): DraftJournalRead? {
         val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
         val changes = changes(designSystemId, target)
-        return com.dsbuilder.ds.designsystems.application.DraftJournalRead(
+        return DraftJournalRead(
             changes.modelReadJournalPage(read, DraftChange::entityType, DraftChange::entityId),
             compactReader(designSystemId, target).count(changes),
         )
@@ -263,17 +748,21 @@ class ExposedDraftChangeRepository(
         }
     }
 
+    @Suppress("ReturnCount") // Групповая цель отклоняется до проверки снимка и первой мутации.
     override suspend fun revertAll(
         projectId: ProjectId,
         systemAdmin: Boolean,
         designSystemId: DesignSystemId,
         changes: List<DraftChangeRevertTarget>,
     ): DraftChangeBatchRevertResult {
-        val target = boundary(projectId, systemAdmin, designSystemId, versionId = null)
+        val target = lockedBoundary(projectId, systemAdmin, designSystemId)
             ?: return DraftChangeBatchRevertResult.Failed(0, DraftChangeRevertResult.NotFound)
         val tracked = trackedSubjects(target.id, designSystemId.value, changes.mapTo(hashSetOf()) { it.changeId })
             ?: return DraftChangeBatchRevertResult.Failed(null, DraftChangeRevertResult.LimitExceeded)
         val previous = previousSequence(designSystemId, target.sequenceNumber)
+        if (hasGroupedSubject(target, designSystemId, previous, tracked.values.toList())) {
+            return DraftChangeBatchRevertResult.Failed(null, DraftChangeRevertResult.GroupRequired)
+        }
         // Снимок клиента сверяется до первого отката: откат одной записи сам сдвигает редакции других.
         return verifySnapshot(target, designSystemId, previous, changes, tracked) ?: inBatchSavepoint {
             revertInOrder(
@@ -347,11 +836,12 @@ class ExposedDraftChangeRepository(
         target: BoundaryRow,
         previous: Long,
         subjects: List<TrackedSubject>,
+        createdTokenIds: Set<String> = emptySet(),
     ): DraftChangeBatchRevertResult {
         val reverted = mutableListOf<Pair<Int, TrackedSubject>>()
         subjects.forEachIndexed { index, subject ->
             // Запись исчезла из-за предыдущих откатов пакета: её отличие уже снято.
-            currentChange(target, designSystemId, previous, subject) ?: return@forEachIndexed
+            currentChange(target, designSystemId, previous, subject, createdTokenIds) ?: return@forEachIndexed
             if (!subject.handler.prepareRevert(designSystemId.value, subject.entityId) ||
                 !lockDraftSubject(designSystemId.value, subject.handler.entityType, subject.entityId)
             ) {
@@ -361,7 +851,9 @@ class ExposedDraftChangeRepository(
             if (reverted.isEmpty() && boundary(projectId, systemAdmin, designSystemId, null)?.id != target.id) {
                 return DraftChangeBatchRevertResult.Failed(index, DraftChangeRevertResult.NotFound)
             }
-            val change = currentChange(target, designSystemId, previous, subject) ?: return@forEachIndexed
+            val change = currentChange(
+                target, designSystemId, previous, subject, createdTokenIds,
+            ) ?: return@forEachIndexed
             val result = applyRevert(subject.handler, target.id, change, emptySet())
             if (result != DraftChangeRevertResult.Reverted) return DraftChangeBatchRevertResult.Failed(index, result)
             reverted += index to subject
@@ -384,7 +876,14 @@ class ExposedDraftChangeRepository(
         designSystemId: DesignSystemId,
         previous: Long,
         subject: TrackedSubject,
-    ): DraftChange? = visibleEntity(target, designSystemId, subject, previous)?.let { difference ->
+        createdTokenIds: Set<String> = emptySet(),
+    ): DraftChange? = visibleEntity(
+        target,
+        designSystemId,
+        subject,
+        previous,
+        createdTokenIds,
+    )?.let { difference ->
         change(
             subject.handler,
             difference,
@@ -414,7 +913,7 @@ class ExposedDraftChangeRepository(
         expectedRevision: Long,
         paths: Set<String>,
     ): DraftChangeRevertResult {
-        val target = boundary(projectId, systemAdmin, designSystemId, versionId = null)
+        val target = lockedBoundary(projectId, systemAdmin, designSystemId)
             ?: return DraftChangeRevertResult.NotFound
         val lookup = trackedSubject(target.id, designSystemId.value, changeId)
         if (lookup.exceeded) return DraftChangeRevertResult.LimitExceeded
@@ -434,6 +933,9 @@ class ExposedDraftChangeRepository(
         val subject = tracked.handler
         val difference = visibleEntity(lockedTarget, designSystemId, tracked)
             ?: return DraftChangeRevertResult.NotFound
+        if (editState(lockedTarget.id, subject.entityType, difference.entityId)?.actionId != null) {
+            return DraftChangeRevertResult.GroupRequired
+        }
         val change = change(
             subject,
             difference,
@@ -459,16 +961,24 @@ class ExposedDraftChangeRepository(
         designSystemId: DesignSystemId,
         tracked: TrackedSubject,
         previous: Long = previousSequence(designSystemId, target.sequenceNumber),
+        createdTokenIds: Set<String> = emptySet(),
     ): DraftSubjectChange? {
         fun related(type: String, id: UUID): DraftSubjectChange? = handlers.firstOrNull { it.entityType == type }
             ?.describeEntity(designSystemId.value, target.sequenceNumber, previous, id)
-        var candidate = related(tracked.handler.entityType, tracked.entityId)
+        val initial = related(tracked.handler.entityType, tracked.entityId)
             ?.let { DraftChangeCandidate(tracked.handler.entityType, it) } ?: return null
+        var candidate = initial
         for (policy in policies) {
-            candidate = policy.visibleEntity(target.id, candidate, ::related) ?: return null
+            candidate = policy.visibleEntity(target.id, candidate, ::related)
+                ?: return initial.change.takeIf { initial.isHiddenCreatedTokenValue(createdTokenIds) }
         }
         return candidate.change
     }
+
+    /** Скрытые значения удаляются явно только вместе с выбранным созданным определением токена. */
+    private fun DraftChangeCandidate.isHiddenCreatedTokenValue(createdTokenIds: Set<String>): Boolean =
+        entityType == "token-value" && change.previousValue == null &&
+            (change.currentValue?.get("token_id") as? JsonPrimitive)?.content in createdTokenIds
 
     private fun trackedSubject(versionId: UUID, owner: UUID, changeId: UUID): SubjectLookup =
         trackedSubjects(versionId, owner, setOf(changeId))
@@ -622,6 +1132,50 @@ class ExposedDraftChangeRepository(
             changedAt = edit?.changedAt ?: target.createdAt,
             editRevision = difference.comparisonRevision ?: edit?.revision ?: 0,
         )
+    }
+
+    private fun lockedBoundary(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+    ): BoundaryRow? {
+        if (boundary(projectId, systemAdmin, designSystemId, null) == null) return null
+        lockDesignSystemPublication(designSystemId.value)
+        return boundary(projectId, systemAdmin, designSystemId, null)
+    }
+
+    private fun valuePresentation(
+        change: DraftChange,
+        types: Map<UUID, String?>,
+    ): JournalValuePresentation? {
+        if (change.entityType != "token-value" || change.operation != ChangeOperation.UPDATED) return null
+        val tokenId = (
+            (change.currentValue ?: change.previousValue)?.get("token_id")
+                as? JsonPrimitive
+            )?.content?.let(UUID::fromString)
+        return valuePresenters.firstNotNullOfOrNull {
+            it.present(types[tokenId], change.previousValue, change.currentValue)
+        }
+    }
+
+    private fun hasGroupedSubject(
+        target: BoundaryRow,
+        designSystemId: DesignSystemId,
+        previous: Long,
+        subjects: List<TrackedSubject>,
+    ): Boolean {
+        if (subjects.isEmpty()) return false
+        val jdbc = BatchJdbc()
+        val grouped = jdbc.read(
+            "SELECT entity_type, entity_id FROM entity_edit_states " +
+                "WHERE design_system_version_id=? AND journal_action_id IS NOT NULL AND entity_id=ANY(?)",
+            target.id,
+            jdbc.uuids(subjects.map { it.entityId }),
+        ) { it.getString(1) to it.getObject(2, UUID::class.java) }.toSet()
+        return subjects.any {
+            (it.handler.entityType to it.entityId) in grouped &&
+                visibleEntity(target, designSystemId, it, previous) != null
+        }
     }
 
     private fun differences(

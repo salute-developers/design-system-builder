@@ -11,6 +11,7 @@ import { formatThemeCount } from '../../modules/designSystems/domain/designSyste
 import { themesCacheKey } from '../../components/BuilderShell/ThemeSwitcher';
 import { isAccessDenied, useLoad } from '../../shared/data/useLoad';
 import { ThemesSettingsSection } from './ThemesSettingsSection';
+import { StyledSelect } from '../../components/Overlay/Overlay';
 
 /**
  * Настройки дизайн-системы: основное, темы и удаление. Открываются с обзора и из редактора темы (`embedded`):
@@ -302,6 +303,8 @@ const DesignSystemVisibilityField = ({
     designSystemId,
     onMessage,
 }: DesignSystemVisibilityFieldProps) => {
+    const [selectedVisibility, setSelectedVisibility] = useState(visibility);
+    useEffect(() => setSelectedVisibility(visibility), [visibility]);
     const copyLink = async (value: string) => {
         try {
             await navigator.clipboard.writeText(value);
@@ -314,14 +317,17 @@ const DesignSystemVisibilityField = ({
         <section className="ds-visibility-settings" aria-label="Доступность дизайн-системы">
             <label className="entity-field">
                 Доступность
-                <select
+                <StyledSelect
                     name="visibility"
-                    defaultValue={visibility}
-                    aria-describedby="design-system-visibility-description"
-                >
-                    <option value="private">Приватная</option>
-                    <option value="public">Публичная</option>
-                </select>
+                    label="Доступность"
+                    value={selectedVisibility}
+                    describedBy="design-system-visibility-description"
+                    options={[
+                        { value: 'private', label: 'Приватная' },
+                        { value: 'public', label: 'Публичная' },
+                    ]}
+                    onChange={(value) => setSelectedVisibility(value === 'public' ? 'public' : 'private')}
+                />
             </label>
             <p id="design-system-visibility-description">
                 Опубликованные версии доступны без входа по прямой ссылке. Черновик доступен только участникам проекта с

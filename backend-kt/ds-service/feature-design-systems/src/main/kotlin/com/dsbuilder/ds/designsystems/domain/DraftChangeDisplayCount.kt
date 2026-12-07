@@ -13,17 +13,21 @@ import java.util.UUID
 
 /** Число пользовательских строк: параметры значения разделяются, структурная правка остаётся одной. */
 fun draftChangeDisplayCount(changes: List<DraftChange>, tokenTypes: Map<UUID, String?>): Int =
-    changes.sumOf { change -> displayCount(change, tokenTypes) }
+    changes.sumOf { change -> draftChangeDisplayPaths(change, tokenTypes)?.size ?: 1 }
 
-private fun displayCount(change: DraftChange, tokenTypes: Map<UUID, String?>): Int {
-    val type = splitTokenType(change, tokenTypes) ?: return 1
+/** Пути самостоятельных строк параметров; null означает одну неделимую предметную запись. */
+fun draftChangeDisplayPaths(change: DraftChange, tokenTypes: Map<UUID, String?>): List<String>? {
+    val type = splitTokenType(change, tokenTypes) ?: return null
     val before = canonical(editorValue(change.previousValue?.get("value"), type))
     val after = canonical(editorValue(change.currentValue?.get("value"), type))
-    if (structureChanged(before, after)) return 1
+    if (structureChanged(before, after)) return null
     val previous = change.previousValue?.let { JsonObject(it + ("value" to (before ?: JsonNull))) }
     val current = change.currentValue?.let { JsonObject(it + ("value" to (after ?: JsonNull))) }
     val paths = changedFieldPaths(change.changedPaths, previous, current)
-    return if (paths.isEmpty() || paths.any { it.firstOrNull() != "value" }) 1 else paths.size
+    return paths.takeUnless { it.isEmpty() || it.any { path -> path.firstOrNull() != "value" } }
+        ?.map { segments ->
+            segments.joinToString("/", prefix = "/") { it.replace("~", "~0").replace("/", "~1") }
+        }
 }
 
 private fun splitTokenType(change: DraftChange, tokenTypes: Map<UUID, String?>): String? {
@@ -31,6 +35,29 @@ private fun splitTokenType(change: DraftChange, tokenTypes: Map<UUID, String?>):
     val state = change.currentValue ?: change.previousValue
     val tokenId = state?.get("token_id") ?: state?.get("tokenId")
     return tokenId?.let { runCatching { tokenTypes[UUID.fromString((it as? JsonPrimitive)?.content)] }.getOrNull() }
+}
+
+/** Выбирает один изменённый параметр для предварительного просмотра самостоятельной строки. */
+internal fun draftChangePreview(
+    change: DraftChange,
+    tokenTypes: Map<UUID, String?>,
+    requestedPath: String?,
+): JournalPreview? {
+    val type = splitTokenType(change, tokenTypes) ?: return null
+    val before = canonical(editorValue(change.previousValue?.get("value"), type))
+    val after = canonical(editorValue(change.currentValue?.get("value"), type))
+    if (structureChanged(before, after)) return null
+    val paths = changedLeaves(listOf("value"), before, after)
+    val path = paths.firstOrNull {
+        requestedPath == null || it.joinToString("/", prefix = "/") == requestedPath
+    }
+    return path?.let {
+        JournalPreview(
+            it.joinToString("/", prefix = "/"),
+            at(before, it.drop(1)),
+            at(after, it.drop(1)),
+        )
+    }
 }
 
 private fun changedFieldPaths(paths: Set<String>, previous: JsonObject?, current: JsonObject?): List<List<String>> =

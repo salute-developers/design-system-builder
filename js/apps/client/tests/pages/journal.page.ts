@@ -27,13 +27,12 @@ export class JournalPage {
     }
 
     colorChange(name: string): Locator {
-        return this.list.getByRole('button', { name: 'Цвет: ' + name + ' Цвет · Светлый режим · Web', exact: true });
+        return this.list.getByRole('button', { name: new RegExp('^Цвет: ' + name + '(?:\\s|$)', 'u') });
     }
 
     undoColorChange(name: string): Locator {
         return this.list.getByRole('button', {
-            name: 'Отменить изменение: Цвет: ' + name + ' · Цвет · Светлый режим · Web',
-            exact: true,
+            name: new RegExp('^Отменить группу: Цвет: ' + name + '(?:\\s|$)', 'u'),
         });
     }
 

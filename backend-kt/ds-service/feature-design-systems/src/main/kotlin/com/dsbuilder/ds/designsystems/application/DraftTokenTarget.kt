@@ -6,4 +6,6 @@ data class DraftTokenTarget(
     val target: DraftAddressTarget,
     /** Создание, изменение или удаление. */
     val operation: String,
+    /** Пакетное действие, которое требуется отменить целиком. */
+    val actionId: String? = null,
 )

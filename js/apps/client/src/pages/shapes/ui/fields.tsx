@@ -1,8 +1,10 @@
 import { useEffect, useState, type InputHTMLAttributes } from 'react';
+import { mixedValueHint } from '../../../components/tokenWorkspace/TokenPlatformMenu';
 
 interface CommitInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur'> {
     /** Сохранённое или несохранённое значение поля. */
     value: string;
+    mixed?: boolean;
     /** Проверка ввода перед правкой: текст ошибки или `null`. */
     validate: (raw: string) => string | null;
     onCommit: (raw: string) => void;
@@ -14,11 +16,13 @@ interface CommitInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, '
  * Поле, правка которого применяется при уходе из поля или Enter, после проверки ввода. Неверный ввод остаётся в
  * поле, правка не ставится в очередь; Escape возвращает значение.
  */
-export const CommitInput = ({ value, validate, onCommit, onIssue, ...input }: CommitInputProps) => {
-    const [text, setText] = useState(value);
-    useEffect(() => setText(value), [value]);
+export const CommitInput = ({ value, mixed = false, validate, onCommit, onIssue, ...input }: CommitInputProps) => {
+    const initialText = mixed ? '' : value;
+    const [text, setText] = useState(initialText);
+    useEffect(() => setText(initialText), [value, mixed, initialText]);
     const commit = () => {
-        if (text === value) return onIssue(null);
+        const unchanged = mixed ? !text.trim() : text === value;
+        if (unchanged) return onIssue(null);
         const message = validate(text);
         onIssue(message);
         if (!message) onCommit(text);
@@ -27,12 +31,14 @@ export const CommitInput = ({ value, validate, onCommit, onIssue, ...input }: Co
         <input
             {...input}
             value={text}
+            data-platform-mixed={mixed || undefined}
+            {...mixedValueHint(mixed)}
             onChange={(event) => setText(event.target.value)}
             onBlur={commit}
             onKeyDown={(event) => {
                 if (event.key === 'Enter') commit();
                 if (event.key === 'Escape') {
-                    setText(value);
+                    setText(initialText);
                     onIssue(null);
                 }
             }}

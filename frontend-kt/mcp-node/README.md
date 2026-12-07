@@ -144,6 +144,18 @@ an old draft cursor invalid. Use a publication for an unchanged model boundary. 
 read/page metadata is reported as `INVALID_BACKEND_RESPONSE`, never as a successful final page.
 Connection failures and HTTP 5xx remain `BACKEND_UNAVAILABLE`.
 
+`design_system_changes_list` reads `/changes/actions` in both launchers. Each item is one
+user action: an atomic batch occupies one item even if it changed several values or platforms.
+The result also contains `snapshot`; only the first page contains the exact `summary` with
+`total` and per-source counts. The optional `source` filter accepts `themes`, `palette`,
+`colors`, `typography`, `sizes`, or `components`. Continue with the returned cursor and the
+same source and version. Any draft edit invalidates that journal snapshot; restart from the
+first page after a conflict. Publications remain stable. Journal access requires project
+access, including when the design system itself is public.
+
+The released MCP `cli-v0.1.0` continues using the original `/changes` array contract and its
+existing safety limits. The new action contract has a separate route.
+
 This changes the previous MCP list shape and appearance argument. HTTP clients omitting `limit/cursor` retain
 full arrays, and CLI `theme fetch` and `components fetch` retain their full download formats.
 

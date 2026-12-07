@@ -60,7 +60,7 @@ internal object DraftJournalQueries {
 
     fun editState(versionId: UUID, entityType: String, entityId: UUID): EditRow? {
         val sql = """
-            SELECT revision, last_actor_id, updated_at
+            SELECT revision, last_actor_id, updated_at, journal_action_id
             FROM entity_edit_states
             WHERE design_system_version_id = ? AND entity_type = ? AND entity_id = ?
             LIMIT 1
@@ -74,7 +74,7 @@ internal object DraftJournalQueries {
             ),
         ) { rows ->
             if (rows.next()) {
-                EditRow(rows.getLong("revision"), rows.getString("last_actor_id"), rows.instant("updated_at"))
+                EditRow(rows.getLong("revision"), rows.getString("last_actor_id"), rows.instant("updated_at"), rows.getObject("journal_action_id", UUID::class.java))
             } else {
                 null
             }
@@ -85,7 +85,7 @@ internal object DraftJournalQueries {
         if (entityIds.isEmpty()) return emptyMap()
         val placeholders = entityIds.joinToString(",") { "?" }
         val sql = """
-            SELECT entity_type, entity_id, revision, last_actor_id, updated_at
+            SELECT entity_type, entity_id, revision, last_actor_id, updated_at, journal_action_id
             FROM entity_edit_states
             WHERE design_system_version_id = ? AND entity_id IN ($placeholders)
         """.trimIndent()
@@ -95,7 +95,7 @@ internal object DraftJournalQueries {
                 while (rows.next()) {
                     put(
                         rows.getString("entity_type") to rows.getObject("entity_id", UUID::class.java),
-                        EditRow(rows.getLong("revision"), rows.getString("last_actor_id"), rows.instant("updated_at")),
+                        EditRow(rows.getLong("revision"), rows.getString("last_actor_id"), rows.instant("updated_at"), rows.getObject("journal_action_id", UUID::class.java)),
                     )
                 }
             }
@@ -111,5 +111,5 @@ internal object DraftJournalQueries {
     private fun ResultSet.instant(column: String): Instant = getTimestamp(column).toInstant()
 
     data class BoundaryRow(val id: UUID, val sequenceNumber: Long, val createdAt: Instant)
-    data class EditRow(val revision: Long, val actorId: String, val changedAt: Instant)
+    data class EditRow(val revision: Long, val actorId: String, val changedAt: Instant, val actionId: UUID? = null)
 }

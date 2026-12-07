@@ -74,7 +74,7 @@ internal suspend fun <T : Any> modelMutate(
     permission: String = ProjectScope.COMPONENT_VARIATIONS_WRITE,
     block: suspend () -> T?,
 ): DsResult<T> = policy.read(context, permission) {
-    transactions.required(context) {
+    transactions.required(context.copy(journalBatch = true)) {
         guardEditorRules { block()?.let { DsResult.Success(it) } ?: DsResult.Failure(DsFailure.NotFound) }
     }
 }
@@ -92,7 +92,7 @@ internal suspend fun <T : Any> modelCreate(
     id: (T) -> UUID,
     validateCreate: suspend () -> DsFailure? = { null },
 ): DsResult<T> = policy.read(context, ProjectScope.COMPONENT_VARIATIONS_WRITE) {
-    transactions.required(context) {
+    transactions.required(context.copy(journalBatch = true)) {
         guardEditorRules {
             IdempotentCreateExecutor(repeatedRequests).execute(
                 context = context,
@@ -120,7 +120,7 @@ internal suspend fun <T : Any> modelCreateAxisRoles(
     create: suspend () -> T?,
     id: (T) -> UUID,
 ): DsResult<T> = policy.read(context, ProjectScope.COMPONENT_VARIATIONS_WRITE) {
-    transactions.required(context) {
+    transactions.required(context.copy(journalBatch = true)) {
         try {
             IdempotentCreateExecutor(repeatedRequests).execute(
                 context = context,
@@ -147,7 +147,7 @@ internal suspend fun <T : Any> modelMutateAxisRoles(
     context: DsRequestContext,
     block: suspend () -> T?,
 ): DsResult<T> = policy.read(context, ProjectScope.COMPONENT_VARIATIONS_WRITE) {
-    transactions.required(context) {
+    transactions.required(context.copy(journalBatch = true)) {
         try {
             guardEditorRules { block()?.let { DsResult.Success(it) } ?: DsResult.Failure(DsFailure.NotFound) }
         } catch (conflict: AxisRoleConflictException) {
@@ -162,7 +162,7 @@ internal suspend fun modelDelete(
     context: DsRequestContext,
     block: suspend () -> Boolean,
 ): DsResult<Unit> = policy.read(context, ProjectScope.COMPONENT_VARIATIONS_DELETE) {
-    transactions.required(context) {
+    transactions.required(context.copy(journalBatch = true)) {
         guardEditorRules { if (block()) DsResult.Success(Unit) else DsResult.Failure(DsFailure.NotFound) }
     }
 }
@@ -186,7 +186,7 @@ internal suspend fun systemAdminDelete(
 ): DsResult<Unit> = when {
     !context.globalAdmin -> DsResult.Failure(DsFailure.Forbidden)
     else -> policy.read(context, ProjectScope.COMPONENT_VARIATIONS_DELETE) {
-        transactions.required(context) {
+        transactions.required(context.copy(journalBatch = true)) {
             if (block()) DsResult.Success(Unit) else DsResult.Failure(DsFailure.NotFound)
         }
     }

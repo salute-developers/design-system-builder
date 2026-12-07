@@ -161,6 +161,7 @@ internal fun modelMcpTools(): List<McpToolDefinition> = modelToolOperations.map 
 }
 
 private val modelFilters = mapOf(
+    ModelReadOperation.CHANGES to listOf("source"),
     ModelReadOperation.TENANTS to listOf("name", "query"),
     ModelReadOperation.TOKENS to listOf("type", "name", "query", "groupId"),
     ModelReadOperation.TOKEN_VALUES to listOf("tenantId", "mode", "platform"),
@@ -170,21 +171,29 @@ private val modelFilters = mapOf(
     ModelReadOperation.COMPONENT_STYLES to listOf("name"),
 )
 
+private val modelFilterDescriptions = mapOf(
+    "name" to "Exact case-sensitive resource name; cannot be combined with query.",
+    "query" to "Case-insensitive substring search; cannot be combined with name.",
+    "groupId" to "Stable token-group ID returned by token_groups_list.",
+    "parentId" to "Return only immediate children of this token-group ID.",
+    "tenantId" to "Stable theme ID returned by tenants_list.",
+    "shade" to "Exact palette shade filter.",
+)
+
 private fun addModelFilters(
     operation: ModelReadOperation,
     properties: MutableMap<String, McpToolInputDefinition>,
 ) {
     modelFilters[operation].orEmpty().forEach {
-        val description = when (it) {
-            "name" -> "Exact case-sensitive resource name; cannot be combined with query."
-            "query" -> "Case-insensitive substring search; cannot be combined with name."
-            "groupId" -> "Stable token-group ID returned by token_groups_list."
-            "parentId" -> "Return only immediate children of this token-group ID."
-            "tenantId" -> "Stable theme ID returned by tenants_list."
-            "shade" -> "Exact palette shade filter."
-            else -> "Optional server filter: $it."
+        val description = modelFilterDescriptions[it] ?: "Optional server filter: $it."
+        properties[it] = if (operation == ModelReadOperation.CHANGES && it == "source") {
+            McpToolInputDefinition(
+                description = "Journal section; a batch can belong to several sections.",
+                allowedValues = listOf("themes", "palette", "colors", "typography", "sizes", "components"),
+            )
+        } else {
+            McpToolInputDefinition(description = description)
         }
-        properties[it] = McpToolInputDefinition(description = description)
     }
     if (operation == ModelReadOperation.TOKEN_VALUES) {
         properties["mode"] = McpToolInputDefinition(
@@ -257,7 +266,9 @@ private const val MODEL_DESCRIPTION_7 =
 private val MODEL_DESCRIPTIONS = mapOf(
     ModelReadOperation.VERSIONS to MODEL_DESCRIPTION_0,
     ModelReadOperation.TOKEN_GROUPS to MODEL_DESCRIPTION_1,
-    ModelReadOperation.CHANGES to MODEL_DESCRIPTION_2,
+    ModelReadOperation.CHANGES to "Read journal actions through {tool}. Each atomic batch is one item. " +
+        "Returns items, snapshot, version context and nextCursor. Pass cursor to continue the same list. " +
+        "Source filters are themes, palette, colors, typography, sizes and components.",
     ModelReadOperation.TENANTS to MODEL_DESCRIPTION_2,
     ModelReadOperation.TOKENS to MODEL_DESCRIPTION_2,
     ModelReadOperation.COMPONENTS to MODEL_DESCRIPTION_2,

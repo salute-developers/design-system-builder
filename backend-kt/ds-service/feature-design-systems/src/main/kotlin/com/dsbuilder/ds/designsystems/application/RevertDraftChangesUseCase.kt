@@ -12,6 +12,7 @@ import com.dsbuilder.ds.core.application.MAX_IDEMPOTENCY_KEY_LENGTH
 import com.dsbuilder.ds.core.application.RequestHash
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
+import com.dsbuilder.ds.designsystems.domain.JOURNAL_SOURCES
 
 /**
  * Откатывает несколько записей активного черновика одной транзакцией — например, все записи токена при сбросе из
@@ -35,6 +36,72 @@ class RevertDraftChangesUseCase(
     private val repository: DraftChangeRepository,
     private val repeatedRequests: IdempotentRequestRepository,
 ) {
+    /** Атомарно отменяет весь подтверждённый состав пакетного действия. */
+    suspend fun executeAction(
+        context: DsRequestContext,
+        designSystemId: DesignSystemId,
+        draftId: java.util.UUID,
+        actionId: java.util.UUID,
+        fingerprint: String,
+        key: String,
+    ): DsResult<Unit> = journalCommand(
+        context,
+        key,
+        "revert-journal-action",
+        listOf(designSystemId.value, draftId, actionId, fingerprint),
+    ) {
+        repository.revertAction(context.projectId, context.globalAdmin, designSystemId, draftId, actionId, fingerprint)
+    }
+
+    /** Атомарно сбрасывает подтверждённый черновик или все действия выбранного раздела с целыми пакетами. */
+    suspend fun executeDraft(
+        context: DsRequestContext,
+        designSystemId: DesignSystemId,
+        draftId: java.util.UUID,
+        revision: Long,
+        key: String,
+        source: String? = null,
+    ): DsResult<Unit> = when {
+        revision < 0 -> DsResult.Failure(DsFailure.InvalidRequest("invalid_draft_revision"))
+        source != null && source !in JOURNAL_SOURCES -> DsResult.Failure(DsFailure.InvalidRequest("invalid_source"))
+        source != null ->
+            journalCommand(
+                context,
+                key,
+                "revert-journal-source",
+                listOf(designSystemId.value, draftId, revision, source),
+            ) {
+                repository.revertSource(
+                    context.projectId,
+                    context.globalAdmin,
+                    designSystemId,
+                    draftId,
+                    revision,
+                    source,
+                )
+            }
+        else ->
+            journalCommand(context, key, "revert-journal-draft", listOf(designSystemId.value, draftId, revision)) {
+                repository.revertDraft(context.projectId, context.globalAdmin, designSystemId, draftId, revision)
+            }
+    }
+
+    private suspend fun journalCommand(
+        context: DsRequestContext,
+        key: String,
+        operation: String,
+        body: Any,
+        apply: suspend () -> DsResult<Unit>,
+    ): DsResult<Unit> {
+        if (!validKey(key)) return DsResult.Failure(DsFailure.InvalidRequest("invalid_idempotency_key"))
+        return when (val allowed = policy.require(context, "design-systems:write")) {
+            is DsResult.Failure -> allowed
+            is DsResult.Success -> transactions.required(context) {
+                repeat(context, key, operation, RequestHash.canonical(body), apply)
+            }
+        }
+    }
+
     /** Отменяет выбранные адреса без поиска идентификаторов изменений в журнале. */
     suspend fun executeAddressed(
         context: DsRequestContext,

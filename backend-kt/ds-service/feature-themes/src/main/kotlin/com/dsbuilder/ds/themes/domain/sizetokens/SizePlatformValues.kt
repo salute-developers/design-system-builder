@@ -36,7 +36,11 @@ object SizePlatformValues {
      * Значения всех платформ: `web` — из основного значения с `overridden: false`; `ios` и `android` — своё значение
      * из [SizeTokenValue] с `overridden: true` или построенное из веба с `overridden: false`.
      */
-    fun write(kind: SizeTokenKind, value: SizeTokenValue): List<SizeWrittenValue> =
+    fun write(
+        kind: SizeTokenKind,
+        value: SizeTokenValue,
+        retainedAndroid: SizeStoredValue? = null,
+    ): List<SizeWrittenValue> =
         ThemeTokenPlatform.entries.map { platform ->
             val native = NativePlatform.entries.firstOrNull { it.platform == platform }
             when (value) {
@@ -46,11 +50,44 @@ object SizePlatformValues {
                 }
                 is SizeTokenValue.Shadow -> {
                     val own = native?.let(value.platforms::get)
-                    val layers = own ?: value.layers
-                    SizeWrittenValue(platform, shadow(platform, layers, value.fallbackElevation), own != null)
+                    val retained = retainedAndroid?.takeIf { platform == ThemeTokenPlatform.ANDROID }
+                    val layers = retained?.let { readShadow(platform, it.value) } ?: own ?: value.layers
+                    SizeWrittenValue(
+                        platform,
+                        shadow(platform, layers, value.fallbackElevation),
+                        retained?.overridden ?: (own != null),
+                    )
                 }
             }
         }
+
+    /** Правка только Elevation сохраняет фактические слои и признаки всех платформ. */
+    @Suppress("ReturnCount")
+    fun elevationUpdate(
+        value: SizeTokenValue,
+        stored: Map<ThemeTokenPlatform, SizeStoredValue>,
+    ): List<SizeWrittenValue>? {
+        if (value !is SizeTokenValue.Shadow) return null
+        val android = stored[ThemeTokenPlatform.ANDROID] ?: return null
+        if (value.fallbackElevation == readFallbackElevation(android.value)) return null
+        val web = readShadow(ThemeTokenPlatform.WEB, stored[ThemeTokenPlatform.WEB]?.value) ?: return null
+        if (!sameLayers(value.layers, web)) return null
+        val changedOverride = NativePlatform.entries.any { platform ->
+            val current = stored[platform.platform]?.takeIf { it.overridden }
+                ?.let { readShadow(platform.platform, it.value) }
+            val next = value.platforms[platform]
+            if (current == null || next == null) current != next else !sameLayers(current, next)
+        }
+        if (changedOverride) return null
+        val layers = readShadow(ThemeTokenPlatform.ANDROID, android.value) ?: return null
+        return listOf(
+            SizeWrittenValue(
+                ThemeTokenPlatform.ANDROID,
+                shadow(ThemeTokenPlatform.ANDROID, layers, value.fallbackElevation),
+                android.overridden,
+            ),
+        )
+    }
 
     /** Значение радиуса или отступа [px] в формате платформы [platform]. */
     fun dimension(kind: SizeTokenKind, platform: ThemeTokenPlatform, px: Int): JsonElement = when {

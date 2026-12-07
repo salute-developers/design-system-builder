@@ -50,6 +50,22 @@ describe('tokenReset', () => {
         expect(repository.revertAddressed).not.toHaveBeenCalled();
     });
 
+    it('checks grouped targets beyond the first mutation batch and offers the complete group', async () => {
+        const targets = Array.from({ length: 401 }, (_, index) => change(String(index)));
+        targets[400].actionId = 'g_batch';
+        repository.listTokenTargets.mockResolvedValue(scoped(targets));
+        const attempted = vi.fn();
+        await expect(resetTokenChanges(context, new Set(['t1']), attempted)).rejects.toMatchObject({
+            actionId: 'g_batch',
+        });
+        expect(attempted).not.toHaveBeenCalled();
+        expect(repository.revertAddressed).not.toHaveBeenCalled();
+        const { result } = renderHook(() => useTokenReset(context, vi.fn()));
+        await act(() => result.current.reset(new Set(['t1'])));
+        expect(result.current.groupActionId).toBe('g_batch');
+        expect(result.current.busy).toBe(false);
+    });
+
     it('refreshes successful and unknown batches without sending remaining targets', async () => {
         const targets = Array.from({ length: 401 }, (_, i) => change(String(i)));
         repository.listTokenTargets.mockResolvedValue(scoped(targets));

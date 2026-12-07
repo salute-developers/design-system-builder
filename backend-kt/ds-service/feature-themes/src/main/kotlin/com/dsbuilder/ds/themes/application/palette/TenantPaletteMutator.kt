@@ -33,7 +33,7 @@ class TenantPaletteMutator(
         operation: (TenantPaletteState, ThemePalette) -> PaletteOperationResult<T>,
     ): DsResult<TenantPaletteMutation<R>> = when (val allowed = policy.require(context, ProjectScope.TENANTS_WRITE)) {
         is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.required(context) {
+        is DsResult.Success -> transactions.required(context.copy(journalBatch = true)) {
             when (val lock = repository.lock(context.projectId, tenantId, editRevision)) {
                 TenantPaletteLock.NotFound -> DsResult.Failure(DsFailure.NotFound)
                 is TenantPaletteLock.RevisionConflict ->

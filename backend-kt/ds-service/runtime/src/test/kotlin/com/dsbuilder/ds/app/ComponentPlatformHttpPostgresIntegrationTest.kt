@@ -22,9 +22,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.sql.DriverManager
+import java.sql.SQLException
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -684,28 +686,30 @@ class ComponentPlatformHttpPostgresIntegrationTest {
         val card = ids.getValue("Card").toString()
         val cardAdded = post("/api/design-systems/$designSystem/design-system-components", add(card), editor = true)
         assertEquals(HttpStatusCode.Created, cardAdded.status, cardAdded.bodyAsText())
+        assertMissingTemplateAxisRejected(designSystem, card)
         val linkChange = json.parseToJsonElement(get("/api/design-systems/$designSystem/changes").bodyAsText())
             .jsonArray.map { it.jsonObject }
             .single {
                 it.getValue("entityType").jsonPrimitive.content == "design-system-component" &&
                     it.getValue("entityId").jsonPrimitive.content == id(cardAdded.bodyAsText())
             }
-        val reverted = service.builder.client.post(
-            "/api/design-systems/$designSystem/changes/${linkChange.getValue(
-                "changeId",
-            ).jsonPrimitive.content}/revert",
-        ) {
+        val command = requireNotNull(
+            journalGroupRevertCommand(designSystem, linkChange) { path ->
+                json.parseToJsonElement(get(path).bodyAsText()).jsonObject
+            },
+        )
+        val reverted = service.builder.client.post(command.path) {
             actor(admin = false, owner = true, editor = false, viewer = false)
             header("Idempotency-Key", "revert-card")
-            header("X-DS-Base-Revision", linkChange.getValue("editRevision").jsonPrimitive.content)
             contentType(ContentType.Application.Json)
-            setBody("{}")
+            setBody(command.body)
         }
         assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
         assertFalse(
             get("/api/design-systems/$designSystem/design-system-components").bodyAsText().contains(card),
             "the reverted addition is gone",
         )
+        assertEquals(seeded, count(appearances), "the whole template configuration is reverted")
 
         val compose =
             id(
@@ -1187,6 +1191,35 @@ class ComponentPlatformHttpPostgresIntegrationTest {
         json.parseToJsonElement(
             body,
         ).jsonObject.getValue(name).let { if (it is JsonNull) "null" else it.jsonPrimitive.content }
+
+    private fun assertMissingTemplateAxisRejected(owner: String, component: String) {
+        DriverManager.getConnection(
+            service.postgres.jdbcUrl,
+            service.postgres.username,
+            service.postgres.password,
+        ).use { connection ->
+            connection.autoCommit = false
+            for (column in listOf("root_variation_id", "color_scheme_variation_id")) {
+                try {
+                    connection.createStatement().use { statement ->
+                        assertTrue(
+                            statement.executeUpdate(
+                                "WITH removed AS (DELETE FROM appearance_revisions " +
+                                    "WHERE appearance_id IN (SELECT id FROM appearances " +
+                                    "WHERE design_system_id = '$owner' AND component_id = '$component') RETURNING *) " +
+                                    "INSERT INTO appearance_revisions SELECT (jsonb_populate_record(" +
+                                    "NULL::appearance_revisions, to_jsonb(removed) || " +
+                                    "jsonb_build_object('$column', '${UUID.randomUUID()}'))).* FROM removed",
+                            ) > 0,
+                        )
+                    }
+                    assertEquals("23503", assertFailsWith<SQLException> { connection.commit() }.sqlState)
+                } finally {
+                    connection.rollback()
+                }
+            }
+        }
+    }
 
     private fun count(tableAndWhere: String): Int = query("SELECT count(*) FROM $tableAndWhere").toInt()
 

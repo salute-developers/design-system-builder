@@ -31,7 +31,7 @@ internal class JournalHttpFixture(
             val system = call(
                 "POST",
                 "/api/design-systems",
-                """{"name":"Journal $kind","projectName":"journal-$kind"}""",
+                """{"name":"Journal $kind $defaultProject","projectName":"journal-$kind-$defaultProject"}""",
             )
                 .jsonObject.string("id")
             val root = "/api/design-systems/$system"
@@ -72,6 +72,7 @@ internal class JournalHttpFixture(
         body: String? = null,
         project: String = defaultProject,
         role: String = "owner",
+        idempotencyKey: String = UUID.randomUUID().toString(),
     ): io.ktor.client.statement.HttpResponse = client.request(path) {
         this.method = HttpMethod.parse(method)
         header("X-Actor-Type", "user")
@@ -79,7 +80,7 @@ internal class JournalHttpFixture(
         header("X-Project-Id", project)
         header("X-Project-Role", role)
         header("X-DS-Base-Revision", "0")
-        header("Idempotency-Key", UUID.randomUUID().toString())
+        header("Idempotency-Key", idempotencyKey)
         if (body != null) {
             contentType(ContentType.Application.Json)
             setBody(body)

@@ -4,6 +4,7 @@ import type { DraftChangeDto, EditorContextKey, PaletteDto, TokenDefinitionDto }
 import { presentChangedFields, tokenValueHasStructuralChanges, type JournalChangedField } from './journalFields';
 import { presentPaletteChange, type JournalPaletteStep } from './paletteJournalPresentation';
 import { humanizeName } from '../../utils/text';
+import { familySubgroups, memberName, parseMemberName } from '../../modules/colorTokens/domain/family';
 import type { JournalComponentMetadata } from '../../api/journalComponentMetadata';
 export type JournalSection = 'themes' | 'tokens' | 'components' | 'documentation';
 export type JournalSource = 'themes' | 'palette' | 'colors' | 'typography' | 'sizes' | 'components' | 'documentation';
@@ -52,6 +53,13 @@ export type JournalNavigationTarget =
           kind: 'unavailable';
       };
 export interface JournalActionViewModel {
+    originDescriptions?: string[];
+    serverAction?: {
+        item: import('../../api/journalActionContracts').JournalActionDto;
+        snapshot: string;
+        context: import('../../api/journalActionContracts').JournalReadContext;
+        fingerprint?: string | null;
+    };
     key: string;
     section: JournalSection;
     source: JournalSource;
@@ -79,6 +87,8 @@ export interface JournalPresenterInput {
     actorLabels: Record<string, string>;
     context: EditorContextKey;
     readOnly?: boolean;
+    /** Строка атомарного пакета; подробности сохраняют имена его конкретных участников. */
+    grouped?: boolean;
     /** Ступени палитры для значений цветовых токенов, записанных ссылкой `palette_id`. */
     palette?: PaletteDto[];
 }
@@ -127,7 +137,7 @@ export const isComponentJournalChange = (change: DraftChangeDto) => componentEnt
 const field = (change: DraftChangeDto, ...names: string[]) => {
     for (const name of names) {
         const value = change.currentValue?.[name] ?? change.previousValue?.[name];
-        if (value !== undefined && value !== null) return value;
+        if (value != null) return value;
     }
     return undefined;
 };
@@ -140,58 +150,50 @@ const query = (tokenId: string | undefined, versionId: string | undefined) => {
 };
 const themeRoot = (context: EditorContextKey, tenantId = context.tenantId) =>
     `/projects/${context.projectId}/design-systems/${context.designSystemId}/themes/${tenantId}`;
-const collectComponentIds = (value: unknown, ids: Map<string, string>, componentName: string) => {
-    if (!value || typeof value !== 'object') return;
-    if (Array.isArray(value)) {
-        value.forEach((item) => collectComponentIds(item, ids, componentName));
-        return;
-    }
-    const record = value as Record<string, unknown>;
-    if (typeof record.id === 'string') ids.set(record.id, componentName);
-    Object.values(record).forEach((item) => collectComponentIds(item, ids, componentName));
-};
-const collectReferenceNames = (value: unknown, names: Map<string, string>) => {
-    if (!value || typeof value !== 'object') return;
-    if (Array.isArray(value)) {
-        value.forEach((item) => collectReferenceNames(item, names));
-        return;
-    }
-    const record = value as Record<string, unknown>;
-    const name = record.displayName ?? record.name;
-    if (typeof record.id === 'string' && typeof name === 'string') names.set(record.id, name);
-    Object.values(record).forEach((item) => collectReferenceNames(item, names));
-};
-export const buildComponentEntityIndex = (components: Meta[]) => {
-    const result = new Map<string, string>();
+/** Один обход исходников компонента собирает адреса сущностей и их подписи. */
+const componentReferences = (components: Meta[]) => {
+    const entities = new Map<string, string>();
+    const names = new Map<string, string>();
+    const visit = (value: unknown, component: string) => {
+        if (!value || typeof value !== 'object') return;
+        const record = value as Record<string, unknown>;
+        if (typeof record.id === 'string') {
+            entities.set(record.id, component);
+            const name = record.displayName ?? record.name;
+            if (typeof name === 'string') names.set(record.id, name);
+        }
+        Object.values(record).forEach((item) => visit(item, component));
+    };
     components.forEach((component) => {
         if (component.serverBinding) {
-            result.set(component.serverBinding.componentId, component.name);
-            result.set(component.serverBinding.appearanceId, component.name);
+            entities.set(component.serverBinding.componentId, component.name);
+            entities.set(component.serverBinding.appearanceId, component.name);
         }
-        collectComponentIds(component.sources, result, component.name);
+        visit(component.sources, component.name);
     });
-    return result;
+    return { entities, names };
 };
-const sectionFor = (entityType: string): JournalSection => {
-    if (entityType === 'design-document') return 'documentation';
-    if (entityType === 'tenant') return 'themes';
-    if (
-        entityType === 'token' ||
-        entityType === 'token-value' ||
-        entityType === 'token-group' ||
-        entityType.startsWith('palette-')
-    )
-        return 'tokens';
-    return 'components';
+
+export const buildComponentEntityIndex = (components: Meta[]) => componentReferences(components).entities;
+const entityFamily = (entityType: string) => entityType.split('-')[0] ?? entityType;
+const entitySections: Record<string, JournalSection> = {
+    design: 'documentation',
+    tenant: 'themes',
+    token: 'tokens',
+    palette: 'tokens',
 };
-const sourceFor = (change: DraftChangeDto, tokenType?: VariationType): JournalSource => {
-    if (change.entityType === 'design-document') return 'documentation';
-    if (change.entityType === 'tenant') return 'themes';
-    if (change.entityType === 'palette' || change.entityType.startsWith('palette-')) return 'palette';
-    if (change.entityType === 'token-group') return 'colors';
-    if (change.entityType !== 'token' && change.entityType !== 'token-value') return 'components';
-    return tokenPresentation.get(tokenType ?? '')?.source ?? 'sizes';
+const entitySources: Record<string, JournalSource> = {
+    design: 'documentation',
+    tenant: 'themes',
+    token: 'colors',
+    palette: 'palette',
 };
+const tokenEntities = new Set(['token', 'token-value']);
+const sectionFor = (entityType: string): JournalSection => entitySections[entityFamily(entityType)] ?? 'components';
+const sourceFor = (change: DraftChangeDto, tokenType?: VariationType): JournalSource =>
+    tokenEntities.has(change.entityType)
+        ? (tokenPresentation.get(tokenType ?? '')?.source ?? 'sizes')
+        : (entitySources[entityFamily(change.entityType)] ?? 'components');
 const componentNameFor = (change: DraftChangeDto, componentIndex: Map<string, string>) => {
     const directName = field(change, 'component_name', 'componentName');
     const candidateIds = [
@@ -206,10 +208,20 @@ const componentNameFor = (change: DraftChangeDto, componentIndex: Map<string, st
     }
     return typeof directName === 'string' ? directName : undefined;
 };
+const displayToken = (change: DraftChangeDto, tokensById: Map<string, TokenDefinitionDto>, grouped: boolean) => {
+    const tokenId = String(field(change, 'token_id', 'tokenId') ?? change.entityId);
+    const token = tokensById.get(tokenId);
+    if (!grouped || !token || !['color', 'gradient'].includes(token.type)) return token;
+    const family = parseMemberName(token.name);
+    if (!family || !familySubgroups(family.group).includes(family.subgroup)) return token;
+    const name = memberName(family, 'default');
+    return [...tokensById.values()].find((definition) => definition.name === name) ?? token;
+};
+
 const navigationFor = (
     change: DraftChangeDto,
     context: EditorContextKey,
-    tokensById: Map<string, TokenDefinitionDto>,
+    token: TokenDefinitionDto | undefined,
     componentIndex: Map<string, string>,
 ): JournalNavigationTarget => {
     if (change.entityType === 'design-document')
@@ -256,10 +268,8 @@ const navigationFor = (
             search: query(undefined, context.versionId),
         };
     }
-    if (change.entityType === 'token' || change.entityType === 'token-value') {
-        const tokenId = String(field(change, 'token_id', 'tokenId') ?? change.entityId);
+    if (tokenEntities.has(change.entityType)) {
         const tenantId = String(field(change, 'tenant_id', 'tenantId') ?? context.tenantId);
-        const token = tokensById.get(tokenId);
         const type = token?.type ?? String(field(change, 'type') ?? '');
         const section = tokenPresentation.get(type)?.section ?? 'shapes';
         const pathname = `${themeRoot(context, tenantId)}/${section}`;
@@ -267,7 +277,7 @@ const navigationFor = (
             ? {
                   kind: 'entity',
                   pathname,
-                  search: query(tokenId, context.versionId),
+                  search: query(token.id, context.versionId),
               }
             : {
                   kind: 'section',
@@ -300,6 +310,20 @@ const phrase = (...parts: Array<string | false | undefined>) => parts.filter(Boo
  * Заголовок записи о структурной части компонента: стиль, вариация, конфигурация, их подключения, значения свойств.
  * `undefined` — для остальных сущностей компонента остаётся общий заголовок «<Операция> компонента «<имя>»».
  */
+const propertyStructureNouns: Record<string, string> = {
+    'component-style-reference': 'ссылки на вложенный стиль',
+    'variation-property-value': 'значения свойства',
+    'invariant-property-value': 'значения свойства',
+    'style-combination': 'значения свойства в комбинации',
+    'variation-platform-param-adjustment': 'платформенного параметра',
+    'invariant-platform-param-adjustment': 'платформенного параметра',
+};
+const linkPrepositions = { created: 'к', updated: 'в', deleted: 'от' };
+const styleLinkLabels = {
+    created: ['Добавление стиля', 'в конфигурацию'],
+    deleted: ['Исключение стиля', 'из конфигурации'],
+};
+
 const componentStructureTitle = (
     change: DraftChangeDto,
     componentName: string | undefined,
@@ -308,6 +332,8 @@ const componentStructureTitle = (
     const names = metadata?.referenceNames ?? {};
     const of = quoted(componentName) && `компонента ${quoted(componentName)}`;
     const op = change.operation;
+    const propertyNoun = propertyStructureNouns[change.entityType];
+    if (propertyNoun) return phrase(operationLabels[op], propertyNoun, of);
     const styleId = String(field(change, 'style_id') ?? (change.entityType === 'style' ? change.entityId : ''));
     const styleName = quoted(
         change.entityType === 'style' ? (field(change, 'name') ?? names[styleId]) : names[styleId],
@@ -321,6 +347,11 @@ const componentStructureTitle = (
             : names[String(field(change, 'appearance_id') ?? '')],
     );
     switch (change.entityType) {
+        case 'style-combination-member':
+        case 'appearance-combination-member':
+            return phrase('Изменение состава комбинации', of);
+        case 'appearance-combination':
+            return phrase(operationLabels[op], 'комбинации стилей', of);
         case 'style':
             return phrase(operationLabels[op], 'стиля', styleName, variationName && `вариации ${variationName}`, of);
         case 'appearance-variation-value':
@@ -332,11 +363,7 @@ const componentStructureTitle = (
                     variationName && `в вариации ${variationName}`,
                     of,
                 );
-            return phrase(
-                op === 'created' ? 'Добавление стиля' : 'Исключение стиля',
-                styleName,
-                of && `${op === 'created' ? 'в конфигурацию' : 'из конфигурации'} ${of}`,
-            );
+            return phrase(styleLinkLabels[op][0], styleName, of && `${styleLinkLabels[op][1]} ${of}`);
         case 'variation':
             return phrase(operationLabels[op], 'вариации', quoted(field(change, 'name') ?? names[change.entityId]), of);
         case 'appearance-variation':
@@ -344,22 +371,17 @@ const componentStructureTitle = (
                 structureVerbs.link[op],
                 'вариации',
                 variationName,
-                appearanceName &&
-                    `${op === 'deleted' ? 'от' : op === 'created' ? 'к' : 'в'} конфигурации ${appearanceName}`,
+                appearanceName && `${linkPrepositions[op]} конфигурации ${appearanceName}`,
                 of,
             );
         case 'appearance':
             return phrase(operationLabels[op], 'конфигурации', appearanceName, of);
         case 'design-system-component':
-            if (op === 'created') return phrase('Добавление компонента', quoted(componentName), 'в дизайн-систему');
-            if (op === 'deleted') return phrase('Скрытие компонента', quoted(componentName));
-            return undefined;
-        case 'variation-property-value':
-        case 'invariant-property-value':
-            return phrase(operationLabels[op], 'значения свойства', of);
-        case 'variation-platform-param-adjustment':
-        case 'invariant-platform-param-adjustment':
-            return phrase(operationLabels[op], 'платформенного параметра', of);
+            return {
+                created: phrase('Добавление компонента', quoted(componentName), 'в дизайн-систему'),
+                deleted: phrase('Скрытие компонента', quoted(componentName)),
+                updated: undefined,
+            }[op];
         default:
             return undefined;
     }
@@ -378,23 +400,30 @@ const pairLinks: Record<string, { link: string; ref: string }> = {
 export const pairStructureChanges = (changes: DraftChangeDto[]) => {
     const pairs = new Map<string, DraftChangeDto>();
     const used = new Set<string>();
+    const rules = new Map(
+        Object.entries(pairLinks).map(([entityType, rule]) => [rule.link, { entityType, ref: rule.ref }]),
+    );
+    const keyOf = (type: string, operation: string, actor: string | null, id: string) =>
+        JSON.stringify([type, operation, actor, id]);
+    const links = new Map<string, DraftChangeDto[]>();
+    changes.forEach((link) => {
+        const rule = rules.get(link.entityType);
+        if (!rule) return;
+        const key = keyOf(rule.entityType, link.operation, link.actorId, String(field(link, rule.ref)));
+        const candidates = links.get(key) ?? [];
+        candidates.push(link);
+        links.set(key, candidates);
+    });
     changes.forEach((entity) => {
-        const rule = pairLinks[entity.entityType];
-        if (!rule || entity.operation === 'updated') return;
-        const link = changes
-            .filter(
-                (candidate) =>
-                    candidate.entityType === rule.link &&
-                    candidate.operation === entity.operation &&
-                    candidate.actorId === entity.actorId &&
-                    !used.has(candidate.changeId) &&
-                    String(field(candidate, rule.ref)) === entity.entityId,
-            )
-            .sort(
+        if (!pairLinks[entity.entityType] || entity.operation === 'updated') return;
+        const candidates = links.get(keyOf(entity.entityType, entity.operation, entity.actorId, entity.entityId));
+        const link = candidates
+            ?.sort(
                 (a, b) =>
                     Math.abs(Date.parse(a.changedAt) - Date.parse(entity.changedAt)) -
                     Math.abs(Date.parse(b.changedAt) - Date.parse(entity.changedAt)),
-            )[0];
+            )
+            .shift();
         if (!link) return;
         pairs.set(entity.changeId, link);
         used.add(link.changeId);
@@ -456,7 +485,8 @@ const titleFor = (
     change: DraftChangeDto,
     tokensById: Map<string, TokenDefinitionDto>,
     componentIndex: Map<string, string>,
-    metadata?: JournalPresenterInput['componentMetadata'],
+    metadata: JournalPresenterInput['componentMetadata'],
+    token: TokenDefinitionDto | undefined,
 ) => {
     const prefix = operationLabels[change.operation];
     if (change.entityType === 'design-document') return `${prefix} DESIGN.md`;
@@ -477,14 +507,10 @@ const titleFor = (
     if (change.entityType === 'tenant') {
         return `${prefix} темы «${String(field(change, 'name') ?? 'Без названия')}»`;
     }
-    if (change.entityType === 'token' || change.entityType === 'token-value') {
-        const tokenId = String(field(change, 'token_id', 'tokenId') ?? change.entityId);
+    if (tokenEntities.has(change.entityType)) {
         const name =
-            tokensById.get(tokenId)?.displayName ??
-            tokensById.get(tokenId)?.name ??
-            field(change, 'display_name', 'displayName', 'name') ??
-            'Без названия';
-        const type = tokensById.get(tokenId)?.type ?? (field(change, 'type') as VariationType | undefined);
+            token?.displayName ?? token?.name ?? field(change, 'display_name', 'displayName', 'name') ?? 'Без названия';
+        const type = token?.type ?? (field(change, 'type') as VariationType | undefined);
         return `${tokenPresentation.get(type ?? '')?.label ?? 'Токен'}: ${name}`;
     }
     if (componentEntityTypes.has(change.entityType)) {
@@ -496,9 +522,29 @@ const titleFor = (
     }
     return `${prefix} настройки дизайн-системы`;
 };
-const propertyValueTypes = new Set(['variation-property-value', 'invariant-property-value']);
+const propertyValueTypes = new Set(['variation-property-value', 'invariant-property-value', 'style-combination']);
 /** Порядок состояний в подписи — как в инспекторе компонента. */
 const stateOrder = ['focused', 'pressed', 'hovered'];
+
+/** Стиль вместе с осью: служебные ID не используются как подпись. */
+const combinationStyleLabel = (id: string, metadata: JournalPresenterInput['componentMetadata']) => {
+    const style = metadata?.referenceNames[id];
+    if (!style) return undefined;
+    const variation = metadata?.styleVariations?.[id];
+    return variation ? `${variation}: ${style}` : style;
+};
+
+const combinationLabel = (
+    state: Record<string, unknown> | null,
+    metadata: JournalPresenterInput['componentMetadata'],
+) => {
+    if (!state) return null;
+    return String(state.combination_key ?? '')
+        .split(',')
+        .map((id) => combinationStyleLabel(id.trim(), metadata))
+        .filter(Boolean)
+        .join(' + ') || 'Комбинация стилей';
+};
 
 /**
  * Подпись значения свойства компонента: «Accordion gap · size: m», «Disable alpha · Инвариант»,
@@ -517,9 +563,11 @@ export const propertyValueLabel = (
     const place =
         change.entityType === 'invariant-property-value'
             ? 'Инвариант'
-            : style && variation
-              ? `${variation}: ${style}`
-              : style;
+            : change.entityType === 'style-combination'
+              ? combinationLabel(value, metadata)
+              : style && variation
+                ? `${variation}: ${style}`
+                : style;
     const states = [...(metadata.stateSetStates?.[String(value.state_set_id)] ?? [])].sort(
         (a, b) =>
             (stateOrder.includes(a) ? stateOrder.indexOf(a) : stateOrder.length) -
@@ -541,6 +589,54 @@ const propertyValueFields = (
     namesById: Map<string, string>,
     metadata: JournalPresenterInput['componentMetadata'],
 ): JournalChangedField[] => {
+    if (change.entityType === 'appearance-combination') {
+        const composition: JournalChangedField[] =
+            change.previousValue?.combination_key !== change.currentValue?.combination_key
+                ? [{
+                    path: '/combination_key',
+                    label: 'Стили комбинации',
+                    before: combinationLabel(change.previousValue, metadata),
+                    after: combinationLabel(change.currentValue, metadata),
+                    revertPaths: [],
+                }]
+                : [];
+        return [
+            ...composition,
+            ...fields.filter((entry) => entry.path !== '/position' || change.operation !== 'created'),
+        ];
+    }
+    if (change.entityType === 'style-combination-member' || change.entityType === 'appearance-combination-member') {
+        const label = (state: Record<string, unknown> | null) => {
+            if (!state) return null;
+            const id = String(state.style_id ?? '');
+            return combinationStyleLabel(id, metadata) ?? namesById.get(id) ?? 'Стиль';
+        };
+        const styles: JournalChangedField[] = change.previousValue?.style_id !== change.currentValue?.style_id
+            ? [{
+                path: '/style_id',
+                label: 'Стиль в комбинации',
+                before: label(change.previousValue),
+                after: label(change.currentValue),
+                revertPaths: [],
+            }]
+            : [];
+        return [
+            ...styles,
+            ...fields.filter((entry) => entry.path !== '/position' || change.operation !== 'created'),
+        ];
+    }
+    if (change.entityType === 'style-combination') {
+        fields = fields
+            .filter((entry) => entry.path !== '/position' || change.operation !== 'created')
+            .map((entry) => entry.path === '/position'
+                ? {
+                    ...entry,
+                    label: 'Место в списке',
+                    before: typeof entry.before === 'number' ? entry.before + 1 : entry.before,
+                    after: typeof entry.after === 'number' ? entry.after + 1 : entry.after,
+                }
+                : entry);
+    }
     if (change.entityType === 'appearance-variation' || change.entityType === 'appearance-variation-value') {
         // Место в списке стилей или вариаций — с единицы, как его видит пользователь.
         const place = (position: unknown) =>
@@ -589,11 +685,13 @@ export const presentJournal = ({
     actorLabels,
     context,
     readOnly = false,
+    grouped = false,
     componentMetadata,
     palette = [],
 }: JournalPresenterInput): JournalActionViewModel[] => {
     const tokensById = new Map(tokens.map((token) => [token.id, token]));
-    const componentIndex = buildComponentEntityIndex(components);
+    const references = componentReferences(components);
+    const componentIndex = references.entities;
     Object.entries(componentMetadata?.componentNames ?? {}).forEach(([id, name]) => componentIndex.set(id, name));
     const namesById = new Map(tokens.map((token) => [token.id, token.displayName ?? token.name]));
     Object.entries(componentMetadata?.referenceNames ?? {}).forEach(([id, name]) => namesById.set(id, name));
@@ -603,7 +701,7 @@ export const presentJournal = ({
             const label = field(change, 'label');
             if (typeof label === 'string') namesById.set(change.entityId, label);
         });
-    components.forEach((component) => collectReferenceNames(component.sources, namesById));
+    references.names.forEach((name, id) => namesById.set(id, name));
     // Ступень `palette_id` записывается ссылкой: журнал показывает её как значение, записанное строкой-ссылкой.
     palette.forEach((entry) => namesById.set(entry.id, `[${entry.type}.${entry.shade}.${entry.saturation}]`));
     const { pairs, used } = pairStructureChanges(changes);
@@ -612,8 +710,8 @@ export const presentJournal = ({
             // Подключение из пары показывается строкой своей сущности.
             if (used.has(first.changeId)) return [];
             const key = first.changeId;
-            const tokenId = String(field(first, 'token_id', 'tokenId') ?? first.entityId);
-            const tokenType = tokensById.get(tokenId)?.type ?? (field(first, 'type') as VariationType | undefined);
+            const token = displayToken(first, tokensById, grouped);
+            const tokenType = token?.type ?? (field(first, 'type') as VariationType | undefined);
             const label = first.actorId ? actorLabels[first.actorId] : undefined;
             const palette = presentPaletteChange(first, namesById);
             const actorLabel = first.actorId
@@ -625,7 +723,7 @@ export const presentJournal = ({
                 key,
                 section: sectionFor(first.entityType),
                 source: sourceFor(first, tokenType),
-                title: palette?.title ?? titleFor(first, tokensById, componentIndex, componentMetadata),
+                title: palette?.title ?? titleFor(first, tokensById, componentIndex, componentMetadata, token),
                 groupLabel: palette?.groupLabel,
                 paletteSteps: palette?.paletteSteps,
                 platformLabel:
@@ -651,7 +749,7 @@ export const presentJournal = ({
                         componentMetadata,
                     ),
                 changes: [first],
-                navigation: navigationFor(first, context, tokensById, componentIndex),
+                navigation: navigationFor(first, context, token, componentIndex),
                 canRevert: !context.versionId && !readOnly,
             } satisfies JournalActionViewModel;
             const link = pairs.get(first.changeId);

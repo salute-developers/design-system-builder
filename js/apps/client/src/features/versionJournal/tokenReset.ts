@@ -5,7 +5,13 @@ import { waitForDraftAutosaveIdle } from '../../api/draftAutosaveActivity';
 import { versionJournalRepository as repository } from '../../api/versionJournalRepository';
 
 /** Сброс невозможен без потери данных: текст ошибки показывается пользователю как есть. */
-export class TokenResetError extends Error {}
+export class TokenResetError extends Error {
+    readonly actionId?: string;
+    constructor(message: string, actionId?: string) {
+        super(message);
+        this.actionId = actionId;
+    }
+}
 
 const CREATED_IN_DRAFT = 'Токен создан в этом черновике: отменить его можно только удалением токена.';
 const RESET_FAILED = 'Не удалось сбросить изменения токена.';
@@ -29,6 +35,10 @@ export const resetTokenChanges = async (
     await waitForDraftAutosaveIdle(context, 10_000);
     const selected = await repository.listTokenTargets(context, tokenIds, draftId);
     const changes = selected.targets;
+    const grouped = changes.find((change) => change.actionId);
+    if (grouped?.actionId) throw new TokenResetError(
+        'Изменение входит в пакет. Откройте журнал, чтобы отменить всю группу.', grouped.actionId,
+    );
     if (changes.some((change) => change.entityType === 'token' && change.operation === 'created'))
         throw new TokenResetError(CREATED_IN_DRAFT);
     for (let start = 0; start < changes.length; start += REVERT_BATCH_LIMIT) {
@@ -50,6 +60,7 @@ export const useTokenReset = (
     const [busy, setBusy] = useState(false);
     const running = useRef(false);
     const [error, setError] = useState<string | null>(null);
+    const [groupActionId, setGroupActionId] = useState<string>();
     const [refreshFailed, setRefreshFailed] = useState(false);
     const pendingRead = useRef<() => Promise<void>>();
     const operationError = useRef<string | null>(null);
@@ -78,6 +89,7 @@ export const useTokenReset = (
         running.current = true;
         setBusy(true);
         setError(null);
+        setGroupActionId(undefined);
         operationError.current = null;
         const attempted: DraftTokenTarget[] = [];
         let discoveryFailed = false;
@@ -88,6 +100,7 @@ export const useTokenReset = (
             unknownOutcome = attempted.length > 0;
             discoveryFailed = !attempted.length && !(cause instanceof TokenResetError);
             operationError.current = cause instanceof TokenResetError ? cause.message : RESET_FAILED;
+            if (cause instanceof TokenResetError) setGroupActionId(cause.actionId);
             setError(operationError.current);
         } finally {
             pendingRead.current = async () => {
@@ -108,5 +121,5 @@ export const useTokenReset = (
             }
         }
     };
-    return { reset, busy, error, refreshFailed, retryRefresh };
+    return { reset, busy, error, refreshFailed, retryRefresh, groupActionId };
 };

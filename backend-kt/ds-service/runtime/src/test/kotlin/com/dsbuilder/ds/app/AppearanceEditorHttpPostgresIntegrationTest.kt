@@ -1579,8 +1579,12 @@ class AppearanceEditorHttpPostgresIntegrationTest {
         return array.map { it.jsonObject }
     }
 
-    private suspend fun revert(ds: String, change: JsonObject): HttpResponse =
-        service.builder.client.post("/api/design-systems/$ds/changes/revert-by-address") {
+    private suspend fun revert(ds: String, change: JsonObject): HttpResponse {
+        val group = journalGroupRevertCommand(ds, change) { path ->
+            json.parseToJsonElement(get(path).bodyAsText()).jsonObject
+        }
+        if (group != null) return post(group.path, group.body, "group-${change.string("changeId")}")
+        return service.builder.client.post("/api/design-systems/$ds/changes/revert-by-address") {
             actor()
             contentType(ContentType.Application.Json)
             setBody(
@@ -1594,6 +1598,7 @@ class AppearanceEditorHttpPostgresIntegrationTest {
             )
             header("Idempotency-Key", "revert-${change.string("changeId")}")
         }
+    }
 
     private fun axisNames(model: JsonObject) = model.getValue("axes").jsonArray.map { it.jsonObject.string("name") }
 

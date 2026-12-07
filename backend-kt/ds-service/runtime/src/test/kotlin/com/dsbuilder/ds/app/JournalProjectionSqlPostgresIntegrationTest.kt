@@ -100,7 +100,11 @@ class JournalProjectionSqlPostgresIntegrationTest {
 }
 
 /** Минимальная реальная схема: одна новая тема и одна существующая на предыдущей границе. */
-internal class JournalProjectionSqlFixture(capacity: Int = 32, tokenType: String = "spacing") {
+internal class JournalProjectionSqlFixture(
+    capacity: Int = 32,
+    tokenType: String = "spacing",
+    baselineValues: Boolean = false,
+) {
     val owner: UUID = UUID.randomUUID()
     private val base = UUID.randomUUID()
     val draft: UUID = UUID.randomUUID()
@@ -152,6 +156,22 @@ version_sequence_number, name, type) SELECT id, '$owner', '$base', 0, 'fixture.'
 '$tokenType' FROM tokens WHERE design_system_id='$owner'
             """.trimIndent(),
         )
+        if (baselineValues) {
+            exec(
+                """
+                INSERT INTO token_values(id,design_system_id,token_id,tenant_id,platform,mode)
+                SELECT gen_random_uuid(),design_system_id,id,'$existingTenant','web','light'
+                FROM tokens WHERE design_system_id='$owner'
+                """.trimIndent(),
+            )
+            exec(
+                """
+                INSERT INTO token_value_revisions(token_value_id,design_system_id,design_system_version_id,
+                    version_sequence_number,value)
+                SELECT id,design_system_id,'$base',0,'[1]'::jsonb FROM token_values WHERE design_system_id='$owner'
+                """.trimIndent(),
+            )
+        }
         exec(
             """
 INSERT INTO design_system_versions(id, design_system_id, status, sequence_number, revision,

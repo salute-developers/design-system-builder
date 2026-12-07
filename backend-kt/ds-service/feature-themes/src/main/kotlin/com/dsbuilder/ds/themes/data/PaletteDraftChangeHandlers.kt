@@ -88,6 +88,14 @@ private fun withPaletteLocation(delegate: DraftChangeHandler): DraftChangeHandle
             return located(delegate.describe(designSystemId, sequenceNumber, previousSequenceNumber, limit))
         }
 
+        override fun describeEntities(
+            designSystemId: UUID,
+            sequenceNumber: Long,
+            previousSequenceNumber: Long,
+            entityIds: Set<UUID>,
+        ): List<DraftSubjectChange> =
+            located(delegate.describeEntities(designSystemId, sequenceNumber, previousSequenceNumber, entityIds))
+
         override fun visit(
             designSystemId: UUID,
             sequenceNumber: Long,

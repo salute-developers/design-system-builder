@@ -38,6 +38,28 @@ class OpenApiDocumentResourceTest {
     }
 
     @Test
+    fun `journal reset accepts an optional source and describes affected sources for confirmation`() {
+        val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
+        val request = schemas.getValue("RevertJournalDraftRequest").jsonObject
+        assertEquals(
+            setOf("draftId", "draftRevision"),
+            request.getValue("required").jsonArray
+                .map { it.jsonPrimitive.content }.toSet(),
+        )
+        val source = request.getValue("properties").jsonObject.getValue("source").jsonObject
+        val expected = setOf("themes", "palette", "colors", "typography", "sizes", "components")
+        assertEquals(expected, source.getValue("enum").jsonArray.map { it.jsonPrimitive.content }.toSet())
+        val affected = schemas.getValue("JournalActionSummary").jsonObject
+            .getValue("properties").jsonObject.getValue("affectedSources").jsonObject
+        assertEquals("array", affected.getValue("type").jsonPrimitive.content)
+        assertEquals(
+            expected,
+            affected.getValue("items").jsonObject.getValue("enum").jsonArray
+                .map { it.jsonPrimitive.content }.toSet(),
+        )
+    }
+
+    @Test
     fun `OpenAPI YAML has no duplicate mapping keys`() {
         val options = LoaderOptions().apply { isAllowDuplicateKeys = false }
         val resource =
@@ -51,7 +73,9 @@ class OpenApiDocumentResourceTest {
         val resource = OpenApiDocumentResource(Json)
         val catalog = resource.publicReads()
         val closed = setOf(
-            "/changes/summary", "/changes/token-ids", "/changes", "/events", "/compatibility", "/documents/design",
+            "/changes/summary", "/changes/token-ids", "/changes", "/events", "/compatibility",
+            "/changes/actions", "/changes/actions/{actionId}",
+            "/documents/design",
             "/catalog/components", "/component-templates", "/core-settings", "/core-releases",
         ).map { "/api/design-systems/{designSystemId}$it" }.toSet()
         val expected = resource.operations().filter {
@@ -399,13 +423,17 @@ class OpenApiDocumentResourceTest {
 
         // Включая шаблоны компонентов, пакет редактора, полный и адресный откат, цели инспектора, группы типографии,
         // каталог иконок, дублирование темы и состояния цветового токена.
-        assertEquals(225, operationCount)
+        assertEquals(229, operationCount)
         val options = paths.getValue("/api/design-systems/compose-core-options").jsonObject.getValue("get").jsonObject
         assertEquals("design-systems:write", options.getValue("x-permission").jsonPrimitive.content)
         assertTrue("/api/design-systems/{designSystemId}/color-token-usages" in paths)
         assertTrue("/api/design-systems/{designSystemId}/tenants/{id}/duplicates" in paths)
         assertTrue("/api/design-systems/{designSystemId}/components/{componentId}/editor-bundle" in paths)
         assertTrue("/api/design-systems/{designSystemId}/changes/summary" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/actions" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/actions/{actionId}" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/actions/{actionId}/revert" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/revert-draft" in paths)
         assertTrue("/api/design-systems/catalog/web-preview/plugin" in paths)
         assertTrue("/api/design-systems" in paths)
         assertTrue("/api/design-systems/{designSystemId}/component-config/import" in paths)

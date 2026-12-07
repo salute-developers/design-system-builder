@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const operations = vi.hoisted(() => ({
     compatibility: vi.fn(),
     listChanges: vi.fn(),
+    listActions: vi.fn(),
+    actionDetails: vi.fn(),
+    revertAction: vi.fn(),
+    revertDraft: vi.fn(),
     listJournalTokens: vi.fn(),
     listPalette: vi.fn(),
     listProjectActorLabels: vi.fn(),
@@ -35,6 +39,9 @@ vi.mock('../../hooks/useCoreCompatibility', () => ({
 
 import { clearDsReadBoundaries, rememberDsReadBoundary } from '../../api/dsReadBoundary';
 import { deriveNative } from '../../modules/colorTokens/domain';
+import { presentJournal } from '../../features/versionJournal/journalPresenter';
+import type { DraftChangeDto, EditorContextKey } from '../../api/editorContracts';
+import type { JournalActionDto, JournalActionPageDto } from '../../api/journalActionContracts';
 import { DesignSystemChangesPage, DesignSystemVersionsPage } from './VersionJournalPages';
 
 const context = { projectId: 'project-1', designSystemId: 'ds-1', tenantId: 'tenant-1' };
@@ -110,11 +117,50 @@ beforeEach(() => {
         reload: vi.fn(),
     });
     operations.listChanges.mockResolvedValue([change]);
+    const details = new Map<string, DraftChangeDto[]>();
+    operations.listActions.mockImplementation(async (readContext: EditorContextKey, options = {}) => {
+        const changes = await operations.listChanges(readContext, options.signal);
+        const tokens = await operations.listJournalTokens();
+        const palette = changes.some((value) => value.previousValue?.palette_id || value.currentValue?.palette_id)
+            ? await operations.listPalette() : [];
+        const rows = presentJournal({ changes, tokens, components: [], actorLabels: {}, context: readContext, palette });
+        const items: JournalActionDto[] = rows.map((row) => {
+            details.set(row.key, row.changes);
+            const first = row.changes[0];
+            const preview = row.changedFields.find((field) => field.path.startsWith('/value'));
+            return {
+                actionId: row.key, grouped: false, entityType: first.entityType, entityId: first.entityId,
+                path: row.revertPaths ? row.changedFields[0]?.path ?? null : null, sources: [row.source],
+                revertPaths: row.revertPaths,
+                actorId: row.actorId, changedAt: row.changedAt, operation: row.operation,
+                subject: Object.fromEntries(Object.entries(first.currentValue ?? first.previousValue ?? {})
+                    .filter(([key]) => key !== 'value')),
+                preview: preview ? {
+                    path: preview.path, before: preview.before, after: preview.after,
+                    label: tokens.some((token) => ['color', 'gradient'].includes(token.type)) ? preview.label.replace(/ · (Светлый режим|Темный режим)$/, '') : null,
+                } : null,
+            };
+        });
+        return {
+            items: options.source ? items.filter((item) => item.sources.includes(options.source)) : items,
+            context: { designSystemId: 'ds-1', draftId: 'draft-1', draftRevision: 7 }, snapshot: 'draft-1/7',
+            summary: {
+                total: items.length,
+                sources: Object.fromEntries(['themes', 'palette', 'colors', 'typography', 'sizes', 'components']
+                    .map((source) => [source, items.filter((item) => item.sources.includes(source)).length])),
+            },
+        };
+    });
+    operations.actionDetails.mockImplementation(async (_context, id, snapshot) => ({
+        actionId: id, snapshot, context: { designSystemId: 'ds-1', draftId: 'draft-1', draftRevision: 7 },
+        items: details.get(id) ?? [], fingerprint: null,
+    }));
     operations.listJournalTokens.mockResolvedValue([token]);
     operations.listProjectActorLabels.mockResolvedValue({ 'user-1': 'Анна' });
     operations.listVersions.mockResolvedValue([]);
     operations.getDesignSystem.mockResolvedValue({ draftId: 'draft-1', draftRevision: 7 });
-    operations.revertChange.mockResolvedValue({});
+    operations.revertChange.mockImplementation(async (readContext, value, paths) =>
+        paths?.length ? {} : operations.revertChanges(readContext, [value]));
     operations.revertChanges.mockResolvedValue({});
     operations.refreshChanges.mockResolvedValue(undefined);
     operations.publish.mockResolvedValue({
@@ -164,9 +210,9 @@ describe('DesignSystemChangesPage', () => {
         renderPage('changes');
         const undo = await screen.findByRole('button', { name: /^Отменить изменение:/ });
         fireEvent.click(undo);
-        await waitFor(() => expect(operations.refreshChanges).toHaveBeenCalledWith([change]));
+        await waitFor(() => expect(operations.refreshChanges).toHaveBeenCalledWith([change], undefined));
         expect(screen.getByRole('button', { name: 'Перейти к источнику' })).toBeDisabled();
-        expect(operations.listChanges).toHaveBeenCalledTimes(2);
+        expect(operations.listChanges).toHaveBeenCalledTimes(1);
         finish();
         await waitFor(() => expect(operations.listChanges).toHaveBeenCalledTimes(2));
         expect(screen.getByRole('button', { name: 'Перейти к источнику' })).toBeEnabled();
@@ -266,7 +312,7 @@ describe('DesignSystemChangesPage', () => {
             const row = await screen.findByRole('button', { name: /^Радиус: Round M/ });
             expect(within(row).getByText('8')).toBeVisible();
             expect(within(row).getByText(String(current))).toBeVisible();
-            expect(row).toHaveAccessibleName(new RegExp(`Значение 8 → ${current}$`));
+            expect(row).toHaveAccessibleName(new RegExp(`8 → ${current}$`));
             const details = screen.getByRole('complementary', { name: 'Подробности изменения' });
             expect(within(details).getByText('Нет')).toBeVisible();
             expect(within(details).getByText('Да')).toBeVisible();
@@ -312,11 +358,11 @@ describe('DesignSystemChangesPage', () => {
             ['Web', 'Цвет · Темный режим', 'Green 600', 'Green 700'],
         ].entries()) {
             fireEvent.click(rows[index]);
-            expected.forEach((text) => expect(inspector()).toHaveTextContent(text));
+            await waitFor(() => expected.forEach((text) => expect(inspector()).toHaveTextContent(text)));
         }
         // Свотч градиента — CSS-градиент со ссылками стопов, раскрытыми по палитре.
         fireEvent.click(rows[0]);
-        expect(inspector().innerHTML).toContain('background: conic-gradient(from 0deg at 45% 50%, rgb(36, 178, 62) 0%');
+        await waitFor(() => expect(inspector().innerHTML).toContain('background: conic-gradient(from 0deg at 45% 50%, rgb(36, 178, 62) 0%'));
         expect(document.body.textContent).not.toMatch(/\[general|gradient\(|Слой|Параметр|Не задано/);
         expect(operations.listPalette).toHaveBeenCalledWith(context, expect.anything());
     });
@@ -348,7 +394,7 @@ describe('DesignSystemChangesPage', () => {
         await waitFor(() => expect(operations.revertChange).toHaveBeenCalledWith(context, stop, ['/value/0/colors/1']));
         fireEvent.click(await screen.findByRole('button', { name: 'Отменить изменение: Градиент: Акцент · Android' }));
         await waitFor(() => expect(operations.revertChanges).toHaveBeenCalledWith(context, [kind]));
-        expect(operations.revertChange).toHaveBeenCalledTimes(1);
+        expect(operations.revertChange.mock.calls.filter((call) => call[2]?.length)).toHaveLength(1);
         expect(operations.revertChanges).toHaveBeenCalledTimes(1);
     });
 
@@ -379,10 +425,10 @@ describe('DesignSystemChangesPage', () => {
         await waitFor(() =>
             expect(operations.revertChange).toHaveBeenCalledWith(context, typography, ['/value/fontSize']),
         );
-        expect(operations.revertChange).toHaveBeenCalledTimes(1);
+        expect(operations.revertChange.mock.calls.filter((call) => call[2]?.length)).toHaveLength(1);
     });
 
-    it('показывает автора и значения, фильтрует локально и отменяет выбранное изменение', async () => {
+    it('показывает автора и значения, запрашивает фильтр сервера и отменяет выбранное изменение', async () => {
         renderPage('changes');
 
         expect((await screen.findAllByText('Типографика: Размер текста')).length).toBeGreaterThan(0);
@@ -391,8 +437,8 @@ describe('DesignSystemChangesPage', () => {
             within(screen.getByRole('complementary', { name: 'Подробности изменения' })).getByText('Старое название'),
         ).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /^Типографика\s*1$/ }));
-        expect(operations.listChanges).toHaveBeenCalledTimes(1);
-        fireEvent.click(screen.getByRole('button', { name: 'Отменить изменение' }));
+        expect(operations.listChanges).toHaveBeenCalledTimes(2);
+        fireEvent.click(await screen.findByRole('button', { name: 'Отменить изменение' }));
         await waitFor(() => expect(operations.revertChanges).toHaveBeenCalledWith(context, [change]));
     });
 
@@ -404,7 +450,7 @@ describe('DesignSystemChangesPage', () => {
         renderPage('changes');
 
         await screen.findAllByText('Типографика: Размер текста');
-        fireEvent.click(screen.getByRole('button', { name: 'Отменить изменение' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Отменить изменение' }));
         expect(await screen.findByRole('alert')).toHaveTextContent('Черновик уже изменился');
         expect(operations.revertChanges).toHaveBeenCalledTimes(1);
         expect(operations.listChanges).toHaveBeenCalledTimes(2);
@@ -436,6 +482,7 @@ describe('DesignSystemVersionsPage', () => {
                                     updated: {},
                                     reload: operations.reloadEditor,
                                     editorJournal: {
+                                        setSource: vi.fn(),
                                         changes: [],
                                         tokens: [],
                                         actorLabels: {},
@@ -597,7 +644,6 @@ describe('DesignSystemVersionsPage', () => {
         expect(operations.listChanges).toHaveBeenCalledWith(
             { ...context, versionId: 'version-1' },
             expect.any(AbortSignal),
-            expect.any(Function),
         );
     });
 
@@ -862,4 +908,144 @@ it('public versions show the normal version layout without draft, publication or
     expect(operations.compatibility).toHaveBeenCalled();
     expect(operations.compatibility.mock.calls.every(([context]) => context === undefined)).toBe(true);
     expect(operations.publish).not.toHaveBeenCalled();
+});
+
+describe('пакетные действия и страницы', () => {
+    const groupPage = (): JournalActionPageDto => ({
+        snapshot: 'draft-1/7', context: { designSystemId: 'ds-1', draftId: 'draft-1', draftRevision: 7 },
+        items: [{
+            actionId: 'g_batch', grouped: true, entityType: 'token-value', entityId: 'value-web', path: null,
+            sources: ['typography', 'palette'],  actorId: 'user-1', changedAt: change.changedAt,
+            operation: 'updated', subject: { token_id: token.id, platform: 'web' },
+        }],
+        summary: { total: 1, sources: { themes: 0, palette: 1, colors: 0, typography: 1, sizes: 0, components: 0 } },
+    });
+    const groupDetails = () => ({
+        actionId: 'g_batch', snapshot: 'draft-1/7',
+        context: { designSystemId: 'ds-1', draftId: 'draft-1', draftRevision: 7 },
+        fingerprint: 'batch/2', nextCursor: 'members-next',
+        items: [{
+            ...change, entityType: 'token-value', entityId: 'value-web', changedPaths: ['/value'],
+            previousValue: { token_id: token.id, platform: 'web', value: { fontSize: 16 } },
+            currentValue: { token_id: token.id, platform: 'web', value: { fontSize: 18 } },
+        }],
+    });
+
+    it('предупреждает о другом разделе общего пакета до единой отмены выбранного источника', async () => {
+        const page = groupPage();
+        page.summary!.affectedSources = ['typography', 'palette'];
+        page.summary!.sources.palette = 41;
+        operations.listActions.mockResolvedValue(page);
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        operations.revertDraft.mockResolvedValue({});
+        renderPage('changes');
+        fireEvent.click(await screen.findByRole('button', { name: /^Палитра\s*41$/ }));
+        const reset = await screen.findByRole('button', { name: 'Отменить изменения раздела' });
+        await waitFor(() => expect(reset).toBeEnabled());
+        fireEvent.click(reset);
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog).toHaveTextContent('41 изменение');
+        expect(dialog).toHaveTextContent('Типографика');
+        expect(dialog).toHaveTextContent('Пакеты отменяются целиком');
+        expect(operations.revertDraft).not.toHaveBeenCalled();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Отменить изменения' }));
+        await waitFor(() => expect(operations.revertDraft).toHaveBeenCalledExactlyOnceWith(context, 'draft-1', 7, 'palette'));
+        expect(operations.revertAction).not.toHaveBeenCalled();
+    });
+
+    it('после отмены перечитывает текущий фильтр, даже если его сменили во время запроса', async () => {
+        const page = groupPage();
+        page.summary!.affectedSources = ['typography', 'palette'];
+        operations.listActions.mockResolvedValue(page);
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        let finish!: () => void;
+        operations.revertDraft.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+        renderPage('changes');
+        fireEvent.click(await screen.findByRole('button', { name: /^Палитра\s*1$/ }));
+        const reset = await screen.findByRole('button', { name: 'Отменить изменения раздела' });
+        await waitFor(() => expect(reset).toBeEnabled());
+        fireEvent.click(reset);
+        fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Отменить изменения' }));
+        await waitFor(() => expect(operations.revertDraft).toHaveBeenCalledTimes(1));
+        fireEvent.click(screen.getByRole('button', { name: /^Типографика\s*1$/ }));
+        await waitFor(() => expect(operations.listActions).toHaveBeenLastCalledWith(
+            context, expect.objectContaining({ source: 'typography' }),
+        ));
+        const calls = operations.listActions.mock.calls.length;
+        await act(async () => { finish(); });
+        await waitFor(() => expect(operations.listActions.mock.calls.length).toBeGreaterThan(calls));
+        expect(operations.listActions).toHaveBeenLastCalledWith(context, expect.objectContaining({ source: 'typography' }));
+    });
+
+    it('считает пакет один раз и отправляет одну отмену после подтверждения при частичных подробностях', async () => {
+        operations.listActions.mockResolvedValue(groupPage());
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        operations.revertAction.mockResolvedValue({});
+        renderPage('changes');
+        const cancel = await screen.findByRole('button', { name: /^Отменить группу:/ });
+        expect(screen.getByRole('button', { name: /^Все изменения\s*1$/ })).toBeVisible();
+        expect(screen.getByRole('button', { name: /^Палитра\s*1$/ })).toBeVisible();
+        expect(screen.getByRole('button', { name: /^Типографика\s*1$/ })).toBeVisible();
+        fireEvent.click(cancel);
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog).toHaveTextContent('незагруженные строки');
+        expect(operations.revertAction).not.toHaveBeenCalled();
+        operations.listActions.mockResolvedValue({ ...groupPage(), items: [], summary: { ...groupPage().summary!, total: 0 } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Отменить изменения' }));
+        await waitFor(() => expect(operations.revertAction).toHaveBeenCalledWith(context, 'g_batch', 'draft-1', 'batch/2'));
+        expect(operations.revertAction).toHaveBeenCalledOnce();
+        expect(operations.revertChanges).not.toHaveBeenCalled();
+        expect(operations.revertChange).not.toHaveBeenCalled();
+    });
+
+    it('дозагружает состав и отменяет одно серверное действие с тем же отпечатком', async () => {
+        operations.listActions.mockResolvedValue(groupPage());
+        const first = groupDetails();
+        operations.actionDetails.mockResolvedValueOnce(first).mockResolvedValueOnce({
+            ...first, nextCursor: null,
+            items: [{ ...first.items[0], entityId: 'value-ios',
+                previousValue: { token_id: token.id, platform: 'ios', value: { fontSize: 16 } },
+                currentValue: { token_id: token.id, platform: 'ios', value: { fontSize: 20 } },
+            }],
+        });
+        renderPage('changes');
+        const row = await screen.findByRole('article');
+        fireEvent.click(within(row).getAllByRole('button')[0]);
+        fireEvent.click(await screen.findByRole('button', { name: 'Загрузить ещё изменения группы' }));
+        await waitFor(() => expect(operations.actionDetails).toHaveBeenLastCalledWith(
+            context, 'g_batch', 'draft-1/7', expect.objectContaining({ cursor: 'members-next' }),
+        ));
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Загрузить ещё изменения группы' })).not.toBeInTheDocument());
+        const details = screen.getByRole('complementary', { name: 'Подробности изменения' });
+        fireEvent.click(within(details).getByRole('button', { name: 'Отменить группу', exact: true }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Отменить изменения' }));
+        await waitFor(() => expect(operations.revertAction).toHaveBeenCalledExactlyOnceWith(context, 'g_batch', 'draft-1', 'batch/2'));
+        expect(operations.revertChanges).not.toHaveBeenCalled();
+    });
+
+    it('сбрасывает весь черновик с подтверждённой редакцией и перечитывает редактор целиком', async () => {
+        operations.listActions.mockResolvedValue({ ...groupPage(), summary: { ...groupPage().summary!, total: 17 } });
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        operations.revertDraft.mockResolvedValue({});
+        renderPage('changes');
+        fireEvent.click(await screen.findByRole('button', { name: 'Отменить весь черновик' }));
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog).toHaveTextContent('всех участников во всех темах');
+        expect(operations.revertDraft).not.toHaveBeenCalled();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Отменить изменения' }));
+        await waitFor(() => expect(operations.revertDraft).toHaveBeenCalledWith(context, 'draft-1', 7, undefined));
+        await waitFor(() => expect(operations.refreshChanges).toHaveBeenCalledWith([], { outcome: 'unknown' }));
+    });
+
+    it('запрашивает выбранный источник на сервере и сохраняет общий счётчик группы', async () => {
+        operations.listActions.mockResolvedValue(groupPage());
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        renderPage('changes');
+        fireEvent.click(await screen.findByRole('button', { name: /^Палитра\s*1$/ }));
+        await waitFor(() => expect(operations.listActions).toHaveBeenLastCalledWith(
+            context, expect.objectContaining({ source: 'palette' }),
+        ));
+        expect(await screen.findByRole('button', { name: /^Все изменения\s*1$/ })).toBeVisible();
+    });
 });

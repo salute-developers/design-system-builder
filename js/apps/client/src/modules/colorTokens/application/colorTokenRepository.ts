@@ -76,7 +76,15 @@ export interface ColorTokenFamilyDto {
     members: Array<{ tokenId: string; name: string }>;
 }
 
+/** Исходное поле команды, до распространения по платформам и связанным вариантам. */
+export interface ColorTokenEditOrigin {
+    tokenId: string;
+    platform: 'web' | 'ios' | 'android';
+    mode: 'light' | 'dark';
+}
+
 export interface ColorTokenMembersUpdate {
+    origins?: ColorTokenEditOrigin[];
     members: Array<{ tokenId: string; values: ColorTokenValueItem[] }>;
 }
 

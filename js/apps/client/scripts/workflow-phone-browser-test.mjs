@@ -39,6 +39,11 @@ const send = (res, value) => {
 };
 const server = createServer((req, res) => {
     const path = req.url.split('?')[0];
+    if (req.method === 'GET' && path.endsWith('/changes/actions')) return send(res, {
+        items: [], context: { designSystemId: 'ds-1', draftId: 'draft-1', draftRevision: 0 },
+        snapshot: 'draft-1/0', nextCursor: null,
+        summary: { total: 0, sources: { themes: 0, palette: 0, colors: 0, typography: 0, sizes: 0, components: 0 } },
+    });
     const isApiPath = path.startsWith('/api/');
     if (req.method === 'GET' && [
         '/api/projects/project-1/ds/design-system-versions/by-design-system/ds-1',

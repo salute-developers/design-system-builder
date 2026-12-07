@@ -3,8 +3,9 @@ import { CompatibilityHint } from '../../features/coreCompatibility/PropertyWarn
 import { compatibilityStatus, validationLabel } from '../../features/coreCompatibility/model';
 import { useCoreCompatibility } from '../../hooks/useCoreCompatibility';
 import type { DraftRefreshOptions } from '../../api/editorContracts';
-import { FormEvent, lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { FormEvent, lazy, Suspense, useEffect, useMemo, useState, useId } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
+import { ArrowBackOutline } from '@salutejs/sdds-icons/16';
 
 import type { DesignSystem } from '../../controllers';
 import type { DesignSystemVersionDto, DraftChangeDto, EditorContextKey } from '../../api/editorContracts';
@@ -12,6 +13,8 @@ import { versionJournalRepository as repository } from '../../api/versionJournal
 import { nextPatchVersion } from '../../api/versionNumbers';
 import { useVersionList } from '../../features/versionJournal/useVersionList';
 import { useJournalRevert } from '../../features/versionJournal/useJournalRevert';
+import { useJournalDetails } from '../../features/versionJournal/useJournalDetails';
+import { ConfirmDeleteDialog } from '../../components/tokenWorkspace';
 import { VirtualJournalRows } from '../../features/versionJournal/VirtualJournalRows';
 import type { AutosaveStatus } from '../../api/tokenAutosaveQueue';
 import { hasPersistedComponentMutation, waitForDraftAutosaveIdle } from '../../api/draftAutosaveActivity';
@@ -20,9 +23,17 @@ import {
     type JournalActionViewModel,
     type JournalSection,
     type JournalSource,
+    type JournalPresenterInput,
 } from '../../features/versionJournal/journalPresenter';
 import { useJournal, useReloadAfterAutosave, errorCode } from '../../features/versionJournal/useJournal';
-import { journalColor, journalValueText, type JournalValue } from '../../features/versionJournal/journalFields';
+import { journalPlatformLabels } from '../../features/versionJournal/journalOrigins';
+import { journalColorGroups, journalCreatedColorDefinitions } from '../../features/versionJournal/journalColorGroups';
+import {
+    journalColor,
+    journalValueText,
+    type JournalValue,
+    type JournalChangedField,
+} from '../../features/versionJournal/journalFields';
 import type { JournalPaletteStep } from '../../features/versionJournal/paletteJournalPresentation';
 import {
     ActionRow,
@@ -35,6 +46,10 @@ import {
     DiffPreview,
     EmptyState,
     FieldList,
+    PlatformTabs,
+    PlatformTab,
+    RelatedChanges,
+    ColorChangeTree,
     FilterButton,
     Form,
     Inspector,
@@ -199,7 +214,13 @@ const PaletteChanges = ({ steps }: { steps: JournalPaletteStep[] }) => {
     );
 };
 
+const isColorTokenCreation = (action: JournalActionViewModel) =>
+    action.source === 'colors' &&
+    action.operation === 'created' &&
+    (action.serverAction?.item.entityType ?? action.changes[0]?.entityType) === 'token';
+
 const ChangePreview = ({ action }: { action: JournalActionViewModel }) => {
+    if (isColorTokenCreation(action)) return <small>Создано</small>;
     if (action.source === 'documentation') return <small>Изменён Markdown · DESIGN.md</small>;
     if (action.structural || action.paletteSteps) return null;
     const multiple = action.changedFields.length > 1;
@@ -207,7 +228,7 @@ const ChangePreview = ({ action }: { action: JournalActionViewModel }) => {
     const field = action.changedFields.find(({ path }) => /^\/value(?:\/|$)/.test(path)) ?? action.changedFields[0];
     if (!field) return <small>{operationLabels[action.operation]}</small>;
     const comparison = (
-        <DiffPreview aria-hidden={!multiple}>
+        <DiffPreview>
             <PreviewValue value={field.before} fieldLabel={field.label} />
             <i>→</i>
             <PreviewValue value={field.after} fieldLabel={field.label} />
@@ -224,13 +245,143 @@ const ChangePreview = ({ action }: { action: JournalActionViewModel }) => {
 
 const nextVersion = (versions: DesignSystemVersionDto[]) => nextPatchVersion(versions.map(({ version }) => version));
 
+const journalRevertLabel = (action: JournalActionViewModel) =>
+    action.serverAction?.item.grouped ? 'Отменить группу' : 'Отменить изменение';
+
+const JournalFieldList = ({ fields }: { fields: JournalChangedField[] }) => (
+    <FieldList>
+        {fields.map((field, index) => (
+            <div key={`${field.tokenId ?? ''}:${field.platform ?? ''}:${field.mode ?? ''}:${field.path}:${index}`}>
+                <dt>{field.label}</dt>
+                <dd>
+                    <ValuePair>
+                        <div>
+                            <span>Было</span>
+                            <PreviewValue value={field.before} fieldLabel={field.label} />
+                        </div>
+                        <div>
+                            <span>Стало</span>
+                            <PreviewValue value={field.after} fieldLabel={field.label} />
+                        </div>
+                    </ValuePair>
+                </dd>
+            </div>
+        ))}
+    </FieldList>
+);
+
+const JournalColorFieldList = ({
+    fields,
+    tokens,
+}: {
+    fields: JournalChangedField[];
+    tokens: JournalPresenterInput['tokens'];
+}) => {
+    const tree = journalColorGroups(fields, tokens);
+    return (
+        <>
+            {tree.groups.map((group) => (
+                <ColorChangeTree key={group.key}>
+                    <h3>Подтема: {group.label}</h3>
+                    {group.tokens.map((token) => (
+                        <article key={token.key}>
+                            <h4>{token.label}</h4>
+                            {token.states.map((state) => (
+                                <section key={state.key}>
+                                    <h5>{state.label}</h5>
+                                    <JournalFieldList fields={state.fields} />
+                                </section>
+                            ))}
+                        </article>
+                    ))}
+                </ColorChangeTree>
+            ))}
+            {tree.other.length > 0 && <JournalFieldList fields={tree.other} />}
+        </>
+    );
+};
+
+const CreatedColorTokenDetails = ({
+    definitions,
+}: {
+    definitions: ReturnType<typeof journalCreatedColorDefinitions>;
+}) => {
+    const tree = journalColorGroups(
+        definitions.map((token) => ({
+            tokenId: token.id,
+            path: '/name',
+            label: 'Код токена',
+            before: null,
+            after: token.name,
+        })),
+        definitions,
+    );
+    const byId = new Map(definitions.map((token) => [token.id, token]));
+    const descriptions = [
+        ...new Set(definitions.map((token) => token.description).filter((value): value is string => Boolean(value))),
+    ];
+    const types = [...new Set(definitions.map((token) => token.type === 'gradient' ? 'Градиент' : 'Цвет'))];
+    return (
+        <>
+            <InspectorRow>
+                <span>Тип</span>
+                <strong>{types.join(', ')}</strong>
+            </InspectorRow>
+            {descriptions.map((description) => (
+                <InspectorRow key={description}>
+                    <span>Описание</span>
+                    <strong>{description}</strong>
+                </InspectorRow>
+            ))}
+            {tree.groups.map((group) => (
+                <ColorChangeTree key={group.key}>
+                    <h3>Подтема: {group.label}</h3>
+                    {group.tokens.map((token) => (
+                        <article key={token.key}>
+                            <h4>{token.label}</h4>
+                            <FieldList>
+                                {token.states.flatMap((state) =>
+                                    state.fields.map((field) => (
+                                        <div key={field.tokenId}>
+                                            <dt>
+                                                {state.label}
+                                                {byId.get(field.tokenId ?? '')?.enabled === false && ' · Выключен'}
+                                            </dt>
+                                            <dd>
+                                                <PreviewValue value={field.after} fieldLabel="Код токена" />
+                                            </dd>
+                                        </div>
+                                    )),
+                                )}
+                            </FieldList>
+                        </article>
+                    ))}
+                </ColorChangeTree>
+            ))}
+            {tree.other.length > 0 && (
+                <FieldList>
+                    {tree.other.map((field) => (
+                        <div key={field.tokenId}>
+                            <dt>Код токена</dt>
+                            <dd>
+                                <PreviewValue value={field.after} fieldLabel="Код токена" />
+                            </dd>
+                        </div>
+                    ))}
+                </FieldList>
+            )}
+        </>
+    );
+};
+
 const JournalDetails = ({
-    action,
+    action: listedAction,
     context,
     onReload,
     allowSourceNavigation = true,
     onClose,
     revertState,
+    presentation,
 }: {
     action?: JournalActionViewModel;
     context?: EditorContextKey;
@@ -238,15 +389,44 @@ const JournalDetails = ({
     allowSourceNavigation?: boolean;
     onClose?: () => void;
     revertState?: ReturnType<typeof useJournalRevert>;
+    presentation: Omit<JournalPresenterInput, 'changes' | 'context'>;
 }) => {
     const navigate = useNavigate();
     const ownRevertState = useJournalRevert(context, onReload);
     const { revert, reverting, operationError, refreshFailed } = revertState ?? ownRevertState;
+    const revertDisabled = Boolean(reverting) || refreshFailed;
+    const details = useJournalDetails(context, listedAction, presentation, onReload);
+    const action = details.action;
+    const tabId = useId();
+    const [platformSelection, setPlatformSelection] = useState<{ action: string; platform: string }>();
+    const platformRank: Record<string, number> = { web: 0, ios: 1, android: 2 };
+    const platforms = [
+        ...new Set(action?.changedFields.flatMap((field) => (field.platform ? [field.platform] : [])) ?? []),
+    ].sort((left, right) => (platformRank[left] ?? 99) - (platformRank[right] ?? 99));
+    const preferred = action?.serverAction?.item.origins?.[0]?.platform;
+    const selectedForAction = platformSelection?.action === action?.key ? platformSelection?.platform : undefined;
+    const selectedPlatform = [selectedForAction, preferred, ...platforms].find((platform) =>
+        platforms.includes(platform ?? ''),
+    );
+    const fields =
+        action?.changedFields.filter((field) => !field.platform || field.platform === selectedPlatform) ?? [];
+    const hasOrigins = Boolean(action?.serverAction?.item.origins?.length);
+    const direct = fields.filter((field) => field.role === 'direct');
+    const derived = fields.filter((field) => field.role === 'derived');
+    const other = fields.filter((field) => field.role !== 'direct' && field.role !== 'derived');
+    const createdDefinitions = journalCreatedColorDefinitions(action?.changes ?? []);
+    const createdIds = new Set(createdDefinitions.map((token) => token.id));
+    const remainingFields = fields.filter((field) => field.platform || !createdIds.has(field.tokenId ?? ''));
     if (!action) {
         return (
             <Inspector aria-label="Подробности изменения">
                 <InspectorBody>
-                    <Status>Выберите изменение, чтобы увидеть подробности.</Status>
+                    <Status role={details.error ? 'alert' : 'status'}>
+                        {details.error ??
+                            (details.loading
+                                ? 'Загрузка подробностей…'
+                                : 'Выберите изменение, чтобы увидеть подробности.')}
+                    </Status>
                 </InspectorBody>
             </Inspector>
         );
@@ -259,18 +439,59 @@ const JournalDetails = ({
                 <span>
                     {[
                         operationLabels[action.operation],
-                        action.platformLabel,
+                        action.serverAction?.item.grouped ? 'Пакет' : action.platformLabel,
                         action.groupLabel && `Группа: ${action.groupLabel}`,
                         action.actorLabel,
                     ]
                         .filter(Boolean)
                         .join(' · ')}
                 </span>
+                {action.originDescriptions?.map((description) => (
+                    <small key={description}>Источник: {description}</small>
+                ))}
                 <small>{formattedDate(action.changedAt)}</small>
             </InspectorHeader>
             <InspectorBody>
-                <InspectorSection $compactHeading>
-                    <h2>Изменение</h2>
+                {platforms.length > 1 && (
+                    <PlatformTabs role="tablist" aria-label="Платформы изменения">
+                        {platforms.map((platform, index) => (
+                            <PlatformTab
+                                key={platform}
+                                type="button"
+                                role="tab"
+                                id={`${tabId}-${platform}`}
+                                aria-controls={`${tabId}-panel`}
+                                aria-selected={platform === selectedPlatform}
+                                $selected={platform === selectedPlatform}
+                                tabIndex={platform === selectedPlatform ? 0 : -1}
+                                onClick={() => setPlatformSelection({ action: action.key, platform })}
+                                onKeyDown={(event) => {
+                                    let next = index;
+                                    if (event.key === 'ArrowRight') next = (index + 1) % platforms.length;
+                                    else if (event.key === 'ArrowLeft')
+                                        next = (index + platforms.length - 1) % platforms.length;
+                                    else if (event.key === 'Home') next = 0;
+                                    else if (event.key === 'End') next = platforms.length - 1;
+                                    else return;
+                                    event.preventDefault();
+                                    setPlatformSelection({ action: action.key, platform: platforms[next] });
+                                    event.currentTarget.parentElement
+                                        ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                                        [next]?.focus();
+                                }}
+                            >
+                                {journalPlatformLabels[platform] ?? platform}
+                            </PlatformTab>
+                        ))}
+                    </PlatformTabs>
+                )}
+                <InspectorSection
+                    $compactHeading
+                    id={`${tabId}-panel`}
+                    role={platforms.length > 1 ? 'tabpanel' : undefined}
+                    aria-labelledby={platforms.length > 1 ? `${tabId}-${selectedPlatform}` : undefined}
+                >
+                    <h2>{createdDefinitions.length ? 'Создание токена' : hasOrigins ? 'Исходная правка' : 'Изменения'}</h2>
                     {action.source === 'documentation' ? (
                         <Suspense fallback={<p role="status">Загрузка сравнения…</p>}>
                             <DocumentComparison
@@ -278,26 +499,52 @@ const JournalDetails = ({
                                 after={String(action.changes[0]?.currentValue?.content ?? '')}
                             />
                         </Suspense>
+                    ) : createdDefinitions.length > 0 ? (
+                        <>
+                            <CreatedColorTokenDetails definitions={createdDefinitions} />
+                            {remainingFields.length > 0 && (
+                                <JournalColorFieldList fields={remainingFields} tokens={presentation.tokens} />
+                            )}
+                        </>
+                    ) : hasOrigins ? (
+                        <>
+                            {direct.length > 0 ? (
+                                <JournalColorFieldList fields={direct} tokens={presentation.tokens} />
+                            ) : (
+                                <Status>В загруженном составе этой платформы нет отдельной исходной правки.</Status>
+                            )}
+                            {derived.length > 0 && (
+                                <RelatedChanges open={direct.length === 0}>
+                                    <summary>Связанные изменения</summary>
+                                    <JournalColorFieldList fields={derived} tokens={presentation.tokens} />
+                                </RelatedChanges>
+                            )}
+                            {other.length > 0 && (
+                                <>
+                                    <h3>Другие изменения</h3>
+                                    <JournalFieldList fields={other} />
+                                </>
+                            )}
+                        </>
                     ) : (
-                        <FieldList>
-                            {action.changedFields.map((field, index) => (
-                                <div key={`${field.path}:${index}`}>
-                                    <dt>{field.label}</dt>
-                                    <dd>
-                                        <ValuePair>
-                                            <div>
-                                                <span>Было</span>
-                                                <PreviewValue value={field.before} fieldLabel={field.label} />
-                                            </div>
-                                            <div>
-                                                <span>Стало</span>
-                                                <PreviewValue value={field.after} fieldLabel={field.label} />
-                                            </div>
-                                        </ValuePair>
-                                    </dd>
-                                </div>
-                            ))}
-                        </FieldList>
+                        <>
+                            {action.serverAction?.item.grouped && action.source === 'colors' && !isColorTokenCreation(action) && (
+                                <Status>
+                                    Исходное поле для этого действия не сохранено. Показан его фактический состав.
+                                </Status>
+                            )}
+                            <JournalColorFieldList fields={fields} tokens={presentation.tokens} />
+                        </>
+                    )}
+                    {details.error && <Status role="alert">{details.error}</Status>}
+                    {details.hasMore && (
+                        <SecondaryButton
+                            type="button"
+                            disabled={details.loading}
+                            onClick={() => void details.loadMore()}
+                        >
+                            {details.loading ? 'Загрузка…' : 'Загрузить ещё изменения группы'}
+                        </SecondaryButton>
                     )}
                 </InspectorSection>
                 {action.paletteSteps && (
@@ -310,7 +557,10 @@ const JournalDetails = ({
                     <h2>Сведения</h2>
                     <InspectorRow>
                         <span>Область</span>
-                        <strong>{sourceLabels[action.source]}</strong>
+                        <strong>
+                            {action.serverAction?.item.sources.map((source) => sourceLabels[source]).join(' · ') ??
+                                sourceLabels[action.source]}
+                        </strong>
                     </InspectorRow>
                     <InspectorRow>
                         <span>Автор</span>
@@ -327,7 +577,7 @@ const JournalDetails = ({
                 {allowSourceNavigation && action.navigation.kind !== 'unavailable' && (
                     <SecondaryButton
                         type="button"
-                        disabled={Boolean(reverting) || refreshFailed}
+                        disabled={revertDisabled}
                         onClick={() => {
                             if (action.navigation.kind !== 'unavailable') {
                                 navigate({ pathname: action.navigation.pathname, search: action.navigation.search });
@@ -346,10 +596,11 @@ const JournalDetails = ({
                 {action.canRevert && (
                     <SecondaryButton
                         type="button"
-                        disabled={Boolean(reverting) || refreshFailed}
+                        disabled={revertDisabled}
                         onClick={() => void revert(action)}
                     >
-                        {reverting ? 'Отменяем…' : 'Отменить изменение'}
+                        <ArrowBackOutline aria-hidden="true" focusable="false" />
+                        {reverting ? 'Отменяем…' : journalRevertLabel(action)}
                     </SecondaryButton>
                 )}
                 {onClose && (
@@ -365,7 +616,7 @@ const JournalDetails = ({
 export const DesignSystemChangesPage = () => {
     const { designSystem, editorContext, autosaveStatus, editorJournal, refreshChanges } =
         useOutletContext<VersionJournalOutletContext>();
-    const components = designSystem?.getComponentsData() ?? [];
+    const components = useMemo(() => designSystem?.getComponentsData() ?? [], [designSystem]);
     const ownJournal = useJournal(
         editorJournal ? undefined : editorContext,
         components,
@@ -374,8 +625,16 @@ export const DesignSystemChangesPage = () => {
     );
     const journal = editorJournal ?? ownJournal;
     const [filter, setFilter] = useState<JournalSource | 'all'>('all');
-    const filtered = filter === 'all' ? journal.actions : journal.actions.filter(({ source }) => source === filter);
+    const filtered = journal.actions;
+    const total = journal.actionPage?.summary?.total ?? journal.total ?? 0;
+    const sourceCounts = journal.actionPage?.summary?.sources;
+    const affectedSources = journal.actionPage?.summary?.affectedSources;
+    useEffect(() => journal.setSource(filter === 'all' ? undefined : filter), [filter, journal.setSource]);
     const revertState = useJournalRevert(editorContext, journal.reloadChecked, refreshChanges);
+    const sourceConfirmation = revertState.confirmation?.kind === 'source' ? revertState.confirmation : undefined;
+    const otherAffectedSources = sourceConfirmation
+        ? sourceConfirmation.affectedSources.filter((source) => source !== sourceConfirmation.source)
+        : [];
     const [selectedKey, setSelectedKey] = useState<string>();
     const selected = filtered.find(({ key }) => key === selectedKey) ?? filtered[0];
     useEffect(() => {
@@ -383,9 +642,9 @@ export const DesignSystemChangesPage = () => {
         setSelectedKey(undefined);
     }, [editorContext?.designSystemId]);
     useReloadAfterAutosave(editorJournal ? undefined : autosaveStatus, journal.reload);
-    const groups = journalSources
-        .map(({ id, label }) => ({ source: id, label, actions: filtered.filter((action) => action.source === id) }))
-        .filter(({ actions }) => actions.length > 0);
+    const groups = [
+        { source: filter, label: filter === 'all' ? 'Все изменения' : sourceLabels[filter], actions: filtered },
+    ];
 
     return (
         <Page>
@@ -405,7 +664,7 @@ export const DesignSystemChangesPage = () => {
                                 }}
                             >
                                 <span>Все изменения</span>
-                                {journal.actions.length > 0 && <CountBadge>{journal.actions.length}</CountBadge>}
+                                {total > 0 && <CountBadge>{total}</CountBadge>}
                             </FilterButton>
                         </List>
                     </SidebarSection>
@@ -423,11 +682,7 @@ export const DesignSystemChangesPage = () => {
                                     }}
                                 >
                                     <span>{label}</span>
-                                    {journal.actions.some((item) => item.source === id) && (
-                                        <CountBadge>
-                                            {journal.actions.filter((item) => item.source === id).length}
-                                        </CountBadge>
-                                    )}
+                                    {Boolean(sourceCounts?.[id]) && <CountBadge>{sourceCounts?.[id]}</CountBadge>}
                                 </FilterButton>
                             ))}
                         </List>
@@ -437,7 +692,41 @@ export const DesignSystemChangesPage = () => {
             <Center aria-label="Список изменений">
                 <CenterHeader>
                     <strong>{filter === 'all' ? 'Все изменения' : sourceLabels[filter]}</strong>
-                    <span>{changeCount(filtered.length)}</span>
+                    <span>{changeCount(filter === 'all' ? total : (sourceCounts?.[filter] ?? 0))}</span>
+                    {editorContext &&
+                        !editorContext.versionId &&
+                        designSystem?.getParameters()?.readOnly === false &&
+                        journal.actionPage?.context.draftId &&
+                        Number.isSafeInteger(journal.actionPage.context.draftRevision) &&
+                        (filter === 'all' ? total > 0 : (sourceCounts?.[filter] ?? 0) > 0) && (
+                            <SecondaryButton
+                                type="button"
+                                disabled={
+                                    Boolean(revertState.reverting) ||
+                                    revertState.refreshFailed ||
+                                    journal.loading ||
+                                    Boolean(journal.error) ||
+                                    (filter !== 'all' &&
+                                        (journal.source !== filter || !affectedSources?.includes(filter)))
+                                }
+                                onClick={() => {
+                                    const { draftId, draftRevision } = journal.actionPage!.context;
+                                    if (filter === 'all') revertState.requestDraftReset(draftId!, draftRevision!);
+                                    else if (affectedSources) {
+                                        revertState.requestSourceReset(
+                                            draftId!,
+                                            draftRevision!,
+                                            filter,
+                                            sourceCounts![filter],
+                                            affectedSources,
+                                        );
+                                    }
+                                }}
+                            >
+                                <ArrowBackOutline aria-hidden="true" focusable="false" />
+                                {filter === 'all' ? 'Отменить весь черновик' : 'Отменить изменения раздела'}
+                            </SecondaryButton>
+                        )}
                 </CenterHeader>
                 <CenterBody>
                     {journal.loading && <Status role="status">Загрузка журнала…</Status>}
@@ -476,11 +765,8 @@ export const DesignSystemChangesPage = () => {
                         </EmptyState>
                     )}
                     {!journal.loading &&
-                        groups.map(({ source, label, actions }) => (
+                        groups.map(({ source, actions }) => (
                             <ChangeGroup key={source}>
-                                <h2>
-                                    {label} · {actions.length}
-                                </h2>
                                 <VirtualJournalRows items={actions}>
                                     {(action) => (
                                         <ChangeRow key={action.key} $selected={selected?.key === action.key}>
@@ -494,11 +780,9 @@ export const DesignSystemChangesPage = () => {
                                                     <strong>{action.title}</strong>
                                                     <small>
                                                         {[
-                                                            [
-                                                                ...new Set(
-                                                                    action.changedFields.map(({ label }) => label),
-                                                                ),
-                                                            ].join(', '),
+                                                            isColorTokenCreation(action)
+                                                                ? 'Создание токена'
+                                                                : [...new Set(action.changedFields.map(({ label }) => label))].join(', '),
                                                             action.platformLabel,
                                                             action.groupLabel && `Группа: ${action.groupLabel}`,
                                                         ]
@@ -511,27 +795,14 @@ export const DesignSystemChangesPage = () => {
                                             {action.canRevert && (
                                                 <UndoButton
                                                     type="button"
-                                                    aria-label={`Отменить изменение: ${[action.title, action.revertPaths && action.changedFields[0]?.label, action.platformLabel].filter(Boolean).join(' · ')}`}
-                                                    title="Отменить изменение"
+                                                    aria-label={`${journalRevertLabel(action)}: ${[action.title, action.revertPaths && action.changedFields[0]?.label, action.platformLabel].filter(Boolean).join(' · ')}`}
+                                                    title={journalRevertLabel(action)}
                                                     disabled={
                                                         Boolean(revertState.reverting) || revertState.refreshFailed
                                                     }
                                                     onClick={() => void revertState.revert(action)}
                                                 >
-                                                    <svg
-                                                        viewBox="0 0 24 24"
-                                                        width="16"
-                                                        height="16"
-                                                        fill="none"
-                                                        stroke="currentColor"
-                                                        strokeWidth="1.5"
-                                                        strokeLinecap="round"
-                                                        strokeLinejoin="round"
-                                                        aria-hidden="true"
-                                                    >
-                                                        <path d="M4.5 8.5A8 8 0 1 1 4 14" />
-                                                        <path d="M4.5 4v4.5H9" />
-                                                    </svg>
+                                                    <ArrowBackOutline aria-hidden="true" focusable="false" />
                                                 </UndoButton>
                                             )}
                                         </ChangeRow>
@@ -539,14 +810,70 @@ export const DesignSystemChangesPage = () => {
                                 </VirtualJournalRows>
                             </ChangeGroup>
                         ))}
+                    {journal.pageError && <Status role="alert">{journal.pageError}</Status>}
+                    {journal.actionPage?.nextCursor && (
+                        <SecondaryButton
+                            type="button"
+                            disabled={journal.loadingMore}
+                            onClick={() => void journal.loadMore()}
+                        >
+                            {journal.loadingMore ? 'Загрузка…' : 'Загрузить ещё'}
+                        </SecondaryButton>
+                    )}
                 </CenterBody>
             </Center>
             <JournalDetails
                 action={selected}
+                presentation={{ ...journal, components, readOnly: !selected?.canRevert }}
                 context={editorContext}
                 onReload={journal.reloadChecked}
                 revertState={revertState}
             />
+            {revertState.confirmation && (
+                <ConfirmDeleteDialog
+                    titleId="journal-revert-title"
+                    title={
+                        revertState.confirmation.kind === 'group'
+                            ? 'Отменить всю группу?'
+                            : revertState.confirmation.kind === 'source'
+                              ? `Отменить изменения раздела «${sourceLabels[revertState.confirmation.source]}»?`
+                              : 'Отменить весь черновик?'
+                    }
+                    meta="Черновик дизайн-системы"
+                    confirmLabel="Отменить изменения"
+                    cancelLabel="Вернуться"
+                    busy={Boolean(revertState.reverting)}
+                    error={null}
+                    onCancel={revertState.cancelConfirmation}
+                    onConfirm={() => void revertState.confirm()}
+                >
+                    {revertState.confirmation.kind === 'group' ? (
+                        <p>
+                            Будет отменён весь актуальный состав группы на всех платформах, включая изменения вне
+                            текущего фильтра и незагруженные строки.
+                        </p>
+                    ) : revertState.confirmation.kind === 'source' ? (
+                        <>
+                            <p>
+                                Отмена затронет {changeCount(revertState.confirmation.count)} раздела на всех платформах
+                                и во всех темах, включая незагруженные страницы. Пакеты отменяются целиком.
+                            </p>
+                            {otherAffectedSources.length > 0 && (
+                                <p role="alert">
+                                    Общие пакеты также затрагивают разделы:{' '}
+                                    {otherAffectedSources.map((source) => sourceLabels[source]).join(', ')}. Их
+                                    изменения в этих пакетах тоже будут отменены.
+                                </p>
+                            )}
+                        </>
+                    ) : (
+                        <p>
+                            Будут отменены изменения всех участников во всех темах и разделах, включая незагруженные
+                            страницы. Выбор версии Core и публичность сохранятся.
+                        </p>
+                    )}
+                </ConfirmDeleteDialog>
+            )}
         </Page>
     );
 };
@@ -578,7 +905,7 @@ export const DesignSystemVersionsPage = () => {
         () => (projectContext ? { ...projectContext, versionId: selectedVersionId } : undefined),
         [projectContext, selectedVersionId],
     );
-    const components = designSystem?.getComponentsData() ?? [];
+    const components = useMemo(() => designSystem?.getComponentsData() ?? [], [designSystem]);
     const reusableHistory = selectedVersionId === projectContext?.versionId ? projectJournal : undefined;
     const ownJournal = useJournal(
         reusableHistory ? undefined : historicalContext,
@@ -588,6 +915,7 @@ export const DesignSystemVersionsPage = () => {
         Boolean(designSystem),
     );
     const journal = reusableHistory ?? ownJournal;
+    useEffect(() => journal.setSource(undefined), [journal.setSource]);
     const draftContext = useMemo(
         () => (projectContext ? { ...projectContext, versionId: undefined } : undefined),
         [projectContext],
@@ -732,7 +1060,7 @@ export const DesignSystemVersionsPage = () => {
                                     {!draftJournal.loading &&
                                         !draftJournal.error &&
                                         draftJournal.actions.length > 0 && (
-                                            <CountBadge>{draftJournal.actions.length}</CountBadge>
+                                            <CountBadge>{draftJournal.total ?? draftJournal.actions.length}</CountBadge>
                                         )}
                                 </FilterButton>
                             </List>
@@ -778,7 +1106,7 @@ export const DesignSystemVersionsPage = () => {
                             ? `Опубликована · ${formattedDate(selectedVersion.publishedAt)}`
                             : selectedVersionId
                               ? 'Недоступна'
-                              : `Черновик публикации · ${changeCount(journal.actions.length)}`}
+                              : `Черновик публикации · ${changeCount(journal.total ?? journal.actions.length)}`}
                     </span>
                 </CenterHeader>
                 <CenterBody>
@@ -895,11 +1223,22 @@ export const DesignSystemVersionsPage = () => {
                             )}
                         </Form>
                     )}
+                    {journal.pageError && <Status role="alert">{journal.pageError}</Status>}
+                    {!publicRead && journal.actionPage?.nextCursor && (
+                        <SecondaryButton
+                            type="button"
+                            disabled={journal.loadingMore}
+                            onClick={() => void journal.loadMore()}
+                        >
+                            {journal.loadingMore ? 'Загрузка…' : 'Загрузить ещё'}
+                        </SecondaryButton>
+                    )}
                 </CenterBody>
             </Center>
             {selectedHistoryAction ? (
                 <JournalDetails
                     action={selectedHistoryAction}
+                    presentation={{ ...journal, components, readOnly: true }}
                     context={historicalContext}
                     onReload={journal.reloadChecked}
                     allowSourceNavigation={false}
@@ -923,7 +1262,7 @@ export const DesignSystemVersionsPage = () => {
                         <small>
                             {selectedVersion
                                 ? formattedDate(selectedVersion.publishedAt)
-                                : changeCount(journal.actions.length)}
+                                : changeCount(journal.total ?? journal.actions.length)}
                         </small>
                     </InspectorHeader>
                     <InspectorBody>
@@ -939,7 +1278,7 @@ export const DesignSystemVersionsPage = () => {
                             </InspectorRow>
                             <InspectorRow>
                                 <span>Изменения</span>
-                                <strong>{journal.actions.length}</strong>
+                                <strong>{journal.total ?? journal.actions.length}</strong>
                             </InspectorRow>
                             <InspectorRow>
                                 <span>Совместимость</span>

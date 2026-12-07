@@ -41,6 +41,8 @@ fun Route.designSystemChangeRoutes(
     revertBatch: RevertDraftChangesUseCase,
     json: Json,
 ) {
+    journalActionListRoute(evaluator, list)
+    journalRevertRoutes(evaluator, revertBatch, json)
     listChangeRoute(evaluator, list)
     summaryChangeRoute(evaluator, list)
     tokenIdsRoute(evaluator, list)
@@ -140,6 +142,7 @@ private fun Route.tokenTargetsRoute(evaluator: PolicyEvaluator, useCase: RevertD
                             it.target.entityId.toString(),
                             it.target.expectedRevision,
                             it.operation,
+                            it.actionId,
                         )
                     },
                     result.value.nextCursor,
@@ -178,8 +181,11 @@ private fun Route.summaryChangeRoute(evaluator: PolicyEvaluator, list: ListDraft
         val rawVersion = call.request.queryParameters["versionId"]
         val version = rawVersion?.uuid()
             ?: rawVersion?.let { return@get call.respondFailure(DsFailure.InvalidRequest("invalid_version_id")) }
-        when (val result = list.summary(context, DesignSystemId(id), version?.let(::DesignSystemVersionId))) {
-            is DsResult.Success -> call.respondSuccess(result, DraftChangeSummaryResponse(result.value))
+        when (val result = list.actionSummary(context, DesignSystemId(id), version?.let(::DesignSystemVersionId))) {
+            is DsResult.Success -> call.respondSuccess(
+                result,
+                JournalActionSummaryResponse(requireNotNull(result.value.total), requireNotNull(result.value.sources)),
+            )
             is DsResult.Failure -> call.respondFailure(result.error)
         }
     }

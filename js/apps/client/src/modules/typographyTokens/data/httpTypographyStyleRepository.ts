@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { httpFailure } from '../../../api/editorHttp';
 
 import { http } from '../../../api/http';
 import { apiRoot, readRequest } from '../../../api/editorHttp';
@@ -19,13 +19,6 @@ import {
     type TypographyStyleRepository,
 } from '../application/typographyStyleRepository';
 
-interface ErrorBody {
-    error?: unknown;
-    message?: string;
-    code?: string;
-    details?: Record<string, unknown>;
-}
-
 /** Ответ создания, переименования и удаления стиля: токены стиля. */
 interface StyleTokens {
     tokenIds: string[];
@@ -39,27 +32,11 @@ const groupsPath = ({ projectId, designSystemId, tenantId }: TypographyContext, 
 
 const toError = (error: unknown) => {
     if (error instanceof TypographyOperationError) return error;
-    if (!axios.isAxiosError<ErrorBody>(error) || !error.response) {
-        return new TypographyOperationError('network', 'Сервис недоступен, изменения не сохранены');
-    }
-    const { status, data: body = {} } = error.response;
-    const message =
-        (typeof body.message === 'string' && body.message) ||
-        (typeof body.error === 'string' && body.error) ||
-        `Ошибка API (${status})`;
-    const code = typeof body.code === 'string' ? body.code : null;
-    const field = typeof body.details?.field === 'string' ? (body.details.field as TypographyField) : null;
-    const kind =
-        status === 403
-            ? 'forbidden'
-            : status === 404
-              ? 'not-found'
-              : status === 409 && code === 'TYPOGRAPHY_VALUES_MISSING'
-                ? 'missing-values'
-                : status >= 500
-                  ? 'network'
-                  : 'invalid';
-    return new TypographyOperationError(kind, message, code, field);
+    const failure = httpFailure(error);
+    if (!failure) return new TypographyOperationError('network', 'Сервис недоступен, изменения не сохранены');
+    const { status, code, message, field } = failure;
+    const kind = status === 409 && code === 'TYPOGRAPHY_VALUES_MISSING' ? 'missing-values' : failure.kind;
+    return new TypographyOperationError(kind, message, code, field as TypographyField | null);
 };
 
 const call = async <T>(operation: () => Promise<{ data: T }>): Promise<T> => {

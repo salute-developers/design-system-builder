@@ -44,7 +44,7 @@ class DuplicateTenantUseCase(
         context: DsRequestContext,
         command: DuplicateTenant,
         idempotencyKey: String?,
-    ): DsResult<Tenant> = transactions.required(context) {
+    ): DsResult<Tenant> = transactions.required(context.copy(journalBatch = true)) {
         // Повтор с тем же ключом возвращает сохранённую копию до проверок: исходную тему могли удалить позже.
         repeatedCreates.execute(
             context,

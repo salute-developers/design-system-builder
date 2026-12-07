@@ -4,6 +4,7 @@ import com.dsbuilder.frontend.core.auth.BackendCredential
 import com.dsbuilder.frontend.core.network.AuthenticatedHttpClientFactory
 import com.dsbuilder.frontend.core.network.AuthenticatedHttpResult
 import com.dsbuilder.frontend.feature.ds.application.ModelReadCommand
+import com.dsbuilder.frontend.feature.ds.application.ModelReadOperation
 import com.dsbuilder.frontend.feature.ds.application.ModelReadRemoteSource
 import com.dsbuilder.frontend.feature.ds.application.ModelReadResult
 import com.dsbuilder.frontend.feature.ds.application.ModelReadRuntime
@@ -17,7 +18,13 @@ internal class HttpModelReadRemoteSource(private val clients: AuthenticatedHttpC
             command,
         )
         return when (val response = clients.create(runtime.apiUrl, runtime.credential).get(request.url)) {
-            is AuthenticatedHttpResult.Failure -> modelReadFailure(response.statusCode, runtime.credential)
+            is AuthenticatedHttpResult.Failure -> if (
+                response.statusCode == 409 && command.operation == ModelReadOperation.CHANGES
+            ) {
+                ModelReadResult.Failed("JOURNAL_SNAPSHOT_STALE", "Journal changed. Restart from its first page.")
+            } else {
+                modelReadFailure(response.statusCode, runtime.credential)
+            }
             is AuthenticatedHttpResult.Success -> ModelReadResponseDecoder.decode(
                 response,
                 command,

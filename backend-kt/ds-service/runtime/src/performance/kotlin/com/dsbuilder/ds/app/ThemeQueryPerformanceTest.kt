@@ -227,7 +227,7 @@ class ThemeQueryPerformanceTest {
                             measure("palette-links", "$root/tenants/$tenant/palette/links?type=general&shade=gray")
                             measure("changed-token-ids", "$root/changes/token-ids?tenantId=$tenant")
                             measure("size-tokens", "$root/tenants/$tenant/size-tokens")
-                            measure("journal-empty", "$root/changes")
+                            measure("journal-empty", "$root/changes/actions?limit=10")
                             measure("summary-empty", "$root/changes/summary")
                             if (scenario == "color-save") {
                                 results[scenario] = measureColorSaves(client, statistics, root, tenant)
@@ -239,7 +239,7 @@ class ThemeQueryPerformanceTest {
                                     val id = definitions[index].field("id")
                                     api(client, "PATCH", "$root/tokens/$id", """{"displayName":"Changed $index"}""")
                                     if (index == 2 || index == 8) {
-                                        measure("journal-${index + 1}", "$root/changes")
+                                        measure("journal-${index + 1}", "$root/changes/actions?limit=10")
                                         measure("summary-${index + 1}", "$root/changes/summary")
                                     }
                                 }
@@ -253,8 +253,16 @@ class ThemeQueryPerformanceTest {
                                         "$root/tokens/$revertedId",
                                         """{"displayName":"Revert $index"}""",
                                     )
-                                    val entry = api(client, "GET", "$root/changes").jsonArray
+                                    val page = api(client, "GET", "$root/changes/actions?limit=50").jsonObject
+                                    val action = page.getValue("items").jsonArray
                                         .single { it.field("entityId") == revertedId }
+                                    val actionId = action.field("actionId")
+                                    val snapshot = page.getValue("snapshot").jsonPrimitive.content
+                                    val entry = api(
+                                        client,
+                                        "GET",
+                                        "$root/changes/actions/$actionId?snapshot=$snapshot",
+                                    ).jsonObject.getValue("items").jsonArray.single()
                                     val changeId = entry.field("changeId")
                                     val before = statistics.calls()
                                     val elapsed = measureNanoTime {

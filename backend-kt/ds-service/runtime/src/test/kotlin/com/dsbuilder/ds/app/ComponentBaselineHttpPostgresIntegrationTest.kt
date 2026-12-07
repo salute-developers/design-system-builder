@@ -71,13 +71,17 @@ class ComponentBaselineHttpPostgresIntegrationTest {
                 val change = Json.parseToJsonElement(api(client, "GET", changesPath).bodyAsText()).jsonArray
                     .single { it.field("entityType") == "appearance" }
                 assertEquals(original, change.jsonObject.getValue("previousValue").field("name"))
-                val reverted = client.request("$changesPath/${change.field("changeId")}/revert") {
+                val command = requireNotNull(
+                    journalGroupRevertCommand(system, change.jsonObject) { route ->
+                        Json.parseToJsonElement(api(client, "GET", route).bodyAsText()).jsonObject
+                    },
+                )
+                val reverted = client.request(command.path) {
                     method = HttpMethod.Post
                     trusted()
                     header("Idempotency-Key", UUID.randomUUID().toString())
-                    header("X-DS-Base-Revision", change.field("editRevision"))
                     contentType(ContentType.Application.Json)
-                    setBody("{}")
+                    setBody(command.body)
                 }
                 assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
                 assertEquals(original, Json.parseToJsonElement(api(client, "GET", path).bodyAsText()).field("name"))

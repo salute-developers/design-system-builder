@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { httpFailure } from '../../../api/editorHttp';
 
 import { http } from '../../../api/http';
 import { readRequest } from '../../../api/editorHttp';
@@ -65,13 +65,6 @@ interface SizeTokensDto {
     shadows?: ShadowTokenDto[];
 }
 
-interface ErrorBody {
-    error?: unknown;
-    message?: string;
-    code?: string;
-    details?: Record<string, unknown>;
-}
-
 const PLATFORMS = ['web', 'ios', 'android'] as const;
 
 /** Слой ответа: `colorRef` есть, только если цвет слоя — ссылка на ступень палитры. */
@@ -128,14 +121,23 @@ const fromDto = (kind: SizeTokenKind, dto: TokenDto): SizeToken =>
  * строится из веба (`overridden: false`). Цвет слоя — ссылка на ступень палитры или HEX.
  */
 const valueBody = (value: SizeTokenValue) => {
-    if (value.kind === 'dimension') return { valuePx: value.valuePx, platforms: { ...value.platforms } };
+    if (value.kind === 'dimension')
+        return { valuePx: value.valuePx, writePlatforms: value.writePlatforms, platforms: { ...value.platforms } };
     const platforms = Object.fromEntries(
         (['ios', 'android'] as const).flatMap((platform) => {
             const layers = value.platforms[platform];
             return layers ? [[platform, { layers: layers.map(requestLayer) }]] : [];
         }),
     );
-    return { layers: value.layers.map(requestLayer), fallbackElevation: value.fallbackElevation, platforms };
+    return {
+        layers: value.layers.map(requestLayer),
+        fallbackElevation: value.fallbackElevation,
+        platforms,
+        writePlatforms: value.writePlatforms,
+        ...(value.writeLayerPlatforms?.includes('android') === false && value.writePlatforms?.includes('android')
+            ? { preserveAndroidLayers: true }
+            : {}),
+    };
 };
 
 /** Тело создания: слои тени — с цветом ссылкой или HEX. */
@@ -147,20 +149,14 @@ const createBody = (operation: Extract<SizeTokenOperation, { type: 'create' }>) 
 
 const toError = (error: unknown) => {
     if (error instanceof SizeTokenOperationError) return error;
-    if (!axios.isAxiosError<ErrorBody>(error)) {
-        return new SizeTokenOperationError('failed', error instanceof Error ? error.message : String(error));
-    }
-    if (!error.response) return new SizeTokenOperationError('network', 'Сервис недоступен, изменения не сохранены');
-    const { status, data: body = {} } = error.response;
-    const message =
-        (typeof body.message === 'string' && body.message) ||
-        (typeof body.error === 'string' && body.error) ||
-        `Ошибка API (${status})`;
-    const code = typeof body.code === 'string' ? body.code : typeof body.error === 'string' ? body.error : null;
-    // Поле недопустимого значения — в `details.field`, как у цветовых операций.
-    const field = typeof body.details?.field === 'string' ? body.details.field : null;
-    const kind = status === 403 ? 'forbidden' : status === 404 ? 'not-found' : status >= 500 ? 'network' : 'invalid';
-    return new SizeTokenOperationError(kind, message, code, field);
+    const failure = httpFailure(error);
+    if (!failure) return new SizeTokenOperationError('failed', error instanceof Error ? error.message : String(error));
+    return new SizeTokenOperationError(
+        failure.kind,
+        failure.message,
+        failure.code ?? failure.legacyCode,
+        failure.field,
+    );
 };
 
 const call = async <T>(operation: () => Promise<{ data: T }>): Promise<T> => {

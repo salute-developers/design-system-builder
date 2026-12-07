@@ -2,6 +2,9 @@ package com.dsbuilder.ds.designsystems.domain
 
 /** Результат попытки отката вычисленного изменения. */
 sealed interface DraftChangeRevertResult {
+    /** Видимый участник атомарного пакета отменяется общей командой группы. */
+    data object GroupRequired : DraftChangeRevertResult
+
     /** Изменение успешно отменено. */
     data object Reverted : DraftChangeRevertResult
 

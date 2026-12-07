@@ -15,4 +15,13 @@ interface JournalCandidateProjection {
 
     /** Передаёт ограниченные порции кандидатов в текущей транзакции без изменения данных. */
     fun visit(scope: JournalProjectionScope, consume: (List<UUID>) -> Unit)
+
+    /** Адресная порция участников одного пакета; null сохраняет общий предметный путь. */
+    fun page(
+        scope: JournalProjectionScope,
+        actionId: UUID,
+        tokenType: String?,
+        afterId: UUID?,
+        limit: Int,
+    ): List<UUID>? = null
 }

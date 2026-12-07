@@ -33,7 +33,7 @@ class DeleteColorTokenStateUseCase(
         if (state !in ColorTokenFamily.STATES) {
             return DsResult.Failure(unknownState(state))
         }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = tokens.lock(context.projectId, tenantId, editRevision, allThemes = true)) {
                 is ColorTokenLock.Locked -> when (
                     val found = tokens.family(lock.designSystemId, tokenId).storedOrFailure(tokenId)

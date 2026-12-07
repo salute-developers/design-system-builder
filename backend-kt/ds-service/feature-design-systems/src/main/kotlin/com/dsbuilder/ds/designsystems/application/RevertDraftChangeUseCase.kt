@@ -93,6 +93,7 @@ class RevertDraftChangeUseCase(
 internal fun DraftChangeRevertResult.toFailure(changeIndex: Int? = null): DsFailure {
     val details = changeIndex?.let { mapOf("changeIndex" to listOf(it)) }.orEmpty()
     return when (this) {
+        DraftChangeRevertResult.GroupRequired -> DsFailure.Conflict("GROUP_REVERT_REQUIRED", details = details)
         DraftChangeRevertResult.NotFound -> DsFailure.NotFound
         DraftChangeRevertResult.InvalidPaths -> DsFailure.InvalidRequest("invalid_revert_paths")
         DraftChangeRevertResult.DependencyConflict ->

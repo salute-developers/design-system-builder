@@ -1,3 +1,5 @@
+import { AndroidFill } from '@salutejs/sdds-icons/16';
+
 // Глифы `uiIcon` прототипа (app.js, UI_GLYPHS), которые нужны экрану Typography.
 const GLYPHS = {
     'arrow-up-right': <path d="M6 18 18 6M7 6h11v11" />,
@@ -147,10 +149,13 @@ const GLYPHS = {
     ),
 } as const;
 
-export type TyGlyphName = keyof typeof GLYPHS;
+export type TyGlyphName = keyof typeof GLYPHS | 'android';
 
-export const TyGlyph = ({ name }: { name: TyGlyphName }) => (
-    <svg className="ui-glyph" viewBox="0 0 24 24" aria-hidden="true">
-        {GLYPHS[name]}
-    </svg>
-);
+export const TyGlyph = ({ name }: { name: TyGlyphName }) =>
+    name === 'android' ? (
+        <AndroidFill className="ui-glyph" style={{ stroke: 'none' }} aria-hidden="true" />
+    ) : (
+        <svg className="ui-glyph" viewBox="0 0 24 24" aria-hidden="true">
+            {GLYPHS[name]}
+        </svg>
+    );

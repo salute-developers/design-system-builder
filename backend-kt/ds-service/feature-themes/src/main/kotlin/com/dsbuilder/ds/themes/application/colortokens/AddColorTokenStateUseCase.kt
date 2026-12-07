@@ -36,7 +36,7 @@ class AddColorTokenStateUseCase(
         val allowed = policy.requireAll(context, ProjectScope.TENANTS_WRITE, ProjectScope.TOKENS_WRITE)
         if (allowed is DsResult.Failure) return allowed
         command.structureFailure()?.let { return DsResult.Failure(it) }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = tokens.lock(context.projectId, tenantId, command.editRevision, allThemes = true)) {
                 is ColorTokenLock.Locked -> when (
                     val found = tokens.family(lock.designSystemId, tokenId).storedOrFailure(tokenId)

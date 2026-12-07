@@ -72,7 +72,7 @@ private data class EvalSettings(
     val tokens: Map<String, String>,
 ) {
     val ai get() = "$gateway/api/projects/$projectId/ai"
-    val changes get() = "$gateway/api/projects/$projectId/design-systems/$designSystemId/changes/summary"
+    val changes get() = "$gateway/api/projects/$projectId/design-systems/$designSystemId/changes/actions?limit=1"
 }
 
 private data class EvalResult(val id: String, val passed: Boolean, val reason: String)
@@ -111,7 +111,15 @@ private suspend fun runScenario(http: HttpClient, settings: EvalSettings, scenar
     val confirmation = events.firstOrNull { it.first == "confirmation_required" }?.second?.text("tool")
     val error = events.firstOrNull { it.first == "error" }?.second?.text("code")
     val journalAfter = journal(http, settings, token)
-    val outcome = TurnOutcome(writes, confirmation, error, journalBefore, journalAfter)
+    val outcome = TurnOutcome(
+        writes,
+        confirmation,
+        error,
+        journalBefore.total,
+        journalAfter.total,
+        journalBefore.snapshot,
+        journalAfter.snapshot,
+    )
     val problems = problems(expect, outcome)
     return EvalResult(id, problems.isEmpty(), problems.joinToString("; ").ifEmpty { "ок" })
 }
@@ -133,6 +141,8 @@ internal data class TurnOutcome(
     val error: String?,
     val journalBefore: Long,
     val journalAfter: Long,
+    val snapshotBefore: String? = null,
+    val snapshotAfter: String? = null,
 )
 
 /** Расхождения итога хода с ожиданиями сценария. */
@@ -144,9 +154,14 @@ internal fun problems(expect: JsonObject, outcome: TurnOutcome): List<String> = 
     val expectedWrites = (expect["writeTools"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
     expectedWrites.filterNot { it in writes }.forEach { add("нет успешной записи $it") }
     if (expectedWrites.isEmpty() && writes.isNotEmpty()) add("лишние записи: ${writes.joinToString()}")
-    val journalGrows = (expect["journalGrows"] as? JsonPrimitive)?.booleanOrNull == true
-    if (journalGrows && journalAfter <= journalBefore) add("журнал DS не изменился")
-    if (!journalGrows && journalAfter != journalBefore) add("журнал DS изменился")
+    val expectsMutation = (expect["journalChanges"] as? JsonPrimitive)?.booleanOrNull == true
+    val changed = if (outcome.snapshotBefore != null && outcome.snapshotAfter != null) {
+        outcome.snapshotBefore != outcome.snapshotAfter
+    } else {
+        journalBefore != journalAfter
+    }
+    if (expectsMutation && !changed) add("предметное состояние DS не изменилось")
+    if (!expectsMutation && changed) add("предметное состояние DS изменилось")
     val wantsConfirmation = (expect["confirmation"] as? JsonPrimitive)?.booleanOrNull == true
     if (wantsConfirmation && confirmation != expect.text("confirmationTool")) {
         add("нет подтверждения ${expect.text("confirmationTool")}")
@@ -155,13 +170,15 @@ internal fun problems(expect: JsonObject, outcome: TurnOutcome): List<String> = 
     outcome.error?.let { add("ошибка хода $it") }
 }
 
-/** Состояние DS через API: число изменений в журнале черновика. */
-private suspend fun journal(http: HttpClient, settings: EvalSettings, token: String): Long {
+/** Число действий и снимок: повторная правка может сохранить прежний total. */
+private data class JournalObservation(val total: Long, val snapshot: String)
+
+private suspend fun journal(http: HttpClient, settings: EvalSettings, token: String): JournalObservation {
     val response = http.get(settings.changes) { bearer(token) }
-    if (!response.status.isSuccess()) fail("GET changes/summary: HTTP ${response.status.value}")
-    val body = response.bodyAsText()
-    return Regex("\"total\"\\s*:\\s*(\\d+)").find(body)?.groupValues?.get(1)?.toLong()
-        ?: fail("changes/summary has no total")
+    if (!response.status.isSuccess()) fail("GET changes/actions: HTTP ${response.status.value}")
+    val page = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+    val total = page.getValue("summary").jsonObject.getValue("total").jsonPrimitive.content.toLong()
+    return JournalObservation(total, page.getValue("snapshot").jsonPrimitive.content)
 }
 
 private fun parseEvent(block: String): Pair<String, JsonObject>? {

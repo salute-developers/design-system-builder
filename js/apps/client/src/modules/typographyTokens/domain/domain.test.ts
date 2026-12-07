@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bodyM, typographyStyles } from '../testFixtures';
 import {
     applyStyleChange,
+    applyChange,
     applyUpdatedStyle,
     groupNameRequest,
     groupStyles,
@@ -131,6 +132,53 @@ describe('домен стилей типографии', () => {
         const reset = applyStyleChange(ios, 'body.m', 'screen-l', { platform: 'ios', weights: { bold: 600 } });
         expect(screenStyles(reset, 'screen-l').find((style) => style.group === 'body')!.overrides).toEqual({
             ios: { sizePx: 17 },
+        });
+    });
+
+    it('Web сохраняет фактические значения платформ, All заменяет только переданные поля', () => {
+        const initial = bodyM('screen-l', {
+            overrides: {
+                ios: { fontFamily: 'ios-family', sizePx: 19, lineHeightPx: 24, weights: { bold: 700 } },
+                android: { fontFamily: 'android-family', weights: { normal: 300 } },
+            },
+        });
+        const web = applyChange(
+            initial,
+            { platform: 'web', size: 22, fontFamily: 'web-family', weights: { bold: 800 } },
+            'screen-l',
+        );
+        expect(web.overrides).toEqual({
+            ios: { fontFamily: 'ios-family', sizePx: 19, lineHeightPx: 24, weights: { bold: 700 } },
+            android: { fontFamily: 'android-family', sizePx: initial.sizePx, weights: { normal: 300, bold: 600 } },
+        });
+        const all = applyChange(
+            web,
+            { allPlatforms: true, size: 23, fontFamily: 'shared', weights: { bold: 900 } },
+            'screen-l',
+        );
+        expect(all).toMatchObject({ sizePx: 23, fontFamily: 'shared', variants: { bold: { weight: 900 } } });
+        expect(all.overrides).toEqual({ ios: { lineHeightPx: 24 }, android: { weights: { normal: 300 } } });
+    });
+
+    it('отсутствующее поле override сохраняет старое значение Web при явной Web-правке', () => {
+        const initial = bodyM('screen-l', {
+            overrides: {
+                ios: {
+                    sizePx: undefined,
+                    fontFamily: undefined,
+                    weights: { bold: undefined },
+                },
+            },
+        });
+        const result = applyChange(
+            initial,
+            { platform: 'web', size: 22, fontFamily: 'display', weights: { bold: 800 } },
+            'screen-l',
+        );
+        expect(result.overrides?.ios).toEqual({
+            sizePx: initial.sizePx,
+            fontFamily: initial.fontFamily,
+            weights: { bold: 600 },
         });
     });
 

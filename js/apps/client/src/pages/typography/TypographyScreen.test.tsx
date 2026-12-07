@@ -438,7 +438,7 @@ describe('экран «Типографика»', () => {
         expect(getDraftAutosaveStatus(context)).toBe('pending');
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
         const [, tokenId, change, values] = vi.mocked(repository.update).mock.calls[0];
-        expect([tokenId, change]).toEqual(['screen-l.body.m.normal', { size: 18 }]);
+        expect([tokenId, change]).toEqual(['screen-l.body.m.normal', { size: 18, platform: 'web' }]);
         // Значения Body M трёх экранов: три начертания × три платформы на каждом.
         expect(values).toHaveLength(27);
         expect(values).toContainEqual({ tokenId: 'screen-s.body.m.bold', platform: 'android' });
@@ -479,6 +479,7 @@ describe('экран «Типографика»', () => {
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
         expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({
             fontFamily: 'display',
+            platform: 'web',
             weights: { bold: 700 },
         });
     });
@@ -501,7 +502,7 @@ describe('экран «Типографика»', () => {
         expect(localStorage.getItem('dsb.tokens.platform')).toBe('ios');
     });
 
-    it('снимает сохранённое своё значение платформы значением веба', async () => {
+    it('правит значение Android в обычном поле без кнопки сброса платформы', async () => {
         const styles = typographyStyles();
         const body = styles.screens[0].styles.find((style) => style.group === 'body')!;
         body.overrides = { android: { lineHeightPx: 22 } };
@@ -511,11 +512,14 @@ describe('экран «Типографика»', () => {
         choosePlatform('Android');
         // Дерево показывает числа выбранной платформы, как борд.
         expect(treeRow('M Regular').textContent).toContain('16/22');
-        expect((inspector().getByLabelText('Line Height Android') as HTMLInputElement).value).toBe('22');
-        fireEvent.click(inspector().getByRole('button', { name: 'Убрать своё значение Android' }));
+        const height = inspector().getByLabelText('Line Height') as HTMLInputElement;
+        expect(height.value).toBe('22');
+        expect(inspector().queryByRole('button', { name: 'Убрать своё значение Android' })).toBeNull();
+        fireEvent.change(height, { target: { value: '20' } });
+        fireEvent.blur(height);
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
         expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ platform: 'android', lineHeight: 20 });
-        expect(inspector().queryByLabelText('Line Height Android')).toBeNull();
+        expect(height).toHaveValue('20');
     });
 
     it.each([
@@ -669,7 +673,7 @@ describe('экран «Типографика»', () => {
         fireEvent.blur(size);
         unmount();
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
-        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ size: 18 });
+        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ size: 18, platform: 'web' });
     });
 
     it('опубликованную версию читает по versionId и показывает только для чтения', async () => {
@@ -771,7 +775,7 @@ describe('экран «Типографика»', () => {
         expect(lineHeight.closest('.typography-field')?.classList.contains('is-warning')).toBe(true);
         expect(inspector().queryByRole('alert')).toBeNull();
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
-        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ lineHeight: 14 });
+        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ lineHeight: 14, platform: 'web' });
     });
 
     it('кнопка платформы в шапке «Предпросмотр» — только иконка', async () => {

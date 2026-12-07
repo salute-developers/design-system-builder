@@ -27,6 +27,12 @@ object TypographyOverrides {
         }
     }
 
+    /** Семейство шрифта платформы, отличающееся от Web; `null`, если отдельного семейства нет. */
+    fun fontFamily(values: Map<ThemeTokenPlatform, JsonElement>, platform: ThemeTokenPlatform): String? {
+        val web = TypographyPlatformValues.fontFamily(values[ThemeTokenPlatform.WEB])
+        return TypographyPlatformValues.fontFamily(values[platform])?.takeIf { it != web }
+    }
+
     /** Свои значения платформ у стиля из токенов начертаний [members]; общие поля — у первого начертания. */
     fun of(members: List<StoredTypographyToken>): Map<ThemeTokenPlatform, TypographyPlatformOverride> {
         val ordered = members.sortedBy { it.name.variant.ordinal }
@@ -35,6 +41,7 @@ object TypographyOverrides {
             val fields = base.values[platform]?.let { TypographyPlatformValues.fields(platform, it) }
             val differing = differing(base.values, platform)
             TypographyPlatformOverride(
+                fontFamily = fontFamily(base.values, platform),
                 sizePx = fields?.sizePx.takeIf { TypographyField.SIZE in differing },
                 lineHeightPx = fields?.lineHeightPx.takeIf { TypographyField.LINE_HEIGHT in differing },
                 letterSpacingEm = fields?.letterSpacingEm.takeIf { TypographyField.LETTER_SPACING in differing },

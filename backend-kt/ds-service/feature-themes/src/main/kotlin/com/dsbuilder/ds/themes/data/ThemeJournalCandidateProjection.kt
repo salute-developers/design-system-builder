@@ -18,24 +18,40 @@ class ThemeJournalCandidateProjection : JournalCandidateProjection {
         }
 
     override fun visit(scope: JournalProjectionScope, consume: (List<UUID>) -> Unit) {
-        var after: UUID? = null
-        do {
-            val batch = BatchJdbc().read(
-                sql,
+        BatchJdbc().visit(
+            sql,
+            listOf(
                 scope.designSystemId,
                 scope.boundaryId,
                 scope.sequenceNumber,
                 scope.previousSequenceNumber,
                 scope.tenantId,
-                after,
-            ) { it.getObject("id", UUID::class.java) }
-            if (batch.isEmpty()) return
-            consume(batch)
-            after = batch.last()
-        } while (batch.size == 500)
+                null,
+            ),
+            decode = { it.getObject("id", UUID::class.java) },
+            consume = consume,
+        )
+    }
+
+    override fun page(
+        scope: JournalProjectionScope,
+        actionId: UUID,
+        tokenType: String?,
+        afterId: UUID?,
+        limit: Int,
+    ): List<UUID> {
+        require(limit in 1..500)
+        return BatchJdbc().read(
+            groupSql,
+            scope.designSystemId, scope.boundaryId, scope.sequenceNumber, scope.previousSequenceNumber,
+            scope.tenantId, afterId, actionId, tokenType, limit,
+        ) { it.getObject("id", UUID::class.java) }
     }
 
     private val sql = requireNotNull(javaClass.getResource("/dsbuilder/ds/seeds/journal-candidates.sql")).readText()
+    private val groupSql = requireNotNull(
+        javaClass.getResource("/dsbuilder/ds/seeds/journal-group-candidates.sql"),
+    ).readText()
 }
 
 internal const val THEME_CREATION_EXCLUSION = "theme-creation-baseline-v1"

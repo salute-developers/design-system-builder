@@ -6,7 +6,9 @@ import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
 import com.dsbuilder.ds.designsystems.application.CreateDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.application.CreateDesignSystemVersionUseCase
 import com.dsbuilder.ds.designsystems.application.DeleteDesignSystemUseCase
+import com.dsbuilder.ds.designsystems.application.DesignSystemAccess
 import com.dsbuilder.ds.designsystems.application.DesignSystemAggregateRepository
+import com.dsbuilder.ds.designsystems.application.DesignSystemCatalogCounts
 import com.dsbuilder.ds.designsystems.application.DesignSystemRepository
 import com.dsbuilder.ds.designsystems.application.DesignSystemVersionRepository
 import com.dsbuilder.ds.designsystems.application.DraftChangeRepository
@@ -27,6 +29,7 @@ import com.dsbuilder.ds.designsystems.application.RevertDraftChangesUseCase
 import com.dsbuilder.ds.designsystems.application.UpdateDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.application.VersionBoundaryRepository
 import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemAggregateRepository
+import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemCatalogCounts
 import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemRepository
 import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemVersionRepository
 import com.dsbuilder.ds.designsystems.data.ExposedDraftChangeRepository
@@ -36,7 +39,6 @@ import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import java.util.UUID
-
 /** Dependency bindings owned by the design-systems feature. */
 val designSystemsModule = module {
     single<com.dsbuilder.ds.designsystems.application.DesignDocumentRepository> {
@@ -48,8 +50,8 @@ val designSystemsModule = module {
     factory { com.dsbuilder.ds.designsystems.application.ReadDesignDocumentUseCase(get(), get(), get()) }
     factory { com.dsbuilder.ds.designsystems.application.CreateDesignDocumentUseCase(get(), get(), get(), get()) }
     factory { com.dsbuilder.ds.designsystems.application.SaveDesignDocumentUseCase(get(), get(), get()) }
-    single<com.dsbuilder.ds.designsystems.application.DesignSystemCatalogCounts> {
-        com.dsbuilder.ds.designsystems.data.ExposedDesignSystemCatalogCounts(get())
+    single<DesignSystemCatalogCounts> {
+        ExposedDesignSystemCatalogCounts(get())
     }
     single<DraftChangeHandler>(named("design-system")) { designSystemDraftChangeHandler() }
     single<com.dsbuilder.ds.designsystems.application.CreationQueue> {
@@ -78,7 +80,7 @@ val designSystemsModule = module {
     single<DesignSystemVersionRepository> { ExposedDesignSystemVersionRepository(get(), get()) }
     single<DesignSystemAggregateRepository> { ExposedDesignSystemAggregateRepository() }
     single<VersionBoundaryRepository> { ExposedVersionBoundaryRepository() }
-    single<DraftChangeRepository> { ExposedDraftChangeRepository(getAll(), getAll(), getAll(), getAll(), getAll()) }
+    single<DraftChangeRepository> { ExposedDraftChangeRepository(getAll(), getAll(), getAll(), getAll(), getAll(), getAll()) }
     factory {
         com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase(
             get(),
@@ -89,9 +91,9 @@ val designSystemsModule = module {
     }
     factory { ListDesignSystemsUseCase(get(), get(), get()) }
     factory { GetDesignSystemUseCase(get(), get(), get()) }
-    factory<com.dsbuilder.ds.designsystems.application.DesignSystemAccess> {
+    factory<DesignSystemAccess> {
         val reader = get<GetDesignSystemUseCase>()
-        com.dsbuilder.ds.designsystems.application.DesignSystemAccess { context, id ->
+        DesignSystemAccess { context, id ->
             when (val result = reader.execute(context, DesignSystemId(UUID.fromString(id)))) {
                 is DsResult.Failure -> result
                 is DsResult.Success -> DsResult.Success(Unit)

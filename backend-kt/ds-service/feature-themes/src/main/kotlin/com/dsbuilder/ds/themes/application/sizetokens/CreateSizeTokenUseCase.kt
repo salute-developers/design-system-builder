@@ -45,7 +45,7 @@ class CreateSizeTokenUseCase(
             is SizeValueCheck.Invalid -> return DsResult.Failure(check.violation.toFailure())
             is SizeValueCheck.Valid -> check.value
         }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             tokens.lock(context.projectId, tenantId)
                 ?.let { designSystemId -> create(context, designSystemId, tenantId, command.kind, values) }
                 ?: DsResult.Failure(DsFailure.NotFound)

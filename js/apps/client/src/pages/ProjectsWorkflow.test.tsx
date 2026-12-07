@@ -131,14 +131,15 @@ describe('project workflow', () => {
             visibility: 'public',
         });
         at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
-        const visibility = await screen.findByRole('combobox', { name: 'Доступность' });
-        expect(visibility).toHaveValue('private');
+        const visibility = await screen.findByRole('button', { name: 'Доступность' });
+        expect(visibility).toHaveTextContent('Приватная');
         expect(
             screen.getByText('До первой публикации по публичной ссылке не будет опубликованных данных.'),
         ).toBeInTheDocument();
         const name = screen.getByRole('textbox', { name: /Название/ });
         expect(name.compareDocumentPosition(visibility) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        fireEvent.change(visibility, { target: { value: 'public' } });
+        fireEvent.click(visibility);
+        fireEvent.click(screen.getByRole('option', { name: 'Публичная' }));
         fireEvent.submit(visibility.closest('form')!);
         await waitFor(() => expect(update).toHaveBeenCalledWith('project-1', 'ds-1', { visibility: 'public' }));
         expect(await screen.findByText('Сохранено')).toBeInTheDocument();
@@ -149,7 +150,7 @@ describe('project workflow', () => {
         const update = vi.spyOn(designSystemsApi, 'update');
         at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
         expect(await screen.findByText('Изменять дизайн-систему может Maintainer или Owner.')).toBeInTheDocument();
-        expect(screen.queryByRole('combobox', { name: 'Доступность' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Доступность' })).not.toBeInTheDocument();
         expect(update).not.toHaveBeenCalled();
     });
 
@@ -157,11 +158,12 @@ describe('project workflow', () => {
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
         vi.spyOn(designSystemsApi, 'update').mockRejectedValue(new Error('Unavailable'));
         at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
-        const visibility = await screen.findByRole('combobox', { name: 'Доступность' });
-        fireEvent.change(visibility, { target: { value: 'public' } });
+        const visibility = await screen.findByRole('button', { name: 'Доступность' });
+        fireEvent.click(visibility);
+        fireEvent.click(screen.getByRole('option', { name: 'Публичная' }));
         fireEvent.submit(visibility.closest('form')!);
         expect(await screen.findByText('Не удалось сохранить настройки. Повторите попытку.')).toBeInTheDocument();
-        expect(visibility).toHaveValue('public');
+        expect(visibility).toHaveTextContent('Публичная');
     });
 
     it('copies versionless direct web and CLI links for a public system', async () => {

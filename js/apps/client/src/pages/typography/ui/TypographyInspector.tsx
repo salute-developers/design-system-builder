@@ -1,4 +1,5 @@
 import {
+    useId,
     useCallback,
     useEffect,
     useRef,
@@ -8,11 +9,15 @@ import {
     type ReactNode,
     type RefObject,
 } from 'react';
-import { ChevronDownOutline, CloseOutline, TrashOutline } from '@salutejs/sdds-icons/16';
+import { ChevronDownOutline, TrashOutline } from '@salutejs/sdds-icons/16';
 
 import {
     FieldMessage,
     InspectorHeader,
+    TokenPlatformTabs,
+    platformPanelAttributes,
+    MIXED_PLATFORM_VALUE,
+    mixedValueHint,
     instancesLabel,
     SectionHeader,
     TokenEnabledButton,
@@ -33,6 +38,7 @@ import {
     styleLabel,
     styleTokenName,
     styleVariant,
+    platformStyleValues,
     type TypographyField,
     type TypographyOverridePlatform,
     type TypographyFamily,
@@ -66,11 +72,15 @@ interface TypographyInspectorProps {
     /** Сброс изменений стиля в черновике: кнопку подключает экран, когда действие задано. */
     onReset?: () => void;
     resetDisabled?: boolean;
-    error: (field: TypographyField, platform?: TypographyOverridePlatform) => TypographyFieldError | null;
+    error: (field: TypographyField, platform?: 'web' | TypographyOverridePlatform) => TypographyFieldError | null;
     onChange: (change: TypographyStyleChange) => void;
     onOpenComponent: (name: string) => void;
     /** Платформа предпросмотра: поля показывают и правят значения этой платформы. */
-    platform: TokenPlatform;
+    platform: Exclude<TokenPlatform, 'all'>;
+    /** Общая правка трёх платформ. */
+    allPlatforms?: boolean;
+    editingPlatform?: TokenPlatform;
+    onSelectPlatform?: (platform: TokenPlatform) => void;
 }
 
 /** Значки полей `Inspector/TypographyPropertyIcon`: буквы «Tt», «B», «Aa» и знаки размеров из прототипа. */
@@ -136,10 +146,6 @@ type Tone = 'error' | 'warning' | null;
 
 interface FieldShellProps {
     icon: IconName;
-    /** Подпись вместо значка: «↳ iOS» у своего значения платформы. */
-    lead?: ReactNode;
-    /** Действие в конце поля: «×» у своего значения платформы. */
-    trailing?: ReactNode;
     tone: Tone;
     open?: boolean;
     disabled: boolean;
@@ -147,37 +153,40 @@ interface FieldShellProps {
 }
 
 /** Поле значения `Inspector/TypographyField`: значок, значение и действие; рамка показывает фокус и состояние. */
-const FieldShell = ({ icon, lead, trailing, tone, open, disabled, children }: FieldShellProps) => (
+const FieldShell = ({ icon, tone, open, disabled, children }: FieldShellProps) => (
     <div className={`typography-field ${fieldClass(tone)} ${open ? 'is-open' : ''} ${disabled ? 'is-disabled' : ''}`}>
-        {lead ?? <PropertyIcon name={icon} />}
+        <PropertyIcon name={icon} />
         {children}
-        {trailing}
     </div>
 );
 
 interface NumberFieldProps extends Omit<FieldShellProps, 'children' | 'open'> {
     label: string;
     value: number;
+    mixed?: boolean;
     onCommit: (value: number) => void;
 }
 
 /** Числовое поле: правка отправляется при уходе из поля или Enter; не число возвращает прежнее значение. */
-const NumberField = ({ label, value, tone, disabled, onCommit, ...shell }: NumberFieldProps) => {
-    const [text, setText] = useState(formatNumber(value));
-    useEffect(() => setText(formatNumber(value)), [value]);
+const NumberField = ({ label, value, mixed = false, tone, disabled, onCommit, ...shell }: NumberFieldProps) => {
+    const initialText = mixed ? '' : formatNumber(value);
+    const [text, setText] = useState(initialText);
+    useEffect(() => setText(initialText), [value, mixed, initialText]);
     const commit = () => {
         const parsed = parseNumber(text);
         if (parsed === null) {
-            setText(formatNumber(value));
+            setText(initialText);
             return;
         }
-        if (parsed !== value || tone === 'error') onCommit(parsed);
+        if (mixed || parsed !== value || tone === 'error') onCommit(parsed);
     };
     return (
         <FieldShell {...shell} tone={tone} disabled={disabled}>
             <input
                 className="typography-field-input"
                 value={text}
+                data-platform-mixed={mixed || undefined}
+                {...mixedValueHint(mixed)}
                 aria-label={label}
                 aria-invalid={tone === 'error'}
                 disabled={disabled}
@@ -201,6 +210,7 @@ interface SelectFieldProps extends Omit<FieldShellProps, 'children' | 'open'> {
     /** Доступное имя списка, если оно отличается от имени поля. */
     menuLabel?: string;
     value: string;
+    mixed?: boolean;
     /** Значение в поле, если оно отличается от подписи пункта. */
     display?: ReactNode;
     options: SelectOption[];
@@ -211,20 +221,31 @@ interface SelectFieldProps extends Omit<FieldShellProps, 'children' | 'open'> {
  * Поле выбора: значок, значение и шеврон, список — меню `Dropdown/Menu`. Нативный `<select>` браузеры рисуют
  * по-своему, в Chrome на Windows — светлым текстом на белом.
  */
-const SelectField = ({ label, menuLabel, value, display, options, disabled, onChange, ...shell }: SelectFieldProps) => {
+const SelectField = ({
+    label,
+    menuLabel,
+    value,
+    mixed = false,
+    display,
+    options,
+    disabled,
+    onChange,
+    ...shell
+}: SelectFieldProps) => {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
     const menu = useRef<HTMLDivElement>(null);
     const close = useCallback(() => setOpen(false), []);
     useDismiss(ref, open, close);
     useRevealSelected(menu, open);
-    const selected = options.find((option) => option.value === value);
+    const selected = mixed ? undefined : options.find((option) => option.value === value);
     return (
         <div className="typography-select" ref={ref}>
             <FieldShell {...shell} disabled={disabled} open={open && !disabled}>
                 <button
                     type="button"
                     className="typography-select-trigger"
+                    data-platform-mixed={mixed || undefined}
                     aria-label={label}
                     aria-haspopup="listbox"
                     aria-expanded={open}
@@ -232,7 +253,9 @@ const SelectField = ({ label, menuLabel, value, display, options, disabled, onCh
                     disabled={disabled}
                     onClick={() => setOpen((current) => !current)}
                 >
-                    <span className="typography-select-value">{display ?? selected?.label ?? value}</span>
+                    <span className="typography-select-value">
+                        {mixed ? MIXED_PLATFORM_VALUE : (display ?? selected?.label ?? value)}
+                    </span>
                     {!disabled && <ChevronDownOutline className="typography-select-chevron" />}
                 </button>
             </FieldShell>
@@ -243,11 +266,11 @@ const SelectField = ({ label, menuLabel, value, display, options, disabled, onCh
                             key={option.value}
                             type="button"
                             role="option"
-                            aria-selected={option.value === value}
+                            aria-selected={!mixed && option.value === value}
                             className="tw-menu-item"
                             onClick={() => {
                                 setOpen(false);
-                                if (option.value !== value) onChange(option.value);
+                                if (mixed || option.value !== value) onChange(option.value);
                             }}
                         >
                             {option.label}
@@ -262,7 +285,6 @@ const SelectField = ({ label, menuLabel, value, display, options, disabled, onCh
 /** Поле стиля, у которого iOS и Android могут задать своё значение. */
 type OverridableField = 'size' | 'lineHeight' | 'letterSpacing' | 'weight';
 
-const OVERRIDE_PROPS = { size: 'sizePx', lineHeight: 'lineHeightPx', letterSpacing: 'letterSpacingEm' } as const;
 const FIELD_LABELS: Record<OverridableField, string> = {
     size: 'Size',
     lineHeight: 'Line Height',
@@ -304,123 +326,73 @@ const RowMessages = ({ messages }: { messages: RowMessage[] }) => {
 /** Инспектор стиля: шапка, секции «Стиль», «Влияние» и список компонентов. */
 export const TypographyInspector = (props: TypographyInspectorProps) => {
     const { style, families, themeCount, editable, error, onChange } = props;
+    const platformPanelId = useId();
     const disabled = !editable;
     const variant = styleVariant(style, props.variant);
     const variantLabel = TYPOGRAPHY_VARIANTS.find(({ id }) => id === variant)?.label ?? variant;
-    const weight = style.variants[variant]?.weight;
-    const activePlatform = props.platform === 'web' ? undefined : props.platform;
+    const activePlatform = props.allPlatforms ? undefined : props.platform;
 
-    const baseOf = (field: OverridableField) => (field === 'weight' ? weight : style[OVERRIDE_PROPS[field]]);
-    const overrideOf = (platform: TypographyOverridePlatform, field: OverridableField) =>
-        field === 'weight'
-            ? style.overrides?.[platform]?.weights?.[variant]
-            : style.overrides?.[platform]?.[OVERRIDE_PROPS[field]];
-    const platformsWith = (field: OverridableField) =>
-        TYPOGRAPHY_OVERRIDE_PLATFORMS.filter(({ id }) => overrideOf(id, field) !== undefined);
-    const commitOverride = (platform: TypographyOverridePlatform, field: OverridableField, value: number) =>
-        onChange(field === 'weight' ? { platform, weights: { [variant]: value } } : { platform, [field]: value });
-    /** «×»: своё значение снимается записью значения веба, после неё поле снова строится из веба. */
-    const removeOverride = (platform: TypographyOverridePlatform, field: OverridableField) => {
-        const base = baseOf(field);
-        if (overrideOf(platform, field) !== undefined && base !== undefined) commitOverride(platform, field, base);
+    const numericValues = (platform: 'web' | TypographyOverridePlatform) => {
+        const values = platformStyleValues(style, platform);
+        return {
+            size: values.sizePx,
+            lineHeight: values.lineHeightPx,
+            letterSpacing: values.letterSpacingEm,
+            weight: values.weights[variant],
+        };
     };
-
+    const base = numericValues('web');
+    const shown = numericValues(props.platform);
+    const isMixed = (field: OverridableField) =>
+        Boolean(
+            props.allPlatforms &&
+            TYPOGRAPHY_OVERRIDE_PLATFORMS.some(({ id }) => {
+                const value = base[field];
+                return value !== undefined && Math.abs((numericValues(id)[field] ?? value) - value) > 1e-6;
+            }),
+        );
+    const commitValue = (field: OverridableField, value: number) => {
+        const change: TypographyStyleChange =
+            field === 'weight' ? { weights: { [variant]: value } } : { [field]: value };
+        if (props.platform !== 'web') change.platform = props.platform;
+        onChange(change);
+    };
     const errorKey = (field: OverridableField): TypographyField => (field === 'weight' ? `weights.${variant}` : field);
-    /** Предупреждение высоты строки: веб или своё значение платформы, размер — того же источника. */
-    const warningOf = (field: OverridableField, platform?: TypographyOverridePlatform) => {
-        if (field !== 'lineHeight') return null;
-        const size = (platform && overrideOf(platform, 'size')) ?? style.sizePx;
-        const lineHeight = (platform && overrideOf(platform, 'lineHeight')) ?? style.lineHeightPx;
-        return lineHeightWarning(size, lineHeight);
-    };
-    const toneOf = (field: OverridableField): Tone =>
-        error(errorKey(field), activePlatform) ? 'error' : warningOf(field, activePlatform) ? 'warning' : null;
-    /** Ошибки относятся к выбранной платформе даже до появления первого своего значения. */
     const messagesOf = (field: OverridableField): RowMessage[] => {
         const invalid = error(errorKey(field), activePlatform);
         if (invalid) return [{ tone: 'error', text: invalid.message }];
-        const warning = warningOf(field, activePlatform);
+        const values = numericValues(activePlatform ?? 'web');
+        const warning = field === 'lineHeight' ? lineHeightWarning(values.size, values.lineHeight) : null;
         return warning ? [{ tone: 'warning', text: warning }] : [];
     };
-
-    /**
-     * Поле платформы предпросмотра: у Web — значение стиля; у iOS и Android — своё значение платформы, а без него
-     * значение Web, из которого платформа строится. Правка такого значения записывает своё значение платформы.
-     */
-    const overridable = (
-        field: OverridableField,
-        commitWeb: (value: number) => void,
-        base: (commit: (value: number) => void) => ReactNode,
-    ) => {
-        const platform = props.platform;
-        const rows = platformsWith(field).filter(({ id }) => id === platform);
-        const commit = platform === 'web' ? commitWeb : (value: number) => commitOverride(platform, field, value);
-        return (
-            <div className="typography-overridable">
-                {!rows.length && <div className="typography-value-line">{base(commit)}</div>}
-                {rows.map(({ id, label }) => {
-                    const lead = <span className="typography-override-label">↳ {label}</span>;
-                    const remove = !disabled && (
-                        <button
-                            type="button"
-                            className="typography-field-action"
-                            aria-label={`Убрать своё значение ${label}`}
-                            title={`Убрать своё значение ${label}`}
-                            onClick={() => removeOverride(id, field)}
-                        >
-                            <CloseOutline />
-                        </button>
-                    );
-                    const value = overrideOf(id, field) ?? baseOf(field) ?? 0;
-                    return (
-                        <div className="typography-value-line is-override" key={`${id}:${field}`}>
-                            {field === 'weight' ? (
-                                <SelectField
-                                    icon="weight"
-                                    lead={lead}
-                                    trailing={remove}
-                                    label={`Weight ${variantLabel} ${label}`}
-                                    value={String(value)}
-                                    display={String(value)}
-                                    disabled={disabled}
-                                    tone={toneOf(field)}
-                                    options={weightOptions(value)}
-                                    onChange={(next) => commitOverride(id, field, Number(next))}
-                                />
-                            ) : (
-                                <NumberField
-                                    key={`${id}:${field}:${style.screen}:${style.group}.${style.size}`}
-                                    icon={field}
-                                    lead={lead}
-                                    trailing={remove}
-                                    label={`${FIELD_LABELS[field]} ${label}`}
-                                    value={error(field, id)?.rejected?.[field] ?? value}
-                                    tone={toneOf(field)}
-                                    disabled={disabled}
-                                    onCommit={(next) => commitOverride(id, field, next)}
-                                />
-                            )}
-                        </div>
-                    );
-                })}
-            </div>
-        );
-    };
-
-    const numberField = (field: Exclude<OverridableField, 'weight'>, onCommit: (value: number) => void) => (
-        <NumberField
-            key={`${props.platform}:${field}:${style.screen}:${style.group}.${style.size}`}
-            icon={field}
-            label={FIELD_LABELS[field]}
-            value={error(field, activePlatform)?.rejected?.[field] ?? style[OVERRIDE_PROPS[field]]}
-            tone={toneOf(field)}
-            disabled={disabled}
-            onCommit={onCommit}
-        />
+    const toneOf = (field: OverridableField): Tone => messagesOf(field)[0]?.tone ?? null;
+    const valueLine = (content: ReactNode) => (
+        <div className="typography-overridable">
+            <div className="typography-value-line">{content}</div>
+        </div>
     );
+    const numberField = (field: Exclude<OverridableField, 'weight'>) =>
+        valueLine(
+            <NumberField
+                key={`${props.platform}:${field}:${style.screen}:${style.group}.${style.size}`}
+                icon={field}
+                label={FIELD_LABELS[field]}
+                value={error(field, activePlatform)?.rejected?.[field] ?? shown[field]}
+                mixed={isMixed(field) && !error(field, activePlatform)?.rejected}
+                tone={toneOf(field)}
+                disabled={disabled}
+                onCommit={(value) => commitValue(field, value)}
+            />,
+        );
 
-    const family = families.find((item) => item.name === style.fontFamily);
-    const familyError = error('fontFamily');
+    const shownFontFamily = platformStyleValues(style, activePlatform ?? 'web').fontFamily;
+    const mixedFontFamily = Boolean(
+        props.allPlatforms &&
+        TYPOGRAPHY_OVERRIDE_PLATFORMS.some(({ id }) => platformStyleValues(style, id).fontFamily !== style.fontFamily),
+    );
+    const family = families.find((item) => item.name === shownFontFamily);
+    const familyError = error('fontFamily', activePlatform);
+    const shownWeight = shown.weight;
     const instances = style.components.reduce((sum, component) => sum + component.count, 0);
     const enabledToggle = useTokenEnabled({
         subject: `${style.group}.${style.size}.${variant}`,
@@ -463,109 +435,108 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
                     }
                 />
             </div>
-            <TokenEnabledNotice
-                toggle={enabledToggle}
-                name={`${groupLabel(style.group)} / ${styleLabel(style)} ${variantLabel}`}
-            />
-            {props.banners}
-            <section className="typography-section tw-section">
-                <SectionHeader title="Стиль" />
-                <div className="typography-section-body tw-field-stack">
-                    <div className="typography-variant-token" title="Токен открытого начертания">
-                        {styleTokenName(style, variant)}
-                    </div>
-                    <div className="typography-field-row">
-                        {overridable(
-                            'weight',
-                            (value) => onChange({ weights: { [variant]: value } }),
-                            (commit) => (
+            {props.onSelectPlatform && (
+                <TokenPlatformTabs
+                    platform={props.editingPlatform ?? props.platform}
+                    onSelect={props.onSelectPlatform}
+                    panelId={platformPanelId}
+                />
+            )}
+            <div
+                {...platformPanelAttributes(
+                    platformPanelId,
+                    props.editingPlatform ?? props.platform,
+                    Boolean(props.onSelectPlatform),
+                )}
+            >
+                <TokenEnabledNotice
+                    toggle={enabledToggle}
+                    name={`${groupLabel(style.group)} / ${styleLabel(style)} ${variantLabel}`}
+                />
+                {props.banners}
+                <section className="typography-section tw-section">
+                    <SectionHeader title="Стиль" />
+                    <div className="typography-section-body tw-field-stack">
+                        <div className="typography-variant-token" title="Токен открытого начертания">
+                            {styleTokenName(style, variant)}
+                        </div>
+                        <div className="typography-field-row">
+                            {valueLine(
                                 <SelectField
                                     icon="weight"
                                     label={`Weight ${variantLabel}`}
-                                    value={String(weight ?? '')}
-                                    display={weight === undefined ? undefined : String(weight)}
-                                    disabled={disabled || weight === undefined}
+                                    value={String(shownWeight ?? '')}
+                                    mixed={isMixed('weight')}
+                                    display={shownWeight === undefined ? undefined : String(shownWeight)}
+                                    disabled={disabled || shownWeight === undefined}
                                     tone={toneOf('weight')}
-                                    options={weightOptions(weight)}
-                                    onChange={(value) => commit(Number(value))}
-                                />
-                            ),
-                        )}
-                    </div>
-                    <RowMessages messages={messagesOf('weight')} />
-                    <p className="typography-shared-note">Общие для Regular, Medium и Bold</p>
-                    <SelectField
-                        icon="family"
-                        label="Семейство шрифта"
-                        menuLabel="Семейства"
-                        value={style.fontFamily}
-                        display={
-                            <>
-                                {familyTitle(style.fontFamily)} <small>{family?.fontName ?? ''}</small>
-                            </>
-                        }
-                        disabled={disabled}
-                        tone={familyError ? 'error' : null}
-                        options={families.map((item) => ({
-                            value: item.name,
-                            label: (
+                                    options={weightOptions(shownWeight)}
+                                    onChange={(value) => commitValue('weight', Number(value))}
+                                />,
+                            )}
+                        </div>
+                        <RowMessages messages={messagesOf('weight')} />
+                        <p className="typography-shared-note">Общие для Regular, Medium и Bold</p>
+                        <SelectField
+                            icon="family"
+                            label="Семейство шрифта"
+                            menuLabel="Семейства"
+                            value={shownFontFamily}
+                            mixed={mixedFontFamily}
+                            display={
                                 <>
-                                    {familyTitle(item.name)} <small>{item.fontName}</small>
+                                    {familyTitle(shownFontFamily)} <small>{family?.fontName ?? ''}</small>
                                 </>
-                            ),
-                        }))}
-                        onChange={(fontFamily) => onChange({ fontFamily })}
-                    />
-                    {familyError && <FieldMessage>{familyError.message}</FieldMessage>}
-                    <div className="typography-field-row">
-                        {overridable(
-                            'size',
-                            (size) => onChange({ size }),
-                            (commit) => numberField('size', commit),
-                        )}
+                            }
+                            disabled={disabled}
+                            tone={familyError ? 'error' : null}
+                            options={families.map((item) => ({
+                                value: item.name,
+                                label: (
+                                    <>
+                                        {familyTitle(item.name)} <small>{item.fontName}</small>
+                                    </>
+                                ),
+                            }))}
+                            onChange={(fontFamily) => onChange({ fontFamily })}
+                        />
+                        {familyError && <FieldMessage>{familyError.message}</FieldMessage>}
+                        <div className="typography-field-row">{numberField('size')}</div>
+                        <RowMessages messages={messagesOf('size')} />
+                        <div className="typography-field-row">
+                            {numberField('lineHeight')}
+                            {numberField('letterSpacing')}
+                        </div>
+                        <RowMessages messages={[...messagesOf('lineHeight'), ...messagesOf('letterSpacing')]} />
                     </div>
-                    <RowMessages messages={messagesOf('size')} />
-                    <div className="typography-field-row">
-                        {overridable(
-                            'lineHeight',
-                            (lineHeight) => onChange({ lineHeight }),
-                            (commit) => numberField('lineHeight', commit),
-                        )}
-                        {overridable(
-                            'letterSpacing',
-                            (letterSpacing) => onChange({ letterSpacing }),
-                            (commit) => numberField('letterSpacing', commit),
-                        )}
-                    </div>
-                    <RowMessages messages={[...messagesOf('lineHeight'), ...messagesOf('letterSpacing')]} />
-                </div>
-            </section>
-            {props.otherThemes}
-            <section className="typography-section tw-section">
-                <SectionHeader title="Влияние" />
-                <div className="typography-impact-row tw-list-row">
-                    Темы <b>{themeCount}</b>
-                </div>
-                <div className="typography-impact-row tw-list-row">
-                    Компоненты <b>{style.components.length}</b>
-                </div>
-            </section>
-            {style.components.length > 0 && (
-                <section className="typography-section tw-section">
-                    <SectionHeader title={`Список компонентов · ${instancesLabel(instances)}`} />
-                    {style.components.map((component) => (
-                        <button
-                            key={component.name}
-                            type="button"
-                            className="typography-impact-row tw-list-row is-link"
-                            title={`Открыть компонент ${component.name}`}
-                            onClick={() => props.onOpenComponent(component.name)}
-                        >
-                            {component.name} <b>{component.count}</b>
-                        </button>
-                    ))}
                 </section>
-            )}
+                {props.otherThemes}
+                <section className="typography-section tw-section">
+                    <SectionHeader title="Влияние" />
+                    <div className="typography-impact-row tw-list-row">
+                        Темы <b>{themeCount}</b>
+                    </div>
+                    <div className="typography-impact-row tw-list-row">
+                        Компоненты <b>{style.components.length}</b>
+                    </div>
+                </section>
+                {style.components.length > 0 && (
+                    <section className="typography-section tw-section">
+                        <SectionHeader title={`Список компонентов · ${instancesLabel(instances)}`} />
+                        {style.components.map((component) => (
+                            <button
+                                key={component.name}
+                                type="button"
+                                className="typography-impact-row tw-list-row is-link"
+                                title={`Открыть компонент ${component.name}`}
+                                onClick={() => props.onOpenComponent(component.name)}
+                            >
+                                {component.name} <b>{component.count}</b>
+                            </button>
+                        ))}
+                    </section>
+                )}
+            </div>
         </>
     );
 };

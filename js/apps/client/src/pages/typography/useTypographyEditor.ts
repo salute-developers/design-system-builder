@@ -37,7 +37,7 @@ import {
 const ACTIVITY_SOURCE = 'typography';
 
 /** Ключ правки в очереди: стиль на экране. */
-export const queueKey = (screen: TypographyScreen, key: string, platform?: TypographyOverridePlatform) =>
+export const queueKey = (screen: TypographyScreen, key: string, platform?: 'web' | TypographyOverridePlatform) =>
     platform ? `${screen}|${key}|${platform}` : `${screen}|${key}`;
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -299,15 +299,18 @@ export const useTypographyEditor = ({ context, theme, rerender, readOnly }: Edit
         // Сессия меняется на месте, `version` отмечает её изменения.
     }, [session, version, session.saved]);
 
-    const fieldError = (style: TypographyStyle, field: TypographyField, platform?: TypographyOverridePlatform) =>
-        session.fieldErrors[`${queueKey(style.screen, styleKey(style), platform)}|${field}`] ?? null;
+    const fieldError = (
+        style: TypographyStyle,
+        field: TypographyField,
+        platform?: 'web' | TypographyOverridePlatform,
+    ) => session.fieldErrors[`${queueKey(style.screen, styleKey(style), platform)}|${field}`] ?? null;
 
     /** Правка стиля: недопустимое значение показывается у поля и не отправляется. */
     const edit = (style: TypographyStyle, change: TypographyStyleChange) => {
         if (readOnly || session.context.versionId) return;
         const key = queueKey(style.screen, styleKey(style), change.platform);
         const fields = Object.keys(change)
-            .filter((field) => field !== 'platform')
+            .filter((field) => !['platform', 'allPlatforms'].includes(field))
             .flatMap((field) =>
                 field === 'weights'
                     ? Object.keys(change.weights ?? {}).map((variant) => `weights.${variant}`)
