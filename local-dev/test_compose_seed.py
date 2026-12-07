@@ -292,8 +292,9 @@ class SeedTest(unittest.TestCase):
 
     def test_placeholder_exception_is_exact_disabled_and_unused(self):
         from seed_readback import verify_theme
-        document = load(ROOT, self.manifest['themeExceptions']['path'])
-        group = copy.deepcopy(document['groups'][0]); group['names'] = ['placeholder']; group['modes'] = ['dark']
+        group = dict(type='gradient', names=['placeholder'], modes=['dark'], serverType='color',
+                     requireDisabled=True, requireUnused=True, reason='Проверка исключения',
+                     expectedValue=[dict(kind='linear', locations=[0, 1], colors=['#FFFFFF', '#000000'], angle=90)])
         exceptions = dict(schemaVersion=1, groups=[group])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); (root / 'android').mkdir()

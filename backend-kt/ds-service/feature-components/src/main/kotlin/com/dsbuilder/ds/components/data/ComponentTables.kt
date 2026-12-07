@@ -490,6 +490,7 @@ internal object StyleCombinationMembersTable : ResolvedRevisionTable(
     ),
 ) {
     val id = uuid("id")
+    val designSystemId = uuid("design_system_id")
     val combinationId = reference("combination_id", StyleCombinationsTable.id)
     val styleId = reference("style_id", ComponentStylesTable.id)
     val createdAt = timestamp("created_at")

@@ -201,6 +201,9 @@ internal class ComponentConfigImportSync {
      */
     private val createdIds = hashSetOf<UUID>()
 
+    /** Сущность создана этим импортом и изначально не имеет дочерних строк. */
+    fun createdDuringImport(id: UUID): Boolean = id in createdIds
+
     @Suppress("UNCHECKED_CAST")
     private fun scopeOf(view: Table, address: Array<out Pair<Column<*>, Any?>>): Scope? {
         val column = SNAPSHOT_SCOPES[view] ?: return null

@@ -3,6 +3,7 @@
 package com.dsbuilder.ds.app
 
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -206,8 +207,41 @@ class ComponentConfigImportEquivalenceIntegrationTest {
                 """"targets":[{"properties":[{"id":"size","value":"l"}]}],"properties":{"gap":{"type":"value","value":1,""" +
                 """"states":[{"state":["hovered"],"value":$base},{"state":["HOVERED"],"value":${base + 1}}]}}}]}]}}"""
 
-        importPackage(system, listOf(entry(10)))
+        QueryCounter.withMemberReads(0) { importPackage(system, listOf(entry(10))) }
+        QueryCounter.withMemberReads(1) { importPackage(system, listOf(entry(10))) }
         importPackage(system, listOf(entry(20)))
+    }
+
+    @Test
+    fun `removing combinations preserves the published members and the other design system`() = withService {
+        seedGlobalLayer()
+        val system = designSystem()
+        val other = designSystem("other")
+        val entries = listOf(buttonDefault(gap = "[1]"), icon)
+        importPackage(system, entries)
+        importPackage(other, entries)
+        val original = exportPackage(system).jsonObject.getValue("components")
+        val otherBefore = exportPackage(other)
+        val path = "/api/design-systems/$system"
+        val draft = service.builder.client.get(path) { actor(false) }
+        val fields = json.parseToJsonElement(draft.bodyAsText()).jsonObject
+        val published = service.builder.client.post("$path/versions") {
+            actor(false)
+            header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"version":"1.0.0","draftId":${fields.getValue(
+                    "draftId",
+                )},"draftRevision":${fields.getValue("draftRevision")}}""",
+            )
+        }
+        assertEquals(HttpStatusCode.Created, published.status, published.bodyAsText())
+
+        importPackage(system, listOf(buttonDefault(gap = "[1]", views = listOf("plain")), icon))
+        assertTrue(rows("style_combination_member_revisions WHERE design_system_id='$system' AND deleted") > 0)
+        assertTrue(original != exportPackage(system).jsonObject.getValue("components"))
+        assertEquals(original, exportPackage(system, "?version=1.0.0").jsonObject.getValue("components"))
+        assertEquals(otherBefore, exportPackage(other))
     }
 
     /** Ссылка на стиль компонента у состояний, совпавших после нормализации: одна ссылка на значение. */
@@ -323,11 +357,11 @@ class ComponentConfigImportEquivalenceIntegrationTest {
         assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
     }
 
-    private suspend fun designSystem(): String {
+    private suspend fun designSystem(name: String = "equivalence"): String {
         val created = service.builder.client.post("/api/design-systems") {
             actor(administrator = false)
             contentType(ContentType.Application.Json)
-            setBody("""{"name":"equivalence","projectName":"equivalence"}""")
+            setBody("""{"name":"$name","projectName":"equivalence"}""")
         }
         assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
         val system = json.parseToJsonElement(created.bodyAsText()).jsonObject.getValue("id").jsonPrimitive.content
@@ -371,8 +405,8 @@ class ComponentConfigImportEquivalenceIntegrationTest {
         ).use { connection -> connection.createStatement().use { it.execute(sql) } }
     }
 
-    private suspend fun exportPackage(system: String): JsonElement {
-        val response = service.builder.client.post("/api/design-systems/$system/component-config/export") {
+    private suspend fun exportPackage(system: String, query: String = ""): JsonElement {
+        val response = service.builder.client.post("/api/design-systems/$system/component-config/export$query") {
             actor(administrator = false)
             contentType(ContentType.Application.Json)
             setBody("""{"platform":"compose"}""")
