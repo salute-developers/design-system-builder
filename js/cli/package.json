@@ -35,7 +35,7 @@
         "seeds:update": "tsx local/component-seeds.ts"
     },
     "dependencies": {
-        "@salutejs/plasma-new-hope": "0.391.0-dev.0",
+        "@salutejs/plasma-new-hope": "0.393.0-dev.0",
         "@salutejs/plasma-tokens-utils": "0.61.0",
         "fs-extra": "^11.4.1",
         "linkedom": "^0.18.12",
