@@ -32,7 +32,10 @@ const expireSession = async (request: RetryConfig) => {
     const base = getBaseName().replace(/\/$/, '');
     const path = window.location.pathname.slice(base.length);
     const query = new URLSearchParams({ reason: 'expired' });
-    if (/^\/projects\/[^/]+\/design-systems\/new$/.test(path)) query.set('returnTo', path);
+    if (/^\/projects\/[^/]+\/design-systems\/new$/.test(path)) {
+        const importing = new URLSearchParams(window.location.search).get('mode') === 'import';
+        query.set('returnTo', importing ? path + '?mode=import' : path);
+    }
     try {
         await authService.logout();
     } finally {

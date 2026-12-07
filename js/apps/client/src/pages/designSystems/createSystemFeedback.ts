@@ -81,69 +81,73 @@ const knownCodes = new Map<string, DomainProblem>(
 interface HttpProblem {
     create: string;
     search: string;
-    recovery: Recovery;
+    recovery: Record<Operation, Recovery>;
 }
+
+const editRequest = { create: 'edit', search: 'edit' } as const;
+const retryRequest = { create: 'replay', search: 'replay' } as const;
+const restoreAccess = { create: 'replay', search: 'edit' } as const;
 
 const requestErrors: Record<number, HttpProblem> = {
     400: {
         create: 'Сервер отклонил параметры создания. Проверьте название и выбранную версию Core.',
         search: 'Сервер отклонил запрос списка версий. Обновите список и начните проверку заново.',
-        recovery: 'edit',
+        recovery: editRequest,
     },
     401: {
         create: 'Сессия истекла. Войдите снова под тем же аккаунтом, чтобы восстановить попытку создания.',
         search: 'Для проверки совместимости требуется действующая сессия. Войдите снова и вернитесь к форме.',
-        recovery: 'replay',
+        recovery: restoreAccess,
     },
     403: {
         create: 'Недостаточно прав для создания дизайн-системы. Обратитесь к владельцу проекта.',
         search: 'Для просмотра совместимых версий нужно право создания дизайн-систем. Запросите его у владельца проекта.',
-        recovery: 'replay',
+        recovery: restoreAccess,
     },
     404: {
         create: 'Проект недоступен. Вернитесь в список проектов и проверьте доступ.',
         search: 'Не удалось открыть каталог совместимых релизов этого проекта. Проверьте доступ к проекту.',
-        recovery: 'replay',
+        recovery: restoreAccess,
     },
     409: {
         create: 'Состояние проекта изменилось. Обновите страницу проекта и проверьте список дизайн-систем.',
         search: 'Состав каталога изменился во время проверки. Начните поиск версий заново.',
-        recovery: 'edit',
+        recovery: editRequest,
     },
     408: {
         create: 'Сервер прервал запрос по тайм-ауту. Проверьте результат кнопкой «Проверить результат создания».',
         search: 'Время запроса списка версий истекло. Повторите проверку, когда соединение восстановится.',
-        recovery: 'replay',
+        recovery: retryRequest,
     },
     422: {
         create: 'Сервер не смог применить параметры создания. Проверьте название и параметры проекта.',
         search: 'Сервер не смог проверить стартовый набор. Передайте сообщение администратору проекта.',
-        recovery: 'edit',
+        recovery: editRequest,
     },
     429: {
         create: 'Сервер ограничил число запросов. Подождите и повторите исходную попытку создания.',
         search: 'Слишком много запросов к каталогу. Подождите и повторите проверку версий.',
-        recovery: 'replay',
+        recovery: retryRequest,
     },
     500: {
         create: 'Сервер сообщил о внутренней ошибке. Проверьте результат создания повтором исходного запроса.',
         search: 'Сервер не смог завершить проверку стартовых стилей. Повторите проверку. Если ошибка сохранится, обратитесь к администратору.',
-        recovery: 'replay',
+        recovery: retryRequest,
     },
     502: {
         create: 'Шлюз не получил ответ от сервиса дизайн-систем. Проверьте результат исходной попытки.',
         search: 'Шлюз не получил результат проверки релиза. Повторите проверку этой страницы каталога.',
-        recovery: 'replay',
+        recovery: retryRequest,
     },
     503: {
         create: 'Сервис временно недоступен. Когда соединение восстановится, повторите исходную попытку с тем же названием.',
         search: 'Сервис проверки совместимости временно недоступен. Повторите проверку позже.',
-        recovery: 'replay',
+        recovery: retryRequest,
     },
     504: {
         create: 'Истекло время ожидания ответа. Дизайн-система уже могла быть создана. Проверьте результат исходного запроса.',
         search: 'Проверка релиза не завершилась за время ожидания. Повторите проверку этой страницы каталога.',
-        recovery: 'replay',
+        recovery: retryRequest,
     },
 };
 
@@ -162,7 +166,7 @@ function unexpectedStatus(status: number): HttpProblem {
     return {
         create: `Сервис создания дизайн-систем вернул HTTP ${status}. Проверьте результат исходной попытки перед новым созданием.`,
         search: `Каталог версий вернул HTTP ${status}. Повторите проверку, а если ошибка сохранится, передайте код администратору проекта.`,
-        recovery: 'replay',
+        recovery: retryRequest,
     };
 }
 
@@ -177,7 +181,7 @@ export function creationFeedback(failure: unknown, operation: Operation): Feedba
     const http = requestErrors[status] ?? unexpectedStatus(status);
     const reference = correlationId && `Номер запроса для поддержки: ${correlationId}.`;
     return {
-        recovery: http.recovery,
+        recovery: http.recovery[operation],
         text: [http[operation], reference].filter(Boolean).join(' '),
     };
 }

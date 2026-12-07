@@ -202,3 +202,39 @@ it('после постоянного отказа можно начать но�
     await act(() => result.current.submit(event));
     expect(create.mock.calls[1][2]).not.toBe(create.mock.calls[0][2]);
 });
+
+it('сохраняет выбор при занятой проверке и заменяет список после успешного обновления', async () => {
+    const other = { id: 'other', version: '0.9.0' };
+    vi.spyOn(designSystemsApi, 'create').mockRejectedValue(incompatible);
+    const catalog = vi.spyOn(designSystemsApi, 'composeCoreOptions')
+        .mockResolvedValueOnce({ channel: 'dev', releases: [option, other] })
+        .mockResolvedValueOnce({ channel: 'dev', releases: [], nextCursor: 'next' })
+        .mockRejectedValueOnce(new ApiError(409, 'COMPOSE_SEED_PROBE_BUSY'))
+        .mockResolvedValueOnce({ channel: 'dev', releases: [option] });
+    const { result } = form();
+    await act(() => result.current.submit(event));
+    act(() => result.current.select(other.id));
+    await act(() => result.current.search());
+    expect(result.current.selected).toBe(other.id);
+    expect(result.current.submitDisabled).toBe(false);
+    await act(() => result.current.search());
+    expect(catalog.mock.calls.map(([, cursor]) => cursor)).toEqual([undefined, undefined, 'next', 'next']);
+    expect(result.current.releases).toEqual([option]);
+    expect(result.current.selected).toBe(option.id);
+});
+
+it.each([new ApiError(403), new ApiError(409, 'COMPOSE_SEED_CORE_UNAVAILABLE')])(
+    'убирает прежний выбор после отзыва доступа или опустевшего канала',
+    async (failure) => {
+        vi.spyOn(designSystemsApi, 'create').mockRejectedValue(incompatible);
+        vi.spyOn(designSystemsApi, 'composeCoreOptions')
+            .mockResolvedValueOnce({ channel: 'dev', releases: [option] })
+            .mockRejectedValueOnce(failure);
+        const { result } = form();
+        await act(() => result.current.submit(event));
+        expect(result.current.selected).toBe(option.id);
+        await act(() => result.current.search());
+        expect(result.current.releases).toEqual([]);
+        expect(result.current.submitDisabled).toBe(true);
+    },
+);

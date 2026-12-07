@@ -82,6 +82,18 @@ describe('повтор временно недоступных предметн�
         expect(adapter).toHaveBeenCalledTimes(stage === 'before-request' ? 0 : 1);
     });
 
+    it.each([
+        ['', ''],
+        ['?mode=import&unused=1', '?mode=import'],
+    ])('сохраняет форму в адресе возврата при истечении сессии: %s', async (search, expected) => {
+        const path = '/projects/p/design-systems/new';
+        const location = { pathname: path, search, href: '' };
+        vi.stubGlobal('window', { location });
+        session.access.mockRejectedValueOnce(new Error('expired'));
+        await expect(http.get('/tokens')).rejects.toThrow();
+        expect(new URL(location.href, 'http://localhost').searchParams.get('returnTo')).toBe(path + expected);
+    });
+
     it.each(['post', 'put', 'patch', 'delete'])('повторяет %s с теми же ключом, редакцией и телом', async (method) => {
         const adapter = vi.fn(async (config) => (adapter.mock.calls.length === 1 ? fail(config) : success(config)));
         const request = http.request({ url: '/changes/revert', method, headers, data: { paths: ['/value'] }, adapter });

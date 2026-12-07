@@ -12,8 +12,10 @@ interface Search {
     releases: ComposeCoreOption[];
     cursor?: string | null;
     action: string;
+    /** Релизы предыдущих страниц текущего обхода. При обновлении список собирается заново. */
+    previousPages: ComposeCoreOption[];
 }
-const initialSearch: Search = { reason: '', releases: [], action: '' };
+const initialSearch: Search = { reason: '', releases: [], previousPages: [], action: '' };
 
 interface FormFeedback {
     phase: CreatePhase;
@@ -82,11 +84,12 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
                     progress: `Проверено релизов в канале ${page.channel}: ${checked}. Проверяем следующий релиз.`,
                 });
             }
-            const releases = start.releases.concat(page.releases);
+            const releases = start.previousPages.concat(page.releases);
             showOptions(
                 {
                     reason: start.reason,
                     releases,
+                    previousPages: cursor ? releases : [],
                     cursor,
                     action: cursor ? 'Найти другие версии' : 'Обновить список версий',
                 },
@@ -98,7 +101,7 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
             if (signal.aborted) return;
             const problem = creationFeedback(failure, 'search');
             const retained =
-                problem.recovery === 'choose' ? { ...initialSearch, reason: start.reason } : { ...start, cursor };
+                problem.recovery === 'replay' ? { ...start, cursor } : { ...initialSearch, reason: start.reason };
             showOptions({ ...retained, action: 'Повторить проверку версий' }, [start.reason, problem.text].join(' '));
         }
     }
@@ -151,12 +154,7 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
         }
     }
     function search() {
-        let start = options;
-        if (!start.cursor) {
-            start = { ...initialSearch, reason: options.reason };
-            setOptions(start);
-        }
-        return run((signal) => findOptions(start, signal));
+        return run((signal) => findOptions(options, signal));
     }
     const submitDisabled = !controls.canSubmit || !draft.name.trim();
     function restart() {
