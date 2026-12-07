@@ -27,8 +27,8 @@
 <!-- provenance:end -->
 
 <!-- web-provenance:start -->
-- Web plugin archive: build `db3543c62277` (plasma commit `0873de21a0718b1bd4fe0285db739262479925f3`), plasma-new-hope `0.391.0-dev.0`, protocol 1, sha256 `ad2060203aba25cca25b01da948f4ae13b10b4d79ce3b452eb656a63283cf568`. The Core coordinates were added to the existing build manifest.
-- Web API meta: sha256 `d7aa5a3278e91f25194eb54ada4ba42e61db062312d78cd1006ff35a5e6f5525`; built by `npm run package` in plasma `packages/sdds-preview-web-plugin`.
+- Web plugin archive: build `fe0a61dd7f22` (plasma commit `efb4940c789e682fff73380fd8edf6840801da37`), plasma-new-hope `0.393.0-dev.0`, protocol 1, sha256 `09e75513485973ccfe392b75c41a1dbc09b1c653cb005aa1b16467fefed123fa`.
+- Web API meta: sha256 `4f2faba73ff9cbd9a25a70dc2a1091cd45452f5f52ba2acf7f904d0fef5873ae`; built by `npm run package` in plasma `packages/sdds-preview-web-plugin`.
 <!-- web-provenance:end -->
 
 

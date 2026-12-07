@@ -145,13 +145,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: COMPOSE_SEED_NO_COMPATIBLE_CORE indicates that all candidates failed. COMPOSE_SEED_CORE_INCOMPATIBLE identifies an incompatible explicit choice. COMPOSE_SEED_INVALID indicates a bundled resource error.
+          description: COMPOSE_SEED_NO_COMPATIBLE_CORE or WEB_SEED_NO_COMPATIBLE_CORE identifies the platform whose channel has no compatible release. WEB_SEED_INVALID identifies a broken Web seed. COMPOSE_SEED_CORE_INCOMPATIBLE identifies an incompatible explicit choice. COMPOSE_SEED_INVALID indicates a bundled resource error.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: COMPOSE_SEED_CORE_UNAVAILABLE for an empty channel or COMPOSE_SEED_RELEASE_UNAVAILABLE for an unavailable explicit choice.
+          description: COMPOSE_SEED_CORE_UNAVAILABLE or WEB_SEED_CORE_UNAVAILABLE identifies an empty platform channel. COMPOSE_SEED_RELEASE_UNAVAILABLE or WEB_SEED_RELEASE_UNAVAILABLE identifies an unavailable release.
           content:
             application/json:
               schema:

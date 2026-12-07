@@ -12,4 +12,7 @@ interface ComposeSeedCatalog {
 
     /** Страница после последней проверенной записи. */
     fun page(after: UUID?, channel: String? = null): DsResult<ComposeSeedPage>
+
+    /** Страница Web Core для подбора стартовых стилей. */
+    fun webPage(after: UUID?, channel: String?): DsResult<ComposeSeedPage>
 }

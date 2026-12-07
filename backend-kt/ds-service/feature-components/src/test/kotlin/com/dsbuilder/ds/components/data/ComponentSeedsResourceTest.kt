@@ -1,5 +1,7 @@
 package com.dsbuilder.ds.components.data
 
+import com.dsbuilder.ds.core.application.DesignSystemInitializationException
+import com.dsbuilder.ds.core.application.DsFailure
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -12,6 +14,35 @@ import kotlin.test.assertTrue
 
 class ComponentSeedsResourceTest {
     @Test
+    fun `invalid dependency names and types identify a broken seed`() {
+        val names = setOf("Tabs", "TabItem")
+        for ((parent, child, type) in listOf(
+            Triple("Unknown", "TabItem", "compose"),
+            Triple("Tabs", "Unknown", "reuse"),
+            Triple("Tabs", "TabItem", "unknown"),
+        )) {
+            val failure = kotlin.test.assertFailsWith<DesignSystemInitializationException> {
+                validateWebSeedDependency(names, parent, child, type)
+            }
+            val diagnostic = kotlin.test.assertIs<DsFailure.Unprocessable>(failure.failure)
+            assertEquals("WEB_SEED_INVALID", diagnostic.code)
+            assertTrue("$parent → $child" in diagnostic.message)
+        }
+    }
+
+    @Test
+    fun `unreadable bundled Web resources produce terminal diagnostics`() {
+        for (resource in listOf("missing-web-package.json", "web-seed-requirements.json")) {
+            val failure = kotlin.test.assertFailsWith<DesignSystemInitializationException> {
+                readWebSeed(resource) { Json.parseToJsonElement(it).jsonObject.getValue("absent-section") }
+            }
+            val diagnostic = kotlin.test.assertIs<DsFailure.Unprocessable>(failure.failure)
+            assertEquals("WEB_SEED_INVALID", diagnostic.code)
+            assertTrue(resource in diagnostic.message)
+        }
+    }
+
+    @Test
     fun `canonical component configurations contain references but no property definitions`() {
         val bytes = requireNotNull(javaClass.getResourceAsStream("/dsbuilder/ds/seeds/component-seeds.json")).use {
             it.readBytes()
@@ -19,7 +50,7 @@ class ComponentSeedsResourceTest {
         val root = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
         val components = root.getValue("components").jsonArray
 
-        assertEquals("a5b30b805b27c8a5d7ead641a708364fb557eac494781769fc05a15742934af9", bytes.sha256())
+        assertEquals("c9a0e986b4c9eac0579485ced3a7175ea3f62396f8515e3c882df4d4a30d47eb", bytes.sha256())
         assertEquals(90, components.size)
         assertEquals(38, root.getValue("dependencies").jsonArray.size)
         assertEquals(104, components.sumOf { it.jsonObject.getValue("appearances").jsonArray.size })

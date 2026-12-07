@@ -16,6 +16,21 @@ internal class BaselineDesignSystemComponentInitializer(
 ) : DesignSystemComponentInitializer {
     override suspend fun initialize(designSystemId: UUID, composeReleaseId: UUID?, channel: String?) {
         web.initialize(designSystemId)
+        seedCompose(designSystemId, composeReleaseId, channel)
+    }
+
+    override suspend fun initializeNew(
+        designSystemId: UUID,
+        composeReleaseId: UUID?,
+        channel: String?,
+        webReleaseId: UUID?,
+        webChannel: String?,
+    ) {
+        WebBaselineInitializer(web, catalog.webReleases(webChannel)).initialize(designSystemId, webReleaseId)
+        seedCompose(designSystemId, composeReleaseId, channel)
+    }
+
+    private suspend fun seedCompose(designSystemId: UUID, composeReleaseId: UUID?, channel: String?) {
         val tx = TransactionManager.current()
         val selectedCatalog = catalog.forChannel(channel)
         val (releaseId, version) = selectedCatalog.selected(composeReleaseId)
@@ -38,7 +53,7 @@ internal class BaselineDesignSystemComponentInitializer(
                 ),
             )
             validation.importFailure(attempt, entries.size, version)
-                ?: ExposedCompatibilityChecker().firstComposeSeedProblem(designSystemId, baseline)?.let {
+                ?: ExposedCompatibilityChecker().firstSeedProblem(designSystemId, baseline, "compose")?.let {
                     validation.compatibilityFailure(version, it)
                 }
         }

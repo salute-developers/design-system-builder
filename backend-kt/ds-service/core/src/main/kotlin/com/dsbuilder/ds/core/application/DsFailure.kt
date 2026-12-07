@@ -38,9 +38,7 @@ sealed interface DsFailure {
         /** Выбранный контекст при несовместимости настроек и Core. */
         val coreContext: ModelReadContext? = null,
         /** Число блокирующих проблем выбранного контекста. */
-        /** Число блокирующих проблем выбранного контекста. */
         val blockingCount: Int? = null,
-        /** Относительный API-путь полного отчёта. */
         /** Относительный API-путь полного отчёта. */
         val compatibilityPath: String? = null,
     ) : DsFailure

@@ -44,7 +44,7 @@ val designSystemsModule = module {
     }
     single<DraftChangeHandler>(named("design-system")) { designSystemDraftChangeHandler() }
     single<com.dsbuilder.ds.designsystems.application.CreationQueue> {
-        com.dsbuilder.ds.designsystems.data.PostgresCreationQueue()
+        com.dsbuilder.ds.designsystems.data.PostgresCreationQueue(get(named("webSeedCoreChannel")))
     }
     factory {
         com.dsbuilder.ds.designsystems.application.ProcessCreationUseCase(
@@ -89,7 +89,7 @@ val designSystemsModule = module {
             IdempotentCreateExecutor(
                 get(),
             ),
-            get(),
+            get(), get(),
         )
     }
     factory { UpdateDesignSystemUseCase(get(), get(), get()) }

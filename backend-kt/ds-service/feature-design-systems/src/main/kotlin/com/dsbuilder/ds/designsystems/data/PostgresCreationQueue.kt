@@ -11,7 +11,7 @@ import java.sql.ResultSet
 import java.util.UUID
 
 /** Все обновления воркера ограждены идентификатором аренды; блокировка строки удерживается до фиксации ДС. */
-internal class PostgresCreationQueue : CreationQueue {
+internal class PostgresCreationQueue(private val webChannel: String) : CreationQueue {
     private val table = "design_system_creation_operations"
 
     private fun <T> query(sql: String, vararg args: Any?, read: (ResultSet) -> T): T? =
@@ -36,6 +36,9 @@ internal class PostgresCreationQueue : CreationQueue {
         status = rs.getObject("status") as? Int,
         body = rs.getString("body"),
         oauthClient = rs.getString("oauth_client"),
+        webChannel = rs.getString("web_channel"),
+        webCandidate = rs.getObject("web_candidate_id", UUID::class.java),
+        webAfter = rs.getObject("web_cursor_id", UUID::class.java),
     )
 
     override fun enqueue(
@@ -60,16 +63,16 @@ internal class PostgresCreationQueue : CreationQueue {
         return requireNotNull(
             query(
                 """INSERT INTO $table (id, project_id, actor_id, is_admin, request_key, request_hash,
-                name, project_name, description, channel, oauth_client, state, status, body)
+                name, project_name, description, channel, oauth_client, web_channel, state, status, body)
                 SELECT ?::uuid, ?, coalesce(saved.actor_id, ?), ?::boolean, ?,
                     CASE WHEN saved.operation <> 'create-design-system' THEN '' ELSE coalesce(saved.request_hash, ?) END,
-                    ?, ?, ?, ?, ?, CASE WHEN saved.response_status IS NULL THEN 'pending' ELSE 'succeeded' END,
+                    ?, ?, ?, ?, ?, ?, CASE WHEN saved.response_status IS NULL THEN 'pending' ELSE 'succeeded' END,
                     saved.response_status, saved.response_body
                 FROM (SELECT 1) AS seed LEFT JOIN idempotent_requests saved ON saved.project_id=?
                     AND saved.idempotency_key=?
                 ON CONFLICT (project_id, request_key) DO UPDATE SET request_key = EXCLUDED.request_key RETURNING *""",
                 UUID.randomUUID(), context.projectId.value, context.actorId, context.globalAdmin, key, hash,
-                command.name, command.projectName, command.description, channel, oauthClient,
+                command.name, command.projectName, command.description, channel, oauthClient, webChannel,
                 context.projectId.value, key,
                 read = ::record,
             ),
@@ -86,11 +89,12 @@ internal class PostgresCreationQueue : CreationQueue {
         )
 
     override fun claim(owner: UUID) = query(
-        """UPDATE $table SET owner=?::uuid, state='running',
+        """UPDATE $table SET owner=?::uuid, web_channel=coalesce(web_channel, ?), state='running',
         lease_until=now()+interval '30 seconds' WHERE id=(SELECT id FROM $table WHERE status IS NULL AND
         (lease_until IS NULL OR lease_until < now()) ORDER BY queued_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
         RETURNING *""",
         owner,
+        webChannel,
         read = ::record,
     )
 
@@ -100,18 +104,21 @@ internal class PostgresCreationQueue : CreationQueue {
         "SELECT pg_try_advisory_xact_lock(hashtextextended('ds-builder:compose-create', 0))",
     ) { it.getBoolean(1) } == true
 
-    override fun selectCandidate(id: UUID, owner: UUID, candidate: UUID) {
+    override fun selectCandidate(id: UUID, owner: UUID, candidate: UUID, web: Boolean) {
+        val candidateColumn = if (web) "web_candidate_id" else "candidate_id"
         check(
             query(
-                "UPDATE $table SET candidate_id=?::uuid WHERE id=?::uuid AND owner=?::uuid RETURNING id",
+                "UPDATE $table SET $candidateColumn=?::uuid WHERE id=?::uuid AND owner=?::uuid RETURNING id",
                 candidate, id, owner,
             ) { true } == true,
         )
     }
 
-    override fun advance(id: UUID, owner: UUID, after: UUID, diagnostic: String) {
+    override fun advance(id: UUID, owner: UUID, after: UUID, diagnostic: String, web: Boolean) {
+        val prefix = if (web) "web_" else ""
         query(
-            """UPDATE $table SET cursor_id=?::uuid, candidate_id=NULL, body=?, owner=NULL, lease_until=NULL, queued_at=now()
+            """UPDATE $table SET ${prefix}cursor_id=?::uuid, ${prefix}candidate_id=NULL, body=?,
+                owner=NULL, lease_until=NULL, queued_at=now()
             WHERE id=?::uuid AND owner=?::uuid AND status IS NULL RETURNING id""",
             after,
             diagnostic,

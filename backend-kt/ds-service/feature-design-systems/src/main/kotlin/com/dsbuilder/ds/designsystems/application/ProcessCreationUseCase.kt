@@ -1,7 +1,5 @@
 package com.dsbuilder.ds.designsystems.application
 
-import com.dsbuilder.authorization.ProjectActorType
-import com.dsbuilder.authorization.ProjectPrincipal
 import com.dsbuilder.ds.core.application.ComposeSeedCatalog
 import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
@@ -42,16 +40,7 @@ class ProcessCreationUseCase(
         context: DsRequestContext,
         encode: (DesignSystem) -> String,
     ): DsResult<Unit> {
-        val candidate = tx.required(context) {
-            row.candidate?.let { return@required DsResult.Success(it) }
-            if (!queue.lock(row.id, owner)) return@required DsResult.Success(null)
-            val page = catalog.page(row.after, row.channel).valueOr { return@required it }
-            val release = page.releases.firstOrNull() ?: return@required noCompatibleComposeCore(
-                row.channel, row.body.orEmpty(), mapOf("channel" to row.channel),
-            )
-            queue.selectCandidate(row.id, owner, release.id)
-            DsResult.Success(release.id)
-        }.valueOr { return it } ?: return DsResult.Success(Unit)
+        val candidates = selectCandidates(row, owner, context).valueOr { return it } ?: return DsResult.Success(Unit)
         return tx.required(context) {
             if (!queue.lock(row.id, owner)) return@required DsResult.Success(Unit)
             val created = try {
@@ -59,7 +48,8 @@ class ProcessCreationUseCase(
                     context,
                     row.command,
                     row.key,
-                    composeReleaseId = candidate,
+                    composeReleaseId = candidates.first,
+                    webSelection = WebSeedSelection(candidates.second, row.webChannel),
                     requestedRelease = null,
                     creationLease = owner,
                     channel = row.channel,
@@ -70,8 +60,13 @@ class ProcessCreationUseCase(
             }
             if (created is DsResult.Failure) {
                 val failure = created.error
-                if (failure is DsFailure.Unprocessable && failure.code == "COMPOSE_SEED_CORE_INCOMPATIBLE") {
-                    val fields = failure.fields + ("candidate" to candidate.toString())
+                if (failure is DsFailure.Unprocessable) {
+                    val id = when (failure.code) {
+                        "COMPOSE_SEED_CORE_INCOMPATIBLE" -> candidates.first
+                        "WEB_SEED_CORE_INCOMPATIBLE" -> candidates.second
+                        else -> return@required created
+                    }
+                    val fields = failure.fields + ("candidate" to id.toString())
                     return@required DsResult.Failure(failure.copy(fields = fields))
                 }
                 return@required created
@@ -80,6 +75,30 @@ class ProcessCreationUseCase(
             queue.finish(row.id, owner, 201, encode((created as DsResult.Success).value))
             DsResult.Success(Unit)
         }
+    }
+
+    private suspend fun selectCandidates(
+        row: CreationOperation,
+        owner: UUID,
+        context: DsRequestContext,
+    ): DsResult<Pair<UUID, UUID>?> = tx.required(context) {
+        if (!queue.lock(row.id, owner)) return@required DsResult.Success(null)
+        val compose = row.candidate ?: run {
+            val page = catalog.page(row.after, row.channel).valueOr { return@required it }
+            val id = page.releases.firstOrNull()?.id ?: return@required noCompatibleComposeCore(
+                row.channel, row.body.orEmpty(), mapOf("channel" to row.channel),
+            )
+            queue.selectCandidate(row.id, owner, id)
+            id
+        }
+        val web = row.webCandidate ?: run {
+            val page = catalog.webPage(row.webAfter, row.webChannel).valueOr { return@required it }
+            val id = page.releases.firstOrNull()?.id
+                ?: return@required noCompatibleWebCore(page.channel, row.body.orEmpty())
+            queue.selectCandidate(row.id, owner, id, web = true)
+            id
+        }
+        DsResult.Success(compose to web)
     }
 
     private suspend fun saveFailure(
@@ -94,24 +113,13 @@ class ProcessCreationUseCase(
                 val response = encode(failure)
                 queue.finish(row.id, owner, response.status, response.body)
             } else {
-                queue.advance(row.id, owner, UUID.fromString(candidate), failure.message)
+                val web = failure.code == "WEB_SEED_CORE_INCOMPATIBLE"
+                queue.advance(row.id, owner, UUID.fromString(candidate), failure.message, web)
             }
             DsResult.Success(Unit)
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // Ошибка провайдера доступа отличается от отзыва роли.
-    private suspend fun currentContext(row: CreationOperation): DsResult<DsRequestContext> {
-        val role = try {
-            roles.resolve(row.actor, row.project, row.admin, row.oauthClient)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            return DsResult.Failure(DsFailure.DependencyUnavailable("project-access"))
-        }
-        val principal = ProjectPrincipal(ProjectActorType.USER, row.actor, row.project, role)
-        val context = DsRequestContext(principal, row.id.toString())
-        access.require(context, "design-systems:write").valueOr { return it }
-        return DsResult.Success(context)
-    }
+    private suspend fun currentContext(row: CreationOperation) =
+        roles.currentContext(access, row.actor, row.project, row.admin, row.oauthClient, row.id.toString())
 }

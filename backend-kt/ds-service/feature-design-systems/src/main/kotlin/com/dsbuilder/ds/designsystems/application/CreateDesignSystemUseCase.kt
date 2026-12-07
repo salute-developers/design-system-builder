@@ -1,5 +1,6 @@
 package com.dsbuilder.ds.designsystems.application
 
+import com.dsbuilder.authorization.ProjectActorType
 import com.dsbuilder.ds.core.application.BaselineSeedScope
 import com.dsbuilder.ds.core.application.ComposeSeedCatalog
 import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
@@ -28,6 +29,7 @@ class CreateDesignSystemUseCase(
     private val baselineSeed: BaselineSeedScope,
     private val repeatedCreates: IdempotentCreateExecutor,
     private val catalog: ComposeSeedCatalog,
+    private val roles: CreationProjectRole,
 ) {
     /** Performs the execute operation. */
     @Suppress("ReturnCount") // Каждая предметная ошибка завершает проверку до следующей транзакции.
@@ -36,21 +38,42 @@ class CreateDesignSystemUseCase(
         command: CreateDesignSystem,
         idempotencyKey: String? = null,
         composeReleaseId: UUID? = null,
+        oauthClient: String? = null,
     ): DsResult<DesignSystem> {
         accessPolicy.require(context, "design-systems:write").valueOr { return it }
         var candidate = composeReleaseId
+        var webCandidate: UUID? = null
         while (true) {
             val result = transactions.required(context) {
                 catalog.awaitCreationSlot()
-                createInTransaction(
+                val created = createInTransaction(
                     context,
                     command,
                     idempotencyKey,
                     composeReleaseId = candidate,
                     requestedRelease = composeReleaseId,
+                    webSelection = WebSeedSelection(webCandidate, null),
                 )
+                if (created is DsResult.Success && context.principal.type == ProjectActorType.USER) {
+                    roles.currentContext(
+                        accessPolicy,
+                        context.actorId,
+                        context.projectId.value,
+                        context.globalAdmin,
+                        oauthClient,
+                        context.correlationId,
+                    ).valueOr { return@required it }
+                }
+                created
             }
             val problem = (result as? DsResult.Failure)?.error as? DsFailure.Unprocessable
+            if (problem?.code == "WEB_SEED_CORE_INCOMPATIBLE") {
+                val after = UUID.fromString(problem.fields.getValue("nextCursor"))
+                val page = transactions.readOnly(context) { catalog.webPage(after, null) }.valueOr { return it }
+                webCandidate = page.releases.firstOrNull()?.id
+                    ?: return noCompatibleWebCore(page.channel, problem.message)
+                continue
+            }
             if (composeReleaseId != null || problem?.code != "COMPOSE_SEED_CORE_INCOMPATIBLE") return result
             val after = candidate ?: UUID.fromString(problem.fields.getValue("nextCursor"))
             val page = transactions.readOnly(context) { catalog.page(after) }.valueOr { return it }
@@ -69,6 +92,7 @@ class CreateDesignSystemUseCase(
         composeReleaseId: UUID? = null,
         requestedRelease: UUID? = composeReleaseId,
         creationLease: UUID? = null,
+        webSelection: WebSeedSelection? = null,
         channel: String? = null,
     ): DsResult<DesignSystem> = try {
         repeatedCreates.execute(
@@ -77,7 +101,7 @@ class CreateDesignSystemUseCase(
             "create-design-system",
             requestedRelease?.let { command to it } ?: command,
             { id -> repository.findAccessible(context.projectId, DesignSystemId(id)) },
-            { initialize(context, command, composeReleaseId, definitions, channel) },
+            { initialize(context, command, composeReleaseId, definitions, channel, webSelection) },
             { it.id.value },
             creationLease = creationLease,
             validateCreate = {
@@ -96,6 +120,7 @@ class CreateDesignSystemUseCase(
         composeReleaseId: UUID?,
         definitions: List<ImportedTokenDefinition> = emptyList(),
         channel: String? = null,
+        webSelection: WebSeedSelection? = null,
     ): DesignSystem =
         repository.createOwned(context.projectId, command).also {
             versionBoundaries.initializeBaseline(it)
@@ -103,7 +128,17 @@ class CreateDesignSystemUseCase(
             // не вызываются, целостность проверяется один раз при закрытии окна.
             baselineSeed.begin(it.id.value)
             tokenInitializer.initialize(it.id.value, definitions)
-            componentInitializer.initialize(it.id.value, composeReleaseId, channel)
+            if (webSelection == null) {
+                componentInitializer.initialize(it.id.value, composeReleaseId, channel)
+            } else {
+                componentInitializer.initializeNew(
+                    it.id.value,
+                    composeReleaseId,
+                    channel,
+                    webSelection.id,
+                    webSelection.channel,
+                )
+            }
             baselineSeed.verify(it.id.value)
             versionBoundaries.initializeDraft(it.id)
         }

@@ -184,8 +184,7 @@ internal class ExposedCoreReleaseImport {
                 JOIN core_release_components p ON p.release_id = r.id AND p.name = item->>'name'
                 CROSS JOIN LATERAL jsonb_array_elements(item->'dependencies') dep
                 JOIN core_release_components c ON c.release_id = r.id AND c.name = dep->>'component'
-                JOIN component_deps d ON d.parent_id = p.component_id AND d.child_id = c.component_id AND d.type =
-                'compose'
+                JOIN component_deps d ON d.parent_id = p.component_id AND d.child_id = c.component_id
                 WHERE r.id = ?
             """.trimIndent(),
             args,

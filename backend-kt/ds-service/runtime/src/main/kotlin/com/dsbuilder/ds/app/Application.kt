@@ -339,6 +339,7 @@ fun dsDependencyModules(
     module {
         single { configuration }
         single(org.koin.core.qualifier.named("composeSeedCoreChannel")) { configuration.composeSeedCoreChannel }
+        single(org.koin.core.qualifier.named("webSeedCoreChannel")) { configuration.webSeedCoreChannel }
         single<PluginBuildStorages> { configuration.composePreviewPlugin.createStorages(pluginStorages) }
         single<IconAssetStorage> { iconStorage ?: configuration.composePreviewPlugin.createIconStorage() }
         single { configuration.composePreviewPlugin.iconSettings() }

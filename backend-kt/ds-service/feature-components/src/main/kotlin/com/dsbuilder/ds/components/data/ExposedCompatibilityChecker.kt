@@ -26,9 +26,13 @@ class ExposedCompatibilityChecker : CompatibilityChecker {
         withCoreReadScope(designSystemId, versionId) { checkSelected(designSystemId, versionId) }
 
     /** Проверяет заполненный Compose-сид в области чтения выбранной базовой версии. */
-    internal suspend fun firstComposeSeedProblem(designSystemId: UUID, baseline: UUID): CoreCompatibilityIssue? =
+    internal suspend fun firstSeedProblem(
+        designSystemId: UUID,
+        baseline: UUID,
+        platform: String,
+    ): CoreCompatibilityIssue? =
         checkSelected(designSystemId, baseline).items.firstOrNull {
-            it.severity == "blocking" && it.location.platform == "compose"
+            it.severity == "blocking" && it.location.platform == platform
         }
 
     private suspend fun checkSelected(

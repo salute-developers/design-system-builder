@@ -80,7 +80,13 @@ val componentsModule = module {
         single<DraftChangeHandler>(named(handler.entityType)) { handler }
     }
     single { com.dsbuilder.ds.components.data.ComposeComponentSeedResource() }
-    single { com.dsbuilder.ds.components.data.ExposedComposeSeedCatalog(get(named("composeSeedCoreChannel")), get()) }
+    single {
+        com.dsbuilder.ds.components.data.ExposedComposeSeedCatalog(
+            get(named("composeSeedCoreChannel")),
+            get(),
+            get(named("webSeedCoreChannel")),
+        )
+    }
     single<com.dsbuilder.ds.core.application.ComposeSeedCatalog> {
         get<com.dsbuilder.ds.components.data.ExposedComposeSeedCatalog>()
     }

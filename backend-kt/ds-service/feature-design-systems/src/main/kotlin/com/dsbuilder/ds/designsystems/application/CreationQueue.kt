@@ -25,10 +25,10 @@ interface CreationQueue {
     fun lock(id: UUID, owner: UUID): Boolean
 
     /** Закрепляет кандидата под арендой до начала импорта. */
-    fun selectCandidate(id: UUID, owner: UUID, candidate: UUID)
+    fun selectCandidate(id: UUID, owner: UUID, candidate: UUID, web: Boolean = false)
 
     /** Сохраняет прогресс после отката несовместимого кандидата. */
-    fun advance(id: UUID, owner: UUID, after: UUID, diagnostic: String)
+    fun advance(id: UUID, owner: UUID, after: UUID, diagnostic: String, web: Boolean = false)
 
     /** Фиксирует окончательный результат под текущей арендой. */
     fun finish(id: UUID, owner: UUID, status: Int, body: String)

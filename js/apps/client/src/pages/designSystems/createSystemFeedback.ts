@@ -1,6 +1,22 @@
 import { ApiError } from '../../shared/data/apiRequest';
 
 const problems: Record<string, [string, string]> = {
+    WEB_SEED_CORE_UNAVAILABLE: [
+        'В канале проекта отсутствует Web Core plasma-new-hope.',
+        'Попросите администратора зарегистрировать Web Core в этом канале.',
+    ],
+    WEB_SEED_NO_COMPATIBLE_CORE: [
+        'В канале нет Web Core, совместимого со стартовыми стилями.',
+        'Повторите создание после обновления Web Core или стартовых стилей.',
+    ],
+    WEB_SEED_RELEASE_UNAVAILABLE: [
+        'Проверяемая версия Web Core больше недоступна.',
+        'Начните новую попытку с актуальным каталогом.',
+    ],
+    WEB_SEED_INVALID: [
+        'В стартовом наборе Web обнаружена ошибка.',
+        'После исправления пакета администратором повторите создание.',
+    ],
     COMPOSE_SEED_NO_COMPATIBLE_CORE: [
         'В канале нет релизов, совместимых со стартовыми стилями.',
         'Повторите создание после обновления каталога или стартовых стилей.',
@@ -61,7 +77,7 @@ export function creationFeedback(failure: unknown) {
     if (known) {
         const reason = failure.publicMessage ?? known[0];
         const text = reason.endsWith('.') ? reason : reason + '.';
-        return { recovery: 'edit', text: text + ' ' + known[1] };
+        return { recovery: 'edit', text: text.endsWith(known[1]) ? text : text + ' ' + known[1] };
     }
     if (failure instanceof TerminalCreationError && failure.status >= 500) {
         const text = failure.status === 503

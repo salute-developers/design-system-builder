@@ -32,4 +32,10 @@ data class CreationOperation(
     val body: String?,
     /** Клиент исходного JWT для проверки эффективных клиентских ролей. */
     val oauthClient: String?,
+    /** Канал Web и позиция подбора, сохраняемые между попытками. */
+    val webChannel: String?,
+    /** Web-релиз, сохранённый перед проверкой. */
+    val webCandidate: UUID?,
+    /** Последний несовместимый Web-релиз. */
+    val webAfter: UUID?,
 )

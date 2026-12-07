@@ -3,6 +3,10 @@
 package com.dsbuilder.ds.app
 
 import com.dsbuilder.ds.components.data.ComposeComponentSeedResource
+import com.dsbuilder.ds.components.data.ExposedComponentDependencyRepository
+import com.dsbuilder.ds.components.data.GeneratedDesignSystemComponentInitializer
+import com.dsbuilder.ds.core.data.withCoreReadScope
+import com.dsbuilder.ds.core.domain.ProjectId
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -12,6 +16,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -19,6 +24,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import java.sql.DriverManager
 import java.util.UUID
 import kotlin.test.Test
@@ -28,6 +36,253 @@ import kotlin.test.assertTrue
 /** Проверяет production-создание с полным настоящим Core и отсутствие частичного результата при отказе. */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComposeBaselineHttpPostgresIntegrationTest {
+    @Test
+    fun `duplicate seed dependencies and axes terminate queued creation`() {
+        for ((file, reason) in listOf(
+            "duplicate-web-dependency.json" to "Tabs → TabItem",
+            "duplicate-web-axis.json" to "Size",
+        )) {
+            withService(webResource = file) { db ->
+                registerCore("1.0.0")
+                val response =
+                    api("POST", "/api/design-systems", """{"name":"broken","projectName":"web"}""", asynchronous = true)
+                assertEquals(HttpStatusCode.Accepted, response.status, response.bodyAsText())
+                val status =
+                    awaitOperation(
+                        "/api/design-systems/" + requireNotNull(response.headers["Location"]).substringAfter("design-systems/"),
+                    )
+                assertEquals("failed", status.getValue("state").jsonPrimitive.content, status.toString())
+                assertEquals("422", status.getValue("status").jsonPrimitive.content)
+                val error = status.getValue("error").jsonObject
+                assertEquals("WEB_SEED_INVALID", error.getValue("code").jsonPrimitive.content)
+                assertTrue(reason in error.getValue("message").jsonPrimitive.content)
+                assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+            }
+        }
+    }
+
+    @Test
+    fun `revoked writer cannot commit synchronous creation after seeding`() {
+        var checked = false
+        withService(role = { client ->
+            assertEquals("verified-client", client)
+            checked = true
+            "viewer"
+        }) { db ->
+            registerCore("0.8.0")
+            val result = api(
+                "POST",
+                "/api/design-systems",
+                """{"name":"revoked","projectName":"web"}""",
+                administrator = false,
+                oauthClient = "verified-client",
+            )
+            assertEquals(HttpStatusCode.Forbidden, result.status, result.bodyAsText())
+            assertTrue(checked)
+            for (table in listOf("design_systems", "design_system_versions", "design_system_seed_dependencies")) {
+                assertEquals("0", query(db, "SELECT count(*) FROM $table"))
+            }
+        }
+    }
+
+    @Test
+    fun `Web seed dependency survives reopening the system when Core only describes endpoints`() = withService { db ->
+        registerCore("0.8.0")
+        val created = api("POST", "/api/design-systems", """{"name":"web-links","projectName":"web-links"}""")
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        val system = json(created.bodyAsText()).getValue("id").jsonPrimitive.content
+        val tabs = query(db, "SELECT id FROM components WHERE platform='web' AND name='Tabs'")
+        val item = query(db, "SELECT id FROM components WHERE platform='web' AND name='TabItem'")
+        assertEquals(
+            "0",
+            query(
+                db,
+                "SELECT count(*) FROM core_release_component_dependencies WHERE parent_id='$tabs' AND child_id='$item'",
+            ),
+        )
+        assertEquals(
+            "1",
+            query(
+                db,
+                """SELECT count(*) FROM design_system_seed_dependencies s
+            JOIN component_deps d ON d.id=s.dependency_id JOIN design_system_versions v ON v.design_system_id=s.design_system_id
+            WHERE v.status='baseline' AND s.design_system_id='$system' AND d.parent_id='$tabs' AND d.child_id='$item'""",
+            ),
+        )
+        suspend fun checkSelection(selector: String) {
+            val result = api("GET", "/api/design-systems/$system/component-deps?$selector")
+            assertEquals(HttpStatusCode.OK, result.status, result.bodyAsText())
+            val link = Json.parseToJsonElement(result.bodyAsText()).jsonArray.map { it.jsonObject }.single {
+                it.getValue("parentId").jsonPrimitive.content == tabs && it.getValue("childId").jsonPrimitive.content == item
+            }
+            assertEquals("compose", link.getValue("type").jsonPrimitive.content)
+            assertEquals("2", link.getValue("order").jsonPrimitive.content)
+        }
+        checkSelection("version=draft")
+        val change = api("POST", "/api/design-systems/$system/tenants", """{"name":"release"}""")
+        assertEquals(HttpStatusCode.Created, change.status, change.bodyAsText())
+        val draft = json(api("GET", "/api/design-systems/$system").bodyAsText())
+        val published = api(
+            "POST",
+            "/api/design-systems/$system/versions",
+            """{"draftId":${draft.getValue(
+                "draftId",
+            )},"draftRevision":${draft.getValue("draftRevision")},"version":"1.0.0"}""",
+        )
+        assertEquals(HttpStatusCode.Created, published.status, published.bodyAsText())
+        checkSelection("version=1.0.0")
+        checkSelection("version=draft")
+        registerWebCore("0.394.1", transform = { component ->
+            if (component.getValue("name").jsonPrimitive.content == "ButtonGroup") {
+                JsonObject(
+                    component + ("dependencies" to JsonArray(listOf(json("""{"component":"Button","type":"compose","order":5}""")))),
+                )
+            } else {
+                component
+            }
+        })
+        assertEquals(
+            "reuse:compose:5",
+            query(
+                db,
+                """SELECT s.type::text || ':' || rel.type::text || ':' || rel."order"
+            FROM design_system_seed_dependencies s JOIN core_release_component_dependencies rel ON rel.dependency_id=s.dependency_id
+            JOIN core_releases r ON r.id=rel.release_id JOIN components p ON p.id=rel.parent_id JOIN components c ON c.id=rel.child_id
+            WHERE s.design_system_id='$system' AND r.version='0.394.1' AND p.name='ButtonGroup' AND c.name='Button'""",
+            ),
+        )
+        checkLegacyReuse(db, system)
+    }
+
+    private suspend fun io.ktor.server.testing.ApplicationTestBuilder.checkLegacyReuse(db: IsolatedPostgresDatabase, system: String) {
+        val dep =
+            query(
+                db,
+                """SELECT d.id FROM component_deps d JOIN components p ON p.id=d.parent_id
+            JOIN components c ON c.id=d.child_id WHERE p.platform='web' AND p.name='ButtonGroup' AND c.name='Button'""",
+            )
+        val draft =
+            query(db, "SELECT id FROM design_system_versions WHERE design_system_id='$system' AND status='draft'")
+        query(
+            db,
+            "DELETE FROM design_system_seed_dependencies WHERE design_system_id='$system' RETURNING dependency_id",
+        )
+        query(
+            db,
+            """UPDATE design_system_version_core_releases SET release_id=(SELECT id FROM core_releases WHERE version='0.394.1')
+            WHERE version_id='$draft' AND platform='web' RETURNING release_id""",
+        )
+        suspend fun assertListed(type: String) {
+            val response = api("GET", "/api/design-systems/$system/component-deps?version=draft")
+            assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+            val only = Json.parseToJsonElement(response.bodyAsText()).jsonArray.map {
+                it.jsonObject
+            }.single { it.getValue("id").jsonPrimitive.content == dep }
+            assertEquals(type, only.getValue("type").jsonPrimitive.content)
+        }
+        val appearance =
+            query(
+                db,
+                """SELECT a.id FROM appearances a JOIN components c ON a.component_id=c.id
+            WHERE a.design_system_id='$system' AND c.platform='web' AND c.name='Button' LIMIT 1""",
+            )
+        val ref = query(db, "INSERT INTO component_style_references(design_system_id) VALUES ('$system') RETURNING id")
+        query(
+            db,
+            """INSERT INTO component_style_reference_revisions(component_style_reference_id, design_system_id, design_system_version_id,
+                version_sequence_number, variation_property_value_id, target_appearance_id, reference)
+            SELECT '$ref', '$system', v.id, v.sequence_number, value.id, '$appearance', 'Button'
+            FROM design_system_versions v CROSS JOIN variation_property_values value JOIN appearances a ON a.id=value.appearance_id
+            JOIN components c ON c.id=a.component_id WHERE v.id='$draft' AND a.design_system_id='$system'
+                AND c.platform='web' AND c.name='ButtonGroup' LIMIT 1 RETURNING id""",
+        )
+        assertListed("compose")
+        // До появления стартового пакета пара могла быть впервые зарегистрирована самим Core.
+        query(db, "UPDATE component_deps SET type='compose' WHERE id='$dep' RETURNING id")
+        assertListed("compose")
+        val style =
+            query(
+                db,
+                """SELECT s.id FROM styles s JOIN variations v ON s.variation_id=v.id JOIN components c ON v.component_id=c.id
+            WHERE s.design_system_id='$system' AND c.platform='web' AND c.name='Button' LIMIT 1""",
+            )
+        val variation = query(db, "SELECT variation_id FROM styles WHERE id='$style'")
+        val config = api(
+            "POST",
+            "/api/design-systems/$system/component-reuse-configs",
+            """{"componentDepId":"$dep","appearanceId":"$appearance","variationId":"$variation","styleId":"$style"}""",
+        )
+        assertEquals(HttpStatusCode.Created, config.status, config.bodyAsText())
+        assertListed("reuse")
+        val database = Database.connect(
+            db.jdbcUrl,
+            user = db.username,
+            password = db.password,
+        )
+        try {
+            transaction(database) {
+                runBlocking {
+                    withCoreReadScope(UUID.fromString(system), UUID.fromString(draft)) {
+                        val project = ProjectId(
+                            query(db, "SELECT project_id FROM design_systems WHERE id='$system'"),
+                        )
+                        val saved = ExposedComponentDependencyRepository().findAccessible(
+                            project,
+                            true,
+                            UUID.fromString(dep),
+                        )
+                        assertEquals("reuse", saved?.type?.wireValue)
+                    }
+                }
+            }
+        } finally {
+            TransactionManager.closeAndUnregister(database)
+        }
+    }
+
+    @Test
+    fun `Web fallback pins both platforms in one asynchronous operation`() = withService { db ->
+        registerCore("1.0.0")
+        registerWebCore("0.394.0", missingComponent = "TabItem")
+        val accepted =
+            api(
+                "POST",
+                "/api/design-systems",
+                """{"name":"web-fallback","projectName":"project"}""",
+                asynchronous = true,
+            )
+        assertEquals(HttpStatusCode.Accepted, accepted.status, accepted.bodyAsText())
+        val result =
+            awaitOperation(
+                "/api/design-systems/" + requireNotNull(accepted.headers["Location"]).substringAfter("design-systems/"),
+            )
+        assertEquals("succeeded", result.getValue("state").jsonPrimitive.content, result.toString())
+        assertEquals(
+            "4",
+            query(
+                db,
+                "SELECT count(*) FROM design_system_version_core_releases b JOIN core_releases r ON r.id=b.release_id WHERE r.version IN ('0.393.0-dev.0', '1.0.0') AND b.selection_mode='pinned'",
+            ),
+        )
+    }
+
+    @Test
+    fun `empty and exhausted Web channel leave no design system`() = withService(seedWeb = false) { db ->
+        registerCore("1.0.0")
+        registerWebCore("0.395.0", channel = "dev")
+        val body = """{"name":"web-unavailable","projectName":"project"}"""
+        val empty = api("POST", "/api/design-systems", body)
+        assertEquals(HttpStatusCode.Conflict, empty.status, empty.bodyAsText())
+        assertEquals("WEB_SEED_CORE_UNAVAILABLE", json(empty.bodyAsText()).getValue("code").jsonPrimitive.content)
+        registerWebCore("0.394.0", missingComponent = "TabItem")
+        val exhausted = api("POST", "/api/design-systems", body)
+        assertEquals(HttpStatusCode.UnprocessableEntity, exhausted.status, exhausted.bodyAsText())
+        val failure = json(exhausted.bodyAsText())
+        assertEquals("WEB_SEED_NO_COMPATIBLE_CORE", failure.getValue("code").jsonPrimitive.content)
+        assertTrue(failure.getValue("message").jsonPrimitive.content.contains("TabItem"))
+        assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+    }
+
     @Test
     fun `async creation pins a compatible Core and exposes one result only to its creator`() = withService { db ->
         registerCore("1.0.0")
@@ -273,10 +528,10 @@ class ComposeBaselineHttpPostgresIntegrationTest {
             """INSERT INTO core_releases (library_id, platform, version, normalized_meta, provenance, channel)
                VALUES ('migration-snapshot', 'compose', 'snapshot', '{}', 'migration-snapshot', 'dev') RETURNING id""",
         )
-        ComponentSeedFixture.seed(db.jdbcUrl, db.username, db.password)
         val key = UUID.randomUUID().toString()
         val body = """{"name":"compose","projectName":"compose"}"""
-        val response = QueryCounter.withMemberReads(0) {
+        // Одно пакетное чтение проверяет совместимость записанных сочетаний Compose.
+        val response = QueryCounter.withMemberReads(1) {
             api("POST", "/api/design-systems", body, key, administrator = false)
         }
         assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
@@ -441,6 +696,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                     application {
                         module(configuration(db), dependencyOverrides = seedOverrides(resource))
                     }
+                    registerWebCore()
                     val path = "/api/design-systems"
                     val options = api("GET", "$path/compose-core-options")
                     val create = api("POST", path, """{"name":"broken","projectName":"project"}""")
@@ -504,6 +760,28 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                 )
             }
         }
+    }
+
+    private suspend fun io.ktor.server.testing.ApplicationTestBuilder.registerWebCore(
+        version: String = "0.393.0-dev.0",
+        channel: String = "stable",
+        missingComponent: String? = null,
+        transform: (JsonObject) -> JsonObject = { it },
+    ) {
+        val input = requireNotNull(javaClass.getResourceAsStream("/web-seed/core-import.json.gz"))
+        val source = java.util.zip.GZIPInputStream(input).bufferedReader().use { json(it.readText()) }
+        val components = source.getValue("components").jsonArray.filterNot {
+            it.jsonObject.getValue("name").jsonPrimitive.content == missingComponent
+        }.map { transform(it.jsonObject) }
+        val body = JsonObject(
+            source + mapOf(
+                "channel" to JsonPrimitive(channel),
+                "coreRelease" to JsonObject(source.getValue("coreRelease").jsonObject + ("version" to JsonPrimitive(version))),
+                "components" to JsonArray(components),
+            ),
+        ).toString()
+        val response = api("POST", "/api/admin/component-config/import-api-meta", body)
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
     }
 
     private suspend fun io.ktor.server.testing.ApplicationTestBuilder.registerCore(
@@ -596,6 +874,8 @@ class ComposeBaselineHttpPostgresIntegrationTest {
 
     private fun withService(
         seed: String? = null,
+        seedWeb: Boolean = true,
+        webResource: String? = null,
         role: (String?) -> String? = { "owner" },
         block: suspend io.ktor.server.testing.ApplicationTestBuilder.(IsolatedPostgresDatabase) -> Unit,
     ) {
@@ -605,12 +885,19 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                     module(
                         configuration(db),
                         dependencyOverrides = seed?.let(::seedOverrides).orEmpty() + org.koin.dsl.module {
+                            if (webResource != null) {
+                                single {
+                                    GeneratedDesignSystemComponentInitializer(webResource)
+                                }
+                            }
+
                             single<com.dsbuilder.ds.designsystems.application.CreationProjectRole> {
                                 com.dsbuilder.ds.designsystems.application.CreationProjectRole { _, _, _, client -> role(client) }
                             }
                         },
                     )
                 }
+                if (seedWeb) registerWebCore()
                 block(db)
             }
         }

@@ -121,6 +121,16 @@ type Args = {
     shapeOverride: Map<string, string>;
 };
 
+function optionMappings(name: string): Map<string, string> {
+    const prefix = `--${name}=`;
+    const mappings = new Map<string, string>();
+    for (const arg of process.argv.filter((value) => value.startsWith(prefix))) {
+        const [key, value] = arg.slice(prefix.length).split('=');
+        if (key && value) mappings.set(key, value);
+    }
+    return mappings;
+}
+
 function parseArgs(): Args {
     const get = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
     const component = get('component');
@@ -128,19 +138,9 @@ function parseArgs(): Args {
         console.error('Usage: npm run import:plasma -- --component=TextArea [--plasma=<dir>] [--sdds=<dir>] [--theme=<name>] [--alias=<ident>=<token>] [--shape=<prop>=<round.x>] [--apply]');
         process.exit(1);
     }
-    const aliases = new Map<string, string>();
-    for (const a of process.argv.filter((x) => x.startsWith('--alias='))) {
-        const [ident, token] = a.slice('--alias='.length).split('=');
-        if (ident && token) aliases.set(ident, token);
-    }
     const skipStyles = new Set(
         process.argv.filter((x) => x.startsWith('--skip-style=')).flatMap((x) => x.slice('--skip-style='.length).split(',')).filter(Boolean),
     );
-    const shapeOverride = new Map<string, string>();
-    for (const a of process.argv.filter((x) => x.startsWith('--shape='))) {
-        const [prop, token] = a.slice('--shape='.length).split('=');
-        if (prop && token) shapeOverride.set(prop, token);
-    }
     const plasmaRaw = get('plasma') ?? process.env.PLASMA_DIR ?? '~/Documents/work/plasma';
     return {
         component,
@@ -151,7 +151,7 @@ function parseArgs(): Args {
         tokens: get('tokens'),
         dir: get('dir')?.replace(/^~/, os.homedir()),
         root: get('root') ?? 'orientation',
-        aliases,
+        aliases: optionMappings('alias'),
         skipStyles,
         apply: process.argv.includes('--apply'),
         remove: process.argv.includes('--remove'),
@@ -160,7 +160,7 @@ function parseArgs(): Args {
         defaultsOverride: Object.fromEntries(
             process.argv.filter((x) => x.startsWith('--default=')).map((x) => x.slice('--default='.length).split('=') as [string, string]),
         ),
-        shapeOverride,
+        shapeOverride: optionMappings('shape'),
     };
 }
 
@@ -240,6 +240,7 @@ function parseConfig(file: string): Parsed {
     const tokensAlias = /(\w+Tokens)\s+as\s+tokens\b/.exec(cfg)?.[1];
     const normalize = (raw: string) => (tokensAlias ? raw.replace(/\$\{tokens\./g, `\${${tokensAlias}.`) : raw);
 
+    const assignments = new Map<[string, string][], Map<string, string>>();
     const variations: Parsed['variations'] = {};
     const order: string[] = [];
     let curVar: string | null = null;
@@ -252,7 +253,12 @@ function parseConfig(file: string): Parsed {
     // только под корневой вариацией, поэтому блок пропускается с пометкой.
     const intersections = (cfg.match(/^\s{4}intersections:\s*\[/m) ? cfg.match(/^\s{12}style:\s*css`/gm)?.length : 0) ?? 0;
     if (intersections) note('skip', `intersections: ${intersections} пересечений вариаций не перенесены, модель не хранит сочетания без корневой вариации`);
-    for (const line of cfg.split('\n')) {
+    const fragments = new Map(
+        [...cfg.matchAll(/^const (\w+) = (?:css)?`([^`]*)`;/gm)].map((match) => [match[1], match[2]]),
+    );
+    // Только статические вставки, стоящие отдельной строкой внутри css-шаблона.
+    const expanded = cfg.replace(/^[ \t]*\$\{(\w+)\};?[ \t]*$/gm, (line, name: string) => fragments.get(name) ?? line);
+    for (const line of expanded.split('\n')) {
         if (/^\s{4}variations:\s*\{/.test(line)) { inVars = true; continue; }
         // Следующий ключ конфига верхнего уровня (`intersections`, `defaults`) закрывает вариации.
         if (inVars && /^\s{4}\w+:/.test(line)) { inVars = false; curVar = null; curStyle = null; continue; }
@@ -280,16 +286,37 @@ function parseConfig(file: string): Parsed {
         if (/^\s{12}`,\s*$/.test(line)) { curStyle = null; continue; }
         // Ключ токена: `${tokens.x}` или `${<alias>Tokens.x}` (Tabs пишут `${tabsTokens.x}`).
         // Хвостовой комментарий после значения (`1rem 1.5rem; /* 1.625 */`) не часть значения.
-        const mt = /^\s*\$\{(?:tokens|\w+Tokens)\.(\w+)\}:\s*(.*);\s*(?:\/\*.*\*\/|\/\/.*)?\s*$/.exec(line);
+        const mt = /^\s*\$\{(tokens|\w+Tokens)\.(\w+)\}:\s*(.*);\s*(?:\/\*.*\*\/|\/\/.*)?\s*$/.exec(line);
         if (mt && curVar && curStyle) {
             // Ключ может повторяться внутри одного стиля: сначала общая часть (вставка вроде
             // `${baseItemView}`), потом переопределение своим цветом. В CSS побеждает последнее
             // значение, поэтому прежнее заменяем, а не копим оба.
             const items = variations[curVar][curStyle];
-            const value = normalize(mt[2]);
-            const at = items.findIndex(([key]) => key === mt[1]);
-            if (at >= 0) items[at] = [mt[1], value];
-            else items.push([mt[1], value]);
+            const [, namespace, key, raw] = mt;
+            const value = normalize(raw);
+            const properties = assignments.get(items) ?? new Map<string, string>();
+            properties.set((namespace === 'tokens' ? tokensAlias ?? namespace : namespace) + '.' + key, value);
+            assignments.set(items, properties);
+            const at = items.findIndex(([existing]) => existing === key);
+            if (at >= 0) items[at] = [key, value];
+            else items.push([key, value]);
+        }
+    }
+    for (const [items, properties] of assignments) {
+        for (const item of items) {
+            let value = item[1];
+            const visited = new Set<string>();
+            while (true) {
+                const reference = /^var\(\s*\$\{(\w+\.\w+)\}\s*\)$/.exec(value)?.[1];
+                if (!reference) {
+                    item[1] = value;
+                    break;
+                }
+                const target = properties.get(reference);
+                if (target === undefined || visited.has(reference)) break;
+                visited.add(reference);
+                value = target;
+            }
         }
     }
     addCounterpartStyles(defaults, variations);
@@ -675,6 +702,12 @@ function classify(
                     if (base.get(name) !== 'shadow') { note('decision', `${variation}.${style}.${key}: тень ${name} не найдена в базовой ДС`); continue; }
                     addProp(key, 'shadow', [key], variation);
                     rows.push({ variation, style, prop: key, token: null, value: name });
+                    continue;
+                }
+                if (annotation?.type === 'value' && NUM.test(raw)) {
+                    // Поле Core принимает готовое CSS-значение вместе с единицей измерения.
+                    addProp(key, 'value', [key], variation);
+                    rows.push({ variation, style, prop: key, token: null, value: raw });
                     continue;
                 }
                 if (NUM.test(raw)) {

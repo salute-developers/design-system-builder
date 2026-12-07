@@ -138,9 +138,11 @@ class CreateDesignSystemUseCaseTest {
             IdempotentCreateExecutor(requests),
             object : com.dsbuilder.ds.core.application.ComposeSeedCatalog {
                 override fun awaitCreationSlot() = Unit
+                override fun webPage(after: UUID?, channel: String?) = error("unexpected Web fallback")
                 override fun tryStartProbe() = error("unexpected probe")
                 override fun page(after: UUID?, channel: String?) = error("unexpected fallback")
             },
+            com.dsbuilder.ds.designsystems.application.CreationProjectRole { _, _, _, _ -> "owner" },
         )
     }
 

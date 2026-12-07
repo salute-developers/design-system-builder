@@ -378,7 +378,7 @@ class FlywayAdoptionIntegrationTest {
 
     private companion object {
         const val BASELINE_FINGERPRINT = "7770cff86df2e5b81da0e0461da2f2bec1f3bb7e2c1cfc1afc230b5a3368ea55"
-        const val FINAL_FINGERPRINT = "6cd6ee98448971d3b3f11a31a43bc7ad45fb55d7dea30919a36dd23d146e8195"
+        const val FINAL_FINGERPRINT = "9078b4ec4a552405488a25946162eadda69bddc23a33c498f75fe1d957f40b47"
         const val DESIGN_SYSTEM = "11111111-1111-4111-8111-111111111111"
         const val FIRST_THEME = "22222222-2222-4222-8222-222222222222"
         const val SECOND_THEME = "33333333-3333-4333-8333-333333333333"

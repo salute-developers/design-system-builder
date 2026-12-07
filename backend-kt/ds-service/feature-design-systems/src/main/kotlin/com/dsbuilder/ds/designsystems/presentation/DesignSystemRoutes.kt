@@ -142,6 +142,7 @@ fun Route.designSystemRoutes(
                     command,
                     call.dsTrustedHeaders()["Idempotency-Key"],
                     release,
+                    call.dsTrustedHeaders()["X-Verified-OAuth-Client"],
                 ),
                 HttpStatusCode.Created,
             ) { DesignSystemResponse.from(it) }

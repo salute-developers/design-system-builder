@@ -58,7 +58,7 @@ internal suspend fun <T> guardEditorRules(block: suspend () -> DsResult<T>): DsR
         } else if (violation.conflict) {
             DsFailure.Conflict(violation.code, message = violation.message)
         } else {
-            DsFailure.Unprocessable(violation.code, violation.message.orEmpty(), violation.unprocessableDetails)
+            DsFailure.Unprocessable(violation.code, violation.message.orEmpty(), details = violation.unprocessableDetails)
         },
     )
 }
