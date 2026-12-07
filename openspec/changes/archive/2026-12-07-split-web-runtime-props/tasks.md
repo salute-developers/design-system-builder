@@ -4,7 +4,7 @@
 - [x] 1.2 Движок: `component()` передаёт пропсы, сведённые с `defaults`, через контекст, отдельный на каждый конфиг; `getIntersectionStyles` сопоставляет с ними в styled-components-, emotion- и linaria-движках; порядок применения прежний; юнит-тесты, включая вложенные компоненты (порядок заменяет 12.x)
 - [x] 1.3 `RuntimeRule`, `RuntimeSpec`, `resolveRuntimeProps`, `withRuntimeProps` (проброс `ref`, сохранение типа) с экспортом из `styled-components`; тесты порядка правил, `defaults` с `null`/`undefined`/`''`, запасных значений (вариация, `default`), перекрытия значением потребителя
 - [x] 1.4 `TextField`: проп `runtimeProps`, поведение `none`/`outer`/`inner` по каналу без хардкода `xs` в `hasInnerLabel` и `hasPlaceholderPadding`; все чтения поведения (`OuterLabelWrapper`, `isInnerLabel` подсказки, `textBefore`/`textAfter`, плейсхолдер) — от значения поведения; корень — от значения вариации; без канала — прежнее поведение
-- [ ] 1.5 Компонент-тесты `TextField`: `none` при вариации `outer`, `inner` на `xs` по каналу, `xs` + `inner` без канала как раньше; визуальные тесты компонентов из 1.1
+- [x] 1.5 Компонент-тесты `TextField`: `none` при вариации `outer`, `inner` на `xs` по каналу, `xs` + `inner` без канала как раньше — `TextField.runtimeProps.test.tsx` и `EmbeddedTextField.runtimeProps.test.tsx` в plasma#3449; визуальные тесты не добавлялись
 - [x] 1.6 `runtimeProps` с аннотацией в `TextField.tokens.ts`; валидатор `utils/eslint-plugin-plasma/lib/styleApiAnnotations.js`: тип `enum`, теги `@styleValues`/`@styleDefault`, словарь `runtimeProps`
 - [x] 1.7 Тесты, линт и сборки `plasma-new-hope` (styled-components, emotion, css) и пакетов с `TextField`
 - [x] 1.8 Собрать `tgz` ядра для локальной проверки DS Builder (без публикации и мержа)
@@ -74,7 +74,7 @@
 - [x] 9.3 `cd frontend-kt && ./gradlew build detekt spotlessCheck`
 - [x] 9.4 Локальная генерация пакета `base` с `tgz` ядра: `TextField.config.ts` и `TextField.ts` соответствуют спеке, пакет собирается
 - [x] 9.5 [внешняя проверка] Локальный стенд в браузере через Playwright: на пересечении `size: xs` + `labelPlacement: outer` задать `height: 500px` и `labelPlacement: none`; в превью подпись скрыта, высота 500px; снимок экрана как доказательство
-- [ ] 9.6 [внешняя проверка] Публикация ядра `plasma-new-hope` с `withRuntimeProps` и генератора `@sddsjs/design-system-builder-generator` с `buildRuntimeRules` — обе версии видны в npm
+- [x] 9.6 [внешняя проверка] Публикация ядра `plasma-new-hope` с `withRuntimeProps` и генератора `@sddsjs/design-system-builder-generator` с `buildRuntimeRules` — обе версии видны в npm: ядро `0.393.0-dev.0`, генератор `0.3.0`
 - [x] 9.7 Визуальная проверка `TextField`, `Button` и `Select` пакета `base` в styled-components- и css-сборках после смены порядка ключей `variations`; снимки до и после
 - [x] 9.8 ~~Прогон скрипта дозаполнения~~ — скрипт удалён (3.11)
 
