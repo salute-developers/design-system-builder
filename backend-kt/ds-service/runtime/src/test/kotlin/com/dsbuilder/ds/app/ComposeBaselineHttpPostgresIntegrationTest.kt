@@ -2,6 +2,7 @@
 
 package com.dsbuilder.ds.app
 
+import com.dsbuilder.ds.components.data.ComposeComponentSeedResource
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -27,7 +28,13 @@ import kotlin.test.assertTrue
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComposeBaselineHttpPostgresIntegrationTest {
     @Test
-    fun `options use the write permission and an isolated import before explicit selection`() = withService { db ->
+    fun `options use the write permission and an isolated import before explicit selection`() = withService(
+        seed = """{
+            "core":{"libraryId":"uikit-compose","platform":"compose"},
+            "components":[{"componentName":"ai-user-message","styleName":"ai-user-message",
+                "config":{"invariants":{"textColor":{"type":"color","default":"text.default.primary"}}}}]
+        }""",
+    ) { db ->
         val options = "/api/design-systems/compose-core-options"
         assertEquals(HttpStatusCode.Forbidden, api("GET", options, administrator = false, role = "viewer").status)
         assertEquals(HttpStatusCode.Conflict, api("GET", options).status)
@@ -263,10 +270,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
             for (resource in listOf("{$core}", """{$core,"components":[]}""", """{$core,"components":[{}]}""")) {
                 integrationTestApplication {
                     application {
-                        val override = org.koin.dsl.module {
-                            single { com.dsbuilder.ds.components.data.ComposeComponentSeedResource { resource } }
-                        }
-                        module(configuration(db), dependencyOverrides = listOf(override))
+                        module(configuration(db), dependencyOverrides = seedOverrides(resource))
                     }
                     val path = "/api/design-systems"
                     val options = api("GET", "$path/compose-core-options")
@@ -411,12 +415,17 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         composeSeedCoreChannel = "dev", authorizationPolicyPath = null, runFlyway = true, adoptExistingSchema = false, expectedSchemaFingerprint = null,
     )
 
+    private fun seedOverrides(resource: String) = listOf(
+        org.koin.dsl.module { single { ComposeComponentSeedResource { resource } } },
+    )
+
     private fun withService(
+        seed: String? = null,
         block: suspend io.ktor.server.testing.ApplicationTestBuilder.(IsolatedPostgresDatabase) -> Unit,
     ) {
         IsolatedPostgresDatabase.create().use { db ->
             integrationTestApplication {
-                application { module(configuration(db)) }
+                application { module(configuration(db), dependencyOverrides = seed?.let(::seedOverrides).orEmpty()) }
                 block(db)
             }
         }
