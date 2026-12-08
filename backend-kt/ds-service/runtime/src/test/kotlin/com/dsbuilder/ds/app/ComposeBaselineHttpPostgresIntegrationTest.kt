@@ -40,9 +40,15 @@ import kotlin.test.assertTrue
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComposeBaselineHttpPostgresIntegrationTest {
     @Test
-    fun `ZIP import retries both platforms and commits one design system and theme`() = withService { db ->
+    fun `ZIP import retries both platforms and commits one design system and theme`() = withService(
+        seed = TEXT_COLOR_SEED,
+    ) { db ->
         registerCore("1.0.0")
-        registerCore("2.0.0", withoutState = "in-edit")
+        registerCore("2.0.0") { properties ->
+            properties.filterNot {
+                it.getValue("name").jsonPrimitive.content == "textColor"
+            }
+        }
         registerWebCore("0.394.0", missingComponent = "TabItem")
         val bytes = themeImportArchive(false, primaryEnabled = true)
         suspend fun upload() = client.post("/api/design-systems/import") {
@@ -520,11 +526,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
 
     @Test
     fun `options use the write permission and an isolated import before explicit selection`() = withService(
-        seed = """{
-            "core":{"libraryId":"uikit-compose","platform":"compose"},
-            "components":[{"componentName":"ai-user-message","styleName":"ai-user-message",
-                "config":{"invariants":{"textColor":{"type":"color","default":"text.default.primary"}}}}]
-        }""",
+        seed = TEXT_COLOR_SEED,
     ) { db ->
         val options = "/api/design-systems/compose-core-options"
         assertEquals(HttpStatusCode.Forbidden, api("GET", options, administrator = false, role = "viewer").status)
@@ -996,3 +998,9 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         }
     }
 }
+
+private const val TEXT_COLOR_SEED = """{
+            "core":{"libraryId":"uikit-compose","platform":"compose"},
+            "components":[{"componentName":"ai-user-message","styleName":"ai-user-message",
+                "config":{"invariants":{"textColor":{"type":"color","default":"text.default.primary"}}}}]
+        }"""
