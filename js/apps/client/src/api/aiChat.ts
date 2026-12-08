@@ -31,6 +31,8 @@ export type AiChatEvent =
           type: 'tool_result';
           callId: string;
           tool: string;
+          /** Инструмент записи; старый сервер поля не присылает — тогда `false`. */
+          write: boolean;
           isError: boolean;
           code?: string | null;
           backendCode?: string | null;
@@ -368,7 +370,9 @@ const parseBlock = (block: string): { id: number; event: AiChatEvent } | null =>
     }
     if (!type || !id) return null;
     try {
-        return { id, event: { type, ...JSON.parse(data.join('\n') || '{}') } as AiChatEvent };
+        const event = { type, ...JSON.parse(data.join('\n') || '{}') } as AiChatEvent;
+        if (event.type === 'tool_result') event.write = event.write === true;
+        return { id, event };
     } catch {
         return null;
     }

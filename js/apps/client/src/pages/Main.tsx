@@ -37,6 +37,7 @@ import railTypographyIcon from '../assets/catalog/icons/rail-typography.svg';
 import railVersionsIcon from '../assets/catalog/icons/rail-versions.svg';
 import { AiChatPanel, type EditorFocus, EditorFocusProvider, isAiChatDraftView } from '../features/aiChat';
 import type { AiScreenContext } from '../api/aiChat';
+import { requestEditorDataRefresh } from '../api/draftInvalidationStream';
 import { parseComponentRoute } from '../composePreview/composeComponents';
 import { isAiChatEnabled } from '../utils/featureFlags';
 const loadErrorMessages = {
@@ -607,6 +608,8 @@ export const Main = () => {
                     designSystemId={editorContext.designSystemId}
                     getContext={getAiContext}
                     onClose={() => setAiChatOpen(false)}
+                    // Страховка потока инвалидации: после хода с записью открытый редактор перечитывает данные.
+                    onTurnWrote={() => requestEditorDataRefresh(editorContext)}
                 />
             ) : null}
             {Boolean(isEditingDesignSystem && !loadError && !isReadOnly && isDebugMode()) ? (

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type PointerEvent,
+} from 'react';
 import styled, { css, keyframes } from 'styled-components';
 import { ArrowUpOutline, CopyOutline, DoneOutline, StopFill } from '@salutejs/sdds-icons/16';
 
@@ -15,6 +23,8 @@ interface AiChatPanelProps {
     /** Закрытая панель скрыта, но разговор и чтение хода продолжаются. */
     open: boolean;
     onClose: () => void;
+    /** Ход с записью, которая могла пройти, закончился: открытый редактор пора перечитать. */
+    onTurnWrote?: () => void;
 }
 
 const accent = 'var(--p-accent, #2b8ced)';
@@ -26,6 +36,8 @@ export const PANEL_MIN_WIDTH = 320;
 export const PANEL_MAX_WIDTH = 720;
 export const PANEL_DEFAULT_WIDTH = 360;
 const KEYBOARD_STEP = 16;
+/** Лента ближе к концу, чем на столько пикселей, считается прокрученной до конца. */
+const FEED_END_THRESHOLD = 24;
 
 const clampWidth = (width: number) => Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, Math.round(width)));
 
@@ -107,8 +119,9 @@ const Feed = styled.ol`
     flex-direction: column;
     gap: 8px;
 `;
-const Bubble = styled.li<{ $own?: boolean }>`
+const Bubble = styled.li<{ $own?: boolean; $sending?: boolean }>`
     align-self: ${({ $own }) => ($own ? 'flex-end' : 'flex-start')};
+    opacity: ${({ $sending }) => ($sending ? 0.6 : 1)};
     max-width: 90%;
     padding: 8px 10px;
     border-radius: 8px;
@@ -154,6 +167,13 @@ const Marker = styled.span<{ $state: 'running' | 'done' | 'failed' }>`
         css`
             animation: ${pulse} 1s ease-in-out infinite;
         `}
+`;
+const Working = styled.li`
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    color: ${textSecondary};
+    font-size: 12px;
 `;
 const Notice = styled.li<{ $tone: string }>`
     padding: 6px 8px;
@@ -206,6 +226,8 @@ const Composer = styled.div`
 const Input = styled.textarea`
     flex: 1;
     min-height: 64px;
+    /* Ручка растягивания не уводит поле за пределы экрана (Safari не ограничивает её сам). */
+    max-height: 40vh;
     resize: vertical;
     padding: 8px 40px 8px 8px;
     border: 0;
@@ -307,11 +329,38 @@ const CopyAnswer = ({ text }: { text: string }) => {
 };
 
 /** Панель ИИ-чата в рабочей области дизайн-системы. */
-export const AiChatPanel = ({ projectId, designSystemId, getContext, open, onClose }: AiChatPanelProps) => {
-    const chat = useAiChat({ projectId, designSystemId, getContext });
+export const AiChatPanel = ({
+    projectId,
+    designSystemId,
+    getContext,
+    open,
+    onClose,
+    onTurnWrote,
+}: AiChatPanelProps) => {
+    const chat = useAiChat({ projectId, designSystemId, getContext, onTurnWrote });
     const [draft, setDraft] = useState('');
     const [width, setWidth] = usePanelWidth();
     const maxChars = chat.status?.messageMaxChars;
+
+    const feed = useRef<HTMLOListElement>(null);
+    /** Была ли лента у конца до последнего обновления: только тогда новые записи прокручивают её. */
+    const feedAtEnd = useRef(true);
+    /** Своё сообщение прокручивает ленту к концу всегда. */
+    const scrollOnSend = useRef(false);
+    const trackFeedEnd = () => {
+        const element = feed.current;
+        if (element)
+            feedAtEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < FEED_END_THRESHOLD;
+    };
+    useLayoutEffect(() => {
+        const element = feed.current;
+        if (element && (scrollOnSend.current || feedAtEnd.current)) {
+            element.scrollTop = element.scrollHeight;
+            feedAtEnd.current = true;
+        }
+        scrollOnSend.current = false;
+        // Скрытая панель не прокручивается: записи, пришедшие при закрытой панели, докручиваются при открытии.
+    }, [chat.items, chat.running, open]);
 
     const startResize = useCallback(
         (event: PointerEvent<HTMLDivElement>) => {
@@ -377,6 +426,7 @@ export const AiChatPanel = ({ projectId, designSystemId, getContext, open, onClo
         const text = draft.trim();
         if (!text || chat.running) return;
         setDraft('');
+        scrollOnSend.current = true;
         const accepted = await chat.send(text);
         if (!accepted) setDraft((current) => current || text);
     };
@@ -393,14 +443,19 @@ export const AiChatPanel = ({ projectId, designSystemId, getContext, open, onClo
                     {close}
                 </Row>
             </Header>
-            <Feed aria-live="polite">
+            <Feed ref={feed} aria-live="polite" onScroll={trackFeedEnd}>
                 {/* Первая запись ленты, а не закреплённая шапка: уезжает вверх вместе с разговором. */}
                 <Intro>Запросы и данные дизайн-системы передаются внешнему провайдеру модели.</Intro>
                 {chat.items.map((item) => {
                     switch (item.kind) {
                         case 'user':
                             return (
-                                <Bubble key={item.id} $own>
+                                <Bubble
+                                    key={item.id}
+                                    $own
+                                    $sending={item.sending}
+                                    aria-busy={item.sending || undefined}
+                                >
                                     {item.text}
                                 </Bubble>
                             );
@@ -433,6 +488,12 @@ export const AiChatPanel = ({ projectId, designSystemId, getContext, open, onClo
                             );
                     }
                 })}
+                {chat.running && (
+                    <Working role="status">
+                        <Marker $state="running" aria-hidden />
+                        <span>Ассистент работает…</span>
+                    </Working>
+                )}
             </Feed>
             {chat.pending && (
                 <Confirm role="dialog" aria-label="Подтверждение операции">

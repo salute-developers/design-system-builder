@@ -41,6 +41,19 @@ describe('ai chat api', () => {
         ]);
     });
 
+    it('reads write of tool_result and treats a missing field as false', async () => {
+        const result = { callId: 'c1', tool: 'token_value_update', isError: false, summary: '' };
+        const stream = sse(
+            block(1, 'tool_result', { ...result, write: true }),
+            block(2, 'tool_result', result),
+            block(3, 'tool_result', { ...result, write: 'yes' }),
+        );
+        const events = [];
+        for await (const { event } of parseAiEventStream(stream)) events.push(event);
+
+        expect(events.map((event) => event.type === 'tool_result' && event.write)).toEqual([true, false, false]);
+    });
+
     it('reconnects with the cursor and does not repeat events', async () => {
         const urls: string[] = [];
         const responses = [

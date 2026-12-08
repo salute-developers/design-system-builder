@@ -81,6 +81,7 @@ vi.mock('../controllers', () => ({
     WebTypography: class {},
 }));
 
+import { requestEditorDataRefresh } from '../api/draftInvalidationStream';
 import { useDesignSystem } from './useDesignSystem';
 import {
     createDraftToken,
@@ -441,6 +442,20 @@ describe('useDesignSystem server autosave', () => {
         expect(loadTokenData).toHaveBeenCalledTimes(2);
         expect(result.current.theme).not.toBe(previousTheme);
         expect(result.current.refreshRevision).toBe(previousRefresh + 1);
+    });
+    it('просьба перечитать черновик обновляет ревизию для счётчика журнала', async () => {
+        const { result, unmount } = renderHook(() => useDesignSystem(context));
+        await act(async () => Promise.resolve());
+        const previousRefresh = result.current.refreshRevision;
+
+        await act(async () => requestEditorDataRefresh(context));
+        expect(result.current.refreshRevision).toBe(previousRefresh + 1);
+
+        // Другая дизайн-система и закрытый редактор ревизию не трогают.
+        await act(async () => requestEditorDataRefresh({ ...context, designSystemId: 'ds-2' }));
+        expect(result.current.refreshRevision).toBe(previousRefresh + 1);
+        unmount();
+        requestEditorDataRefresh(context);
     });
     it('сохраняет local-палитру при обновлении токенов после отмены', async () => {
         const source = paletteRepository.source;
