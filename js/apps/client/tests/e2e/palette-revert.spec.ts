@@ -7,7 +7,8 @@ const initialHex = '#197844';
 const changedHex = '#3366CC';
 const test = base.extend<{ revertBaseline: ThemePalette }>({
     revertBaseline: [
-        async ({ paletteApi, versionsApi }, use) => {
+        async ({ paletteApi, versionsApi, publicationSystem }, use) => {
+            void publicationSystem;
             const accent = paletteGroup(await paletteApi.prepare(), 'accent');
             // Явное исходное значение нужно для сравнения двух HEX в журнале.
             await paletteApi.seedStep(accent.id, green, 500, initialHex);
@@ -84,7 +85,13 @@ test(
             }
             const changes = await versionsApi.changes();
             expect(changes).toHaveLength(1);
-            expect(changes[0]).toMatchObject({ entityType: 'palette-step', changeId: expect.any(String) });
+            expect(changes[0]).toMatchObject({
+                entityType: 'palette-step',
+                changeId: expect.any(String),
+                entityId: expect.stringMatching(/\S/u),
+                editRevision: expect.any(Number),
+            });
+            const change = changes[0] as { entityId: string; editRevision: number };
             const endpoint = new URL(versionsApi.revertByAddressURL());
             const started = performance.now();
             const response = await pendingMutation.run(
@@ -101,6 +108,12 @@ test(
                 10_000,
             );
             expect(response.status()).toBe(200);
+            expect(response.request().postDataJSON(), 'Адресный откат ровно проверенной ступени').toEqual({
+                draftId: expect.stringMatching(/\S/u),
+                targets: [
+                    { entityType: 'palette-step', entityId: change.entityId, expectedRevision: change.editRevision },
+                ],
+            });
             await expect(journal.emptyHeading).toBeVisible({
                 timeout: Math.max(1, 10_000 - (performance.now() - started)),
             });

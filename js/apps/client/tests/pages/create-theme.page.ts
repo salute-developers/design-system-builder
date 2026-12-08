@@ -1,4 +1,5 @@
 import type { PageReadiness } from '../helpers/page-readiness.ts';
+import { sectionReadyTimeoutMs } from '../config/timeouts.ts';
 import type { Locator, Page } from '@playwright/test';
 
 export type CustomPalette = Readonly<{ primary: string; onPrimary: string; background: string; text: string }>;
@@ -36,14 +37,21 @@ export class CreateThemePage {
 
     async open(systemURL: string): Promise<void> {
         await this.readiness.run('Каталог тем и форма создания', async () => {
-            await this.page.goto(systemURL, { timeout: 30_000 });
-            await this.page
-                .getByRole('main')
-                .locator('header')
-                .getByRole('link', { name: 'Создать тему', exact: true })
-                .click();
-            await this.nameInput.waitFor({ state: 'visible' });
+            await this.page.goto(systemURL, { timeout: 30_000, waitUntil: 'commit' });
+            await this.openFromCatalog();
         });
+    }
+
+    async openFromCatalog(): Promise<void> {
+        const createLink = this.page
+            .getByRole('main')
+            .locator('header')
+            .getByRole('link', { name: 'Создать тему', exact: true });
+        await this.readiness.waitFor('Каталог тем готов к созданию темы', createLink, {
+            timeout: sectionReadyTimeoutMs,
+        });
+        await createLink.click();
+        await this.nameInput.waitFor({ state: 'visible' });
     }
 
     async fillPalette(palette: CustomPalette): Promise<void> {
