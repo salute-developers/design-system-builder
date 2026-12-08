@@ -54,6 +54,27 @@ describe('assembleComposePreviewPayload', () => {
         expect(Object.keys(result.payload.theme).some((id) => id.endsWith('-hover'))).toBe(false);
     });
 
+    it('passes the configuration name only in the WEB payload', () => {
+        const web = draft();
+        web.rendererPlatform = 'WEB';
+        web.themeValuePlatform = 'web';
+        for (const property of [...web.invariantProperties, ...web.selectedStyleProperties]) {
+            property.webParameters = property.composeParameters;
+        }
+        web.configurationName = 'clear';
+        const result = assembleComposePreviewPayload(web);
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.payload.component.configuration).toBe('clear');
+
+        const compose = draft();
+        compose.configurationName = 'clear';
+        const composeResult = assembleComposePreviewPayload(compose);
+        expect(composeResult.ok).toBe(true);
+        if (!composeResult.ok) return;
+        expect(composeResult.payload.component).not.toHaveProperty('configuration');
+    });
+
     it('passes an integer property as a numeric literal, also when the value is stored as a string', () => {
         const integer = draft();
         integer.invariantProperties.push({

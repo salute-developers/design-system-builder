@@ -73,6 +73,8 @@ export interface ComponentPreviewDraft {
     relatedStyles?: PreviewStyleDraft[];
     /** Выбранные стили по именам вариаций (`view` → `accent`) для `component.variations`; без них — идентификаторы. */
     componentVariations?: Record<string, string>;
+    /** Платформа `WEB`: имя открытой конфигурации (`clear`) для `component.configuration`; по нему плагин выбирает шаблоны. */
+    configurationName?: string;
     /** Стили по умолчанию (идентификаторы указывают на `styles`) и токены текста по умолчанию. */
     defaults?: HostDefaults;
     example: { id: string; props: Record<string, JsonValue> };
@@ -412,6 +414,7 @@ export const createComponentPreviewDraft = ({
               }),
           )
         : undefined;
+    const configurationName = isWeb ? config.getAppearanceName() || undefined : undefined;
     return {
         ok: true,
         draft: {
@@ -440,6 +443,7 @@ export const createComponentPreviewDraft = ({
             ...(context.styles.size ? { styles: [...context.styles.values()] } : {}),
             ...(relatedStyles.length ? { relatedStyles } : {}),
             ...(componentVariations ? { componentVariations } : {}),
+            ...(configurationName ? { configurationName } : {}),
             ...(defaults ? { defaults } : {}),
             example: { id: metadata.storyId!, props: exampleProps },
             surface,

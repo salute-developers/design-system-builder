@@ -90,6 +90,8 @@ export type PreviewThemeValue =
     | { type: 'fontFamily'; family?: string; faces: PreviewFontFace[]; allowFallback: boolean };
 export interface PreviewComponent {
     id: string;
+    /** Имя конфигурации компонента (`clear`); передаётся в payload `WEB`. */
+    configuration?: string;
     variations: Record<string, string>;
     properties: Record<string, PreviewPropertyValue>;
 }
