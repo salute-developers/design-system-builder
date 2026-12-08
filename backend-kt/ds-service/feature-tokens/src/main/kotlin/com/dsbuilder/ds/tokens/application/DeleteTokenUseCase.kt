@@ -6,6 +6,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import java.util.UUID
 
 /** Deletes a project-owned token. */
@@ -15,15 +16,14 @@ class DeleteTokenUseCase(
     private val repository: TokenRepository,
 ) {
     /** Performs the execute operation. */
-    suspend fun execute(context: DsRequestContext, id: UUID): DsResult<Unit> =
-        when (val allowed = policy.require(context, ProjectScope.TOKENS_DELETE)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context.copy(journalBatch = true)) {
-                if (repository.deleteOwned(context.projectId, id)) {
-                    DsResult.Success(Unit)
-                } else {
-                    DsResult.Failure(DsFailure.NotFound)
-                }
+    suspend fun execute(context: DsRequestContext, id: UUID): DsResult<Unit> {
+        policy.require(context, ProjectScope.TOKENS_DELETE).valueOr { return it }
+        return transactions.required(context.copy(journalBatch = true)) {
+            if (repository.deleteOwned(context.projectId, id)) {
+                DsResult.Success(Unit)
+            } else {
+                DsResult.Failure(DsFailure.NotFound)
             }
         }
+    }
 }

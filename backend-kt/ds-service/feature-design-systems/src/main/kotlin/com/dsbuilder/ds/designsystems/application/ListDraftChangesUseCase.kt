@@ -5,8 +5,9 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadPage
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DesignSystemVersionId
 import com.dsbuilder.ds.designsystems.domain.DraftChange
@@ -22,11 +23,11 @@ class ListDraftChangesUseCase(
         designSystemId: DesignSystemId,
         actionId: String,
         snapshot: String,
-    ): DsResult<JournalActionDetails> = when (val allowed = policy.require(context, "design-systems:read")) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readOnly(
+    ): DsResult<JournalActionDetails> {
+        policy.require(context, "design-systems:read").valueOr { return it }
+        return transactions.readDesignSystem(
             context,
-            ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, designSystemId.value),
+            designSystemId.value,
         ) { selected ->
             when (
                 val result = repository.actionDetails(
@@ -56,11 +57,11 @@ class ListDraftChangesUseCase(
         context: DsRequestContext,
         designSystemId: DesignSystemId,
         source: String?,
-    ): DsResult<JournalActionPage> = when (val allowed = policy.require(context, "design-systems:read")) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readOnly(
+    ): DsResult<JournalActionPage> {
+        policy.require(context, "design-systems:read").valueOr { return it }
+        return transactions.readDesignSystem(
             context,
-            ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, designSystemId.value),
+            designSystemId.value,
         ) { selected ->
             when (
                 val result = repository.actionPage(
@@ -115,11 +116,11 @@ class ListDraftChangesUseCase(
         context: DsRequestContext,
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
-    ): DsResult<DraftJournalRead> = when (val allowed = policy.require(context, "design-systems:read")) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readOnly(
+    ): DsResult<DraftJournalRead> {
+        policy.require(context, "design-systems:read").valueOr { return it }
+        return transactions.readDesignSystem(
             context.copy(versionId = context.versionId ?: versionId?.value),
-            ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, designSystemId.value),
+            designSystemId.value,
         ) { selected ->
             try {
                 repository.pageAndSummary(
@@ -187,11 +188,11 @@ class ListDraftChangesUseCase(
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
         read: suspend (DsRequestContext) -> T?,
-    ): DsResult<T> = when (val allowed = policy.require(context, "design-systems:read")) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readOnly(
+    ): DsResult<T> {
+        policy.require(context, "design-systems:read").valueOr { return it }
+        return transactions.readDesignSystem(
             context.copy(versionId = context.versionId ?: versionId?.value),
-            ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, designSystemId.value),
+            designSystemId.value,
         ) { selected -> read(selected)?.let { DsResult.Success(it) } ?: DsResult.Failure(DsFailure.NotFound) }
     }
 }

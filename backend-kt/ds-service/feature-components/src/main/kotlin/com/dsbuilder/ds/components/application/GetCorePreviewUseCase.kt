@@ -7,8 +7,8 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
 
 /** Разрешает preview после проверки DS/version; отсутствие сборки не закрывает редактор. */
 class GetCorePreviewUseCase(
@@ -22,12 +22,13 @@ class GetCorePreviewUseCase(
     suspend fun execute(platform: PreviewPluginPlatform, context: DsRequestContext): DsResult<CorePreviewSelection> {
         val id = context.designSystemId ?: return DsResult.Failure(DsFailure.InvalidRequest("invalid_query"))
         return policy.read(context, ProjectScope.COMPONENTS_READ) {
-            transactions.readOnly(context, ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, id)) { resolved ->
+            transactions.readDesignSystem(context, id) { resolved ->
                 val core = cores.resolve(resolved.versionId).find { it.ref.platform == platform.wire }
-                    ?: return@readOnly DsResult.Failure(DsFailure.Conflict("CORE_SELECTION_REQUIRED"))
-                val storage = storages.configured(platform) ?: return@readOnly DsResult.Failure(DsFailure.NotFound)
+                    ?: return@readDesignSystem DsResult.Failure(DsFailure.Conflict("CORE_SELECTION_REQUIRED"))
+                val storage = storages.configured(platform)
+                    ?: return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
                 val build = builds.selected(platform.wire, resolved.versionId)
-                    ?: return@readOnly DsResult.Failure(DsFailure.NotFound)
+                    ?: return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
                 DsResult.Success(
                     CorePreviewSelection(
                         ActivePluginBuild(

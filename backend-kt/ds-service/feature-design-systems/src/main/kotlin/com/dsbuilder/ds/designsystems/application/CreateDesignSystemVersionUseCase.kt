@@ -13,6 +13,7 @@ import com.dsbuilder.ds.core.application.PublicationTransactionRunner
 import com.dsbuilder.ds.core.application.RequestHash
 import com.dsbuilder.ds.core.application.conflict
 import com.dsbuilder.ds.core.application.scopedOperation
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemVersion
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -33,10 +34,8 @@ class CreateDesignSystemVersionUseCase(
         if (idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
             return DsResult.Failure(DsFailure.InvalidRequest("idempotency_key_too_long"))
         }
-        return when (val allowed = policy.require(context, "design-systems:write")) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> publish(context, command, idempotencyKey)
-        }
+        policy.require(context, "design-systems:write").valueOr { return it }
+        return publish(context, command, idempotencyKey)
     }
 
     private suspend fun publish(

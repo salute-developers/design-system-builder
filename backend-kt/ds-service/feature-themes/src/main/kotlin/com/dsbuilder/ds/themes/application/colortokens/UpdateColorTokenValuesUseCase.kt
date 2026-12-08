@@ -77,6 +77,7 @@ class UpdateColorTokenValuesUseCase(
             is DsResult.Failure -> return found
             is DsResult.Success -> found.value
         }
+        tokens.preserveCreation(lock.designSystemId, stored.members.values)
         val memberIds = stored.members.values.toSet()
         command.members.keys.firstOrNull { it !in memberIds }?.let { foreign ->
             return DsResult.Failure(invalidTokenFamily("Определение $foreign не входит в семейство токена $tokenId"))

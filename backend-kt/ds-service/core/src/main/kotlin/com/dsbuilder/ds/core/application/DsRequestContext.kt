@@ -38,6 +38,8 @@ data class DsRequestContext(
     val journalBatch: Boolean = false,
     /** Явные источники команды; производные значения не становятся самостоятельными причинами. */
     val journalOrigins: List<JournalMutationOrigin> = emptyList(),
+    /** Точные определения, чьи собственные записи команда сохраняет в действии их создания. */
+    val journalCreationTokens: List<UUID> = emptyList(),
 ) {
     /** Совместимый вход только для настоящих проектных полномочий. */
     constructor(

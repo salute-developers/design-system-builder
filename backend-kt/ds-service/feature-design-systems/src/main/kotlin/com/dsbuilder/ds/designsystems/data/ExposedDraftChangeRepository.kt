@@ -53,6 +53,7 @@ import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DesignSystemVersionId
 import com.dsbuilder.ds.designsystems.domain.DraftChange
 import com.dsbuilder.ds.designsystems.domain.DraftChangeRevertResult
+import com.dsbuilder.ds.designsystems.domain.JournalAction
 import com.dsbuilder.ds.designsystems.domain.JournalActionCollector
 import com.dsbuilder.ds.designsystems.domain.JournalPreview
 import com.dsbuilder.ds.designsystems.domain.JournalRelatedSubject
@@ -71,6 +72,7 @@ import org.jetbrains.exposed.v1.core.UUIDColumnType
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.nio.charset.StandardCharsets
 import java.sql.SQLException
+import java.time.Instant
 import java.util.UUID
 /** PostgreSQL implementation of a journal computed from typed subject revision tables. */
 class ExposedDraftChangeRepository(
@@ -489,35 +491,45 @@ class ExposedDraftChangeRepository(
         val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
         val reader = compactReader(designSystemId, target)
         val collector = JournalActionCollector()
+        val groupTimes = mutableMapOf<String, Instant>()
         var indexed = handlers.all { it.supportsAddressedRevert }
         reader.visitVisible { handler, batch ->
             val edits = editStates(target.id, batch.map { it.entityId }.distinct())
-            val ids = when (handler.entityType) {
-                "token" -> batch.map { it.entityId }
-                "token-value" -> batch.mapNotNull {
-                    (it.currentValue ?: it.previousValue)?.get("token_id")
-                        ?.let { value -> (value as? JsonPrimitive)?.content }
-                        ?.let(UUID::fromString)
-                }
-                else -> emptyList()
-            }
-            val types = reader.tokenTypes(ids.distinct())
+            val types = reader.tokenTypes(actionTokenIds(handler.entityType, batch).distinct())
             for (difference in batch) {
                 val edit = edits[handler.entityType to difference.entityId]
                 if (edit == null || edit.revision == 0L) indexed = false
+                edit?.groupChangedAt?.let { groupTimes["g_${edit.actionId}"] = it }
                 val change = change(handler, difference, designSystemId, target, edit)
                 val presentation = if (edit?.actionId == null) valuePresentation(change, types) else null
                 collector.add(change, edit?.actionId, types, presentation)
             }
         }
         val revision = if (versionId == null) resolvedDraftRevision(target.id) else null
-        val result = collector.result()
+        val result = actionsWithGroupTimes(collector.result(), groupTimes)
         return JournalActionSnapshot(
             "${target.id}/${revision ?: "published"}",
             result,
             indexed && result.none { it.relatedSubject != null },
         )
     }
+
+    private fun actionTokenIds(entityType: String, batch: List<DraftSubjectChange>): List<UUID> = when (entityType) {
+        "token" -> batch.map { it.entityId }
+        "token-value" -> batch.mapNotNull {
+            (it.currentValue ?: it.previousValue)?.get("token_id")
+                ?.let { value -> (value as? JsonPrimitive)?.content }
+                ?.let(UUID::fromString)
+        }
+        else -> emptyList()
+    }
+
+    private fun actionsWithGroupTimes(
+        actions: List<JournalAction>,
+        groupTimes: Map<String, Instant>,
+    ): List<JournalAction> = actions.map { action ->
+        groupTimes[action.actionId]?.let { action.copy(changedAt = it) } ?: action
+    }.sortedWith(compareByDescending<JournalAction> { it.changedAt }.thenByDescending { it.actionId })
 
     @Suppress("ReturnCount") // Отказы проверки адресов и черновика остаются явными защитными условиями.
     override suspend fun revertAddressed(

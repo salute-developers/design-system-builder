@@ -56,6 +56,7 @@ class MoveColorTokenUseCase(
             is DsResult.Failure -> return found
             is DsResult.Success -> found.value
         }
+        tokens.preserveCreation(lock.designSystemId, stored.members.values)
         val target = groups.find(lock.designSystemId, command.groupId) ?: return DsResult.Failure(DsFailure.NotFound)
         if (target.kind != TokenGroupKind.COLOR) {
             return DsResult.Failure(invalidTokenGroup("Группа другого вида токенов"))

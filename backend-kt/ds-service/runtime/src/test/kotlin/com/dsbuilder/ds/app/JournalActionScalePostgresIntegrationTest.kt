@@ -29,7 +29,7 @@ class JournalActionScalePostgresIntegrationTest {
             val fixture = transaction(db = db) { seedValues(100_000, group) }
             transaction(db = db) { groupPlans(fixture, group) }
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = JournalHttpFixture(client, "project")
                 val root = "/api/design-systems/${fixture.owner}/changes"
                 val page = api.get("$root/actions?limit=10").jsonObject
@@ -65,7 +65,7 @@ class JournalActionScalePostgresIntegrationTest {
             val group = UUID.randomUUID()
             val fixture = transaction(db = db) { seedValues(401, group) }
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = JournalHttpFixture(client, "project")
                 val root = "/api/design-systems/${fixture.owner}"
                 val page = api.get("$root/changes/actions").jsonObject
@@ -101,7 +101,7 @@ class JournalActionScalePostgresIntegrationTest {
             val group = UUID.randomUUID()
             val fixture = transaction(db = db) { seedValues(10_001, group) }
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = JournalHttpFixture(client, "project")
                 val root = "/api/design-systems/${fixture.owner}"
                 val page = api.get("$root/changes/actions?limit=10").jsonObject

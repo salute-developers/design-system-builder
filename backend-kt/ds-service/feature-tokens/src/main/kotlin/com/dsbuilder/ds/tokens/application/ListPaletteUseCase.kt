@@ -5,6 +5,7 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.tokens.domain.PaletteEntry
 
 /** Lists globally readable palette entries. */
@@ -14,9 +15,8 @@ class ListPaletteUseCase(
     private val repository: PaletteRepository,
 ) {
     /** Performs the execute operation. */
-    suspend fun execute(context: DsRequestContext): DsResult<List<PaletteEntry>> =
-        when (val allowed = policy.require(context, ProjectScope.TOKENS_READ)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.readOnly(context) { DsResult.Success(repository.list()) }
-        }
+    suspend fun execute(context: DsRequestContext): DsResult<List<PaletteEntry>> {
+        policy.require(context, ProjectScope.TOKENS_READ).valueOr { return it }
+        return transactions.readOnly(context) { DsResult.Success(repository.list()) }
+    }
 }

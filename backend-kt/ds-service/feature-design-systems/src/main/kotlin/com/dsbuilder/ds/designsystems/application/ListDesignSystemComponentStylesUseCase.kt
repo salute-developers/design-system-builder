@@ -5,8 +5,8 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DesignSystemStyleSummary
 import java.util.UUID
@@ -29,9 +29,9 @@ class ListDesignSystemComponentStylesUseCase(
         )
     ) {
         is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readOnly(
+        is DsResult.Success -> transactions.readDesignSystem(
             context,
-            ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, id.value),
+            id.value,
         ) { selected ->
             repository.pageComponentStyles(selected.projectId, id, componentId, selected.readQuery)
                 ?.let { DsResult.Success(it.items, readPage = it.page) }

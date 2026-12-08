@@ -8,6 +8,12 @@ import java.util.UUID
 
 /** Хранилище определений и значений цветовых токенов; вызывается внутри транзакции use case. */
 interface ColorTokenRepository {
+    /** Сохраняет точный состав нового создания; состояние наследует создание [ownerTokenId], если оно есть. */
+    fun registerCreation(designSystemId: UUID, tokenIds: Collection<UUID>, ownerTokenId: UUID? = null)
+
+    /** Сохраняет создание собственных адресов только в текущей команде одного семейства. */
+    fun preserveCreation(designSystemId: UUID, tokenIds: Collection<UUID>): Boolean
+
     /**
      * Блокирует текущую тему проекта, а при [allThemes] — все темы её дизайн-системы в порядке `id`, и сверяет
      * ревизию текущей темы.

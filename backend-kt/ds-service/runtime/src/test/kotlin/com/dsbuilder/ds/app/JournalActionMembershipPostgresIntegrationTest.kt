@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Проверяет миграцию и принадлежность адресов на настоящем PostgreSQL. */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
@@ -65,6 +66,23 @@ class JournalActionMembershipPostgresIntegrationTest {
                 val first = connection.actionRevision(action)
                 connection.update("UPDATE entity_edit_states SET revision = 2 WHERE entity_id = ?", entity)
                 assertEquals(first, connection.actionRevision(action))
+                connection.commit()
+
+                connection.update("UPDATE journal_actions SET created_at=timestamp '2000-01-01'")
+                connection.update("UPDATE entity_edit_states SET updated_at=timestamp '2001-01-01'")
+                connection.createStatement().use { statement ->
+                    statement.execute(
+                        requireNotNull(
+                            javaClass.getResource("/dsbuilder/ds/db/migration/V45__color_token_creation_action.sql"),
+                        ).readText(),
+                    )
+                    statement.executeQuery(
+                        "SELECT changed_at=timestamp '2001-01-01' FROM journal_actions",
+                    ).use { rows ->
+                        assertTrue(rows.next())
+                        assertTrue(rows.getBoolean(1))
+                    }
+                }
                 connection.commit()
 
                 // После COMMIT локальный контекст пакета очищен даже на том же JDBC-соединении.

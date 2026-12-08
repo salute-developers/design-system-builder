@@ -112,7 +112,7 @@ internal class JournalActionContinuationReader(
                 collector.add(change, group, types)
             }
         }
-        return collector.result()
+        return collector.result().map { it.copy(changedAt = kinds.first().changedAt) }
     }
 
     private fun tokenId(change: DraftChange): UUID? = when (change.entityType) {
@@ -139,13 +139,15 @@ internal class JournalActionContinuationReader(
     }
 
     private fun kinds(group: UUID): List<Kind> = BatchJdbc().read(
-        "SELECT DISTINCT edits.entity_type, CAST(token.type AS text) AS token_type " +
+        "SELECT DISTINCT edits.entity_type, CAST(token.type AS text) AS token_type, actions.changed_at " +
             "FROM entity_edit_states edits $TOKEN_JOIN " +
+            "JOIN journal_actions actions ON actions.design_system_version_id=edits.design_system_version_id " +
+            "AND actions.action_id=edits.journal_action_id " +
             "WHERE edits.design_system_version_id=? AND edits.journal_action_id=?",
         scope.sequence,
         scope.boundary,
         group,
-    ) { Kind(it.getString(1), it.getString(2)) }
+    ) { Kind(it.getString(1), it.getString(2), it.getTimestamp(3).toInstant()) }
 
     private fun keys(group: UUID, kind: Kind, after: UUID?): List<UUID> {
         val position = if (after == null) "" else " AND edits.entity_id>?"
@@ -173,15 +175,15 @@ internal class JournalActionContinuationReader(
         return BatchJdbc().readArguments(
             """
                 WITH grouped AS (
-                    SELECT journal_action_key AS key, created_at AS changed_at FROM journal_actions actions
+                    SELECT journal_action_key AS key, changed_at FROM journal_actions actions
                     WHERE design_system_version_id=?
-                      AND (created_at, journal_action_key) $comparison (?, ?)
+                      AND (changed_at, journal_action_key) $comparison (?, ?)
                       AND EXISTS (
                           SELECT 1 FROM entity_edit_states edits
                           WHERE edits.design_system_version_id=actions.design_system_version_id
                             AND edits.journal_action_id=actions.action_id
                       )
-                    ORDER BY created_at DESC, journal_action_key DESC LIMIT $limit
+                    ORDER BY changed_at DESC, journal_action_key DESC LIMIT $limit
                 ), singles AS (
                     SELECT journal_subject_key AS key, updated_at AS changed_at FROM entity_edit_states
                     WHERE design_system_version_id=? AND journal_action_id IS NULL AND revision>0
@@ -199,7 +201,7 @@ internal class JournalActionContinuationReader(
     private fun invalid() = DsResult.Failure(DsFailure.InvalidRequest("INVALID_QUERY"))
 
     private data class Candidate(val key: String, val time: Instant)
-    private data class Kind(val entityType: String, val tokenType: String?)
+    private data class Kind(val entityType: String, val tokenType: String?, val changedAt: Instant)
 
     private companion object {
         val TOKEN_JOIN = """

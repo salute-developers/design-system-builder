@@ -11,6 +11,7 @@ import com.dsbuilder.ds.core.application.IdempotentResponse
 import com.dsbuilder.ds.core.application.MAX_IDEMPOTENCY_KEY_LENGTH
 import com.dsbuilder.ds.core.application.RequestHash
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.JOURNAL_SOURCES
 
@@ -94,11 +95,9 @@ class RevertDraftChangesUseCase(
         apply: suspend () -> DsResult<Unit>,
     ): DsResult<Unit> {
         if (!validKey(key)) return DsResult.Failure(DsFailure.InvalidRequest("invalid_idempotency_key"))
-        return when (val allowed = policy.require(context, "design-systems:write")) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                repeat(context, key, operation, RequestHash.canonical(body), apply)
-            }
+        policy.require(context, "design-systems:write").valueOr { return it }
+        return transactions.required(context) {
+            repeat(context, key, operation, RequestHash.canonical(body), apply)
         }
     }
 
@@ -110,34 +109,29 @@ class RevertDraftChangesUseCase(
         targets: List<DraftAddressTarget>,
         idempotencyKey: String,
     ): DsResult<Unit> {
-        if (targets.isEmpty() || targets.size > MAX_REVERT_BATCH_SIZE ||
-            targets.distinctBy { it.entityType to it.entityId }.size != targets.size
+        val validTargets = targets.isNotEmpty() && targets.size <= MAX_REVERT_BATCH_SIZE &&
+            targets.distinctBy { it.entityType to it.entityId }.size == targets.size && targets.all { it.valid() }
+        if (!validTargets || !validKey(idempotencyKey)
         ) {
             return DsResult.Failure(DsFailure.InvalidRequest("invalid_revert_request"))
         }
-        if (targets.any { !it.valid() } || !validKey(idempotencyKey)
-        ) {
-            return DsResult.Failure(DsFailure.InvalidRequest("invalid_revert_request"))
-        }
-        return when (val allowed = policy.require(context, "design-systems:write")) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                val hash = RequestHash.canonical(
-                    listOf(
-                        designSystemId.value,
-                        draftId,
-                        targets.map { listOf(it.entityType, it.entityId, it.expectedRevision) },
-                    ),
+        policy.require(context, "design-systems:write").valueOr { return it }
+        return transactions.required(context) {
+            val hash = RequestHash.canonical(
+                listOf(
+                    designSystemId.value,
+                    draftId,
+                    targets.map { listOf(it.entityType, it.entityId, it.expectedRevision) },
+                ),
+            )
+            repeat(context, idempotencyKey, "revert-draft-addresses", hash) {
+                repository.revertAddressed(
+                    context.projectId,
+                    context.principal.globalAdmin,
+                    designSystemId,
+                    draftId,
+                    targets,
                 )
-                repeat(context, idempotencyKey, "revert-draft-addresses", hash) {
-                    repository.revertAddressed(
-                        context.projectId,
-                        context.principal.globalAdmin,
-                        designSystemId,
-                        draftId,
-                        targets,
-                    )
-                }
             }
         }
     }
@@ -151,27 +145,22 @@ class RevertDraftChangesUseCase(
         tokenIds: Set<java.util.UUID>,
         cursor: String?,
     ): DsResult<DraftTokenTargetPage> {
-        if (tokenIds.isEmpty() || tokenIds.size > 200 || (cursor?.length ?: 0) > 512
+        val validSelection = tokenIds.isNotEmpty() && tokenIds.size <= 200 && (cursor?.length ?: 0) <= 512
+        if (!validSelection || context.versionId != null || context.version != null
         ) {
             return DsResult.Failure(DsFailure.InvalidRequest("invalid_target_request"))
         }
-        if (context.versionId != null || context.version != null
-        ) {
-            return DsResult.Failure(DsFailure.InvalidRequest("invalid_target_request"))
-        }
-        return when (val allowed = policy.require(context, "design-systems:read")) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.readOnly(context) {
-                repository.tokenTargets(
-                    context.projectId,
-                    context.principal.globalAdmin,
-                    designSystemId,
-                    draftId,
-                    tenantId,
-                    tokenIds,
-                    cursor,
-                )
-            }
+        policy.require(context, "design-systems:read").valueOr { return it }
+        return transactions.readOnly(context) {
+            repository.tokenTargets(
+                context.projectId,
+                context.principal.globalAdmin,
+                designSystemId,
+                draftId,
+                tenantId,
+                tokenIds,
+                cursor,
+            )
         }
     }
 

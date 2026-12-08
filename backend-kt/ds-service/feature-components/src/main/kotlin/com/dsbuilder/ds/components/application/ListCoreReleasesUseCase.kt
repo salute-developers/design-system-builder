@@ -4,8 +4,8 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
 import com.dsbuilder.ds.core.domain.CoreReleaseSnapshot
 
 /** Каталог конкретных Core-релизов доступной ДС. */
@@ -27,7 +27,7 @@ class ListCoreReleasesUseCase(
             return DsResult.Failure(DsFailure.InvalidRequest("invalid_query"))
         }
         return policy.read(context, "design-systems:read") {
-            transactions.readOnly(context, ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, id)) {
+            transactions.readDesignSystem(context, id) {
                 DsResult.Success(repository.releases(platform, channel, offset, limit))
             }
         }

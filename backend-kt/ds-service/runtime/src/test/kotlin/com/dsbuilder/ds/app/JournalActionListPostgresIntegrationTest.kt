@@ -22,7 +22,7 @@ class JournalActionListPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
                             null, false, false, null,
@@ -82,7 +82,9 @@ class JournalActionListPostgresIntegrationTest {
                 }
                 val before = api.get("$root/changes/actions?source=colors").jsonObject
                 assertEquals(4, before.getValue("items").jsonArray.size)
-                assertEquals("4", before.getValue("summary").jsonObject.getValue("total").jsonPrimitive.content)
+                val summary = before.getValue("summary").jsonObject
+                assertEquals("4", summary.getValue("sources").jsonObject.getValue("colors").jsonPrimitive.content)
+                assertEquals("5", summary.getValue("total").jsonPrimitive.content)
                 val snapshot = java.net.URLEncoder.encode(before.getValue("snapshot").jsonPrimitive.content, "UTF-8")
                 val details = api.get("$root/changes/actions/$creation?snapshot=$snapshot").jsonObject
                 val request = JsonObject(
@@ -102,7 +104,9 @@ class JournalActionListPostgresIntegrationTest {
                         ("source" to JsonPrimitive("colors")),
                 )
                 api.call("POST", "$root/changes/revert-draft", reset.toString())
-                assertTrue(api.get("$root/changes/actions?source=colors").jsonObject.getValue("items").jsonArray.isEmpty())
+                assertTrue(
+                    api.get("$root/changes/actions?source=colors").jsonObject.getValue("items").jsonArray.isEmpty(),
+                )
                 assertTrue(
                     api.get("$root/tenants/$tenant/token-values?types=color").jsonArray.none {
                         it.jsonObject.getValue("tokenId").jsonPrimitive.content == tokenId
@@ -120,7 +124,7 @@ class JournalActionListPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
                             null, false, false, null,
@@ -191,7 +195,7 @@ class JournalActionListPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
                             null, false, false, null,
@@ -275,7 +279,7 @@ class JournalActionListPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
                             null, false, false, null,
@@ -354,7 +358,7 @@ class JournalActionListPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
                             null, false, false, null,
@@ -428,7 +432,7 @@ class JournalActionListPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
                             null, false, false, null,

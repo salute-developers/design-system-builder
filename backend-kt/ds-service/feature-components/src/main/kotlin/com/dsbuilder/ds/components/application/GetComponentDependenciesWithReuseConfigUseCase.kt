@@ -5,8 +5,8 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
 import java.util.UUID
 
 /** Читает зависимости компонента вместе с настройками переиспользования выбранной DS. */
@@ -24,15 +24,12 @@ class GetComponentDependenciesWithReuseConfigUseCase(
         designSystemId: UUID,
     ): DsResult<ComponentDependenciesWithReuseConfig> =
         policy.read(context, ProjectScope.COMPONENTS_READ) {
-            transactions.readOnly(
-                context,
-                ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, designSystemId),
-            ) { selected ->
+            transactions.readDesignSystem(context, designSystemId) { selected ->
                 val linked = links.listAccessible(selected.projectId, selected.globalAdmin)
                     .any { it.designSystemId == designSystemId && it.componentId == componentId }
-                if (!linked) return@readOnly DsResult.Failure(DsFailure.NotFound)
+                if (!linked) return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
                 val graph = components.dependencies(selected.projectId, selected.globalAdmin, componentId)
-                    ?: return@readOnly DsResult.Failure(DsFailure.NotFound)
+                    ?: return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
                 val dependencyIds = (
                     graph.asParent.map { it.dependency.id } + graph.asChild.map { it.dependency.id }
                     ).toSet()

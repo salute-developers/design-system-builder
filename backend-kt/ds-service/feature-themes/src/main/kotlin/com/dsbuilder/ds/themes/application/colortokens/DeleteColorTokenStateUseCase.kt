@@ -52,6 +52,7 @@ class DeleteColorTokenStateUseCase(
         stored: StoredColorTokenFamily,
         state: String,
     ): DsResult<ColorTokenMutation<Int>> {
+        tokens.preserveCreation(lock.designSystemId, stored.members.values)
         val family = stored.family
         val member = "${family.name}-$state"
         val removed = stored.members.filterKeys { it.split('.').getOrNull(2) == member }

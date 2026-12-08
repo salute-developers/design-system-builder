@@ -390,7 +390,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `published ramp deletion is one reversible action for solid colors and gradient stops`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val journal = JournalHttpFixture(client, OWNER.projectId)
                 for (scenario in listOf(
@@ -468,6 +468,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
                     }
                     suspend fun selectedValues() = api.read(valuesPath).jsonArray.filter { it.text("tokenId") in ids }
                         .map { JsonObject(it.jsonObject.filterKeys { key -> key != "editRevision" }) }
+                        .sortedBy { it.text("id") }
                     val before = selectedValues()
                     val fields = if (strategy == "detach") {
                         """"strategy":"detach""""
@@ -565,7 +566,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `a second manual step edit invalidates its former rebuild group fingerprint`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val journal = JournalHttpFixture(client, OWNER.projectId)
                 val owner = api.create(
@@ -626,7 +627,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `reverting custom group deletion restores bindings without replacing the neutral ramp`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val journal = JournalHttpFixture(client, OWNER.projectId)
                 val owner = api.create(

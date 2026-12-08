@@ -278,6 +278,12 @@ class VersionedJournalPublicationPostgresIntegrationTest {
                         ") VALUES ('$valueId', '${fixture.designSystemId}', '${fixture.draftId}', 1, " +
                         "'\"#112233\"'::jsonb, false)",
                 )
+                exec(
+                    "INSERT INTO token_value_creation_baselines(" +
+                        "design_system_version_id, token_value_id, design_system_id, value" +
+                        ") VALUES ('${fixture.draftId}', '$valueId', '${fixture.designSystemId}', " +
+                        "'\"#112233\"'::jsonb)",
+                )
             }
 
             val changes = transaction(database) {

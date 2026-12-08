@@ -16,6 +16,12 @@ internal fun configureJournalMutation(context: DsRequestContext) {
                 if (context.journalBatch) java.util.UUID.randomUUID().toString() else "",
         ),
     )
+    if (context.journalCreationTokens.isNotEmpty()) {
+        TransactionManager.current().exec(
+            "SELECT set_config('ds.journal_creation_tokens', ?, true)",
+            listOf(TextColumnType() to context.journalCreationTokens.joinToString(",", "{", "}")),
+        )
+    }
     if (context.journalOrigins.isNotEmpty()) {
         val origins = JsonArray(
             context.journalOrigins.map { origin ->

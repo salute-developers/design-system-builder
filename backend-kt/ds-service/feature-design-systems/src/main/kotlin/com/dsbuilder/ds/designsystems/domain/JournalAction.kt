@@ -21,7 +21,7 @@ data class JournalAction(
     val sources: Set<String>,
     /** Последний известный автор действия. */
     val actorId: String?,
-    /** Время последнего изменения участника. */
+    /** Время последнего изменения группы либо самостоятельного участника. */
     val changedAt: Instant,
     /** Вид изменения представительного участника. */
     val operation: ChangeOperation,

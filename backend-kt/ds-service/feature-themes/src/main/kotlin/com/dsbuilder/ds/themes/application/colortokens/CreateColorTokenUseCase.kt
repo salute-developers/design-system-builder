@@ -83,6 +83,8 @@ class CreateColorTokenUseCase(
             command.groupId,
             slots.size,
         )
+        tokens.registerCreation(lock.designSystemId, ids.values)
+        tokens.preserveCreation(lock.designSystemId, ids.values)
         command.groupId?.let { groupId ->
             tokens.arrange(groupId, Ordering.place(slots, ids.values.toList(), command.position))
         }

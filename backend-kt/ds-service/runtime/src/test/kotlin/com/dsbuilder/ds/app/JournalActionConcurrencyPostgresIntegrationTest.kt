@@ -25,7 +25,7 @@ class JournalActionConcurrencyPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
                             null, false, false, null,

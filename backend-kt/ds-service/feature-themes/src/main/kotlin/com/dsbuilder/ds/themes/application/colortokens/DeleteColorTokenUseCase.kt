@@ -29,6 +29,7 @@ class DeleteColorTokenUseCase(
                 ) {
                     is DsResult.Failure -> found
                     is DsResult.Success -> {
+                        tokens.preserveCreation(lock.designSystemId, found.value.members.values)
                         val groupIds = tokens.placedById(found.value.members.values).mapNotNull { it.groupId }.toSet()
                         tokens.deleteDefinitions(found.value.members.values, primaryTokenId = tokenId)
                         groupIds.forEach { group ->
