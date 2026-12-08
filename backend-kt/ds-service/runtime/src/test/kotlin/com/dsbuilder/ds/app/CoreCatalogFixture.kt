@@ -35,7 +35,7 @@ internal fun importFixtureCore(jdbcUrl: String, username: String, password: Stri
                         p.state_combinations, ARRAY(
                             SELECT s.state_id FROM property_supported_states s
                             WHERE s.property_id = p.id ORDER BY s.state_id
-                        )
+                        ), p.enum_values
                     FROM properties p JOIN core_release_components c ON c.component_id = p.component_id
                     WHERE c.release_id = '$id'
                     """.trimIndent(),

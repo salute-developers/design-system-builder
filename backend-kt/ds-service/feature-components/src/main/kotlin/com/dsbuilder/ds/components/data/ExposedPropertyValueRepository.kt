@@ -163,6 +163,11 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
         command: PropertyValueRepository.VariationCreate,
     ): VariationPropertyValue? {
         if (!canWriteVariationReferences(projectId, systemAdmin, command)) return null
+        // Значение `enum` проверяется раньше типа: отказ называет допустимые значения выбранного Core.
+        EnumValueGuard.check(
+            command.propertyId,
+            stored(command.tokenId, command.value, command.alpha, command.adjustment, command.stateSetId),
+        )
         PropertyStateSetGuard.requireAllowedSet(command.propertyId, command.stateSetId)
         validateCoreAssignment(
             command.propertyId,
@@ -229,11 +234,26 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
             current[VariationPropertyValuesTable.value],
             command.valuePresent,
         )
+        EnumValueGuard.check(
+            current[VariationPropertyValuesTable.propertyId],
+            next(
+                command,
+                current[VariationPropertyValuesTable.tokenId],
+                current[VariationPropertyValuesTable.value],
+                current[VariationPropertyValuesTable.alpha],
+                current[VariationPropertyValuesTable.adjustment],
+                current[VariationPropertyValuesTable.stateSetId],
+            ),
+        )
         PropertyStateSetGuard.requireAllowedSet(
             current[VariationPropertyValuesTable.propertyId],
             command.stateSetId ?: current[VariationPropertyValuesTable.stateSetId],
         )
         writeVariationRevision(current, command, deleted = false)
+        // У литерала `enum` поправок нет: запись снимает и платформенные поправки, сохранённые при прежнем типе.
+        if (EnumValueGuard.isEnum(current[VariationPropertyValuesTable.propertyId])) {
+            EditorWrites.removeVariationAdjustments(current[VariationPropertyValuesTable.designSystemId], id)
+        }
         return VariationPropertyValuesTable.selectAll().where { VariationPropertyValuesTable.id eq id }
             .singleOrNull()?.let(::variationPropertyValue)
     }
@@ -288,6 +308,10 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
         command: PropertyValueRepository.InvariantCreate,
     ): InvariantPropertyValue? {
         if (!canWriteInvariantReferences(projectId, systemAdmin, command)) return null
+        EnumValueGuard.check(
+            command.propertyId,
+            stored(command.tokenId, command.value, command.alpha, command.adjustment, command.stateSetId),
+        )
         PropertyStateSetGuard.requireAllowedSet(command.propertyId, command.stateSetId)
         validateCoreAssignment(
             command.propertyId,
@@ -352,11 +376,26 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
             current[InvariantPropertyValuesTable.value],
             command.valuePresent,
         )
+        EnumValueGuard.check(
+            current[InvariantPropertyValuesTable.propertyId],
+            next(
+                command,
+                current[InvariantPropertyValuesTable.tokenId],
+                current[InvariantPropertyValuesTable.value],
+                current[InvariantPropertyValuesTable.alpha],
+                current[InvariantPropertyValuesTable.adjustment],
+                current[InvariantPropertyValuesTable.stateSetId],
+            ),
+        )
         PropertyStateSetGuard.requireAllowedSet(
             current[InvariantPropertyValuesTable.propertyId],
             command.stateSetId ?: current[InvariantPropertyValuesTable.stateSetId],
         )
         writeInvariantRevision(current, command, deleted = false)
+        // У литерала `enum` поправок нет: запись снимает и платформенные поправки, сохранённые при прежнем типе.
+        if (EnumValueGuard.isEnum(current[InvariantPropertyValuesTable.propertyId])) {
+            EditorWrites.removeInvariantAdjustments(current[InvariantPropertyValuesTable.designSystemId], id)
+        }
         return InvariantPropertyValuesTable.selectAll().where { InvariantPropertyValuesTable.id eq id }
             .singleOrNull()?.let(::invariantPropertyValue)
     }
@@ -386,6 +425,26 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
         if (adjustmentPresent) add("/adjustment")
         if (stateSetId != null) add("/state_set_id")
     }
+
+    /** Значение после записи [command] поверх сохранённых полей: его проверяют правила `enum`. */
+    @Suppress("LongParameterList")
+    private fun next(
+        command: PropertyValueRepository.ValueUpdate,
+        tokenId: UUID?,
+        value: String?,
+        alpha: String?,
+        adjustment: String?,
+        stateSetId: UUID,
+    ) = stored(
+        if (command.tokenIdPresent) command.tokenId else tokenId,
+        if (command.valuePresent) command.value else value,
+        if (command.alphaPresent) command.alpha else alpha,
+        if (command.adjustmentPresent) command.adjustment else adjustment,
+        command.stateSetId ?: stateSetId,
+    )
+
+    private fun stored(tokenId: UUID?, value: String?, alpha: String?, adjustment: String?, stateSetId: UUID) =
+        EnumValueGuard.stored(tokenId, value, alpha, adjustment, stateSetId)
 
     /** Изменение не может оставить значение свойства без токена и без литерала: такую запись нечем показать. */
     private fun requireContent(command: PropertyValueRepository.ValueUpdate, tokenId: UUID?, value: String?) {

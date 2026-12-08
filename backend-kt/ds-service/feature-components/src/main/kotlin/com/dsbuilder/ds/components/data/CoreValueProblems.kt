@@ -2,7 +2,9 @@ package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.domain.CoreValueCompatibility
 import com.dsbuilder.ds.components.domain.EditorPropertyValue
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.components.domain.StateSetRule
+import org.jetbrains.exposed.v1.core.ResultRow
 import java.util.UUID
 
 /** Проверяет независимые ограничения одного назначения по справочникам выбранной границы. */
@@ -16,6 +18,7 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
             },
             tokenProblem(value),
             "CORE_VALUE_TYPE_CONFLICT".takeUnless { valueFits(type, value, componentId) },
+            property?.let { enumProblem(it, value) },
             stateProblem(componentId, value, property?.get(PropertiesTable.stateCombinations)),
             "CORE_PLATFORM_PARAM_REMOVED".takeIf {
                 catalog.adjustments[value.id].orEmpty().any { adjustment ->
@@ -27,6 +30,28 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
         ).map { it to "blocking" }
         val deprecated = value.propertyId in catalog.deprecatedPropertyIds
         return blocking + if (deprecated) listOf("CORE_PROPERTY_DEPRECATED" to "warning") else emptyList()
+    }
+
+    /**
+     * Сохранённая запись свойства `enum`, которую не приняла бы запись (`EnumPropertyRules.validateValue`): литерал вне
+     * списка выбранного Core, а также `alpha`, поправка или состояния, сохранённые, пока свойство в прежнем релизе
+     * имело другой тип. Поправка — собственная или платформенная. Ссылку на токен и на стиль компонента уже
+     * называет `CORE_VALUE_TYPE_CONFLICT`, вторая проблема по ней не строится.
+     */
+    private fun enumProblem(property: ResultRow, value: EditorPropertyValue): String? {
+        if (property[PropertiesTable.type] != PropertyTypeDb.ENUM) return null
+        if (value.tokenId != null || value.reference != null) return null
+        val stored = EnumValueGuard.stored(
+            null,
+            value.value,
+            value.alpha,
+            value.adjustment,
+            value.stateSetId,
+            platformAdjusted = catalog.adjustments[value.id].orEmpty().isNotEmpty(),
+        )
+        return CORE_ENUM_VALUE_UNAVAILABLE.takeIf {
+            EnumPropertyRules.validateValue(EnumValueGuard.definition(property), stored) != null
+        }
     }
 
     private fun tokenProblem(value: EditorPropertyValue): String? {
@@ -77,3 +102,6 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
         }
     }
 }
+
+/** Код проблемы совместимости: значение `enum` не принимает список выбранного Core или правило литерала. */
+internal const val CORE_ENUM_VALUE_UNAVAILABLE = "CORE_ENUM_VALUE_UNAVAILABLE"

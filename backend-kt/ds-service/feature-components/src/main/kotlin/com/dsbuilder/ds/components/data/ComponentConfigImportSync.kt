@@ -267,6 +267,9 @@ internal class ComponentConfigImportSync {
         val desired = InsertStatement<Number>(table).also { table.body(it) }.values.toMap()
         if (entityId in fresh) {
             markChanged()
+            // Пакетная запись идёт мимо replaceRevision: изменённые имена вариаций и значений оформления
+            // отмечаются здесь.
+            VariationCoreGuard.touchRevision(table, entityId)
             if (buffered.add(table to entityId)) {
                 batch(owner).revision(table, entityColumn, entityId) { statement ->
                     desired.forEach { (column, value) -> statement[column as Column<Any?>] = value }
@@ -291,6 +294,7 @@ internal class ComponentConfigImportSync {
             return
         }
         markChanged()
+        VariationCoreGuard.touchRevision(table, entityId)
         replacements[table to entityId] = PendingRevision(entityColumn, entityId, owner, desired)
     }
 
@@ -317,6 +321,7 @@ internal class ComponentConfigImportSync {
     ) {
         if (!retained(table, id)) {
             markChanged()
+            VariationCoreGuard.touchRevision(table, id)
             val values = InsertStatement<Number>(table).also { table.body(it) }.values.toMap()
             removals[table to id] = PendingRevision(entityColumn, id, owner, values)
         }

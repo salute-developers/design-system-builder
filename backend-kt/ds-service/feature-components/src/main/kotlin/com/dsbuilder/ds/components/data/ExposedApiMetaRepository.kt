@@ -6,6 +6,7 @@ import com.dsbuilder.ds.components.application.ImportApiMeta
 import com.dsbuilder.ds.components.domain.AliasDeprecation
 import com.dsbuilder.ds.components.domain.ApiMetaAlias
 import com.dsbuilder.ds.components.domain.ApiMetaImportReport
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.components.domain.PropertyStateSupport
 import com.dsbuilder.ds.components.domain.StateNames
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -232,6 +233,11 @@ internal class ExposedApiMetaRepository : ApiMetaRepository {
                 it[name] = property.name
                 it[type] = requireNotNull(PropertyTypeDb.fromWire(property.type))
                 it[description] = property.description?.takeIf(String::isNotEmpty)
+                // Список `enum` в каталоге — снимок первого импорта; действующий список хранит релиз Core.
+                if (property.type == EnumPropertyRules.TYPE) {
+                    it[enumValues] = property.values
+                    it[defaultValue] = property.defaultValue
+                }
             }.insertedCount
         }
         return true

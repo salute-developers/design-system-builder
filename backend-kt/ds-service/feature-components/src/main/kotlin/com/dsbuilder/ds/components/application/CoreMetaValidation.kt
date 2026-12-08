@@ -1,5 +1,7 @@
 package com.dsbuilder.ds.components.application
 
+import com.dsbuilder.ds.components.domain.CoreProp
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.core.domain.CoreReleaseRef
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -48,6 +50,9 @@ internal object CoreMetaValidation {
     ): String? = when {
         property.name.isBlank() || property.type !in types ->
             "CORE_META_INVALID_PROPERTY: $component.${property.name}: ${property.type}"
+        // Некорректный параметр `enum` отклоняет весь релиз: релизный импорт не принимает частичный состав.
+        EnumPropertyRules.validateDeclaration(property.type, property.values, property.defaultValue) != null ->
+            "CORE_META_INVALID_PROPERTY: $component.${property.name}: enum"
         property.aliases.isEmpty() || property.aliases.any { it.name.isBlank() } ->
             "CORE_META_INVALID_ALIAS: $component.${property.name}"
         property.componentTargets.any { it !in names } -> "CORE_META_UNKNOWN_COMPONENT_TARGET"
@@ -78,7 +83,9 @@ internal object CoreMetaValidation {
 
     private fun duplicateError(command: ImportApiMeta): String? {
         for ((name, components) in command.components.groupBy { it.name }) {
-            if (components.map { it.description to it.dependencies }.distinct().size > 1
+            // Пропсы ядра сравниваются без учёта порядка; отсутствие описания и пустое описание различаются.
+            if (components.map { Triple(it.description, it.dependencies, it.coreProps?.sortedBy(CoreProp::name)) }
+                    .distinct().size > 1
             ) {
                 return "CORE_META_CONFLICTING_COMPONENT: $name"
             }

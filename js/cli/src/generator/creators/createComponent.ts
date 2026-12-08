@@ -1,6 +1,11 @@
 import type { ComponentManifest } from '../types/index.ts';
 import { getPlasmaConfigName, lowerFirstLetter, upperFirstLetter } from '../utils/index.ts';
 import { appearanceConfigFile, appearanceIdentifier, appearanceKey } from '../utils/appearanceName.ts';
+import type { RuntimeSpecData } from '../componentBuilder/config.ts';
+import { mergedComponentBlock, runtimeImport } from './createRuntimeSpec.ts';
+
+/** Спецификация рантайм-пропсов на каждый appearance (по порядку имён); `null` — компонента без рантайм-пропа. */
+type RuntimeSpecs = ReadonlyArray<RuntimeSpecData | null>;
 
 /**
  * Приведение типа результата `component(...)`, как у Modal, Popup, Tooltip в sdds-serv:
@@ -27,6 +32,21 @@ const castParts = (wrapper?: ComponentManifest | null) => {
     };
 };
 
+/** Части условной обёртки: идентификаторы, файл конфига и спецификация рантайм-пропсов каждого appearance. */
+const conditionalParts = (componentName: string, appearanceNames: string[], runtimeSpecs: RuntimeSpecs) =>
+    // Имя конфигурации — значение `appearance`; идентификаторы и файлы строятся из его camelCase-формы.
+    appearanceNames.map((name, index) => {
+        const identifier = appearanceIdentifier(componentName, name);
+        return {
+            name,
+            key: appearanceKey(name),
+            Identifier: upperFirstLetter(identifier),
+            Local: `${componentName}${upperFirstLetter(identifier)}`,
+            alias: `${lowerFirstLetter(identifier)}Config`,
+            file: appearanceConfigFile(componentName, name),
+            runtime: runtimeSpecs[index] ?? null,
+        };
+    });
 
 /**
  * Обёртка над несколькими appearance с одним базовым конфигом ядра (Range: default и clear):
@@ -37,27 +57,25 @@ export const createConditionalComponent = (
     componentDescription: string,
     appearanceNames: string[],
     configName: string,
+    runtimeSpecs: RuntimeSpecs = [],
 ) => {
-    // Имя конфигурации — значение `appearance`; идентификаторы и файлы строятся из его camelCase-формы.
-    const parts = appearanceNames.map((name) => {
-        const identifier = appearanceIdentifier(componentName, name);
-        return {
-            key: appearanceKey(name),
-            Identifier: upperFirstLetter(identifier),
-            Local: `${componentName}${upperFirstLetter(identifier)}`,
-            alias: `${lowerFirstLetter(identifier)}Config`,
-            file: appearanceConfigFile(componentName, name),
-        };
-    });
+    const parts = conditionalParts(componentName, appearanceNames, runtimeSpecs);
 
-    return `import { ${configName}, component, mergeConfig, createConditionalComponent } from '@salutejs/plasma-new-hope/styled-components';
+    return `import { ${configName}, component, mergeConfig, createConditionalComponent${runtimeImport(runtimeSpecs)} } from '@salutejs/plasma-new-hope/styled-components';
 
 ${parts.map((part) => `import { config as ${part.alias} } from './${part.file}';`).join('\n')}
 
 ${parts
     .map(
-        (part) => `const merged${part.Identifier}Config = mergeConfig(${configName}, ${part.alias});
-export const ${part.Local} = component(merged${part.Identifier}Config);`,
+        (part) =>
+            mergedComponentBlock({
+                local: part.Local,
+                merged: `merged${part.Identifier}Config`,
+                mergeArgs: `${configName}, ${part.alias}`,
+                runtime: part.runtime,
+                specName: `runtime${part.Identifier}`,
+                declare: 'export const',
+            }),
     )
     .join('\n\n')}
 
@@ -70,22 +88,22 @@ ${parts.map((part) => `    ${part.key}: ${part.Local},`).join('\n')}
 `;
 };
 
-export const createSingleComponent = (
+const createSingleComponent = (
     componentName: string,
     componentDescription: string,
     configName: string,
     wrapper?: ComponentManifest | null,
+    runtime: RuntimeSpecData | null = null,
 ) => {
     const { reactImport, coreImport, cast } = castParts(wrapper);
     const propsType = localPropsType(componentName, wrapper);
     const propsImport = propsType ? `import type { ComponentProps } from 'react';\n` : '';
 
-    return `${propsImport}${reactImport}import { ${coreImport}${configName}, component, mergeConfig } from '@salutejs/plasma-new-hope/styled-components';
+    return `${propsImport}${reactImport}import { ${coreImport}${configName}, component, mergeConfig${runtimeImport([runtime])} } from '@salutejs/plasma-new-hope/styled-components';
 
 import { config } from './${componentName}.config';
 
-const mergedConfig = mergeConfig(${configName}, config);
-const ${componentName}Component = component(mergedConfig)${cast};
+${mergedComponentBlock({ local: `${componentName}Component`, merged: 'mergedConfig', mergeArgs: `${configName}, config`, runtime, specName: 'runtime', cast })}
 ${propsType}
 /**
  * ${componentDescription}
@@ -99,14 +117,14 @@ export const createEmptyComponent = (
     componentDescription: string,
     coreConfigExport?: string | null,
     wrapper?: ComponentManifest | null,
+    runtime: RuntimeSpecData | null = null,
 ) => {
     const configName = getPlasmaConfigName(componentName, coreConfigExport);
     const { reactImport, coreImport, cast } = castParts(wrapper);
 
-    return `${reactImport}import { ${coreImport}${configName}, component, mergeConfig } from '@salutejs/plasma-new-hope/styled-components';
+    return `${reactImport}import { ${coreImport}${configName}, component, mergeConfig${runtimeImport([runtime])} } from '@salutejs/plasma-new-hope/styled-components';
 
-const mergedConfig = mergeConfig(${configName});
-const ${componentName}Component = component(mergedConfig)${cast};
+${mergedComponentBlock({ local: `${componentName}Component`, merged: 'mergedConfig', mergeArgs: configName, runtime, specName: 'runtime', cast })}
 
 /**
  * ${componentDescription}
@@ -127,6 +145,7 @@ export const createGenericComponent = (
     coreConfigExport: string | null | undefined,
     generic: NonNullable<ComponentManifest['generic']>,
     appearanceNames: string[] = ['default'],
+    runtimeSpecs: RuntimeSpecs = [],
 ) => {
     const configName = getPlasmaConfigName(componentName, coreConfigExport);
     const { propsType, itemType, refElement } = generic;
@@ -137,17 +156,17 @@ export const createGenericComponent = (
         return createGenericConditionalComponent(componentName, componentDescription, configName, generic, appearanceNames, {
             propsAlias,
             coreProps,
-        });
+        }, runtimeSpecs);
     }
+    const runtime = runtimeSpecs[0] ?? null;
 
     return `import React, { ComponentProps, ForwardedRef } from 'react';
-import { ${configName}, component, mergeConfig, fixedForwardRef } from '@salutejs/plasma-new-hope/styled-components';
+import { ${configName}, component, mergeConfig, fixedForwardRef${runtimeImport([runtime])} } from '@salutejs/plasma-new-hope/styled-components';
 import type { ${propsAlias}, ${itemType}, DistributiveOmit, DistributivePick } from '@salutejs/plasma-new-hope';
 
 import { config } from './${componentName}.config';
 
-const mergedConfig = mergeConfig(${configName}, config);
-const ${componentName}Component = component(mergedConfig);
+${mergedComponentBlock({ local: `${componentName}Component`, merged: 'mergedConfig', mergeArgs: `${configName}, config`, runtime, specName: 'runtime' })}
 
 type PropsFromConfig = keyof typeof config['variations'];
 
@@ -177,29 +196,26 @@ const createGenericConditionalComponent = (
     { itemType, refElement }: NonNullable<ComponentManifest['generic']>,
     appearanceNames: string[],
     { propsAlias, coreProps }: { propsAlias: string; coreProps: string },
+    runtimeSpecs: RuntimeSpecs = [],
 ) => {
-    const parts = appearanceNames.map((name) => {
-        const identifier = appearanceIdentifier(componentName, name);
-        return {
-            name,
-            key: appearanceKey(name),
-            Identifier: upperFirstLetter(identifier),
-            Local: `${componentName}${upperFirstLetter(identifier)}`,
-            alias: `${lowerFirstLetter(identifier)}Config`,
-            file: appearanceConfigFile(componentName, name),
-        };
-    });
+    const parts = conditionalParts(componentName, appearanceNames, runtimeSpecs);
 
     return `import React, { ComponentProps, ForwardedRef } from 'react';
-import { ${configName}, component, mergeConfig, fixedForwardRef, createConditionalComponent } from '@salutejs/plasma-new-hope/styled-components';
+import { ${configName}, component, mergeConfig, fixedForwardRef, createConditionalComponent${runtimeImport(runtimeSpecs)} } from '@salutejs/plasma-new-hope/styled-components';
 import type { ${propsAlias}, ${itemType}, DistributiveOmit, DistributivePick } from '@salutejs/plasma-new-hope';
 
 ${parts.map((part) => `import { config as ${part.alias} } from './${part.file}';`).join('\n')}
 
 ${parts
     .map(
-        (part) => `const merged${part.Identifier}Config = mergeConfig(${configName}, ${part.alias});
-const ${part.Local} = component(merged${part.Identifier}Config);`,
+        (part) =>
+            mergedComponentBlock({
+                local: part.Local,
+                merged: `merged${part.Identifier}Config`,
+                mergeArgs: `${configName}, ${part.alias}`,
+                runtime: part.runtime,
+                specName: `runtime${part.Identifier}`,
+            }),
     )
     .join('\n\n')}
 
@@ -230,4 +246,5 @@ export const createComponent = (
     componentDescription: string,
     coreConfigExport?: string | null,
     wrapper?: ComponentManifest | null,
-) => createSingleComponent(componentName, componentDescription, getPlasmaConfigName(componentName, coreConfigExport), wrapper);
+    runtime: RuntimeSpecData | null = null,
+) => createSingleComponent(componentName, componentDescription, getPlasmaConfigName(componentName, coreConfigExport), wrapper, runtime);

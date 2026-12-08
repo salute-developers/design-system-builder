@@ -22,7 +22,8 @@ internal sealed interface ApiMetaNormalizationResult {
      * Мета разобрана.
      *
      * @property manifest манифест для отправки.
-     * @property conflicts повторы свойства с другим типом: побеждает первое вхождение.
+     * @property conflicts повторы свойства с другим типом и повторы компонента с другими
+     *   `coreProps`; непустой список останавливает импорт и публикацию плагина.
      * @property skipped то, что нормализатор сознательно не включил в манифест.
      */
     data class Normalized(

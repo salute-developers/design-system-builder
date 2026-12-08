@@ -1,5 +1,5 @@
 import type { ComponentAPI, ComponentPlatform, ComponentVariation, Meta, State } from './type';
-import { Props } from './props';
+import { EnumProp, Props } from './props';
 import { Variation } from './variation';
 import { Default } from './default';
 
@@ -29,6 +29,9 @@ export class Config {
     private configurationId?: string;
 
     private variationNames = new Map<string, string>();
+
+    /** Роль цветовой схемы из модели оформления; `undefined` — данные без роли, она узнаётся по имени. */
+    private colorSchemeVariationID?: string | null;
 
     private readonly platform: ComponentPlatform;
     private readonly coreReleaseId?: string;
@@ -63,6 +66,7 @@ export class Config {
 
         // Имя оси в конфигурации важнее имени вариации каталога: ось может быть переименована только здесь.
         this.variationNames = new Map(config.variations.flatMap((item) => (item.name ? [[item.id, item.name]] : [])));
+        this.colorSchemeVariationID = config.colorSchemeVariationID;
         this.variations = config.variations.map((item) => {
             const variation = this.getVariationName(variations, item.id);
 
@@ -104,6 +108,14 @@ export class Config {
     /** Имена вариаций из каталога компонента по ID: не зависят от переименования оси в конфигурации. */
     public getCatalogVariationNames(): ReadonlyMap<string, string> {
         return new Map(this.meta.sources.variations.map(({ id, name }) => [id, name]));
+    }
+
+    /**
+     * ID вариации с ролью цветовой схемы оформления. `null` — роль не назначена, `undefined` — данные о роли не пришли
+     * (прежний сервер, локальные данные).
+     */
+    public getColorSchemeVariationID() {
+        return this.colorSchemeVariationID;
     }
 
     public getCombinations() {
@@ -219,7 +231,9 @@ export class Config {
         const props = this.getProps(variationID, styleID);
         const prop = props?.getProp(tokenID);
 
-        prop?.setValue(value);
+        // Значение `enum` — только литерал: прежние поправка, прозрачность и состояния записи сбрасываются.
+        if (prop instanceof EnumProp) prop.setLiteral(String(value));
+        else prop?.setValue(value);
         this.revision += 1;
     }
 

@@ -22,6 +22,14 @@ def kebab_case(value: str) -> str:
     return re.sub(r"(?<=[a-z0-9])([A-Z])", r"-\1", value).lower()
 
 
+def core_props_key(core_props):
+    """Описание пропсов ядра для сравнения повторов, как в ds-service: устойчивая сортировка по имени пропа, порядок
+    `values` важен, `None` отличается от `[]`."""
+    if core_props is None:
+        return None
+    return sorted(core_props, key=lambda prop: str(prop.get("name")))
+
+
 def normalize(source: list[dict]) -> list[dict]:
     if not isinstance(source, list):
         raise ValueError("Web API meta must be an array")
@@ -32,7 +40,25 @@ def normalize(source: list[dict]) -> list[dict]:
         name = entry.get("componentName", "")
         if not isinstance(name, str) or not name.strip():
             continue
-        component = components.setdefault(name, {"name": name, "properties": {}, "states": {}})
+        # Пропсы корня ядра (`generate-api-meta`): по ним сервер проверяет вариации. Повторы компонента обязаны нести
+        # одинаковые `coreProps` (без учёта порядка пропсов; отсутствие описания и пустой список различаются, как в
+        # ds-service): иначе описание зависело бы от порядка записей.
+        core_props = entry.get("coreProps")
+        if core_props is not None and not isinstance(core_props, list):
+            raise ValueError(f"Web API meta coreProps of {name} must be an array")
+        projected = [
+            {key: prop[key] for key in ("name", "kind", "values") if prop.get(key) is not None}
+            for prop in core_props
+            if isinstance(prop, dict)
+        ] if core_props is not None else None
+        if name in components:
+            component = components[name]
+            if core_props_key(component.get("coreProps")) != core_props_key(projected):
+                raise ValueError(f"Conflicting coreProps for {name}")
+        else:
+            component = components[name] = {"name": name, "properties": {}, "states": {}}
+            if projected is not None:
+                component["coreProps"] = projected
         for param in entry.get("params", []):
             if not isinstance(param, dict) or not isinstance(param.get("paramName"), str):
                 raise ValueError("Web API meta parameter requires a string paramName")
@@ -47,6 +73,12 @@ def normalize(source: list[dict]) -> list[dict]:
             )
             if prop["type"] != prop_type:
                 raise ValueError(f"Conflicting property types for {name}.{prop_id}: {prop['type']} and {prop_type}")
+            # Рантайм-проп ядра (`enum`) несёт список и значение по умолчанию; проверяет их сервер.
+            if prop_type == "enum":
+                if "values" in param:
+                    prop["values"] = param["values"]
+                if "default" in param:
+                    prop["defaultValue"] = param["default"]
             state = param.get("state")
             if isinstance(state, str):
                 canonical = "".join(char for char in state.lower() if char.isalnum())
@@ -76,7 +108,10 @@ def normalize(source: list[dict]) -> list[dict]:
                 prop["platformNames"] = aliases
                 prop["description"] = "token: " + "/".join(alias["name"] for alias in aliases)
                 properties.append(prop)
-        result.append({"name": component["name"], "properties": properties, "states": list(component["states"])})
+        normalized = {"name": component["name"], "properties": properties, "states": list(component["states"])}
+        if "coreProps" in component:
+            normalized["coreProps"] = component["coreProps"]
+        result.append(normalized)
     if source and not result:
         raise ValueError("Nonempty Web API meta has no valid components")
     return result

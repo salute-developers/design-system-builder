@@ -124,7 +124,14 @@ class ExposedTransactionRunner(
         if (context.publicRead != null) return@execute DsResult.Failure(DsFailure.Forbidden)
         configure(context)
         requireRequestDesignSystemMutable()
-        val result = block()
+        val outcome = block()
+        // Пробный прогон выполняет те же проверки перед фиксацией, что и применение, до отката: после него они
+        // читали бы уже откатанное состояние.
+        val result = if (outcome is DsResult.Success) {
+            TransactionCommitChecks.run()?.let { DsResult.Failure(it) } ?: outcome
+        } else {
+            outcome
+        }
         TransactionManager.current().rollback()
         result
     }
@@ -277,7 +284,13 @@ class ExposedTransactionRunner(
                 } else {
                     Connection.TRANSACTION_SERIALIZABLE
                 }
-                val result = runBlocking { block() }
+                val outcome = runBlocking { block() }
+                // Проверки перед фиксацией видят все записи блока; отказ откатывает транзакцию, как отказ блока.
+                val result = if (outcome is DsResult.Success) {
+                    TransactionCommitChecks.run()?.let { DsResult.Failure(it) } ?: outcome
+                } else {
+                    outcome
+                }
                 if (result is DsResult.Failure) rollback()
                 result
             }.also { succeeded = it is DsResult.Success }

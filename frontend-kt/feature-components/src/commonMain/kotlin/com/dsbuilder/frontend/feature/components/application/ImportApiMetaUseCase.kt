@@ -246,7 +246,7 @@ public sealed interface ImportApiMetaResult {
      * @property dryRun выполнялся ли импорт без сохранения изменений.
      * @property coreRelease отправленные координаты Core в обозначениях сервера.
      * @property channel канал из запроса импорта.
-     * @property conflicts повторы свойства с другим типом внутри меты: побеждало первое вхождение.
+     * @property conflicts повторы свойства с другим типом и повторы компонента с другими `coreProps` внутри меты.
      * @property skipped то, что нормализатор сознательно не включил в манифест, по категориям.
      */
     public data class Imported(

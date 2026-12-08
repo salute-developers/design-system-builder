@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 
 internal val propertyTypes = setOf(
     "color", "typography", "shape", "shadow", "dimension", "float", "component_style", "value", "icon",
-    "boolean", "integer",
+    "boolean", "integer", "enum",
 )
 internal val componentPlatforms = setOf("web", "compose", "xml", "ios")
 internal val propertyPlatforms = componentPlatforms

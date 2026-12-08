@@ -1,6 +1,6 @@
 {
     "name": "@sddsjs/design-system-builder-generator",
-    "version": "0.2.2",
+    "version": "0.3.0",
     "description": "DS Builder web generator: React design-system package from local .sdds data",
     "license": "MIT",
     "type": "module",
@@ -28,14 +28,14 @@
         "generate:docs": "tsx src/react-docs/index.ts",
         "generate:ds": "tsx --env-file-if-exists=../.env src/ds.ts",
         "generate:api-meta": "tsx src/generate-api-meta.ts",
-        "test": "tsx --test 'src/**/*.test.ts'",
+        "test": "tsx --test 'src/**/*.test.ts' 'local/**/*.test.ts'",
         "typecheck": "tsc -p . && tsc -p tsconfig.web-mapping.json",
-        "import:plasma": "tsx src/import-plasma-component.ts",
+        "import:plasma": "tsx local/import-plasma-component.ts",
         "prepublishOnly": "npm run typecheck && npm test",
-        "seeds:update": "tsx src/component-seeds.ts"
+        "seeds:update": "tsx local/component-seeds.ts"
     },
     "dependencies": {
-        "@salutejs/plasma-new-hope": "0.391.0-dev.0",
+        "@salutejs/plasma-new-hope": "0.393.0-dev.0",
         "@salutejs/plasma-tokens-utils": "0.61.0",
         "fs-extra": "^11.4.1",
         "linkedom": "^0.18.12",

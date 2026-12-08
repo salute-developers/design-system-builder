@@ -31,6 +31,9 @@ export interface CoreIssue {
         styleLabels: string[];
         states: string[];
         revision: number | null;
+        /** Вариация у проблемы уровня вариации (`CORE_VARIATION_PROP_CONFLICT`). */
+        variationId?: string | null;
+        variationName?: string | null;
     };
     storedValue: {
         literal: string | null;
@@ -49,6 +52,16 @@ export interface CoreIssue {
         }>;
     } | null;
     allowedActions: string[];
+    /** Подробности причины: у `CORE_VARIATION_PROP_CONFLICT` — проп ядра, вид нарушения, стили и допустимые значения. */
+    details?: VariationCorePropDetails | null;
+}
+/** Подробности несовпадения вариации с пропом ядра: те же у отказа записи `VARIATION_CORE_PROP_CONFLICT`. */
+export interface VariationCorePropDetails {
+    variation?: string;
+    coreProp?: string;
+    kind?: 'reserved' | 'boolean' | 'values';
+    styles?: string[];
+    allowed?: string[];
 }
 export interface CoreCompatibilityReport {
     context: {

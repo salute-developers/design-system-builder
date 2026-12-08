@@ -30,4 +30,8 @@ data class CoreProblemLocation(
     val states: List<String> = emptyList(),
     /** Предметная ревизия для optimistic concurrency; null для исходного значения. */
     val revision: Long? = null,
+    /** ID вариации у проблемы уровня вариации (`CORE_VARIATION_PROP_CONFLICT`). */
+    val variationId: UUID? = null,
+    /** Имя вариации у проблемы уровня вариации. */
+    val variationName: String? = null,
 )

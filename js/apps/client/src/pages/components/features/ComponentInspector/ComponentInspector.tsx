@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ComponentProblems } from '../../../../features/coreCompatibility/ComponentProblems';
 import { InspectorCompatibilityContext } from '../../../../features/coreCompatibility/InspectorCompatibility';
 import type { IssueRepairAccess } from '../../../../features/coreCompatibility/coreAssignmentRemoval';
-import { issueNodeId } from '../../../../features/coreCompatibility/model';
+import { isVariationIssue, issueNodeId } from '../../../../features/coreCompatibility/model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -105,8 +105,19 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
     const tab =
         tabs.find((item) => item.id === requested)?.id ?? tabs.find((item) => item.id === storedTab)?.id ?? 'style';
     const focused = problems.find(
-        (i) => i.issueId === query.get('issueId') && i.location.appearanceId === config.getConfigurationId(),
+        (i) =>
+            !isVariationIssue(i) &&
+            i.issueId === query.get('issueId') &&
+            i.location.appearanceId === config.getConfigurationId(),
     );
+    // Проблема вариации открывается на «Структуре»; вариация вне оформлений — в открытом оформлении.
+    const focusedVariation = problems.find(
+        (i) =>
+            isVariationIssue(i) &&
+            i.issueId === query.get('issueId') &&
+            i.location.variationId === query.get('variation') &&
+            (i.location.appearanceId === null || i.location.appearanceId === config.getConfigurationId()),
+    )?.location.variationId;
     // Привязка свойства к вариации — сразу запросом, без перечитывания: значение следом уйдёт автосохранением.
     const linkProperty = useMemo(
         () =>
@@ -190,6 +201,7 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                           states,
                           alpha,
                           reference,
+                          property?.type === 'enum',
                       ),
             )
             .catch((error: unknown) => {
@@ -286,6 +298,7 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                         selection={selection}
                         onSelectionChange={onSelectionChange}
                         onConfigurationSelect={onConfigurationSelect ?? (() => undefined)}
+                        focusedVariationId={focusedVariation ?? undefined}
                     />
                 </section>
             ) : (

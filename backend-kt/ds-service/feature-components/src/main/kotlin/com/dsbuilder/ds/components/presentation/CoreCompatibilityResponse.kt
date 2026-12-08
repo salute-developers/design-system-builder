@@ -4,6 +4,7 @@ import com.dsbuilder.ds.core.application.CoreCompatibilityIssue
 import com.dsbuilder.ds.core.application.CoreCompatibilityReport
 import com.dsbuilder.ds.core.application.ModelReadContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /** Публичный отчёт; UUID преобразуются в строки только на HTTP-границе. */
 @Serializable
@@ -74,6 +75,8 @@ data class CoreCompatibilityResponse(
         val storedValue: Value?,
         /** Допустимые действия; пусто для исторической границы. */
         val allowedActions: List<String>,
+        /** Структурные подробности причины, например `coreProp` у `CORE_VARIATION_PROP_CONFLICT`. */
+        val details: JsonObject? = null,
     )
 
     /** Полный адрес назначения, включая базу или сочетание стилей. */
@@ -105,6 +108,10 @@ data class CoreCompatibilityResponse(
         val states: List<String>,
         /** Предметная ревизия для optimistic concurrency; null для исходного значения. */
         val revision: Long?,
+        /** ID вариации у проблемы уровня вариации. */
+        val variationId: String? = null,
+        /** Имя вариации у проблемы уровня вариации. */
+        val variationName: String? = null,
     )
 
     /** Исходная настройка без вычисления старого значения токена. */
@@ -185,6 +192,7 @@ data class CoreCompatibilityResponse(
                     l.componentId.toString(), l.componentName, l.platform, l.appearanceId?.toString(), l.appearanceName,
                     l.propertyId?.toString(), l.propertyName, l.valueKind, l.valueId?.toString(),
                     l.styleIds.map { it.toString() }, l.styleLabels, l.states, l.revision,
+                    l.variationId?.toString(), l.variationName,
                 ),
                 i.storedValue?.let { v ->
                     Value(
@@ -207,6 +215,7 @@ data class CoreCompatibilityResponse(
                     )
                 },
                 i.allowedActions,
+                i.details,
             )
         }
     }

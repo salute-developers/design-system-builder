@@ -24,10 +24,12 @@
         sans-serif;
 }
 /* Подсказка подписи `<свойство> · <источник>`: сразу при наведении, без задержки нативного `title`. */
-.sdds-style-role-label[data-tooltip] {
+.sdds-style-role-label[data-tooltip],
+.component-enum-control[data-tooltip] {
     position: relative;
 }
-.sdds-style-role-label[data-tooltip]:hover::after {
+.sdds-style-role-label[data-tooltip]:hover::after,
+.component-enum-control[data-tooltip]:hover::after {
     content: attr(data-tooltip);
     position: absolute;
     top: calc(100% + 4px);
@@ -170,6 +172,23 @@
         system-ui,
         sans-serif;
     text-align: left;
+}
+/* Рантайм-проп (`enum`): список значений ядра на всю ширину поля. */
+.component-enum-control > select {
+    min-width: 0;
+    height: 20px;
+    flex: 1;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: #dfe2e7;
+    font:
+        400 12px/16px Inter,
+        system-ui,
+        sans-serif;
+}
+.component-enum-control.is-empty > select {
+    color: #7f8a98;
 }
 .component-number-control.is-raw > input {
     flex: 1;

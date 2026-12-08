@@ -30,12 +30,26 @@ internal data class ApiMetaManifest(
  * @property name имя компонента; оно же ключ в глобальном слое.
  * @property properties темизируемые свойства компонента.
  * @property states состояния, объявленные кодом компонента, в форме, принятой в конфигурациях.
+ * @property coreProps пропсы корня web-компонента ядра; `null` — мета их не несёт, backend не проверяет по ним вариации.
  */
 internal data class ApiMetaComponent(
     val name: String,
     val properties: List<ApiMetaProperty>,
     val states: List<String>,
     val dependencies: List<String> = emptyList(),
+    val coreProps: List<ApiMetaCoreProp>? = null,
+)
+
+/**
+ * Проп корня web-компонента ядра.
+ *
+ * @property kind вид типа: `string`, `literals`, `boolean` или `other`; backend проверяет его сам.
+ * @property values строковые литералы в порядке объявления, только у `literals`.
+ */
+internal data class ApiMetaCoreProp(
+    val name: String,
+    val kind: String,
+    val values: List<String>? = null,
 )
 
 /**
@@ -50,6 +64,8 @@ internal data class ApiMetaComponent(
  * Имя без записи актуально (в запрос оно уходит объектом без `deprecated`, и backend снимет прежнюю пометку).
  * @property stateSupport признак поддержки состояний; `null` — нормализатор его не вывел, поле не уходит в запрос,
  * и backend признак не меняет.
+ * @property values допустимые значения свойства `enum` в порядке меты; у других типов `null`.
+ * @property default значение по умолчанию свойства `enum`.
  */
 internal data class ApiMetaProperty(
     val name: String,
@@ -59,6 +75,8 @@ internal data class ApiMetaProperty(
     val deprecations: Map<String, ApiMetaDeprecation> = emptyMap(),
     val stateSupport: ApiMetaStateSupport? = null,
     val componentTargets: List<String> = emptyList(),
+    val values: List<String>? = null,
+    val default: String? = null,
 )
 
 /**

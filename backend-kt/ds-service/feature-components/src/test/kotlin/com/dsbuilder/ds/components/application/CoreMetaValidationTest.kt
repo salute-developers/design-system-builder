@@ -3,6 +3,8 @@ package com.dsbuilder.ds.components.application
 import com.dsbuilder.ds.components.data.coreMetaProjection
 import com.dsbuilder.ds.components.domain.AliasDeprecation
 import com.dsbuilder.ds.components.domain.ApiMetaAlias
+import com.dsbuilder.ds.components.domain.CoreProp
+import com.dsbuilder.ds.components.domain.CorePropKind
 import com.dsbuilder.ds.core.domain.CoreReleaseRef
 import java.security.MessageDigest
 import java.util.Base64
@@ -48,6 +50,26 @@ class CoreMetaValidationTest {
         assertTrue(
             requireNotNull(CoreMetaValidation.error(command(listOf(a, b)), supported))
                 .startsWith("CORE_META_CONFLICTING_PROPERTY"),
+        )
+    }
+
+    @Test
+    fun `repeated component declarations must describe the same core props`() {
+        val title = CoreProp("title", CorePropKind.OTHER)
+        val size = CoreProp("size", CorePropKind.STRING)
+        val other = component("Progress", "color").copy(coreProps = listOf(title, size))
+        val reordered = other.copy(coreProps = listOf(size, title))
+        assertNull(CoreMetaValidation.error(command(listOf(other, reordered)), supported))
+        val string = other.copy(coreProps = listOf(title.copy(kind = CorePropKind.STRING), size))
+        assertEquals(
+            "CORE_META_CONFLICTING_COMPONENT: Progress",
+            CoreMetaValidation.error(command(listOf(other, string)), supported),
+        )
+        // Отсутствие описания и пустое описание — разные описания.
+        val missing = other.copy(coreProps = null)
+        assertEquals(
+            "CORE_META_CONFLICTING_COMPONENT: Progress",
+            CoreMetaValidation.error(command(listOf(missing, missing.copy(coreProps = emptyList()))), supported),
         )
     }
 

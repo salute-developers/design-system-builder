@@ -375,6 +375,7 @@ internal fun <T : ComponentRevisionTable> T.replaceRevision(
     }
     val effectivePaths = changedPaths ?: if (deleted) setOf("/deleted") else null
     if (effectivePaths == null) write() else SubjectMutationPaths.with(effectivePaths, write)
+    VariationCoreGuard.touchRevision(this, entityId)
 }
 
 /** Заменяет редакции уже заблокированных сущностей, сохраняя предметные проверки и журнал каждой строки. */

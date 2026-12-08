@@ -91,7 +91,8 @@ internal class ModelMcpTools(
 private fun compactComponentProperties(value: JsonElement): JsonElement {
     val envelope = value as? JsonObject ?: return value
     val properties = envelope["data"] as? JsonArray ?: return value
-    val propertyFields = setOf("id", "name", "type", "defaultValue")
+    // `values` есть только у свойства `enum`: без списка ИИ не выберет допустимое значение рантайм-пропа.
+    val propertyFields = setOf("id", "name", "type", "defaultValue", "values")
     val compact = JsonArray(
         properties.map { property ->
             val item = property as? JsonObject ?: return@map property
@@ -147,8 +148,8 @@ internal fun modelMcpTools(): List<McpToolDefinition> = modelToolOperations.map 
     addModelFilters(operation, properties)
     if (operation == ModelReadOperation.COMPONENT_PROPERTIES) {
         properties["detail"] = McpToolInputDefinition(
-            description = "compact (default) returns IDs, names, types and default values; " +
-                "full includes platform parameters and metadata.",
+            description = "compact (default) returns IDs, names, types and default values, plus the allowed " +
+                "values of enum properties; full includes platform parameters and metadata.",
             allowedValues = listOf("compact", "full"),
         )
     }

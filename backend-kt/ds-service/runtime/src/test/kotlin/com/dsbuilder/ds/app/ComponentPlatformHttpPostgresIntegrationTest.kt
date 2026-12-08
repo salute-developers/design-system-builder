@@ -743,6 +743,49 @@ class ComponentPlatformHttpPostgresIntegrationTest {
     }
 
     @Test
+    fun `a template value skipped for a property missing in Core does not require its token`() = withService {
+        val designSystem =
+            id(
+                post(
+                    "/api/design-systems",
+                    """{"name":"skipped","projectName":"skipped"}""",
+                    owner = true,
+                ).bodyAsText(),
+            )
+        val ids = ComponentSeedFixture.seed(
+            service.postgres.jdbcUrl,
+            service.postgres.username,
+            service.postgres.password,
+            omit = setOf("Divider" to "background"),
+        )
+        // Токен нужен шаблону `Divider` только для значения `background`, которого нет в Core.
+        val token = query(
+            "SELECT token_id FROM token_revisions " +
+                "WHERE design_system_id = '$designSystem' AND name = 'surface.on-dark.transparent-tertiary' LIMIT 1",
+        )
+        assertTrue(delete("/api/design-systems/$designSystem/tokens/$token").status.isSuccess())
+        val divider = ids.getValue("Divider")
+        val added = post(
+            "/api/design-systems/$designSystem/design-system-components",
+            """{"componentId":"$divider","fromTemplate":true}""",
+            editor = true,
+        )
+        assertEquals(HttpStatusCode.Created, added.status, added.bodyAsText())
+        assertTrue(count("appearances WHERE design_system_id = '$designSystem' AND component_id = '$divider'") > 0)
+        assertTrue(
+            count(
+                "invariant_property_values v JOIN appearances a ON a.id = v.appearance_id " +
+                    "WHERE a.design_system_id = '$designSystem' AND a.component_id = '$divider'",
+            ) +
+                count(
+                    "variation_property_values v JOIN appearances a ON a.id = v.appearance_id " +
+                        "WHERE a.design_system_id = '$designSystem' AND a.component_id = '$divider'",
+                ) > 0,
+            "the template is written without the skipped value",
+        )
+    }
+
+    @Test
     fun `a component linked only in another project stays unreadable`() = withService {
         val designSystem =
             id(
