@@ -4563,7 +4563,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenValue'
         '400':
-          description: Validation error
+          description: >-
+            Validation error. Значение токена типа typography в переданном value должно быть JSON-объектом или
+            массивом ровно из одного объекта и хранится массивом из одного объекта; строка (в том числе строковый
+            JSON), число, логическое значение, пустой массив, массив из нескольких элементов или с элементом
+            не-объектом отклоняются с кодом INVALID_TOKEN_VALUE и details.address `<tokenId>:<platform>`, значение
+            и его ревизия не меняются. Значения цветовых и градиентных токенов проверяются с тем же кодом.
           content:
             application/json:
               schema:
@@ -4661,7 +4666,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenValue'
         '400':
-          description: Validation error
+          description: >-
+            Validation error. Значение токена типа typography в переданном value должно быть JSON-объектом или
+            массивом ровно из одного объекта и хранится массивом из одного объекта; строка (в том числе строковый
+            JSON), число, логическое значение, пустой массив, массив из нескольких элементов или с элементом
+            не-объектом отклоняются с кодом INVALID_TOKEN_VALUE и details.address `<tokenId>:<platform>`, значение
+            и его ревизия не меняются. Запрос без поля value (например, только paletteId) форму значения не проверяет. Значения цветовых и градиентных токенов проверяются с тем же кодом.
           content:
             application/json:
               schema:

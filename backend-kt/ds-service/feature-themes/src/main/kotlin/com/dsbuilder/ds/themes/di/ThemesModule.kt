@@ -69,6 +69,7 @@ import com.dsbuilder.ds.themes.application.typography.RenameTypographyGroupUseCa
 import com.dsbuilder.ds.themes.application.typography.RenameTypographyStyleUseCase
 import com.dsbuilder.ds.themes.application.typography.TypographyStyleRepository
 import com.dsbuilder.ds.themes.application.typography.TypographyStyleUseCases
+import com.dsbuilder.ds.themes.application.typography.TypographyTokenValueWritePolicy
 import com.dsbuilder.ds.themes.application.typography.TypographyUsageRepository
 import com.dsbuilder.ds.themes.application.typography.UpdateTypographyStyleUseCase
 import com.dsbuilder.ds.themes.data.ExposedColorTokenRepository
@@ -164,6 +165,7 @@ val themesModule = module {
     factory { ColorTokenFamilyTypeSync(get()) }
     single<TokenRevertListener>(named("color-token-type")) { ColorTokenRevertListener(get()) }
     single<TokenValueWritePolicy>(named("color-token-values")) { ColorTokenValueWritePolicy(get(), get(), get()) }
+    single<TokenValueWritePolicy>(named("typography-token-values")) { TypographyTokenValueWritePolicy(get()) }
     single<TokenValueReadPolicy>(named("color-token-values")) { ColorTokenValueReadPolicy(get(), get()) }
     single<TokenGroupRepository> { ExposedTokenGroupRepository() }
     factory { CreateColorTokenUseCase(get(), get(), get(), get(), get(), get()) }

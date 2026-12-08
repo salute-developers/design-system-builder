@@ -15,4 +15,9 @@ data class TokenValueWrite(
     val hasPaletteId: Boolean,
     /** Значение после записи. */
     val value: JsonElement?,
+    /**
+     * Запрос явно передал поле `value`. Иначе [value] — уже сохранённое значение, и правила формы значения его не
+     * проверяют (например, при изменении одного `paletteId`).
+     */
+    val valueProvided: Boolean = true,
 )
