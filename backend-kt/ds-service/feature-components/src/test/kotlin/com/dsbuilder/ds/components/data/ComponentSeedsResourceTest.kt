@@ -50,7 +50,7 @@ class ComponentSeedsResourceTest {
         val root = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
         val components = root.getValue("components").jsonArray
 
-        assertEquals("9a783c92463a3efe968694879822b771eb8d3de9b65c2db82f7b38195660175a", bytes.sha256())
+        assertEquals("ba389f7c9ecede38b805b41a54e28f309df9bd19b6a1bb425303f8f74cb808d1", bytes.sha256())
         assertEquals(90, components.size)
         assertEquals(38, root.getValue("dependencies").jsonArray.size)
         assertEquals(104, components.sumOf { it.jsonObject.getValue("appearances").jsonArray.size })
@@ -130,6 +130,44 @@ class ComponentSeedsResourceTest {
     }
 
     @Test
+    fun `combobox chip properties are set only by chipView, as sdds-serv applies chipView over view`() {
+        val combobox = component("Combobox")
+        val bindings = combobox.getValue("propertyVariations").jsonArray.map { binding ->
+            binding.jsonObject.getValue("property").jsonPrimitive.content to
+                binding.jsonObject.getValue("variation").jsonPrimitive.content
+        }
+        val byChipView = bindings.filter { it.second == "chipView" }.map { it.first }.toSet()
+        val byView = bindings.filter { it.second == "view" }.map { it.first }.toSet()
+
+        assertEquals(12, byChipView.count { it.startsWith("textFieldChip") })
+        assertEquals(emptySet(), byChipView intersect byView)
+        val viewValues = combobox.getValue("appearances").jsonArray.flatMap { appearance ->
+            appearance.jsonObject.getValue("values").jsonObject.getValue("view").jsonObject.values
+                .flatMap { style -> style.jsonArray.map { it.jsonObject.getValue("prop").jsonPrimitive.content } }
+        }
+        assertEquals(emptyList(), viewValues.filter { it in byChipView })
+    }
+
+    @Test
+    fun `rating input value gap follows the sdds-serv intersections of size and icon size`() {
+        val appearance = component("RatingInput").getValue("appearances").jsonArray.single().jsonObject
+        val gaps = appearance.getValue("combinations").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("prop").jsonPrimitive.content == "valueGap" }
+            .associate { combination ->
+                val styles = combination.getValue("styles").jsonObject
+                val size = styles.getValue("size").jsonPrimitive.content
+                val iconSize = styles.getValue("iconSize").jsonPrimitive.content
+                "$size/$iconSize" to combination.getValue("value").jsonPrimitive.content
+            }
+
+        assertEquals(22, gaps.size)
+        assertEquals(44, appearance.getValue("combinations").jsonArray.size)
+        assertEquals("20", gaps["h1/s"])
+        assertEquals("24", gaps["h1/l"])
+        assertFalse("h4/s" in gaps)
+    }
+
+    @Test
     fun `style names of a variation differ not only by case`() {
         val text = requireNotNull(javaClass.getResourceAsStream("/dsbuilder/ds/seeds/component-seeds.json")).use {
             it.readBytes()
@@ -151,6 +189,14 @@ class ComponentSeedsResourceTest {
         }
         assertEquals(emptyList(), clashes)
     }
+
+    private fun component(name: String) =
+        Json.parseToJsonElement(
+            requireNotNull(javaClass.getResourceAsStream("/dsbuilder/ds/seeds/component-seeds.json")).use {
+                it.readBytes()
+            }.decodeToString(),
+        ).jsonObject.getValue("components").jsonArray
+            .single { it.jsonObject.getValue("name").jsonPrimitive.content == name }.jsonObject
 
     private fun ByteArray.sha256(): String = MessageDigest.getInstance("SHA-256")
         .digest(this)

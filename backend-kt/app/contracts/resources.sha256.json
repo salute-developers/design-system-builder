@@ -18,7 +18,7 @@
   "dsbuilder/documentation/db/migration/V1__documentation_schema.sql": "5046df4e1b0dff31e6c37c5d809eaa3670f7b97c4a15d86032ceee22b6c462d1",
   "dsbuilder/ds/seeds/token-definitions.json": "a5f490d73f689d48ef8f1f79d8e6c4a7b6dc8844630563a310c7d8d34edcb2fd",
   "dsbuilder/ds/seeds/token-initial-values.json": "3e2c44470d0e11a017312f90496ca9ad37b7bf29c6adbcfb357da8256e91eccd",
-  "dsbuilder/ds/seeds/component-seeds.json": "9a783c92463a3efe968694879822b771eb8d3de9b65c2db82f7b38195660175a",
+  "dsbuilder/ds/seeds/component-seeds.json": "ba389f7c9ecede38b805b41a54e28f309df9bd19b6a1bb425303f8f74cb808d1",
   "dsbuilder/ds/db/migration/V15__color_token_value_kind.sql": "26f655db2b65b6ab01a3a4d79f449a359c059c93f1d743d1fda5828391c0346a",
   "dsbuilder/ds/seeds/web-seed-requirements.json": "d0d7ba816533f6167b37d928c3bf4acf768b0b38f0806c7200df1f747a7de4bb"
 }
