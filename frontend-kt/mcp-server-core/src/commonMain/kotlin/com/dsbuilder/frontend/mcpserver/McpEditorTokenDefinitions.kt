@@ -55,7 +55,11 @@ internal val editorTokenTools: List<McpToolDefinition> = listOf(
         "Update value or paletteId without changing its key. Omit value to keep it; explicit null is not supported.",
         mapOf(
             "valueId" to editorString(required = true),
-            "value" to McpToolInputDefinition(type = "json"),
+            "value" to McpToolInputDefinition(
+                type = "json",
+                description = "New value in the same JSON shape as the stored value. For a typography token it is " +
+                    "an array with one object of style fields, never a string or a JSON string.",
+            ),
             "paletteId" to editorString(),
         ),
         readOnly = false,
