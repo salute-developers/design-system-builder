@@ -12,6 +12,7 @@ object DefaultPaletteGroups {
         val last = name.substringAfterLast('.')
         return when {
             name.startsWith("data.") -> SystemPaletteGroup.DATA
+            name.startsWith("syntax.") -> SystemPaletteGroup.SYNTAX
             accent.containsMatchIn(last) -> SystemPaletteGroup.ACCENT
             status.containsMatchIn(last) -> SystemPaletteGroup.STATUS
             else -> SystemPaletteGroup.NEUTRAL
