@@ -148,7 +148,7 @@ class BootstrapTest(unittest.TestCase):
         self.assertEqual("dsbuilder", studio["attributes"]["login_theme"])
         self.assertEqual("keep", studio["attributes"]["external-attribute"])
         self.assertTrue(all(len(mappers) == 1 for mappers in state["mappers"].values()))
-        self.assertEqual([{"query-users", "view-users"}], list(state["mappings"].values()))
+        self.assertEqual([{"query-users", "view-users", "view-clients"}], list(state["mappings"].values()))
         self.assertEqual("ENABLED", state["profile"]["unmanagedAttributePolicy"])
         self.assertFalse(state["realm"]["registrationAllowed"])
         self.assertTrue(state["realm"]["offlineSessionMaxLifespanEnabled"])

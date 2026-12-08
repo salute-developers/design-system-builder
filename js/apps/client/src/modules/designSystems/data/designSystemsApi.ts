@@ -2,7 +2,13 @@ import { readEditor } from '../../../api/editorReads';
 import { invalidateQueryCache } from '../../../shared/data/useLoad';
 import { http } from '../../../api/http';
 import { apiRequest } from '../../../shared/data/apiRequest';
-import type { DesignSystem, DesignSystemTokenDefinition, ImportedDesignSystem } from '../domain/designSystem';
+import type {
+    ComposeCoreOptionsPage,
+    CreateDesignSystemInput,
+    DesignSystem,
+    DesignSystemTokenDefinition,
+    ImportedDesignSystem,
+} from '../domain/designSystem';
 
 const projectPath = (suffix = '') => `/api/projects${suffix}`;
 const dsPath = (projectId: string, suffix: string) => projectPath(`/${projectId}${suffix}`);
@@ -18,6 +24,11 @@ const changed = async <T>(projectId: string, operation: () => Promise<{ data: T 
     return value;
 };
 
+export type CreationStatus =
+    | { id: string; state: 'pending' | 'running' }
+    | { id: string; state: 'succeeded'; system: DesignSystem }
+    | { id: string; state: 'failed'; status: number; error: { code?: string; message?: string } };
+
 export const designSystemsApi = {
     list: (projectId: string, signal?: AbortSignal) =>
         apiRequest<DesignSystem[]>(() =>
@@ -27,8 +38,31 @@ export const designSystemsApi = {
         apiRequest<DesignSystem>(() =>
             readEditor<DesignSystem>(dsPath(projectId, `/design-systems/${id}`), { signal }, undefined, freshFor),
         ),
-    create: (projectId: string, body: { name: string; projectName: string; description?: string }) =>
-        changed<DesignSystem>(projectId, () => http.post(dsPath(projectId, '/design-systems'), { ...body, projectId })),
+    composeCoreOptions: (projectId: string, cursor?: string | null, signal?: AbortSignal) =>
+        apiRequest<ComposeCoreOptionsPage>(() =>
+            http.get(dsPath(projectId, '/design-systems/compose-core-options'), { params: { cursor }, signal }),
+        ),
+    create: (projectId: string, body: CreateDesignSystemInput, key?: string) =>
+        changed<DesignSystem>(projectId, () =>
+            http.post(
+                dsPath(projectId, '/design-systems'),
+                { ...body, projectId },
+                { headers: { 'Idempotency-Key': key } },
+            ),
+        ),
+    startCreation: (projectId: string, body: CreateDesignSystemInput, key: string, signal: AbortSignal) =>
+        apiRequest<CreationStatus>(async () => {
+            const response = await http.post(dsPath(projectId, '/design-systems'), { ...body, projectId }, {
+                headers: { 'Idempotency-Key': key, Prefer: 'respond-async' }, signal,
+            });
+            return response.status === 201
+                ? { data: { id: response.data.id, state: 'succeeded', system: response.data } }
+                : response;
+        }),
+    creationStatus: (projectId: string, id: string, signal: AbortSignal) =>
+        apiRequest<CreationStatus>(() =>
+            http.get(dsPath(projectId, `/design-systems/creation-operations/${encodeURIComponent(id)}`), { signal }),
+        ),
     importArchive: (projectId: string, archive: File, name: string, projectName: string, key: string) => {
         const body = new FormData();
         body.append('archive', archive);

@@ -43,7 +43,12 @@ interface ComponentConfigRepository {
         data object GlobalForbidden : ImportAttempt
 
         /** Public model for failed. */
-        data class Failed(/** Reason carried by this contract. */ val reason: String) : ImportAttempt
+        data class Failed(
+            /** Причина отказа импортёра. */
+            val reason: String,
+            /** Ошибка совместимости, которую можно показать автору ДС. */
+            val coreIncompatible: Boolean = false,
+        ) : ImportAttempt
     }
 
     /** Public model for export attempt. */

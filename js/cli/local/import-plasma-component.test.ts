@@ -133,6 +133,22 @@ describe('import:plasma', () => {
         assert.equal(existsSync(join(sdds, 'components', 'meta.json')), false);
     });
 
+    it('resolves a same-style property reference to the theme token of the final assignment', () => {
+        const file = join(plasma, 'packages/sdds-serv/src/components/Chip/Chip.config.ts');
+        const src = readFileSync(file, 'utf8').replaceAll(
+            '${tokens.color}: ${textPrimary};',
+            '${tokens.color}: var(${tokens.background});',
+        );
+        writeFileSync(file, src);
+        const result = run(sdds, plasma, '--apply', `--templates=${join(root, 'templates')}`);
+        assert.equal(result.status, 0, result.stderr);
+        const config = JSON.parse(readFileSync(join(sdds, 'components/chip_default_config.json'), 'utf8'));
+        const views = config.variations.filter((v: { id: string }) => ['default', 'accent'].includes(v.id));
+        assert.equal(views.length, 2);
+        for (const view of views) assert.deepEqual(view.props.color, view.props.background);
+        assert.notEqual(views[0].props.color.default, views[1].props.color.default);
+    });
+
     it('writes the package config by the model rules and prints templates for web-adapter.json', () => {
         // Манифест генератора уходит во временную папку, настоящие шаблоны не трогаются.
         const templates = join(root, 'templates');

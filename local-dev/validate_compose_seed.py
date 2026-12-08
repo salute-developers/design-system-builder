@@ -64,6 +64,8 @@ def check_upstream(manifest, read=fetch, resolve=None):
                  core='.'.join(core['version' + v] for v in ('Major', 'Minor', 'Patch')))
     pinned = {k: manifest['sources'][k]['version'] for k in ('theme', 'components')}
     pinned['core'] = manifest['core']['version']
+    # gradle.properties объявляет версию библиотеки, а суффикс манифеста идентифицирует сборку.
+    pinned['core'] = pinned['core'].removesuffix('-dev.' + manifest['sources']['android']['commit'])
     return dict(commit=commit, pinned=pinned, found=found, changed=found != pinned)
 
 

@@ -42,6 +42,8 @@ const Destination = () => {
 
 it.each([
     ['/projects/p/design-systems/d?versionId=published', '/projects/p/design-systems/d?versionId=published'],
+    ['/projects/p/design-systems/new', '/projects/p/design-systems/new'],
+    ['/projects/p/design-systems/new?mode=import', '/projects/p/design-systems/new?mode=import'],
     ['https://example.com', '/projects'],
     ['//example.com', '/projects'],
     ['/\\example.com', '/projects'],

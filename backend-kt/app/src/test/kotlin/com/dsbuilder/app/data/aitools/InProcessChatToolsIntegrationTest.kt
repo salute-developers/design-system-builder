@@ -9,6 +9,7 @@ import com.dsbuilder.ds.app.DsServiceConfiguration
 import com.dsbuilder.ds.app.module
 import com.dsbuilder.ds.components.data.GeneratedDesignSystemComponentInitializer
 import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
+import com.dsbuilder.ds.designsystems.application.CreationProjectRole
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -53,6 +54,12 @@ class InProcessChatToolsIntegrationTest {
                         dsConfiguration(postgres),
                         dependencyOverrides = listOf(
                             org.koin.dsl.module {
+                                single {
+                                    CreationProjectRole { actor, project, _, _ ->
+                                        listOf(OWNER, VIEWER)
+                                            .find { it.actorId == actor && project == PROJECT }?.projectRole
+                                    }
+                                }
                                 single<DesignSystemComponentInitializer> {
                                     GeneratedDesignSystemComponentInitializer()
                                 }

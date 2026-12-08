@@ -3,46 +3,53 @@
   "core": {
     "libraryId": "uikit-compose",
     "platform": "compose",
-    "version": "0.57.0",
+    "version": "0.58.0-dev.012c2f23440754452438164d29783c968597d45a",
     "apiMetaSha256": "1457b62d34448f7ab302cb0721c673e4574511c850a033ff54c70932b63f33e1"
   },
   "preview": {
     "path": "local-dev/compose-preview/preview-compose-plugin.zip",
-    "sha256": "27bada59b3f108285724bf13bccdfd92e6962a256de519fa341752776e4d563e",
-    "build": "eff481e0f030",
-    "sourceCommit": "9d38c726e78831b60deaee7810937cc3868aecb7",
-    "provenance": "Архив из PR #203: локальные исправления превью поверх sourceCommit, затем перепаковка версии сборки без изменения api-meta.json; исходное описание в local-dev/README.md до этого манифеста."
+    "sha256": "a5153cc4bee9ca355477b39cab0a323254caef656c6f0a929a2f24679bbbd132",
+    "build": "f01250a67373",
+    "sourceCommit": "012c2f23440754452438164d29783c968597d45a",
+    "provenance": "Архив из указанной рабочей копии plasma-android; хеш закреплён."
   },
   "sources": {
     "components": {
       "name": "sdds_serv",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "repository": "salute-developers/theme-converter",
-      "commit": "d9165523894a92657eb6a40996a43fba7a241b66",
-      "path": "components/sdds_serv/0.18.0.zip",
+      "commit": "c19f56145435a9bbed5d0f3f9c54a2d63e24fea3",
+      "path": "components/sdds_serv/0.19.0.zip",
       "archive": "local-dev/design-system/upstream/components.zip",
-      "sha256": "f9e97c23cf215ca42531fe68f6f9fdb19e4c0ce3364d9e0872efb3487b46f498"
+      "sha256": "7e5e04ae8656230f3d37ff81a3056d392baae41840fe8658ce4e91483b771e97"
     },
     "theme": {
       "name": "sdds_serv",
       "version": "0.9.0",
       "repository": "salute-developers/theme-converter",
-      "commit": "d9165523894a92657eb6a40996a43fba7a241b66",
+      "commit": "c19f56145435a9bbed5d0f3f9c54a2d63e24fea3",
       "path": "themes/sdds_serv/0.9.0.zip",
       "archive": "local-dev/design-system/upstream/theme.zip",
       "sha256": "2bd7bdefa3c4c378a5886a3e3f734b2b5112b10783ca010df12b93ae2f4930e2"
     },
     "android": {
       "repository": "salute-developers/plasma-android",
-      "commit": "07c8458e80c08bb03fd9978c27f4dbaf51cc7202",
+      "commit": "012c2f23440754452438164d29783c968597d45a",
       "module": "tokens/sdds.serv.compose"
     }
   },
   "adaptation": {
     "path": "local-dev/design-system/legacy-core-overrides.json",
-    "sha256": "91d76aee58f7ad63ea0ba011b4d795271d26b5d1d4a8cbd939183c905f2ba249"
+    "sha256": "4b02fb29f9c056b59cffac44bc7b590b936c8fcaea22d3e2faf39954a6631998"
   },
   "files": {
+    "local-dev/design-system/theme/android/android_color.json": "1f4e906ddbcef7690cd1a255bbddd9ae4e7fd91812ce6b7b1a7e95cb1d8a4d12",
+    "local-dev/design-system/theme/android/android_fontFamily.json": "29564db77b7d1de547a50cf38e0052849fbce3e08b179f478512e7f64876d9e9",
+    "local-dev/design-system/theme/android/android_gradient.json": "76b94fdef4d91c933846baadfde2024c479dfd864b5837a2dc6c9347655f0f89",
+    "local-dev/design-system/theme/android/android_shadow.json": "d296002a28a461e8ef560563e9761e390bb6d713527e5cbb95021b0c8841722a",
+    "local-dev/design-system/theme/android/android_shape.json": "4ce0956b9cbaf7e75ecbee86711a78dd7220804997b6b980e7a61a3d8692e66a",
+    "local-dev/design-system/theme/android/android_spacing.json": "b02f9515c4741752e6cd9ad7970ff5b820433d7ff549237e0d17af1aa08d2a8a",
+    "local-dev/design-system/theme/android/android_typography.json": "62abeb4a371f19381c69eb27eb16861a739a38087ecb4c6961b4009e7b359db7",
     "local-dev/design-system/components/accordion_clear_action_end_config.json": "0e455f65c83975df020b4bc8e5837b3f5d3771cf36bc5be46f632f81e9db7ddd",
     "local-dev/design-system/components/accordion_clear_action_start_config.json": "585d13beff68e6ec95a223f1c3ee48f8c5d1d29562b0ea129754be2bfdafe610",
     "local-dev/design-system/components/accordion_item_clear_action_end_config.json": "4c294f70219fa8ce22f6b976720765f8225fa43287f02f03d5362c2972fa4292",
@@ -139,13 +146,13 @@
     "local-dev/design-system/components/notification_content_config.json": "a4bf07667db548d1532dcd2149599603c8e3238d2214c1647ad26039bb843b6c",
     "local-dev/design-system/components/notification_loose_config.json": "229374da80ea6bed076c4f0d6dda228556b2690e7c5a75e0799535b50f4cf50a",
     "local-dev/design-system/components/overlay_config.json": "2f522357d42bdf6cbb43eda57cd08d61effaddd36712d25d8378d2595cc426bc",
-    "local-dev/design-system/components/pagination_dots_horizontal_config.json": "0e15c294a176bcdbdffbf4207bdd7d6b153ad9204fb789ccb17262e1e19cd3c5",
-    "local-dev/design-system/components/pagination_dots_vertical_config.json": "a758c4dbc39dbe73f7fb9a43442c985d007d94421d18af86319af1af43cdc369",
+    "local-dev/design-system/components/pagination_dots_horizontal_config.json": "b8000b6be535e2ab8f1181c0d7d7df0f43774a5ac17f1361450c001bcc7d6a51",
+    "local-dev/design-system/components/pagination_dots_vertical_config.json": "ecef98f5d56577298b518e071534bad636442583c5f4fab9e50e9684d8761028",
     "local-dev/design-system/components/popover_config.json": "aabcac7c16816b23f41bebde3d1d7b06adfee9127ef7f064a45c5b87e53d85d7",
     "local-dev/design-system/components/progress_bar_config.json": "ffa52224db06179ed9cd683224c9d2a23966d3425b2a1fa15b919de87a14a25c",
     "local-dev/design-system/components/radiobox_config.json": "9cbae153f018608b9c5d34557972135d586898f48acff86b6d126f8f16973e5e",
     "local-dev/design-system/components/radiobox_group_config.json": "cd0d0eaf19713195fa179dd09c4d11911b738bdfb7b750e7d04e166d2c5d3ea5",
-    "local-dev/design-system/components/rect_skeleton_config.json": "9715f1f8d728f751ab4fedc0ad5c16c456c142d08b0f1be2edd7f5140a210997",
+    "local-dev/design-system/components/rect_skeleton_config.json": "bda1c40010b266ed26e4ec557c2d1b3e7aa26aec2c898bc9a076fe48291e96ff",
     "local-dev/design-system/components/scroll_bar_config.json": "748626c18bb8d03e324d70a1c0926d108532e89eb4ee85adfa97a746e76dac14",
     "local-dev/design-system/components/segment_config.json": "70030420d8927b86c7c928363cfeed415f48f8b485774f67f885564e314da1ce",
     "local-dev/design-system/components/segment_item_config.json": "1eeed13db04319016d3a8811a0aaf437d764fe7bef82bb99503c7f400a40dffa",
@@ -183,52 +190,45 @@
     "local-dev/design-system/components/text_area_config.json": "8792b5c1b9978f249eeeae79b286c597d367cb52d3f117fb8b39799c2871e553",
     "local-dev/design-system/components/text_field_clear_config.json": "50740db38a43fb7728d610d4b35de48517cfaf1b593e78a5e9c00378f33d23d2",
     "local-dev/design-system/components/text_field_config.json": "4674a1f3fed7d295ab1afa15eef4f47fa20c0d9ba8404cb2e8766f3bc792b223",
-    "local-dev/design-system/components/text_skeleton_config.json": "ea66c803ee28acb8b5f88903cebca1c35e04e938cb79909a2043b3985bd67b7b",
+    "local-dev/design-system/components/text_skeleton_config.json": "0108355aff07c69fe33b774ad630fa57d69a0bef3e1ea2a771cd278bf6b9037a",
     "local-dev/design-system/components/toast_config.json": "ac55c051fcef3f8e1c07d913b7fa1d033acf42376da156d85d8020beb98f2e76",
     "local-dev/design-system/components/tool_bar_horizontal_config.json": "a3842f57274843d3f0cbacbf226b93e731ea787d864a77b01ece166d0b4d2947",
     "local-dev/design-system/components/tool_bar_vertical_config.json": "bf2dc3fdf5f6497c0729f7fda020c9fa459b6ddeb7de7784a4c73aec26d057b7",
-    "local-dev/design-system/components/tooltip_config.json": "62a936820d37c5df50a2fa4201523958400fb0474af756de824f41afc507601d",
-    "local-dev/design-system/theme/android/android_color.json": "1f4e906ddbcef7690cd1a255bbddd9ae4e7fd91812ce6b7b1a7e95cb1d8a4d12",
-    "local-dev/design-system/theme/android/android_fontFamily.json": "29564db77b7d1de547a50cf38e0052849fbce3e08b179f478512e7f64876d9e9",
-    "local-dev/design-system/theme/android/android_gradient.json": "76b94fdef4d91c933846baadfde2024c479dfd864b5837a2dc6c9347655f0f89",
-    "local-dev/design-system/theme/android/android_shadow.json": "d296002a28a461e8ef560563e9761e390bb6d713527e5cbb95021b0c8841722a",
-    "local-dev/design-system/theme/android/android_shape.json": "4ce0956b9cbaf7e75ecbee86711a78dd7220804997b6b980e7a61a3d8692e66a",
-    "local-dev/design-system/theme/android/android_spacing.json": "b02f9515c4741752e6cd9ad7970ff5b820433d7ff549237e0d17af1aa08d2a8a",
-    "local-dev/design-system/theme/android/android_typography.json": "62abeb4a371f19381c69eb27eb16861a739a38087ecb4c6961b4009e7b359db7"
+    "local-dev/design-system/components/tooltip_config.json": "62a936820d37c5df50a2fa4201523958400fb0474af756de824f41afc507601d"
   },
   "coverageExceptions": [
     {
       "component": "CollapsingNavigationBar",
-      "reason": "Исходный sdds_serv 0.18.0 содержит NavigationBar, но не содержит оформления сворачиваемой панели CollapsingNavigationBar."
+      "reason": "Исходный sdds_serv 0.19.0 содержит NavigationBar, но не содержит оформления сворачиваемой панели CollapsingNavigationBar."
     },
     {
       "component": "DropdownLoadingState",
-      "reason": "Исходный sdds_serv 0.18.0 не содержит оформления состояния загрузки DropdownLoadingState; оно не подменяется DropdownEmptyState."
+      "reason": "Исходный sdds_serv 0.19.0 не содержит оформления состояния загрузки DropdownLoadingState; оно не подменяется DropdownEmptyState."
     },
     {
       "component": "NavigationDrawer",
-      "reason": "Исходный sdds_serv 0.18.0 содержит Drawer, но не содержит отдельного навигационного NavigationDrawer."
+      "reason": "Исходный sdds_serv 0.19.0 содержит Drawer, но не содержит отдельного навигационного NavigationDrawer."
     },
     {
       "component": "NavigationDrawerItem",
-      "reason": "Исходный sdds_serv 0.18.0 не содержит стиля элемента NavigationDrawerItem; стили ListItem не переносятся автоматически."
+      "reason": "Исходный sdds_serv 0.19.0 не содержит стиля элемента NavigationDrawerItem; стили ListItem не переносятся автоматически."
     },
     {
       "component": "Wheel",
-      "reason": "Исходный sdds_serv 0.18.0 не содержит конфигурации выбора Wheel."
+      "reason": "Исходный sdds_serv 0.19.0 не содержит конфигурации выбора Wheel."
     }
   ],
   "upstream": {
     "repository": "salute-developers/plasma-android",
-    "branch": "main",
+    "branch": "develop",
     "module": "tokens/sdds.serv.compose",
     "coreProperties": "sdds-core/uikit-compose/gradle.properties"
   },
   "generator": {
     "repository": "salute-developers/plasma-android",
-    "commit": "9d38c726e78831b60deaee7810937cc3868aecb7",
+    "commit": "012c2f23440754452438164d29783c968597d45a",
     "module": "tokens/sdds.serv.compose",
-    "coreVersion": "0.57.0"
+    "coreVersion": "0.58.0-dev.012c2f23440754452438164d29783c968597d45a"
   },
   "themeExceptions": {
     "path": "local-dev/design-system/theme-placeholder-exceptions.json",
@@ -236,6 +236,6 @@
   },
   "backendSeed": {
     "path": "backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json",
-    "sha256": "7638c4386170098bac1ec8b775a4660a36137998e44dad4b8782183ac86164c0"
+    "sha256": "cf525ec6590dd40cce014060955881fb301c709cd5c9c18f7495d1eadd13f7b1"
   }
 }

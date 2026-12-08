@@ -31,6 +31,8 @@ data class AuthenticatedActor(
     val email: String?,
     /** Поле проверенного контекста авторизации. */
     val globalRoles: Set<GlobalRole>,
+    /** Идентификатор клиента из azp проверенного JWT. */
+    val oauthClient: String? = null,
 ) {
     /** Поле проверенного контекста авторизации. */
     val isSystemAdmin: Boolean = GlobalRole.SYSTEM_ADMIN in globalRoles
@@ -67,6 +69,8 @@ data class TrustedHeaders(
     val systemAdmin: String,
     /** Поле проверенного контекста авторизации. */
     val composePreviewPublisher: String = false.toString(),
+    /** Клиент исходного проверенного JWT для повторной проверки полномочий. */
+    val oauthClient: String? = null,
 ) {
     /** Возвращает нормализованные поля проверенного контекста для адаптера представления. */
     fun asMap(): Map<String, String> =
@@ -78,6 +82,7 @@ data class TrustedHeaders(
             projectKeyId?.let { put(HEADER_PROJECT_KEY_ID, it) }
             personalAccessTokenId?.let { put("X-Personal-Access-Token-Id", it) }
             projectScopes?.let { put(HEADER_PROJECT_SCOPES, it) }
+            oauthClient?.let { put("X-Verified-OAuth-Client", it) }
             put(HEADER_SYSTEM_ADMIN, systemAdmin)
             put(HEADER_COMPOSE_PREVIEW_PUBLISHER, composePreviewPublisher)
         }

@@ -1,28 +1,33 @@
 package com.dsbuilder.ds.designsystems.presentation
 
 import com.dsbuilder.authorization.PolicyEvaluator
+import com.dsbuilder.authorization.ProjectActorType
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.withIdempotentResponse
 import com.dsbuilder.ds.core.domain.DesignSystemVisibility
 import com.dsbuilder.ds.core.presentation.OkResponse
 import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
+import com.dsbuilder.ds.core.presentation.creationOperationLocation
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
 import com.dsbuilder.ds.core.presentation.modelReadContext
 import com.dsbuilder.ds.core.presentation.repeatableMutation
 import com.dsbuilder.ds.core.presentation.respondFailure
+import com.dsbuilder.ds.core.presentation.respondResult
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.core.presentation.tokenIdFilter
 import com.dsbuilder.ds.designsystems.application.CreateDesignSystem
 import com.dsbuilder.ds.designsystems.application.CreateDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.application.DeleteDesignSystemUseCase
+import com.dsbuilder.ds.designsystems.application.GetCreationStatusUseCase
 import com.dsbuilder.ds.designsystems.application.GetDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.application.ListDesignSystemComponentStylesUseCase
 import com.dsbuilder.ds.designsystems.application.ListDesignSystemComponentsUseCase
 import com.dsbuilder.ds.designsystems.application.ListDesignSystemTokensUseCase
 import com.dsbuilder.ds.designsystems.application.ListDesignSystemsUseCase
+import com.dsbuilder.ds.designsystems.application.StartCreationUseCase
 import com.dsbuilder.ds.designsystems.application.UpdateDesignSystem
 import com.dsbuilder.ds.designsystems.application.UpdateDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.domain.DesignSystem
@@ -46,6 +51,9 @@ fun Route.designSystemRoutes(
     list: ListDesignSystemsUseCase,
     get: GetDesignSystemUseCase,
     create: CreateDesignSystemUseCase,
+    startCreation: StartCreationUseCase,
+    getCreationStatus: GetCreationStatusUseCase,
+    options: com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase,
     update: UpdateDesignSystemUseCase,
     delete: DeleteDesignSystemUseCase,
     listComponents: ListDesignSystemComponentsUseCase,
@@ -58,19 +66,34 @@ fun Route.designSystemRoutes(
             val context = TrustedDsRequestContextMapper.map(
                 call.dsTrustedHeaders(), evaluator, call.request.queryParameters["versionId"],
             ) ?: return@get call.respondFailure(DsFailure.Forbidden)
-            when (val result = list.execute(context)) {
-                is DsResult.Success -> call.respondSuccess(result, result.value.map(DesignSystemResponse::from))
-                is DsResult.Failure -> call.respondFailure(result.error)
+            call.respondResult(list.execute(context)) { it.map(DesignSystemResponse::from) }
+        }
+        get("/creation-operations/{operationId}") {
+            call.response.headers.append("Cache-Control", "private, no-store")
+            val context = TrustedDsRequestContextMapper.map(call.dsTrustedHeaders(), evaluator, null)
+                ?: return@get call.respondFailure(DsFailure.Forbidden)
+            val id = call.pathParameters["operationId"]?.canonicalUuid()
+                ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
+            call.respondResult(getCreationStatus.execute(context, id)) { creationStatus(it, json) }
+        }
+        get("/compose-core-options") {
+            val context = TrustedDsRequestContextMapper.map(call.dsTrustedHeaders(), evaluator, null)
+                ?: return@get call.respondFailure(DsFailure.Forbidden)
+            val cursor = call.request.queryParameters["cursor"]?.let {
+                it.canonicalUuid() ?: return@get call.respondFailure(
+                    DsFailure.InvalidRequest(
+                        "INVALID_CORE_CURSOR",
+                        message = "Некорректный курсор. Обновите список версий.",
+                    ),
+                )
             }
+            call.respondResult(options.execute(context, cursor)) { ComposeSeedOptionsResponse.from(it) }
         }
         get("/{designSystemId}") {
             val context = call.modelReadContext(evaluator) ?: return@get
             val id = call.dsPathDesignSystemId()?.toUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
-            when (val result = get.execute(context, DesignSystemId(id))) {
-                is DsResult.Success -> call.respondSuccess(result, DesignSystemResponse.from(result.value))
-                is DsResult.Failure -> call.respondFailure(result.error)
-            }
+            call.respondResult(get.execute(context, DesignSystemId(id))) { DesignSystemResponse.from(it) }
         }
         post {
             val context = TrustedDsRequestContextMapper.map(
@@ -85,14 +108,44 @@ fun Route.designSystemRoutes(
             val createContext = context.withIdempotentResponse<DesignSystem> {
                 json.encodeToString(DesignSystemResponse.serializer(), DesignSystemResponse.from(it))
             }
-            when (val result = create.execute(createContext, command, call.dsTrustedHeaders()["Idempotency-Key"])) {
-                is DsResult.Success -> call.respondSuccess(
-                    result,
-                    HttpStatusCode.Created,
-                    DesignSystemResponse.from(result.value),
+            val release = request.composeCoreReleaseId?.let {
+                it.canonicalUuid() ?: return@post call.respondFailure(
+                    DsFailure.InvalidRequest(
+                        "INVALID_COMPOSE_RELEASE",
+                        message = "Некорректный идентификатор Core. Выберите версию из списка.",
+                    ),
                 )
-                is DsResult.Failure -> call.respondFailure(result.error)
             }
+            val asynchronous = call.request.headers["Prefer"]?.split(',')?.any {
+                it.trim().equals("respond-async", ignoreCase = true)
+            } == true
+            if (asynchronous && release == null && context.principal.type == ProjectActorType.USER) {
+                when (
+                    val result = startCreation.execute(
+                        context,
+                        command,
+                        call.dsTrustedHeaders()["Idempotency-Key"],
+                        call.dsTrustedHeaders()["X-Verified-OAuth-Client"],
+                    )
+                ) {
+                    is DsResult.Failure -> call.respondFailure(result.error)
+                    is DsResult.Success -> {
+                        call.creationOperationLocation(result.value.id)
+                        call.respondSuccess(result, HttpStatusCode.Accepted, creationStatus(result.value, json))
+                    }
+                }
+                return@post
+            }
+            call.respondResult(
+                create.execute(
+                    createContext,
+                    command,
+                    call.dsTrustedHeaders()["Idempotency-Key"],
+                    release,
+                    call.dsTrustedHeaders()["X-Verified-OAuth-Client"],
+                ),
+                HttpStatusCode.Created,
+            ) { DesignSystemResponse.from(it) }
         }
         patch("/{designSystemId}") {
             val context = TrustedDsRequestContextMapper.map(
@@ -114,10 +167,7 @@ fun Route.designSystemRoutes(
             val command = request.toCommand("description" in payload)
                 ?: return@patch call.respondFailure(DsFailure.InvalidRequest("invalid_body"))
             val mutation = call.repeatableMutation(context, payload, json = json, response = DesignSystemResponse::from)
-            when (val result = update.execute(mutation, DesignSystemId(id), command)) {
-                is DsResult.Success -> call.respondSuccess(result, DesignSystemResponse.from(result.value))
-                is DsResult.Failure -> call.respondFailure(result.error)
-            }
+            call.respondResult(update.execute(mutation, DesignSystemId(id), command)) { DesignSystemResponse.from(it) }
         }
         delete("/{designSystemId}") {
             val context = TrustedDsRequestContextMapper.map(
@@ -129,28 +179,19 @@ fun Route.designSystemRoutes(
             val id = call.dsPathDesignSystemId()?.toUuid()
                 ?: return@delete call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             val mutation = call.repeatableMutation(context, null, json = json) { _: Unit -> OkResponse() }
-            when (val result = delete.execute(mutation, DesignSystemId(id))) {
-                is DsResult.Success -> call.respondSuccess(result, OkResponse())
-                is DsResult.Failure -> call.respondFailure(result.error)
-            }
+            call.respondResult(delete.execute(mutation, DesignSystemId(id))) { OkResponse() }
         }
         get("/{designSystemId}/components") {
             val context = call.modelReadContext(evaluator) ?: return@get
             val id = call.dsPathDesignSystemId()?.toUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
-            when (
-                val result = listComponents.execute(
+            call.respondResult(
+                listComponents.execute(
                     context,
                     DesignSystemId(id),
                     call.request.queryParameters["query"],
-                )
-            ) {
-                is DsResult.Success -> call.respondSuccess(
-                    result,
-                    result.value.map(DesignSystemComponentSummaryResponse::from),
-                )
-                is DsResult.Failure -> call.respondFailure(result.error)
-            }
+                ),
+            ) { it.map(DesignSystemComponentSummaryResponse::from) }
         }
         get("/{designSystemId}/tokens") {
             val context = call.modelReadContext(evaluator) ?: return@get
@@ -161,20 +202,14 @@ fun Route.designSystemRoutes(
             if (type != null && type !in TokenTypes) {
                 return@get call.respondFailure(DsFailure.InvalidRequest("Invalid token type '$type'"))
             }
-            when (
-                val result = listTokens.execute(
+            call.respondResult(
+                listTokens.execute(
                     context.copy(readQuery = context.readQuery.copy(tokenIds = tokenIds)),
                     DesignSystemId(id),
                     type,
                     call.request.queryParameters["query"],
-                )
-            ) {
-                is DsResult.Success -> call.respondSuccess(
-                    result,
-                    result.value.map(DesignSystemTokenSummaryResponse::from),
-                )
-                is DsResult.Failure -> call.respondFailure(result.error)
-            }
+                ),
+            ) { it.map(DesignSystemTokenSummaryResponse::from) }
         }
         get("/{designSystemId}/components/{componentId}/styles") {
             val context = call.modelReadContext(evaluator) ?: return@get
@@ -182,12 +217,8 @@ fun Route.designSystemRoutes(
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             val componentId = call.parameters["componentId"]?.toUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_component_id"))
-            when (val result = listComponentStyles.execute(context, DesignSystemId(id), componentId)) {
-                is DsResult.Success -> call.respondSuccess(
-                    result,
-                    result.value.map(DesignSystemStyleSummaryResponse::from),
-                )
-                is DsResult.Failure -> call.respondFailure(result.error)
+            call.respondResult(listComponentStyles.execute(context, DesignSystemId(id), componentId)) {
+                it.map(DesignSystemStyleSummaryResponse::from)
             }
         }
     }
@@ -219,3 +250,5 @@ private fun UpdateDesignSystemRequest.toCommand(descriptionPresent: Boolean): Up
 }
 
 private fun String.toUuid(): UUID? = runCatching { UUID.fromString(this) }.getOrNull()
+
+private fun String.canonicalUuid(): UUID? = toUuid()?.takeIf { it.toString().equals(this, ignoreCase = true) }

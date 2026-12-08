@@ -43,11 +43,41 @@ val designSystemsModule = module {
         com.dsbuilder.ds.designsystems.data.ExposedDesignSystemCatalogCounts(get())
     }
     single<DraftChangeHandler>(named("design-system")) { designSystemDraftChangeHandler() }
+    single<com.dsbuilder.ds.designsystems.application.CreationQueue> {
+        com.dsbuilder.ds.designsystems.data.PostgresCreationQueue(get(named("webSeedCoreChannel")))
+    }
+    factory {
+        com.dsbuilder.ds.designsystems.application.ProcessCreationUseCase(
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+        )
+    }
+    factory {
+        com.dsbuilder.ds.designsystems.application.StartCreationUseCase(
+            get(),
+            get(),
+            get(),
+            get(named("composeSeedCoreChannel")),
+        )
+    }
+    factory { com.dsbuilder.ds.designsystems.application.GetCreationStatusUseCase(get(), get(), get()) }
     single<DesignSystemRepository> { ExposedDesignSystemRepository() }
     single<DesignSystemVersionRepository> { ExposedDesignSystemVersionRepository(get(), get()) }
     single<DesignSystemAggregateRepository> { ExposedDesignSystemAggregateRepository() }
     single<VersionBoundaryRepository> { ExposedVersionBoundaryRepository() }
     single<DraftChangeRepository> { ExposedDraftChangeRepository(getAll(), getAll(), getAll(), getAll(), getAll()) }
+    factory {
+        com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase(
+            get(),
+            get(),
+            get(),
+            get<CreateDesignSystemUseCase>()::probeComposeRelease,
+        )
+    }
     factory { ListDesignSystemsUseCase(get(), get(), get()) }
     factory { GetDesignSystemUseCase(get(), get(), get()) }
     factory<com.dsbuilder.ds.designsystems.application.DesignSystemAccess> {
@@ -61,7 +91,13 @@ val designSystemsModule = module {
     }
     factory { GetDesignSystemDraftCursorUseCase(get(), get(), get()) }
     factory {
-        CreateDesignSystemUseCase(get(), get(), get(), get(), get(), get(), get(), IdempotentCreateExecutor(get()))
+        CreateDesignSystemUseCase(
+            get(), get(), get(), get(), get(), get(), get(),
+            IdempotentCreateExecutor(
+                get(),
+            ),
+            get(), get(),
+        )
     }
     factory { UpdateDesignSystemUseCase(get(), get(), get()) }
     factory { DeleteDesignSystemUseCase(get(), get(), get()) }

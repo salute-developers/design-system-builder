@@ -404,6 +404,15 @@ class SeedTest(unittest.TestCase):
         finally:
             backend.shutdown(); backend.server_close(); thread.join()
 
+    def test_upstream_compares_declared_versions_across_dev_commits(self):
+        def read(url):
+            if url.endswith('sdds.serv.compose/gradle.properties'):
+                return b'theme-version=0.9.0\ncomponents-version=0.19.0\n'
+            return b'versionMajor=0\nversionMinor=58\nversionPatch=0\n'
+        commit = self.manifest['sources']['android']['commit']
+        self.assertFalse(check_upstream(self.manifest, read, lambda: commit)['changed'])
+        self.assertFalse(check_upstream(self.manifest, read, lambda: 'a' * 40)['changed'])
+
     def test_upstream_detects_change_and_source_outage(self):
         def read(url):
             if url.endswith('sdds.serv.compose/gradle.properties'):

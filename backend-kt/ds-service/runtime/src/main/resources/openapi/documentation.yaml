@@ -102,13 +102,16 @@ paths:
       summary: Create design system
       description: >-
         Creates initial tokens and component configurations in the baseline before opening the first draft.
-        Includes the bundled sdds_serv Compose styles and pins their exact Core in the baseline and first draft.
-        The system administrator must register that exact Core with the matching metadata hash before creation.
-        Missing Compose Core returns 409 COMPOSE_SEED_CORE_UNAVAILABLE;
-        incompatible seed data returns 422 COMPOSE_SEED_INVALID. Both failures roll back the entire creation.
-        Existing systems are not migrated when creating a theme.
+        Imports bundled sdds_serv styles on the newest compatible uikit-compose release in the configured channel
+        (stable by default), ordered by registration time. An explicit release is checked alone.
+        A successful import pins the release in both the baseline and first draft.
+        For an interactive user without an explicit release, Prefer respond-async and an Idempotency-Key
+        return a durable operation. Retrying the same payload and key returns the original operation.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - name: Prefer
+          in: header
+          schema: {type: string, enum: [respond-async]}
       requestBody:
         required: true
         content:
@@ -127,6 +130,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DesignSystem'
+        '202':
+          description: Creation accepted. Poll Location for the result. Replaying a pending asynchronous request returns the same operation even when Prefer is omitted.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreationOperation'}
         '400':
           description: Validation error
           content:
@@ -134,13 +145,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: COMPOSE_SEED_INVALID — bundled Compose styles are incompatible with their Core; creation rolled back
+          description: COMPOSE_SEED_NO_COMPATIBLE_CORE or WEB_SEED_NO_COMPATIBLE_CORE identifies the platform whose channel has no compatible release. WEB_SEED_INVALID identifies a broken Web seed. COMPOSE_SEED_CORE_INCOMPATIBLE identifies an incompatible explicit choice. COMPOSE_SEED_INVALID indicates a bundled resource error.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: COMPOSE_SEED_CORE_UNAVAILABLE — exact Compose seed Core has not been registered; creation rolled back
+          description: COMPOSE_SEED_CORE_UNAVAILABLE or WEB_SEED_CORE_UNAVAILABLE identifies an empty platform channel. COMPOSE_SEED_RELEASE_UNAVAILABLE or WEB_SEED_RELEASE_UNAVAILABLE identifies an unavailable release.
           content:
             application/json:
               schema:
@@ -152,6 +163,88 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-permission: design-systems:write
+  "/api/design-systems/creation-operations/{operationId}":
+    get:
+      summary: Read the current stage or immutable result of design system creation
+      tags: [Design Systems]
+      x-permission: design-systems:write
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Operation owned by the requesting user and project.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreationOperation'}
+        '403':
+          description: Creation permission is required.
+        '404':
+          description: Operation absent or belongs to another user or project.
+  "/api/design-systems/compose-core-options":
+    get:
+      summary: Check the next Compose Core release against the complete starter styles
+      description: >-
+        Checks at most one candidate per request, in descending registration time and ascending UUID order.
+        The cursor continues after the last checked candidate, including a candidate with incompatible styles.
+        A successful empty page without a continuation cursor ends the search.
+      tags: [Design Systems]
+      x-permission: design-systems:write
+      parameters:
+        - name: cursor
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: A page can be empty before the end of the search. Continue with nextCursor when present.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channel, releases]
+                properties:
+                  channel: {type: string}
+                  releases:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, version]
+                      properties:
+                        id: {type: string, format: uuid}
+                        version: {type: string}
+                  nextCursor: {type: string, format: uuid, nullable: true}
+        '400':
+          description: INVALID_CORE_CURSOR. Restart the search without the invalid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Project permission to create design systems is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: COMPOSE_SEED_CORE_UNAVAILABLE means no registered Core exists in this channel. COMPOSE_SEED_RELEASE_UNAVAILABLE means the cursor is unavailable in this channel. COMPOSE_SEED_PROBE_BUSY means another import is running. Retry with the same cursor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: COMPOSE_SEED_INVALID identifies a broken starter package. The message explains the package problem. Contact the administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: The compatibility check failed. Retry this page. The response omits internal diagnostic details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   "/api/design-systems/{designSystemId}":
     get:
       tags:
@@ -12299,6 +12392,16 @@ components:
     PublicReadUnavailable:
       description: Identity verification is unavailable; no anonymous fallback.
   schemas:
+    CreationOperation:
+      type: object
+      required: [id, state]
+      properties:
+        id: {type: string, format: uuid}
+        state: {type: string, enum: [pending, running, succeeded, failed]}
+        status: {type: integer, description: HTTP status of the terminal result}
+        system: {$ref: '#/components/schemas/DesignSystem'}
+        error: {$ref: '#/components/schemas/ErrorResponse'}
+
     "CoreReleaseRef":
       {
         "type": "object",
@@ -14907,6 +15010,10 @@ components:
     CreateDesignSystem:
       type: object
       properties:
+        composeCoreReleaseId:
+          type: string
+          format: uuid
+          description: Optional release from the configured channel. Omit to use the latest registered release.
         name:
           type: string
           minLength: 1

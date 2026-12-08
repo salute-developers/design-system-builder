@@ -20,21 +20,58 @@ import org.slf4j.LoggerFactory
 import java.util.UUID
 
 /** Заполняет новую дизайн-систему компонентными конфигурациями из ресурса ds-service. */
-class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializer {
-    override suspend fun initialize(designSystemId: UUID) {
+class GeneratedDesignSystemComponentInitializer(
+    private val seedResource: String = "component-seeds.json",
+) : DesignSystemComponentInitializer {
+    override suspend fun initialize(designSystemId: UUID, composeReleaseId: UUID?, channel: String?) {
         if (StableDesignSystemComponentsTable.selectAll().where {
                 StableDesignSystemComponentsTable.designSystemId eq designSystemId
             }.limit(1).any()
         ) {
             return
         }
-        val context = validate(seeds.components, componentSeedTokens(designSystemId), draftTokens = false).context
-            ?: return
+        seedBaseline(designSystemId)
+    }
+
+    internal fun checkSeedTokens(available: Map<String, UUID>) {
+        for (component in seeds.components) {
+            component.values().mapNotNull(ValueSeed::token).firstOrNull { it !in available }?.let {
+                throw com.dsbuilder.ds.core.application.DesignSystemInitializationException(
+                    com.dsbuilder.ds.core.application.DsFailure.Unprocessable(
+                        "WEB_SEED_INVALID",
+                        "В стартовом пакете Web компонент ${component.name} ссылается на отсутствующий токен $it.",
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Проверяет полный Web-пакет и записывает стили только после разрешения всех ссылок. */
+    internal fun seedBaseline(
+        designSystemId: UUID,
+        tokens: Map<String, UUID> = componentSeedTokens(designSystemId),
+        saveDependencies: Boolean = false,
+    ): List<String> {
+        val validation = validate(seeds.components, tokens, draftTokens = false)
+        val context = validation.context ?: return validation.missing
         val writer = ComponentSeedBatchWriter.baseline(designSystemId)
         val written = seeds.components.filterNot { it.onlySkippedValues(context) }
         written.forEach { seed -> insertComponent(designSystemId, seed, context, writer) }
         writer.flush()
-        insertDependencies(context, written.map(ComponentSeed::name).toSet())
+        if (saveDependencies) {
+            seeds.dependencies.forEach { dependency ->
+                saveWebSeedDependency(
+                    designSystemId,
+                    context.components.getValue(dependency.parent),
+                    context.components.getValue(dependency.child),
+                    dependency.type,
+                    dependency.order,
+                )
+            }
+        } else {
+            insertDependencies(context, written.map(ComponentSeed::name).toSet())
+        }
+        return emptyList()
     }
 
     /** Шаблоны web-компонентов: имя компонента и имена компонентов, от которых он зависит по шаблону. */
@@ -89,13 +126,8 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         val components = ComponentsTable.selectAll().where { ComponentsTable.platform eq ComponentPlatformDb.WEB }
             .associate { it[ComponentsTable.name] to it[ComponentsTable.id] }
         val selectedNames = selected.map(ComponentSeed::name).toSet()
-        val requiredComponents = buildSet {
-            addAll(selectedNames)
-            seeds.dependencies.filter { it.parent in selectedNames }.forEach { dependency ->
-                add(dependency.parent)
-                add(dependency.child)
-            }
-        }
+        val requiredComponents = selectedNames + seeds.dependencies.filter { it.parent in selectedNames }
+            .map(DependencySeed::child)
         val missingComponents = requiredComponents.filterNot(components::containsKey)
         if (missingComponents.isNotEmpty()) return SeedValidation(null, missingComponents.sorted())
 
@@ -136,9 +168,13 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         if (!draftTokens) {
             invalidSeedReferences += missingTokens.map { "${it.component}.${it.property} token '${it.token}'" }
         }
-        require(draftMissing.isNotEmpty() || invalidSeedReferences.isEmpty()) {
-            "Component seed resource has invalid references: " +
-                invalidSeedReferences.distinct().sorted().joinToString()
+        if (draftMissing.isEmpty() && invalidSeedReferences.isNotEmpty()) {
+            throw com.dsbuilder.ds.core.application.DesignSystemInitializationException(
+                com.dsbuilder.ds.core.application.DsFailure.Unprocessable(
+                    "WEB_SEED_INVALID",
+                    "Некорректная ссылка в стартовом пакете Web: ${invalidSeedReferences.first()}.",
+                ),
+            )
         }
         val missing = draftMissing.ifEmpty { missingMetadata }
         if (missing.isNotEmpty()) return SeedValidation(null, missing.distinct().sorted())
@@ -264,9 +300,6 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             writer.revision(DesignSystemComponentRevisionsTable, DesignSystemComponentRevisionsTable.entityId, linkId)
         }
 
-        check(seed.variations.map { it.name }.distinct().size == seed.variations.size) {
-            "Component seed '${seed.name}' declares variations with duplicate names"
-        }
         val variations = seed.variations.associate { variation ->
             val id = writer.stable(StableVariationsTable, StableVariationsTable.id, StableVariationsTable.createdAt) {
                 it[StableVariationsTable.designSystemId] = designSystemId
@@ -583,13 +616,11 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
     }
 
     private val seeds: ComponentSeedPackage by lazy {
-        val text = requireNotNull(
-            javaClass.classLoader.getResourceAsStream("dsbuilder/ds/seeds/component-seeds.json"),
-        ) {
-            "Component seed resource is missing"
-        }.bufferedReader().use { it.readText() }
-        val decoded = Json.decodeFromString<ComponentSeedPackage>(text)
-        decoded.copy(components = decoded.components.map(ComponentSeed::withViewAxis))
+        readWebSeed(seedResource) {
+            val decoded = Json.decodeFromString<ComponentSeedPackage>(it)
+            decoded.validate()
+            decoded.copy(components = decoded.components.map(ComponentSeed::withViewAxis))
+        }
     }
 
     private data class SeedContext(
@@ -656,6 +687,23 @@ private data class ComponentSeedPackage(
     val components: List<ComponentSeed>,
     val dependencies: List<DependencySeed> = emptyList(),
 )
+
+private fun ComponentSeedPackage.validate() {
+    val names = components.map(ComponentSeed::name).toSet()
+    val pairs = dependencies.map { it.parent to it.child }
+    pairs.firstDuplicate()?.let { (parent, child) -> invalidWebPackage("Повторяется связь $parent → $child") }
+    dependencies.forEach { validateWebSeedDependency(names, it.parent, it.child, it.type) }
+    components.forEach { component ->
+        component.variations.map(VariationSeed::name).firstDuplicate()?.let { axis ->
+            invalidWebPackage("У компонента ${component.name} повторяется ось $axis")
+        }
+    }
+}
+
+private fun <T> List<T>.firstDuplicate(): T? {
+    val seen = mutableSetOf<T>()
+    return firstOrNull { !seen.add(it) }
+}
 
 @Serializable
 private data class ComponentSeed(

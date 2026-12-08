@@ -853,37 +853,9 @@ private fun invariantAdjustment(row: ResultRow) = InvariantPlatformParamAdjustme
     row[InvariantPlatformParamAdjustmentsTable.updatedAt],
 )
 
-private fun canReadVariationAdjustment(
-    projectId: ProjectId,
-    systemAdmin: Boolean,
-    value: VariationPlatformParamAdjustment,
-): Boolean = canReadVpv(projectId, systemAdmin, value.vpvId) &&
-    canReadPlatformParam(projectId, systemAdmin, value.platformParamId)
-
-private fun canReadInvariantAdjustment(
-    projectId: ProjectId,
-    systemAdmin: Boolean,
-    value: InvariantPlatformParamAdjustment,
-): Boolean = canReadIpv(projectId, systemAdmin, value.ipvId) &&
-    canReadPlatformParam(projectId, systemAdmin, value.platformParamId)
-
-private fun canReadPlatformParam(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean =
-    platformParamRow(id)?.get(PropertyPlatformParamsTable.propertyId)
-        ?.let { ComponentOwnership.canReadProperty(projectId, systemAdmin, it) } == true
-
 private fun canWritePlatformParam(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean =
     platformParamRow(id)?.get(PropertyPlatformParamsTable.propertyId)
         ?.let { ComponentOwnership.canWriteProperty(projectId, systemAdmin, it) } == true
-
-private fun canReadVpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
-    val row = VariationPropertyValuesTable.selectAll().where { VariationPropertyValuesTable.id eq id }
-        .singleOrNull() ?: return false
-    val styleId = row[VariationPropertyValuesTable.styleId]
-    val designSystemId = ComponentStylesTable.selectAll().where { ComponentStylesTable.id eq styleId }
-        .singleOrNull()?.get(ComponentStylesTable.designSystemId) ?: return false
-    return ComponentOwnership.canReadDesignSystem(projectId, systemAdmin, designSystemId) &&
-        ComponentOwnership.canReadProperty(projectId, systemAdmin, row[VariationPropertyValuesTable.propertyId])
-}
 
 private fun canWriteVpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
     val row = VariationPropertyValuesTable.selectAll().where { VariationPropertyValuesTable.id eq id }
@@ -893,17 +865,6 @@ private fun canWriteVpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): B
         .singleOrNull()?.get(ComponentStylesTable.designSystemId) ?: return false
     return ComponentOwnership.canWriteDesignSystem(projectId, systemAdmin, designSystemId) &&
         ComponentOwnership.canWriteProperty(projectId, systemAdmin, row[VariationPropertyValuesTable.propertyId])
-}
-
-private fun canReadIpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
-    val row = InvariantPropertyValuesTable.selectAll().where { InvariantPropertyValuesTable.id eq id }
-        .singleOrNull() ?: return false
-    return ComponentOwnership.canReadDesignSystem(
-        projectId,
-        systemAdmin,
-        row[InvariantPropertyValuesTable.designSystemId],
-    ) && row[InvariantPropertyValuesTable.componentId] in
-        ComponentOwnership.readableComponentIds(projectId, systemAdmin)
 }
 
 private fun canWriteIpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {

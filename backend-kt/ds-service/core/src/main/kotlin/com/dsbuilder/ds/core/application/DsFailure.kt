@@ -38,9 +38,7 @@ sealed interface DsFailure {
         /** Выбранный контекст при несовместимости настроек и Core. */
         val coreContext: ModelReadContext? = null,
         /** Число блокирующих проблем выбранного контекста. */
-        /** Число блокирующих проблем выбранного контекста. */
         val blockingCount: Int? = null,
-        /** Относительный API-путь полного отчёта. */
         /** Относительный API-путь полного отчёта. */
         val compatibilityPath: String? = null,
     ) : DsFailure
@@ -52,6 +50,8 @@ sealed interface DsFailure {
     data class Unprocessable(
         val code: String,
         val message: String,
+        /** Атрибуты отказа при выборе кандидата стартового набора. */
+        val fields: Map<String, String> = emptyMap(),
         val details: kotlinx.serialization.json.JsonObject? = null,
     ) : DsFailure
 

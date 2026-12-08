@@ -125,7 +125,8 @@ class Run:
         environment = config['services']['backend']['environment']
         require(environment['DS_DATABASE_URL'] == 'jdbc:postgresql://ds-db:5432/ds_registry'
                 and environment['PROJECTS_DATABASE_URL'] == 'jdbc:postgresql://projects-db:5432/projects_service'
-                and environment['DS_PLUGIN_S3_ENDPOINT'] == 'http://minio:9000',
+                and environment['DS_PLUGIN_S3_ENDPOINT'] == 'http://minio:9000'
+                and environment['DS_COMPOSE_SEED_CORE_CHANNEL'] == 'dev',
                 'Compose направляет тестовый backend за пределы изолированного проекта')
         self.command('backend-build', ['./gradlew', '-p', 'app', 'shadowJar'], ROOT / 'backend-kt')
         self.command('cli-build', ['./gradlew', ':cli:installJvmDist'], ROOT / 'frontend-kt')
@@ -155,8 +156,8 @@ class Run:
         client = call('GET', 'clients?clientId=projects-service')[0]['id']
         account = call('GET', f'clients/{client}/service-account-user')['id']
         management = call('GET', 'clients?clientId=realm-management')[0]['id']
-        roles = [r for r in call('GET', f'clients/{management}/roles') if r['name'] in ('query-users', 'view-users')]
-        require(len(roles) == 2, 'Не найдены роли lookup клиента')
+        roles = [r for r in call('GET', f'clients/{management}/roles') if r['name'] in ('query-users', 'view-users', 'view-clients')]
+        require(len(roles) == 3, 'Не найдены роли lookup клиента')
         call('POST', f'users/{account}/role-mappings/clients/{management}', roles)
 
     def seed(self):

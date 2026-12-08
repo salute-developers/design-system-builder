@@ -132,6 +132,10 @@ class ComponentConfigImportEquivalenceIntegrationTest {
                 setBody(packageBody(listOf(entry), false))
             }
             assertEquals(HttpStatusCode.UnprocessableEntity, response.status, response.bodyAsText())
+            val error = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+            assertEquals(setOf("error", "message"), error.keys)
+            assertEquals("Import failed", error.getValue("error").jsonPrimitive.content)
+            assertTrue(error.getValue("message").jsonPrimitive.content.isNotBlank())
             assertEquals(before, exportPackage(system))
         }
     }

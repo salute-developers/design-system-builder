@@ -84,7 +84,7 @@ user2@example.com / password
 admin@example.com / password
 ```
 
-При старте локального stack корневой `start-local.sh` также bootstrap-ит confidential client `projects-service` в Keycloak и назначает service account read-only роли для user lookup (`query-users`, `view-users`). Это нужно для сценария `POST /projects/{projectId}/members` по email.
+При старте локального stack корневой `start-local.sh` также bootstrap-ит confidential client `projects-service` в Keycloak и назначает service account read-only роли для user lookup (`query-users`, `view-users`, `view-clients`). Первые две роли используются для поиска участника по email. Роль `view-clients` нужна для поиска внутреннего ID клиента при повторной проверке клиентской роли администратора. Перед обновлением существующего контура повторите bootstrap Keycloak.
 
 Если меняется код `projects-service`, который используется через Gateway, достаточно пересобрать именно этот stack:
 

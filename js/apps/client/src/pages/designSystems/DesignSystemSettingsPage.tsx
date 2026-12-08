@@ -1,7 +1,7 @@
 import { CoreSettingsPanel, type CoreSaveState } from './CoreSettingsPanel';
 import type { FormEvent } from 'react';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { designSystemsApi, projectsApi } from '../../api';
 import { SettingsFrame, type SettingsSection } from '../../components/BuilderShell/BuilderShell';
 import { Field, State } from '../../components/Catalog/Catalog';
@@ -240,20 +240,6 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
                     openTenantId={tenantId}
                 />
                 <section id="settings-core" className="settings-section">
-                    {params.get('onboarding') === '1' && (
-                        <section
-                            className="settings-section ps-core-onboarding"
-                            aria-label="Выбор Core новой дизайн-системы"
-                        >
-                            <h2>Выберите Core для нужных платформ</h2>
-                            <p>
-                                Канал stable предложен по умолчанию. Версия выбирается явно; этот шаг можно пропустить.
-                            </p>
-                            <Link className="ps-button" to={`/projects/${projectId}/design-systems/${designSystemId}`}>
-                                Пропустить и перейти к темам
-                            </Link>
-                        </section>
-                    )}
                     <CoreSettingsPanel
                         projectId={projectId}
                         designSystemId={designSystemId}

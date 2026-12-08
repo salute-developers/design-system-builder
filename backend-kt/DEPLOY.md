@@ -85,6 +85,8 @@ Branch: dev
 REGISTRY_HOST=ghcr.io
 REGISTRY_NAMESPACE=<lowercase-github-organization>
 IMAGE_TAG=dev
+DS_COMPOSE_SEED_CORE_CHANNEL=dev
+DS_WEB_SEED_CORE_CHANNEL=dev
 ```
 
 PROD:
@@ -94,6 +96,8 @@ Branch: master
 REGISTRY_HOST=ghcr.io
 REGISTRY_NAMESPACE=<lowercase-github-organization>
 IMAGE_TAG=release
+DS_COMPOSE_SEED_CORE_CHANNEL=stable
+DS_WEB_SEED_CORE_CHANNEL=stable
 ```
 
 В каждом resource:

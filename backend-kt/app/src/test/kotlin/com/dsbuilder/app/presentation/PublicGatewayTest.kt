@@ -48,6 +48,14 @@ class PublicGatewayTest {
     }
 
     @Test
+    fun `only the verified OAuth client reaches the downstream context`() {
+        val name = "X-Verified-OAuth-Client"
+        val incoming = io.ktor.http.headersOf(name, "untrusted")
+        assertEquals(null, verifiedHeaders(incoming, emptyMap())[name])
+        assertEquals(listOf("builder"), verifiedHeaders(incoming, mapOf(name to "builder")).getAll(name))
+    }
+
+    @Test
     fun `public read is address scoped and cannot be forged to open catalogs or writes`() = testApplication {
         val id = "550e8400-e29b-41d4-a716-446655440000"
         val root = "/api/projects/project/design-systems/$id"

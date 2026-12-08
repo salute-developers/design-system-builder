@@ -256,6 +256,6 @@ internal object VariationCoreGuard {
     private fun failure(found: Problem) = DsFailure.Unprocessable(
         VariationCoreRules.WRITE_CODE,
         "Variation \"${found.variationName}\" conflicts with core prop \"${found.problem.coreProp}\"",
-        details(found.variationName, found.problem, found.appearanceId),
+        details = details(found.variationName, found.problem, found.appearanceId),
     )
 }

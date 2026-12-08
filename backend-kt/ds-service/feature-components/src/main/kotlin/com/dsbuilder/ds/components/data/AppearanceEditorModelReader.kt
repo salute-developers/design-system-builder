@@ -279,6 +279,7 @@ internal object AppearanceEditorModelReader {
     }
 
     private fun combinationValues(rows: List<ResultRow>, lookups: ValueLookups): List<EditorPropertyValue> {
+        if (rows.isEmpty()) return emptyList()
         val members = StyleCombinationMembersTable.selectAll()
             .where { StyleCombinationMembersTable.combinationId inList rows.map { it[StyleCombinationsTable.id] } }
             .groupBy({ it[StyleCombinationMembersTable.combinationId] }, { it[StyleCombinationMembersTable.styleId] })

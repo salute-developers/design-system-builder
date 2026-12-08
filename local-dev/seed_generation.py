@@ -23,7 +23,9 @@ def generate(run, manifest):
         require(actual == commit, 'Не удалось закрепить исходники генератора')
         core = properties((checkout / 'sdds-core/uikit-compose/gradle.properties').read_text())
         version = '.'.join(core['version' + v] for v in ('Major', 'Minor', 'Patch'))
-        require(version == manifest['core']['version'], f'Core исходников генератора {version} отличается')
+        release = manifest['core']['version']
+        require(release in (version, f'{version}-dev.{actual}'), f'Core исходников генератора {version} отличается')
+        # convention.core-dependencies подключает UIKit из sdds-core этой рабочей копии.
         module = checkout / generator['module']
         shutil.copytree(run.snapshot / '.sdds', module / '.sdds', dirs_exist_ok=True)
         config = module / '.sdds/config.json'
@@ -42,7 +44,6 @@ def generate(run, manifest):
         text = text.replace('source(name = componentsName, version = componentsVersion, alias = themeAlias)',
                             '// Конфигурации из .sdds/components, без удалённого исходного архива.')
         build.write_text(text)
-        # Модуль использует закреплённую libs.sdds.uikit.compose; не подменяем Core исходной рабочей копией.
         catalog = (checkout / 'gradle/libs.versions.toml').read_text()
         require(f'sdds-uikit-compose = "{version}"' in catalog, 'Библиотека Core в каталоге не совпадает')
         prefix = ':' + Path(generator['module']).name
@@ -59,4 +60,4 @@ def generate(run, manifest):
         run.command('generator-compile', compile_command, checkout, env=env, timeout=1800)
         sources = list(module.rglob('*.kt'))
         require(sources, 'Генератор не создал Kotlin')
-        return dict(commit=commit, coreVersion=version, commands=[command, compile_command], kotlinFiles=len(sources))
+        return dict(commit=commit, coreVersion=release, commands=[command, compile_command], kotlinFiles=len(sources))

@@ -79,7 +79,8 @@ private fun DsFailure.InvalidRequest.validationError() = buildJsonObject {
     )
 }
 
-private fun DsFailure.status() = when (this) {
+/** HTTP-статус сохранённого результата. */
+fun DsFailure.status() = when (this) {
     is DsFailure.InvalidRequest -> HttpStatusCode.BadRequest
     DsFailure.Forbidden -> HttpStatusCode.Forbidden
     DsFailure.NotFound -> HttpStatusCode.NotFound
@@ -88,18 +89,6 @@ private fun DsFailure.status() = when (this) {
     is DsFailure.DependencyUnavailable -> HttpStatusCode.ServiceUnavailable
     DsFailure.TechnicalFailure -> HttpStatusCode.InternalServerError
 }
-
-private fun DsFailure.publicMessage() = when (this) {
-    is DsFailure.InvalidRequest -> code
-    DsFailure.Forbidden -> "Forbidden"
-    DsFailure.NotFound -> "Not found"
-    is DsFailure.Conflict -> code
-    is DsFailure.Unprocessable -> code
-    is DsFailure.DependencyUnavailable -> "Dependency unavailable"
-    DsFailure.TechnicalFailure -> "Internal server error"
-}
-
-private fun DsFailure.details() = (this as? DsFailure.Unprocessable)?.message
 
 /** Предметный код отказа (`INVALID_TOKEN_VALUE`) — в отличие от legacy-кодов проверки полей (`invalid_body`). */
 private fun DsFailure.InvalidRequest.isDomainCode() = DOMAIN_CODE.matches(code) || code in LOWERCASE_DOMAIN_CODES
@@ -115,9 +104,10 @@ private val LOWERCASE_DOMAIN_CODES = setOf(
     "invalid_enum_declaration",
 )
 
-private fun DsFailure.toErrorResponse() = when (this) {
+/** Безопасная публичная ошибка для HTTP и сохранённых операций. */
+fun DsFailure.toErrorResponse() = when (this) {
     is DsFailure.Conflict -> ErrorResponse(
-        error = JsonPrimitive(publicMessage()),
+        error = JsonPrimitive(code),
         message = message,
         code = code,
         editRevision = editRevision,
@@ -141,19 +131,29 @@ private fun DsFailure.toErrorResponse() = when (this) {
         error = JsonPrimitive(code),
         message = message,
         code = code,
-        details = if (details.isEmpty() && listDetails.isEmpty()) {
-            null
-        } else {
-            buildJsonObject {
-                details.forEach { (name, value) -> put(name, value) }
-                listDetails.forEach { (name, values) -> put(name, buildJsonArray { values.forEach { add(it) } }) }
-            }
-        },
+        details = invalidRequestDetails(),
     )
-    is DsFailure.Unprocessable -> if (details == null) {
-        ErrorResponse(publicMessage(), details())
-    } else {
-        ErrorResponse(error = JsonPrimitive(code), message = message, code = code, details = details)
+    is DsFailure.Unprocessable -> ErrorResponse(
+        error = JsonPrimitive(code),
+        code = code.takeIf { details != null || fields.isNotEmpty() },
+        message = message,
+        details = details ?: fields.toErrorDetails(),
+    )
+    DsFailure.Forbidden -> ErrorResponse("Forbidden")
+    DsFailure.NotFound -> ErrorResponse("Not found")
+    is DsFailure.DependencyUnavailable -> ErrorResponse("Dependency unavailable")
+    DsFailure.TechnicalFailure -> ErrorResponse("Internal server error")
+}
+
+private fun Map<String, String>.toErrorDetails() = takeIf { it.isNotEmpty() }?.let { values ->
+    buildJsonObject { values.forEach { (name, value) -> put(name, value) } }
+}
+
+private fun DsFailure.InvalidRequest.invalidRequestDetails() = if (details.isEmpty() && listDetails.isEmpty()) {
+    null
+} else {
+    buildJsonObject {
+        details.forEach { (name, value) -> put(name, value) }
+        listDetails.forEach { (name, values) -> put(name, buildJsonArray { values.forEach { add(it) } }) }
     }
-    else -> ErrorResponse(publicMessage(), details())
 }

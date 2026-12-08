@@ -14,6 +14,10 @@ internal data class IdentityUser(
 )
 
 internal interface IdentityUserLookup {
+    /** Возвращает текущий административный статус активной учётной записи или null при отзыве. */
+    suspend fun activeAdmin(userId: String, checkAdmin: Boolean, oauthClient: String?): Boolean? =
+        findRegisteredUserById(userId)?.let { false }
+
     @Throws(IdentityProviderException::class)
     suspend fun findRegisteredUserByEmail(email: String): IdentityUser?
 

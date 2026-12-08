@@ -10,6 +10,7 @@ interface IdempotentRequestRepository {
         key: String,
         operation: String,
         requestHash: String,
+        creationLease: java.util.UUID? = null,
     ): IdempotentRequestLookup
 
     /** Сохраняет окончательный результат в той же транзакции, где выполнялась [lookup]. */
