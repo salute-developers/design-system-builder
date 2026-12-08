@@ -43,6 +43,9 @@ export class Config {
 
     private runtimeKeys: RuntimeKey[];
 
+    /** Имя конфигурации (`default`, `clear`): по нему выбираются шаблоны web-параметров. */
+    private configurationName: string | undefined;
+
     constructor(meta: Meta, configID?: string) {
         const { name, description, sources } = meta;
 
@@ -52,7 +55,9 @@ export class Config {
         const { api, configs, variations } = sources;
         this.runtimeKeys = sources.runtimeProps ?? [];
 
-        const config = (configID ? configs.find((item) => item.id === configID) : configs[0])?.config;
+        const source = configID ? configs.find((item) => item.id === configID) : configs[0];
+        const config = source?.config;
+        this.configurationName = source?.name;
 
         if (!config) {
             this.variations = variations.map(({ id, name }) => new Variation(name, { id, styles: [] }, api));
@@ -84,6 +89,10 @@ export class Config {
 
             return new Default(variation, item.variationID, style, item.styleID);
         });
+    }
+
+    public getConfigurationName() {
+        return this.configurationName;
     }
 
     public getName() {

@@ -91,6 +91,156 @@
                     "emptyStatePadding": {
                         "emptyStatePadding": "$1 1rem 1rem 1rem"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "m": {
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 1rem $1 1rem"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.125rem $1 -0.125rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.125rem $1 -0.125rem 0.75rem"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.813rem auto auto"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.375rem 0"
+                            },
+                            "textFieldIndicatorLabelPlacementOuterRight": {
+                                "textFieldIndicatorLabelPlacementOuterRight": "$1 -0.6875rem auto auto"
+                            },
+                            "emptyStatePadding": {
+                                "emptyStatePadding": "$1 0.875rem 0.875rem 0.875rem"
+                            }
+                        },
+                        "s": {
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 0.875rem $1 0.875rem"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.1875rem $1 -0.1875rem 0.75rem"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            },
+                            "textFieldLabelInnerPadding": {
+                                "textFieldLabelInnerPadding": "$1 0 0 0"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "textFieldIndicatorLabelPlacementOuter": {
+                                "textFieldIndicatorLabelPlacementOuter": "$1 auto auto -0.6875rem"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInner": {
+                                "textFieldClearIndicatorLabelPlacementInner": "$1 auto auto -0.75rem"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInnerRight": {
+                                "textFieldClearIndicatorLabelPlacementInnerRight": "$1 -0.75rem auto auto"
+                            },
+                            "textFieldClearIndicatorHintInnerRight": {
+                                "textFieldClearIndicatorHintInnerRight": "$1 -2.238rem auto auto"
+                            },
+                            "emptyStatePadding": {
+                                "emptyStatePadding": "$1 0.625rem 0.625rem 0.625rem"
+                            }
+                        },
+                        "xs": {
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 0.625rem $1 0.625rem"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            },
+                            "textFieldClearHintInnerLabelPlacementOffset": {
+                                "textFieldClearHintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            },
+                            "textFieldLabelInnerPadding": {
+                                "textFieldLabelInnerPadding": "$1 0 0 0"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "textFieldIndicatorLabelPlacementOuter": {
+                                "textFieldIndicatorLabelPlacementOuter": "$1 auto auto -0.625rem"
+                            },
+                            "textFieldIndicatorLabelPlacementOuterRight": {
+                                "textFieldIndicatorLabelPlacementOuterRight": "$1 -0.6875rem auto auto"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInner": {
+                                "textFieldClearIndicatorLabelPlacementInner": "$1 auto auto -0.625rem"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInnerRight": {
+                                "textFieldClearIndicatorLabelPlacementInnerRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldClearIndicatorHintInnerRight": {
+                                "textFieldClearIndicatorHintInnerRight": "$1 -1.988rem auto auto"
+                            },
+                            "emptyStatePadding": {
+                                "emptyStatePadding": "$1 0.5rem 0.5rem 0.5rem"
+                            }
+                        }
+                    }
+                }
+            },
+            "clear": {
+                "templates": {
+                    "textFieldPadding": {
+                        "textFieldPadding": "$1 0 $1 0"
+                    },
+                    "textFieldLeftContentMargin": {
+                        "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem 0"
+                    },
+                    "textFieldRightContentMargin": {
+                        "textFieldRightContentMargin": "$1 0 $1 0.75rem"
+                    },
+                    "textFieldHintInnerLabelPlacementOffset": {
+                        "textFieldHintInnerLabelPlacementOffset": "$1 -2.188rem auto auto"
+                    },
+                    "textFieldIndicatorLabelPlacementInner": {
+                        "textFieldIndicatorLabelPlacementInner": "$1 auto auto -0.875rem"
+                    },
+                    "textFieldIndicatorLabelPlacementInnerRight": {
+                        "textFieldIndicatorLabelPlacementInnerRight": "$1 -0.875rem auto auto"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "m": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.125rem $1 -0.125rem 0"
+                            }
+                        },
+                        "s": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem 0"
+                            },
+                            "textFieldIndicatorLabelPlacementInner": {
+                                "textFieldIndicatorLabelPlacementInner": "$1 auto auto -0.75rem"
+                            },
+                            "textFieldIndicatorLabelPlacementInnerRight": {
+                                "textFieldIndicatorLabelPlacementInnerRight": "$1 -0.75rem auto auto"
+                            }
+                        },
+                        "xs": {
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            },
+                            "textFieldIndicatorLabelPlacementInner": {
+                                "textFieldIndicatorLabelPlacementInner": "$1 auto auto -0.625rem"
+                            },
+                            "textFieldIndicatorLabelPlacementInnerRight": {
+                                "textFieldIndicatorLabelPlacementInnerRight": "$1 -0.625rem auto auto"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -123,7 +273,19 @@
     {
         "componentName": "badge",
         "name": "Badge",
-        "description": "Imported from api-meta"
+        "description": "Imported from api-meta",
+        "styles": {
+            "default": {
+                "templates": {
+                    "padding": {
+                        "padding": "0 $1"
+                    },
+                    "paddingIconOnly": {
+                        "paddingIconOnly": "0 $1"
+                    }
+                }
+            }
+        }
     },
     {
         "componentName": "body",
@@ -143,7 +305,7 @@
             "default": {
                 "templates": {
                     "iconMargin": {
-                        "buttonLeftContentMargin": "0 $1 -0.125rem",
+                        "buttonLeftContentMargin": "0 $1 0 -0.125rem",
                         "buttonRightContentMargin": "0 -0.125rem 0 $1"
                     },
                     "valueMargin": {
@@ -238,7 +400,16 @@
     {
         "componentName": "chip",
         "name": "Chip",
-        "description": "Imported from api-meta"
+        "description": "Imported from api-meta",
+        "styles": {
+            "default": {
+                "templates": {
+                    "padding": {
+                        "padding": "0 $1"
+                    }
+                }
+            }
+        }
     },
     {
         "componentName": "chip-group",
@@ -345,6 +516,127 @@
                     "textFieldTextBeforeMargin": {
                         "textFieldTextBeforeMargin": "0 $1 0 0"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "l": {
+                            "itemPadding": {
+                                "itemPadding": "$1 0.875rem"
+                            },
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 0.875rem"
+                            },
+                            "textFieldChipPadding": {
+                                "textFieldChipPadding": "0 $1 0 1rem"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.5625rem 0"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            },
+                            "textFieldIndicatorLabelPlacementOuterRight": {
+                                "textFieldIndicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 1.125rem $1 1.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            }
+                        },
+                        "s": {
+                            "itemPadding": {
+                                "itemPadding": "$1 0.625rem"
+                            },
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 0.625rem"
+                            },
+                            "textFieldChipPadding": {
+                                "textFieldChipPadding": "0 $1 0 0.75rem"
+                            },
+                            "textFieldClearIndicatorHintInnerRight": {
+                                "textFieldClearIndicatorHintInnerRight": "$1 -2.238rem auto auto"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInner": {
+                                "textFieldClearIndicatorLabelPlacementInner": "$1 auto auto -0.75rem"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInnerRight": {
+                                "textFieldClearIndicatorLabelPlacementInnerRight": "$1 -0.75rem auto auto"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            },
+                            "textFieldIndicatorLabelPlacementOuter": {
+                                "textFieldIndicatorLabelPlacementOuter": "$1 auto auto -0.6875rem"
+                            },
+                            "textFieldIndicatorLabelPlacementOuterRight": {
+                                "textFieldIndicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldLabelInnerPadding": {
+                                "textFieldLabelInnerPadding": "$1 0 0 0"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 0.875rem $1 0.875rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.1875rem $1 -0.1875rem 0.75rem"
+                            }
+                        },
+                        "xs": {
+                            "itemPadding": {
+                                "itemPadding": "$1 0.375rem"
+                            },
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 0.375rem"
+                            },
+                            "textFieldChipPadding": {
+                                "textFieldChipPadding": "0 $1 0 0.625rem"
+                            },
+                            "textFieldClearHintInnerLabelPlacementOffset": {
+                                "textFieldClearHintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            },
+                            "textFieldClearIndicatorHintInnerRight": {
+                                "textFieldClearIndicatorHintInnerRight": "$1 -1.988rem auto auto"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInner": {
+                                "textFieldClearIndicatorLabelPlacementInner": "$1 auto auto -0.625rem"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInnerRight": {
+                                "textFieldClearIndicatorLabelPlacementInnerRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            },
+                            "textFieldIndicatorLabelPlacementOuter": {
+                                "textFieldIndicatorLabelPlacementOuter": "$1 auto auto -0.625rem"
+                            },
+                            "textFieldLabelInnerPadding": {
+                                "textFieldLabelInnerPadding": "$1 0 0 0"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 0.625rem $1 0.625rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -352,7 +644,16 @@
     {
         "componentName": "counter",
         "name": "Counter",
-        "description": "Imported from api-meta"
+        "description": "Imported from api-meta",
+        "styles": {
+            "default": {
+                "templates": {
+                    "padding": {
+                        "padding": "0 $1"
+                    }
+                }
+            }
+        }
     },
     {
         "componentName": "date-picker",
@@ -439,6 +740,217 @@
                     "clearHintInnerLabelPlacementOffset": {
                         "clearHintInnerLabelPlacementOffset": "$1 -2.188rem auto auto"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "s": {
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.6875rem"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "hintWithoutLabelPlacementOffset": {
+                                "hintWithoutLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "popoverPadding": {
+                                "popoverPadding": "$1 $1 1rem $1"
+                            },
+                            "shortcutPadding": {
+                                "shortcutPadding": "$1 0.5rem"
+                            }
+                        },
+                        "xs": {
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.625rem"
+                            },
+                            "hintWithoutLabelPlacementOffset": {
+                                "hintWithoutLabelPlacementOffset": "$1 -2.063rem auto auto"
+                            },
+                            "hintPlacementInnerMargin": {
+                                "hintPlacementInnerMargin": "0 $1 0 -0.688rem"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "popoverPadding": {
+                                "popoverPadding": "$1 $1 0.875rem $1"
+                            },
+                            "shortcutPadding": {
+                                "shortcutPadding": "$1 0.375rem"
+                            },
+                            "clearHintInnerLabelPlacementOffset": {
+                                "clearHintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            }
+                        },
+                        "xl": {
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.813rem 0"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "hintWithoutLabelPlacementOffset": {
+                                "hintWithoutLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "shortcutPadding": {
+                                "shortcutPadding": "$1 0.875rem"
+                            }
+                        },
+                        "l": {
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.5625rem 0"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "hintWithoutLabelPlacementOffset": {
+                                "hintWithoutLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "shortcutPadding": {
+                                "shortcutPadding": "$1 0.75rem"
+                            }
+                        }
+                    }
+                }
+            },
+            "clear": {
+                "templates": {
+                    "leftContentMargin": {
+                        "leftContentMargin": "0 $1 0 0"
+                    },
+                    "indicatorPlacement": {
+                        "indicatorPlacement": "$1 auto auto -0.875rem"
+                    },
+                    "indicatorOuterPlacement": {
+                        "indicatorOuterPlacement": "$1 auto auto -0.75rem"
+                    },
+                    "indicatorPlacementRight": {
+                        "indicatorPlacementRight": "$1 -0.875rem auto auto"
+                    },
+                    "indicatorOuterPlacementRight": {
+                        "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                    },
+                    "indicatorWithoutLabelInner": {
+                        "indicatorWithoutLabelInner": "$1 -1.125rem auto auto"
+                    },
+                    "indicatorWithoutLabelInnerLeft": {
+                        "indicatorWithoutLabelInnerLeft": "$1 auto auto -1.125rem"
+                    },
+                    "hintInnerLabelPlacementOffset": {
+                        "hintInnerLabelPlacementOffset": "$1 -2.188rem auto auto"
+                    },
+                    "textFieldLeftContentMargin": {
+                        "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                    },
+                    "textFieldRightContentMargin": {
+                        "textFieldRightContentMargin": "$1 -0.125rem $1 0.75rem"
+                    },
+                    "embedIconButtonPadding": {
+                        "embedIconButtonPadding": "0 0 $1"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "s": {
+                            "indicatorPlacement": {
+                                "indicatorPlacement": "$1 auto auto -0.75rem"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.6875rem"
+                            },
+                            "indicatorPlacementRight": {
+                                "indicatorPlacementRight": "$1 -0.75rem auto auto"
+                            },
+                            "indicatorWithoutLabelInner": {
+                                "indicatorWithoutLabelInner": "$1 -0.875rem auto auto"
+                            },
+                            "indicatorWithoutLabelInnerLeft": {
+                                "indicatorWithoutLabelInnerLeft": "$1 auto auto -0.875rem"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            }
+                        },
+                        "xs": {
+                            "indicatorPlacement": {
+                                "indicatorPlacement": "$1 auto auto -0.625rem"
+                            },
+                            "indicatorPlacementRight": {
+                                "indicatorPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.75rem auto auto"
+                            },
+                            "indicatorWithoutLabelInner": {
+                                "indicatorWithoutLabelInner": "$1 -0.75rem auto auto"
+                            },
+                            "indicatorWithoutLabelInnerLeft": {
+                                "indicatorWithoutLabelInnerLeft": "$1 auto auto -0.75rem"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            }
+                        },
+                        "m": {
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.6875rem auto auto"
+                            },
+                            "indicatorWithoutLabelInner": {
+                                "indicatorWithoutLabelInner": "$1 -1rem auto auto"
+                            },
+                            "indicatorWithoutLabelInnerLeft": {
+                                "indicatorWithoutLabelInnerLeft": "$1 auto auto -1rem"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.125rem $1 -0.125rem -0.125rem"
+                            }
+                        },
+                        "xl": {
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.063rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem 0"
+                            },
+                            "textFieldRightContentMargin": {
+                                "textFieldRightContentMargin": "$1 0 $1 0.75rem"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -513,6 +1025,102 @@
                     "shortcutPadding": {
                         "shortcutPadding": "$1 0.625rem"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xl": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.813rem 0"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "popoverPadding": {
+                                "popoverPadding": "$1 $1 1.25rem $1"
+                            },
+                            "shortcutPadding": {
+                                "shortcutPadding": "$1 0.875rem"
+                            }
+                        },
+                        "l": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.5625rem 0"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "shortcutPadding": {
+                                "shortcutPadding": "$1 0.75rem"
+                            }
+                        },
+                        "s": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.1875rem $1 -0.1875rem 0.75rem"
+                            },
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.6875rem"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.813rem auto auto"
+                            },
+                            "popoverPadding": {
+                                "popoverPadding": "$1 $1 1rem $1"
+                            },
+                            "shortcutPadding": {
+                                "shortcutPadding": "$1 0.5rem"
+                            }
+                        },
+                        "xs": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            },
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.625rem"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            },
+                            "popoverPadding": {
+                                "popoverPadding": "$1 $1 0.875rem $1"
+                            },
+                            "shortcutPadding": {
+                                "shortcutPadding": "$1 0.375rem"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -537,6 +1145,30 @@
                     "itemPaddingTight": {
                         "itemPaddingTight": "$1 0.875rem"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xl": {
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 1.125rem"
+                            }
+                        },
+                        "l": {
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 1.125rem"
+                            }
+                        },
+                        "s": {
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 0.75rem"
+                            }
+                        },
+                        "xs": {
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 0.5rem"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -559,7 +1191,44 @@
     {
         "componentName": "empty-state",
         "name": "EmptyState",
-        "description": "Imported from api-meta"
+        "description": "Imported from api-meta",
+        "styles": {
+            "default": {
+                "templates": {
+                    "padding": {
+                        "padding": "$1 1rem 1rem 1rem"
+                    },
+                    "iconMargin": {
+                        "iconMargin": "0 0 $1 0"
+                    },
+                    "descriptionMargin": {
+                        "descriptionMargin": "0 0 $1 0"
+                    },
+                    "buttonMargin": {
+                        "buttonMargin": "$1 0 0 0"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "m": {
+                            "padding": {
+                                "padding": "$1 1rem 0.875rem 1rem"
+                            }
+                        },
+                        "s": {
+                            "padding": {
+                                "padding": "$1 0.875rem 0.625rem 0.875rem"
+                            }
+                        },
+                        "xs": {
+                            "padding": {
+                                "padding": "$1 0.625rem 0.5rem 0.625rem"
+                            }
+                        }
+                    }
+                }
+            }
+        }
     },
     {
         "componentName": "file",
@@ -634,6 +1303,15 @@
                     "indicatorWithoutLabelInnerLeft": {
                         "indicatorWithoutLabelInnerLeft": "auto auto $1 0"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xs": {
+                            "hintWithoutLabelPlacementOffset": {
+                                "hintWithoutLabelPlacementOffset": "0.188rem $1 auto auto"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -646,7 +1324,40 @@
     {
         "componentName": "link-button",
         "name": "LinkButton",
-        "description": "Imported from api-meta"
+        "description": "Imported from api-meta",
+        "styles": {
+            "default": {
+                "templates": {
+                    "linkButtonPadding": {
+                        "linkButtonPadding": "$1 0"
+                    },
+                    "linkButtonTextPadding": {
+                        "linkButtonTextPadding": "$1 0"
+                    },
+                    "linkButtonLeftContentMargin": {
+                        "linkButtonLeftContentMargin": "0 $1 0 0"
+                    },
+                    "linkButtonRightContentMargin": {
+                        "linkButtonRightContentMargin": "0 0 0 $1"
+                    },
+                    "linkButtonAdditionalContentMargin": {
+                        "linkButtonAdditionalContentMargin": "0 0 0 $1"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xxs": {
+                            "linkButtonLeftContentMargin": {
+                                "linkButtonLeftContentMargin": "0.063rem $1 0.063rem 0"
+                            },
+                            "linkButtonRightContentMargin": {
+                                "linkButtonRightContentMargin": "0.063rem 0 0.063rem $1"
+                            }
+                        }
+                    }
+                }
+            }
+        }
     },
     {
         "componentName": "list",
@@ -677,6 +1388,25 @@
                 "templates": {
                     "padding": {
                         "padding": "1.5rem $1"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "m": {
+                            "padding": {
+                                "padding": "1.25rem $1"
+                            }
+                        },
+                        "s": {
+                            "padding": {
+                                "padding": "1rem $1"
+                            }
+                        },
+                        "xs": {
+                            "padding": {
+                                "padding": "0.75rem $1"
+                            }
+                        }
                     }
                 }
             }
@@ -717,6 +1447,25 @@
                     "textWrapperPadding": {
                         "textWrapperPadding": "$1 1.125rem"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "m": {
+                            "textWrapperPadding": {
+                                "textWrapperPadding": "$1 1rem"
+                            }
+                        },
+                        "s": {
+                            "textWrapperPadding": {
+                                "textWrapperPadding": "$1 0.875rem"
+                            }
+                        },
+                        "xs": {
+                            "textWrapperPadding": {
+                                "textWrapperPadding": "$1 0.625rem"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -747,6 +1496,25 @@
                     },
                     "selectTargetPadding": {
                         "selectTargetPadding": "$1 0 $1"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "l": {
+                            "selectItemPadding": {
+                                "selectItemPadding": "$1 1rem $1 1rem"
+                            }
+                        },
+                        "m": {
+                            "selectItemPadding": {
+                                "selectItemPadding": "$1 0.75rem $1 0.75rem"
+                            }
+                        },
+                        "s": {
+                            "selectItemPadding": {
+                                "selectItemPadding": "$1 0.75rem $1 0.75rem"
+                            }
+                        }
                     }
                 }
             }
@@ -826,6 +1594,94 @@
                     },
                     "textFieldTextBeforeMargin": {
                         "textFieldTextBeforeMargin": "0 $1 0 0"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xs": {
+                            "hintPlacementInnerMargin": {
+                                "hintPlacementInnerMargin": "0 $1 0 -0.688rem"
+                            },
+                            "hintWithoutLabelPlacementOffset": {
+                                "hintWithoutLabelPlacementOffset": "$1 -2.063rem auto auto"
+                            }
+                        },
+                        "m": {
+                            "hintWithoutLabelPlacementOffset": {
+                                "hintWithoutLabelPlacementOffset": "$1 -2.813rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.125rem $1 -0.125rem -0.125rem"
+                            }
+                        },
+                        "s": {
+                            "hintWithoutLabelPlacementOffset": {
+                                "hintWithoutLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            }
+                        },
+                        "xl": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem 0"
+                            },
+                            "textFieldRightContentMargin": {
+                                "textFieldRightContentMargin": "$1 0 $1 0.75rem"
+                            }
+                        }
+                    }
+                }
+            },
+            "clear": {
+                "templates": {
+                    "indicatorWithoutLabelInner": {
+                        "indicatorWithoutLabelInner": "$1 -1.25rem auto auto"
+                    },
+                    "indicatorWithoutLabelInnerLeft": {
+                        "indicatorWithoutLabelInnerLeft": "$1 auto auto -1.25rem"
+                    },
+                    "leftContentMargin": {
+                        "leftContentMargin": "0 $1 0 0"
+                    },
+                    "embedIconButtonPadding": {
+                        "embedIconButtonPadding": "0 0 $1"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "l": {
+                            "indicatorWithoutLabelInner": {
+                                "indicatorWithoutLabelInner": "$1 -1.125rem auto auto"
+                            },
+                            "indicatorWithoutLabelInnerLeft": {
+                                "indicatorWithoutLabelInnerLeft": "$1 auto auto -1.125rem"
+                            }
+                        },
+                        "m": {
+                            "indicatorWithoutLabelInner": {
+                                "indicatorWithoutLabelInner": "$1 -1rem auto auto"
+                            },
+                            "indicatorWithoutLabelInnerLeft": {
+                                "indicatorWithoutLabelInnerLeft": "$1 auto auto -1rem"
+                            }
+                        },
+                        "s": {
+                            "indicatorWithoutLabelInner": {
+                                "indicatorWithoutLabelInner": "$1 -0.875rem auto auto"
+                            },
+                            "indicatorWithoutLabelInnerLeft": {
+                                "indicatorWithoutLabelInnerLeft": "$1 auto auto -0.875rem"
+                            }
+                        },
+                        "xs": {
+                            "indicatorWithoutLabelInner": {
+                                "indicatorWithoutLabelInner": "$1 -0.75rem auto auto"
+                            },
+                            "indicatorWithoutLabelInnerLeft": {
+                                "indicatorWithoutLabelInnerLeft": "$1 auto auto -0.75rem"
+                            }
+                        }
                     }
                 }
             }
@@ -954,6 +1810,154 @@
                     "textFieldTextBeforeMargin": {
                         "textFieldTextBeforeMargin": "0 $1 0 0"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "l": {
+                            "itemPadding": {
+                                "itemPadding": "$1 0.875rem"
+                            },
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 0.875rem"
+                            },
+                            "textFieldChipPadding": {
+                                "textFieldChipPadding": "0 $1 0 1rem"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.5625rem 0"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            },
+                            "textFieldIndicatorLabelPlacementOuterRight": {
+                                "textFieldIndicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 1.125rem $1 1.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            }
+                        },
+                        "s": {
+                            "itemPadding": {
+                                "itemPadding": "$1 0.625rem"
+                            },
+                            "textFieldChipPadding": {
+                                "textFieldChipPadding": "0 $1 0 0.75rem"
+                            },
+                            "textFieldClearIndicatorHintInnerRight": {
+                                "textFieldClearIndicatorHintInnerRight": "$1 -2.238rem auto auto"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInner": {
+                                "textFieldClearIndicatorLabelPlacementInner": "$1 auto auto -0.75rem"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInnerRight": {
+                                "textFieldClearIndicatorLabelPlacementInnerRight": "$1 -0.75rem auto auto"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            },
+                            "textFieldIndicatorLabelPlacementOuter": {
+                                "textFieldIndicatorLabelPlacementOuter": "$1 auto auto -0.6875rem"
+                            },
+                            "textFieldIndicatorLabelPlacementOuterRight": {
+                                "textFieldIndicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldLabelInnerPadding": {
+                                "textFieldLabelInnerPadding": "$1 0 0 0"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 0.875rem $1 0.875rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.1875rem $1 -0.1875rem 0.75rem"
+                            }
+                        },
+                        "xs": {
+                            "itemPadding": {
+                                "itemPadding": "$1 0.375rem"
+                            },
+                            "itemPaddingTight": {
+                                "itemPaddingTight": "$1 0.375rem"
+                            },
+                            "textFieldChipPadding": {
+                                "textFieldChipPadding": "0 $1 0 0.625rem"
+                            },
+                            "textFieldClearHintInnerLabelPlacementOffset": {
+                                "textFieldClearHintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            },
+                            "textFieldClearIndicatorHintInnerRight": {
+                                "textFieldClearIndicatorHintInnerRight": "$1 -1.988rem auto auto"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInner": {
+                                "textFieldClearIndicatorLabelPlacementInner": "$1 auto auto -0.625rem"
+                            },
+                            "textFieldClearIndicatorLabelPlacementInnerRight": {
+                                "textFieldClearIndicatorLabelPlacementInnerRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldContentLabelInnerPadding": {
+                                "textFieldContentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "textFieldHintInnerLabelPlacementOffset": {
+                                "textFieldHintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            },
+                            "textFieldIndicatorLabelPlacementOuter": {
+                                "textFieldIndicatorLabelPlacementOuter": "$1 auto auto -0.625rem"
+                            },
+                            "textFieldLabelInnerPadding": {
+                                "textFieldLabelInnerPadding": "$1 0 0 0"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 0.625rem $1 0.625rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            }
+                        }
+                    }
+                }
+            },
+            "clear": {
+                "templates": {
+                    "textFieldLeftContentMargin": {
+                        "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem 0"
+                    },
+                    "textFieldPadding": {
+                        "textFieldPadding": "$1 0 $1 0"
+                    },
+                    "textFieldRightContentMargin": {
+                        "textFieldRightContentMargin": "$1 0 $1 0.75rem"
+                    },
+                    "textFieldPaddingWithChips": {
+                        "textFieldPaddingWithChips": "$1 0"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "m": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.125rem $1 -0.125rem 0"
+                            }
+                        },
+                        "s": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem 0"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -971,7 +1975,16 @@
     {
         "componentName": "slider",
         "name": "Slider",
-        "description": "Imported from api-meta"
+        "description": "Imported from api-meta",
+        "styles": {
+            "default": {
+                "templates": {
+                    "textFieldPadding": {
+                        "textFieldPadding": "$1 1rem $1 1rem"
+                    }
+                }
+            }
+        }
     },
     {
         "componentName": "spinner",
@@ -1057,6 +2070,38 @@
                     "selectControlPanelPadding": {
                         "selectControlPanelPadding": "0.25rem $1"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "l": {
+                            "cellPadding": {
+                                "cellPadding": "0.375rem $1"
+                            },
+                            "checkboxCellPadding": {
+                                "checkboxCellPadding": "0.375rem $1"
+                            },
+                            "selectItemPadding": {
+                                "selectItemPadding": "0.75rem 0.75rem 0.75rem $1"
+                            },
+                            "selectControlPanelPadding": {
+                                "selectControlPanelPadding": "0.5rem $1"
+                            }
+                        },
+                        "s": {
+                            "cellPadding": {
+                                "cellPadding": "0.125rem $1"
+                            },
+                            "checkboxCellPadding": {
+                                "checkboxCellPadding": "0.125rem $1"
+                            },
+                            "filterDividerMargin": {
+                                "filterDividerMargin": "0.25rem $1"
+                            },
+                            "selectItemPadding": {
+                                "selectItemPadding": "0.5rem 0.5rem 0.5rem $1"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1099,6 +2144,101 @@
                     },
                     "indicatorLabelPlacementOuterRight": {
                         "indicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xl": {
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            }
+                        },
+                        "l": {
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            }
+                        },
+                        "s": {
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            }
+                        },
+                        "xs": {
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            },
+                            "indicatorLabelPlacementOuter": {
+                                "indicatorLabelPlacementOuter": "$1 auto auto -0.625rem"
+                            },
+                            "indicatorLabelPlacementOuterRight": {
+                                "indicatorLabelPlacementOuterRight": "$1 -0.675rem auto auto"
+                            }
+                        }
+                    }
+                }
+            },
+            "clear": {
+                "templates": {
+                    "hintInnerLabelPlacementOffset": {
+                        "hintInnerLabelPlacementOffset": "$1 -2.188rem auto auto"
+                    },
+                    "indicatorLabelPlacementInner": {
+                        "indicatorLabelPlacementInner": "$1 auto auto -0.875rem"
+                    },
+                    "indicatorLabelPlacementInnerRight": {
+                        "indicatorLabelPlacementInnerRight": "$1 -0.875rem auto auto"
+                    },
+                    "indicatorLabelPlacementOuter": {
+                        "indicatorLabelPlacementOuter": "$1 auto auto -0.75rem"
+                    },
+                    "indicatorLabelPlacementOuterRight": {
+                        "indicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                    },
+                    "clearIndicatorHintInnerRight": {
+                        "clearIndicatorHintInnerRight": "$1 -2.488rem auto auto"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xs": {
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            },
+                            "indicatorLabelPlacementInner": {
+                                "indicatorLabelPlacementInner": "$1 auto auto -0.625rem"
+                            },
+                            "indicatorLabelPlacementInnerRight": {
+                                "indicatorLabelPlacementInnerRight": "$1 -0.625rem auto auto"
+                            },
+                            "indicatorLabelPlacementOuter": {
+                                "indicatorLabelPlacementOuter": "$1 auto auto -0.625rem"
+                            },
+                            "indicatorLabelPlacementOuterRight": {
+                                "indicatorLabelPlacementOuterRight": "$1 -0.6875rem auto auto"
+                            },
+                            "clearIndicatorHintInnerRight": {
+                                "clearIndicatorHintInnerRight": "$1 -1.875rem auto auto"
+                            }
+                        },
+                        "s": {
+                            "indicatorLabelPlacementInner": {
+                                "indicatorLabelPlacementInner": "$1 auto auto -0.75rem"
+                            },
+                            "indicatorLabelPlacementInnerRight": {
+                                "indicatorLabelPlacementInnerRight": "$1 -0.75rem auto auto"
+                            },
+                            "indicatorLabelPlacementOuter": {
+                                "indicatorLabelPlacementOuter": "$1 auto auto -0.6875rem"
+                            },
+                            "clearIndicatorHintInnerRight": {
+                                "clearIndicatorHintInnerRight": "$1 -2.238rem auto auto"
+                            }
+                        },
+                        "m": {
+                            "indicatorLabelPlacementOuterRight": {
+                                "indicatorLabelPlacementOuterRight": "$1 -0.6875rem auto auto"
+                            }
+                        }
                     }
                 }
             }
@@ -1162,6 +2302,184 @@
                     "textBeforeMargin": {
                         "textBeforeMargin": "0 $1 0 0"
                     }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xl": {
+                            "chipPadding": {
+                                "chipPadding": "0 $1 0 1rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.813rem 0"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            },
+                            "indicatorLabelPlacementOuterRight": {
+                                "indicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.0625rem $1 -0.0625rem 0rem"
+                            },
+                            "rightContentMargin": {
+                                "rightContentMargin": "$1 0rem $1 0.75rem"
+                            }
+                        },
+                        "l": {
+                            "chipPadding": {
+                                "chipPadding": "0 $1 0 1rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.5625rem 0"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            },
+                            "indicatorLabelPlacementOuterRight": {
+                                "indicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "rightContentWithHintMargin": {
+                                "rightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            }
+                        },
+                        "s": {
+                            "chipPadding": {
+                                "chipPadding": "0 $1 0 0.75rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            },
+                            "indicatorLabelPlacementOuter": {
+                                "indicatorLabelPlacementOuter": "$1 auto auto -0.6875rem"
+                            },
+                            "indicatorLabelPlacementOuterRight": {
+                                "indicatorLabelPlacementOuterRight": "$1 -0.625rem auto auto"
+                            },
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "rightContentWithHintMargin": {
+                                "rightContentWithHintMargin": "-0.1875rem $1 -0.1875rem 0.75rem"
+                            }
+                        },
+                        "xs": {
+                            "chipPadding": {
+                                "chipPadding": "0 $1 0 0.625rem"
+                            },
+                            "clearHintInnerLabelPlacementOffset": {
+                                "clearHintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            },
+                            "indicatorLabelPlacementOuter": {
+                                "indicatorLabelPlacementOuter": "$1 auto auto -0.625rem"
+                            },
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "rightContentWithHintMargin": {
+                                "rightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            }
+                        }
+                    }
+                }
+            },
+            "clear": {
+                "templates": {
+                    "hintInnerLabelPlacementOffset": {
+                        "hintInnerLabelPlacementOffset": "$1 -2.188rem auto auto"
+                    },
+                    "indicatorLabelPlacementInner": {
+                        "indicatorLabelPlacementInner": "$1 auto auto -0.875rem"
+                    },
+                    "indicatorLabelPlacementInnerRight": {
+                        "indicatorLabelPlacementInnerRight": "$1 -0.875rem auto auto"
+                    },
+                    "leftContentMargin": {
+                        "leftContentMargin": "-0.0625rem $1 -0.0625rem 0"
+                    },
+                    "rightContentMargin": {
+                        "rightContentMargin": "$1 0 $1 0.75rem"
+                    },
+                    "rightContentWithHintMargin": {
+                        "rightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                    },
+                    "clearIndicatorHintInnerRight": {
+                        "clearIndicatorHintInnerRight": "$1 -2.488rem auto auto"
+                    },
+                    "paddingWithChips": {
+                        "paddingWithChips": "$1 0"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xl": {
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.063rem auto auto"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.0625rem $1 -0.0625rem 0rem"
+                            },
+                            "rightContentMargin": {
+                                "rightContentMargin": "$1 0rem $1 0.75rem"
+                            }
+                        },
+                        "xs": {
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -1.938rem auto auto"
+                            },
+                            "indicatorLabelPlacementInner": {
+                                "indicatorLabelPlacementInner": "$1 auto auto -0.625rem"
+                            },
+                            "indicatorLabelPlacementInnerRight": {
+                                "indicatorLabelPlacementInnerRight": "$1 -0.625rem auto auto"
+                            },
+                            "clearIndicatorHintInnerRight": {
+                                "clearIndicatorHintInnerRight": "$1 -1.988rem auto auto"
+                            }
+                        },
+                        "s": {
+                            "indicatorLabelPlacementInner": {
+                                "indicatorLabelPlacementInner": "$1 auto auto -0.75rem"
+                            },
+                            "indicatorLabelPlacementInnerRight": {
+                                "indicatorLabelPlacementInnerRight": "$1 -0.75rem auto auto"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.1875rem $1 -0.1875rem 0"
+                            },
+                            "rightContentWithHintMargin": {
+                                "rightContentWithHintMargin": "-0.1875rem $1 -0.1875rem 0.75rem"
+                            },
+                            "clearIndicatorHintInnerRight": {
+                                "clearIndicatorHintInnerRight": "$1 -2.238rem auto auto"
+                            }
+                        },
+                        "m": {
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.125rem $1 -0.125rem 0"
+                            },
+                            "rightContentWithHintMargin": {
+                                "rightContentWithHintMargin": "-0.125rem $1 -0.125rem 0.75rem"
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1199,6 +2517,58 @@
                     },
                     "textBeforeMargin": {
                         "textBeforeMargin": "0 $1 0 0"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "l": {
+                            "chipPadding": {
+                                "chipPadding": "0 $1 0 1rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.5625rem 0"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "padding": {
+                                "padding": "$1 1.125rem $1 1.125rem"
+                            }
+                        },
+                        "s": {
+                            "chipPadding": {
+                                "chipPadding": "0 $1 0 0.75rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "padding": {
+                                "padding": "$1 0.875rem $1 0.875rem"
+                            }
+                        },
+                        "xs": {
+                            "chipPadding": {
+                                "chipPadding": "0 $1 0 0.625rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "leftContentMargin": {
+                                "leftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "padding": {
+                                "padding": "$1 0.625rem $1 0.625rem"
+                            }
+                        }
                     }
                 }
             }
@@ -1243,6 +2613,75 @@
                     },
                     "hintInnerLabelPlacementOffset": {
                         "hintInnerLabelPlacementOffset": "$1 -2.813rem auto auto"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "xl": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.813rem 0"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            }
+                        },
+                        "l": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.5625rem 0"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.938rem auto auto"
+                            }
+                        },
+                        "s": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.6875rem"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.688rem auto auto"
+                            }
+                        },
+                        "xs": {
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.625rem"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            }
+                        }
                     }
                 }
             }
@@ -1302,6 +2741,76 @@
                     },
                     "leftHelperOffset": {
                         "leftHelperOffset": "$1 0 0 0"
+                    }
+                },
+                "variationTemplates": {
+                    "size": {
+                        "s": {
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.6875rem"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 0.875rem $1 0.875rem"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.1875rem $1 -0.1875rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.1875rem $1 -0.1875rem 0.75rem"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.813rem auto auto"
+                            }
+                        },
+                        "xs": {
+                            "labelInnerPadding": {
+                                "labelInnerPadding": "$1 0 0 0"
+                            },
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.3125rem 0"
+                            },
+                            "indicatorOuterPlacement": {
+                                "indicatorOuterPlacement": "$1 auto auto -0.625rem"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 0.625rem $1 0.625rem"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            },
+                            "hintInnerLabelPlacementOffset": {
+                                "hintInnerLabelPlacementOffset": "$1 -2.1875rem auto auto"
+                            }
+                        },
+                        "l": {
+                            "contentLabelInnerPadding": {
+                                "contentLabelInnerPadding": "$1 0 0.5625rem 0"
+                            },
+                            "indicatorOuterPlacementRight": {
+                                "indicatorOuterPlacementRight": "$1 -0.625rem auto auto"
+                            },
+                            "textFieldPadding": {
+                                "textFieldPadding": "$1 1.125rem $1 1.125rem"
+                            },
+                            "textFieldLeftContentMargin": {
+                                "textFieldLeftContentMargin": "-0.0625rem $1 -0.0625rem -0.125rem"
+                            },
+                            "textFieldRightContentWithHintMargin": {
+                                "textFieldRightContentWithHintMargin": "-0.0625rem $1 -0.0625rem 0.75rem"
+                            }
+                        }
                     }
                 }
             }

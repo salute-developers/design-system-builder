@@ -157,6 +157,163 @@ describe('generator', () => {
         assert.match(config, /\$\{gridTokens\.smallMColsCount\}: 6;/);
     });
 
+    it('шаблон по значению вариации: стиль и пересечение берут его, другие значения и инварианты — базовый', async () => {
+        const web = {
+            name: 'contentLabelInnerPadding',
+            adjustment: '$1 0 0.375rem 0',
+            variationAdjustments: { size: { xl: '$1 0 0.813rem 0' } },
+        };
+        const textField = {
+            name: 'TextField',
+            description: '',
+            sources: {
+                api: [
+                    {
+                        id: 'contentLabelInnerPadding',
+                        name: 'contentLabelInnerPadding',
+                        type: 'dimension',
+                        variations: null,
+                        platformMappings: { xml: null, compose: null, ios: null, web: [web] },
+                    },
+                ],
+                variations: [
+                    { id: 'size', name: 'size' },
+                    { id: 'view', name: 'view' },
+                ],
+                configs: [
+                    {
+                        id: 'default',
+                        name: 'default',
+                        config: {
+                            defaultVariations: [
+                                { variationID: 'size', styleID: 'size:m' },
+                                { variationID: 'view', styleID: 'view:default' },
+                            ],
+                            invariantProps: [{ id: 'contentLabelInnerPadding', value: '20', states: [] }],
+                            variations: [
+                                {
+                                    id: 'size',
+                                    styles: [
+                                        {
+                                            name: 'xl',
+                                            id: 'size:xl',
+                                            intersections: null,
+                                            props: [{ id: 'contentLabelInnerPadding', value: '29.008', states: [] }],
+                                        },
+                                        {
+                                            name: 'm',
+                                            id: 'size:m',
+                                            intersections: null,
+                                            props: [{ id: 'contentLabelInnerPadding', value: '22', states: [] }],
+                                        },
+                                    ],
+                                },
+                                {
+                                    id: 'view',
+                                    styles: [
+                                        { name: 'default', id: 'view:default', intersections: null, props: [] },
+                                        { name: 'accent', id: 'view:accent', intersections: null, props: [] },
+                                    ],
+                                },
+                            ],
+                            combinations: [
+                                {
+                                    styleIDs: ['size:xl', 'view:accent'],
+                                    props: [{ id: 'contentLabelInnerPadding', value: '30', states: [] }],
+                                },
+                            ],
+                        },
+                    },
+                ],
+            },
+        } as unknown as Meta;
+        await generateBaseFileStructure(base());
+        await generateComponentsFiles({ pathToDir, componentsMeta: [textField] });
+
+        const config = await readFile(join(pathToDir, 'src', 'components', 'TextField', 'TextField.config.ts'), 'utf8');
+        const key = /\$\{textFieldTokens\.contentLabelInnerPadding\}: ([^;]+);/g;
+        const values = [...config.matchAll(key)].map((match) => match[1]);
+        assert.ok(values.includes('1.813rem 0 0.813rem 0'), config);
+        assert.ok(values.includes('1.375rem 0 0.375rem 0'), config);
+        assert.ok(values.includes('1.25rem 0 0.375rem 0'), config);
+        assert.ok(values.includes('1.875rem 0 0.813rem 0'), config);
+        assert.equal(values.length, 4, config);
+    });
+
+    it('шаблоны по конфигурации: clear берёт свои в стиле, сочетании и инварианте, default — общие', async () => {
+        const web = {
+            name: 'indicatorWithoutLabelInner',
+            adjustment: 'auto 0 $1 auto',
+            configurationAdjustments: {
+                clear: { adjustment: '$1 -1.25rem auto auto', variationAdjustments: { size: { s: '$1 -1.125rem auto auto' } } },
+            },
+        };
+        const props = (value: string) => [{ id: 'indicatorWithoutLabelInner', value, states: [] }];
+        const config = (prefix: string) => ({
+            defaultVariations: [
+                { variationID: 'size', styleID: 'size:m' },
+                { variationID: 'view', styleID: 'view:default' },
+            ],
+            invariantProps: props('8'),
+            variations: [
+                {
+                    id: 'size',
+                    styles: [
+                        { name: 'm', id: 'size:m', intersections: null, props: props(`${prefix}41.008`) },
+                        { name: 's', id: 'size:s', intersections: null, props: props(`${prefix}37.008`) },
+                    ],
+                },
+                {
+                    id: 'view',
+                    styles: [
+                        { name: 'default', id: 'view:default', intersections: null, props: [] },
+                        { name: 'accent', id: 'view:accent', intersections: null, props: [] },
+                    ],
+                },
+            ],
+            combinations: [{ styleIDs: ['size:m', 'view:accent'], props: props(`${prefix}16`) }],
+        });
+        const range = {
+            name: 'Range',
+            description: '',
+            sources: {
+                api: [
+                    {
+                        id: 'indicatorWithoutLabelInner',
+                        name: 'indicatorWithoutLabelInner',
+                        type: 'dimension',
+                        variations: null,
+                        platformMappings: { xml: null, compose: null, ios: null, web: [web] },
+                    },
+                ],
+                variations: [
+                    { id: 'size', name: 'size' },
+                    { id: 'view', name: 'view' },
+                ],
+                configs: [
+                    { id: 'default', name: 'default', config: config('') },
+                    { id: 'clear', name: 'clear', config: config('') },
+                ],
+            },
+        } as unknown as Meta;
+        await generateBaseFileStructure(base());
+        await generateComponentsFiles({ pathToDir, componentsMeta: [range] });
+
+        const dir = join(pathToDir, 'src', 'components', 'Range');
+        const valuesOf = async (file: string) =>
+            [...(await readFile(join(dir, file), 'utf8')).matchAll(/\$\{rangeTokens\.indicatorWithoutLabelInner\}: ([^;]+);/g)].map(
+                (match) => match[1],
+            );
+        assert.deepEqual(
+            (await valuesOf('Range.config.ts')).sort(),
+            ['auto 0 0.5rem auto', 'auto 0 1rem auto', 'auto 0 2.313rem auto', 'auto 0 2.563rem auto'].sort(),
+        );
+        assert.deepEqual(
+            (await valuesOf('Range.clear.config.ts')).sort(),
+            ['0.5rem -1.25rem auto auto', '1rem -1.25rem auto auto', '2.313rem -1.125rem auto auto', '2.563rem -1.25rem auto auto'].sort(),
+        );
+    });
+
     it('компонент, которому нужна тема, пишет только в пакет с темой', async () => {
         await generateBaseFileStructure(base());
         await generateComponentsFiles({ pathToDir, componentsMeta: [emptyComponent('ViewContainer'), emptyComponent('Image')], hasTheme: false });
