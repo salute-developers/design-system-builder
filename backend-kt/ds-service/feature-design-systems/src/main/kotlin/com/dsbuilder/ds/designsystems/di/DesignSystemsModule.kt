@@ -39,6 +39,15 @@ import java.util.UUID
 
 /** Dependency bindings owned by the design-systems feature. */
 val designSystemsModule = module {
+    single<com.dsbuilder.ds.designsystems.application.DesignDocumentRepository> {
+        com.dsbuilder.ds.designsystems.data.ExposedDesignDocumentRepository()
+    }
+    single<DraftChangeHandler>(named("design-document")) {
+        com.dsbuilder.ds.designsystems.data.designDocumentDraftChangeHandler()
+    }
+    factory { com.dsbuilder.ds.designsystems.application.ReadDesignDocumentUseCase(get(), get(), get()) }
+    factory { com.dsbuilder.ds.designsystems.application.CreateDesignDocumentUseCase(get(), get(), get(), get()) }
+    factory { com.dsbuilder.ds.designsystems.application.SaveDesignDocumentUseCase(get(), get(), get()) }
     single<com.dsbuilder.ds.designsystems.application.DesignSystemCatalogCounts> {
         com.dsbuilder.ds.designsystems.data.ExposedDesignSystemCatalogCounts(get())
     }
@@ -96,7 +105,7 @@ val designSystemsModule = module {
             IdempotentCreateExecutor(
                 get(),
             ),
-            get(), get(),
+            get(), get(), get(),
         )
     }
     factory { UpdateDesignSystemUseCase(get(), get(), get()) }

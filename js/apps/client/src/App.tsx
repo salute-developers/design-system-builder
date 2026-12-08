@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { IconsPage } from './modules/icons';
 import { UserSettingsPage } from './pages/userSettings/UserSettingsPage';
 
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+const DocumentationPage = lazy(() => import('./modules/documentation/DocumentationPage'));
 import {
     BrowserRouter as Router,
     Routes,
@@ -129,6 +130,18 @@ function App() {
                     <Route path="projects/:projectId/settings" element={<ProjectSettingsPage />} />
                     <Route path="projects/:projectId/icons" element={<IconsPage />} />
                     <Route path="projects/:projectId/design-systems/:designSystemId" element={<DesignSystemPage />} />
+                    <Route
+                        path="projects/:projectId/design-systems/:designSystemId/documentation"
+                        element={<ThemeSectionRedirect to="design.md" />}
+                    />
+                    <Route
+                        path="projects/:projectId/design-systems/:designSystemId/documentation/design.md"
+                        element={
+                            <Suspense fallback={<p role="status">Загрузка документации…</p>}>
+                                <DocumentationPage />
+                            </Suspense>
+                        }
+                    />
                     <Route
                         path="projects/:projectId/design-systems/:designSystemId/settings"
                         element={<DesignSystemSettingsPage />}

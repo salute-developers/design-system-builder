@@ -10,6 +10,7 @@ import { reportIncompleteMutationMetadata } from './incompleteMutationMetadata';
 export const http = axios.create({ baseURL: API_GATEWAY_URL });
 
 type RetryConfig = InternalAxiosRequestConfig & {
+    _skipUnavailableRetry?: boolean;
     _unavailableRetries?: number;
     _sessionGeneration?: number;
     _retry?: boolean;
@@ -84,6 +85,7 @@ http.interceptors.response.use(
         // Повтор команд безопасен только с тем же ключом повторяемости и в той же сессии.
         if (
             status === 503 &&
+            !original._skipUnavailableRetry &&
             ['post', 'put', 'patch', 'delete'].includes(method) &&
             original.headers.get('Idempotency-Key') &&
             retries < 2 &&

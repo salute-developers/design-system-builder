@@ -29,8 +29,12 @@ export const EditorVersionSelect = ({
 
     const { versions, loading, error: loadError, reload } = useVersionList(context, draftId, true, opened);
 
+    const selectedId =
+        versionId ??
+        versions.find((item) => item.version === selectedVersion)?.id ??
+        (selectedVersion && selectedVersion !== 'draft' ? `version:${selectedVersion}` : undefined);
     const selectVersion = async (selected: string) => {
-        if (selected === (versionId ?? 'draft')) return;
+        if (selected === (selectedId ?? 'draft')) return;
         setSwitching(true);
         setError(undefined);
         try {
@@ -67,17 +71,16 @@ export const EditorVersionSelect = ({
             .sort((left, right) => right.sequenceNumber - left.sequenceNumber)
             .map((version) => ({ value: version.id, label: `v${version.version}` })),
     ];
-    if (versionId && !versions.some(({ id }) => id === versionId)) {
+    if (selectedId && !versions.some(({ id }) => id === selectedId)) {
         options.push({
-            value: versionId,
-            label:
-                selectedVersion
-                    ? `v${selectedVersion}`
-                    : !opened
-                      ? 'Опубликованная версия'
-                      : loading
-                        ? 'Загрузка версии…'
-                        : 'Версия недоступна',
+            value: selectedId,
+            label: selectedVersion
+                ? `v${selectedVersion}`
+                : !opened
+                  ? 'Опубликованная версия'
+                  : loading
+                    ? 'Загрузка версии…'
+                    : 'Версия недоступна',
         });
     }
     return (
@@ -85,7 +88,7 @@ export const EditorVersionSelect = ({
             <StyledSelect
                 className="editor-version-select"
                 label="Версия редактора"
-                value={versionId ?? 'draft'}
+                value={selectedId ?? 'draft'}
                 options={options}
                 disabled={switching}
                 onOpen={() => setOpened(true)}

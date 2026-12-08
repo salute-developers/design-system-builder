@@ -3,7 +3,7 @@ import { CompatibilityHint } from '../../features/coreCompatibility/PropertyWarn
 import { compatibilityStatus, validationLabel } from '../../features/coreCompatibility/model';
 import { useCoreCompatibility } from '../../hooks/useCoreCompatibility';
 import type { DraftRefreshOptions } from '../../api/editorContracts';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 
 import type { DesignSystem } from '../../controllers';
@@ -73,16 +73,24 @@ interface VersionJournalOutletContext {
     refreshChanges?: (changes: DraftChangeDto[], options?: DraftRefreshOptions) => Promise<void>;
 }
 
+const DocumentComparison = lazy(() =>
+    import('../../features/versionJournal/DocumentComparison').then((module) => ({
+        default: module.DocumentComparison,
+    })),
+);
+
 const sectionLabels: Record<JournalSection | 'all', string> = {
     all: 'Все изменения',
     themes: 'Темы',
     tokens: 'Токены',
     components: 'Компоненты',
+    documentation: 'Документация',
 };
 const sectionDescriptions: Record<JournalSection, string> = {
     themes: 'Параметры и состав тем',
     tokens: 'Определения и значения токенов',
     components: 'Конфигурации компонентов',
+    documentation: 'Документы дизайн-системы',
 };
 const sourceLabels = Object.fromEntries(journalSources.map(({ id, label }) => [id, label])) as Record<
     JournalSource,
@@ -192,6 +200,7 @@ const PaletteChanges = ({ steps }: { steps: JournalPaletteStep[] }) => {
 };
 
 const ChangePreview = ({ action }: { action: JournalActionViewModel }) => {
+    if (action.source === 'documentation') return <small>Изменён Markdown · DESIGN.md</small>;
     if (action.structural || action.paletteSteps) return null;
     const multiple = action.changedFields.length > 1;
     if (multiple && action.operation !== 'updated') return null;
@@ -262,25 +271,34 @@ const JournalDetails = ({
             <InspectorBody>
                 <InspectorSection $compactHeading>
                     <h2>Изменение</h2>
-                    <FieldList>
-                        {action.changedFields.map((field, index) => (
-                            <div key={`${field.path}:${index}`}>
-                                <dt>{field.label}</dt>
-                                <dd>
-                                    <ValuePair>
-                                        <div>
-                                            <span>Было</span>
-                                            <PreviewValue value={field.before} fieldLabel={field.label} />
-                                        </div>
-                                        <div>
-                                            <span>Стало</span>
-                                            <PreviewValue value={field.after} fieldLabel={field.label} />
-                                        </div>
-                                    </ValuePair>
-                                </dd>
-                            </div>
-                        ))}
-                    </FieldList>
+                    {action.source === 'documentation' ? (
+                        <Suspense fallback={<p role="status">Загрузка сравнения…</p>}>
+                            <DocumentComparison
+                                before={String(action.changes[0]?.previousValue?.content ?? '')}
+                                after={String(action.changes[0]?.currentValue?.content ?? '')}
+                            />
+                        </Suspense>
+                    ) : (
+                        <FieldList>
+                            {action.changedFields.map((field, index) => (
+                                <div key={`${field.path}:${index}`}>
+                                    <dt>{field.label}</dt>
+                                    <dd>
+                                        <ValuePair>
+                                            <div>
+                                                <span>Было</span>
+                                                <PreviewValue value={field.before} fieldLabel={field.label} />
+                                            </div>
+                                            <div>
+                                                <span>Стало</span>
+                                                <PreviewValue value={field.after} fieldLabel={field.label} />
+                                            </div>
+                                        </ValuePair>
+                                    </dd>
+                                </div>
+                            ))}
+                        </FieldList>
+                    )}
                 </InspectorSection>
                 {action.paletteSteps && (
                     <InspectorSection>

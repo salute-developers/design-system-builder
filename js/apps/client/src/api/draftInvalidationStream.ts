@@ -7,6 +7,7 @@ export type DraftInvalidationScope =
     | 'theme-tokens'
     | 'theme-metadata'
     | 'component-configurations'
+    | 'documentation'
     | 'design-system'
     | 'all';
 
@@ -206,6 +207,7 @@ const abortableDelay = (timeout: number, signal: AbortSignal) =>
 
 const RECONNECT_DELAY_MILLIS = 2_000;
 const invalidationScopes = new Set<unknown>([
+    'documentation',
     'theme-tokens',
     'theme-metadata',
     'component-configurations',

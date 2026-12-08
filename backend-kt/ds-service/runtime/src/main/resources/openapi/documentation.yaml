@@ -10,6 +10,87 @@ info:
     Public DS data and its preview descriptor use Cache-Control no-store. Shared preview/icon GET resources retain caching.
     General catalogs, project discovery, change journals and mutations require project authorization.
 paths:
+  "/api/design-systems/{designSystemId}/documents/design":
+    get:
+      summary: Прочитать исходный design.md выбранной версии
+      x-permission: design-systems:read
+      description: Только проектный доступ; публичность ДС не открывает документацию. Без селектора читается черновик.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/VersionId'
+        - name: version
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Исходный Markdown и согласованные метаданные границы
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDocumentResponse'}
+        '400': {description: Некорректный селектор}
+        '403': {description: Нет проектного права чтения}
+        '404': {description: DOCUMENT_NOT_FOUND либо недоступная ДС или версия}
+    post:
+      summary: Создать design.md из шаблона без перезаписи
+      x-permission: design-systems:write
+      description: Требуются оба права design-systems:read и design-systems:write, в том числе перед воспроизведением ответа. Новый запрос проверяет expectedDraftId под барьером до создания и возврата существующего текста. Повтор успешной команды воспроизводит исходный статус и тело.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/VersionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateDesignDocumentRequest'}
+      responses:
+        '201':
+          description: Документ создан из шаблона
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDocumentResponse'}
+        '200':
+          description: Существующий документ без перезаписи
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDocumentResponse'}
+        '400': {description: Некорректный запрос или ключ повторяемости}
+        '403': {description: Нет обоих проектных прав}
+        '404': {description: Недоступная ДС}
+        '409': {description: DRAFT_STALE с актуальным draftId, READ_ONLY_VERSION либо IDEMPOTENCY_KEY_REUSED}
+    put:
+      summary: Сохранить исходный Markdown с проверкой редакции
+      x-permission: design-systems:write
+      description: Требуются оба права design-systems:read и design-systems:write, включая повтор. Проверка токена и запись атомарны. Конфликт не записывает текст. Текст до 256 КиБ UTF-8 нормализуется в LF без форматирования и усечения.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/VersionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SaveDesignDocumentRequest'}
+      responses:
+        '200':
+          description: Подтверждённый текст и токен следующего изменения
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDocumentResponse'}
+        '400': {description: Неверный или отсутствующий токен или ключ}
+        '403': {description: Нет обоих проектных прав}
+        '404': {description: Недоступная ДС}
+        '409': {description: DOCUMENT_EDIT_CONFLICT, DRAFT_STALE с актуальным draftId, READ_ONLY_VERSION либо IDEMPOTENCY_KEY_REUSED}
+        '422': {description: DOCUMENT_TOO_LARGE}
   "/api/design-systems/import":
     post:
       tags:
@@ -12412,6 +12493,31 @@ components:
         system: {$ref: '#/components/schemas/DesignSystem'}
         error: {$ref: '#/components/schemas/ErrorResponse'}
 
+    DesignDocumentResponse:
+      type: object
+      required: [documentId, name, content, versionId, readOnly, editToken, updatedAt, updatedBy]
+      properties:
+        documentId: {type: string, format: uuid}
+        name: {type: string, enum: [design.md]}
+        content: {type: string, description: Исходный Markdown до 256 КиБ UTF-8}
+        versionId: {type: string, format: uuid}
+        readOnly: {type: boolean}
+        editToken: {type: string, nullable: true, description: Непрозрачный токен документа и границы; null для публикации}
+        updatedAt: {type: string, format: date-time}
+        updatedBy: {type: string}
+    CreateDesignDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedDraftId]
+      properties:
+        expectedDraftId: {type: string, format: uuid}
+    SaveDesignDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [content, editToken]
+      properties:
+        content: {type: string, description: Пустая строка допустима; предел 256 КиБ UTF-8}
+        editToken: {type: string, minLength: 1}
     "CoreReleaseRef":
       {
         "type": "object",

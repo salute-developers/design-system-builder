@@ -89,3 +89,15 @@ it('preserves project draft selection and the existing autosave wait', async () 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'published-2' } });
     await vi.waitFor(() => expect(waitForSave).toHaveBeenCalledOnce());
 });
+
+it('показывает публикацию по номеру версии без versionId', () => {
+    render(
+        <MemoryRouter>
+            <EditorVersionSelect
+                context={{ projectId: 'p', designSystemId: 'd', tenantId: '' }}
+                selectedVersion="1.0.0"
+            />
+        </MemoryRouter>,
+    );
+    expect(screen.getByLabelText('Версия редактора')).toHaveValue('published-1');
+});

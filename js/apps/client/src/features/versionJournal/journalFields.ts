@@ -32,6 +32,7 @@ export interface JournalChangedField {
 
 const fieldLabels: Record<string, string> = {
     name: 'Название',
+    content: 'Markdown',
     displayname: 'Отображаемое название',
     description: 'Описание',
     enabled: 'Используется',

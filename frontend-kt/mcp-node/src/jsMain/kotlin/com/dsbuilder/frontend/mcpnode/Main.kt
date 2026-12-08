@@ -62,6 +62,7 @@ private fun serve(args: List<String>) {
         config = McpServerConfig(workspace = workspace, authLoginCommand = "dsbuilder-mcp auth login"),
         projectStatusReader = CheckProjectStatusMcpReader(koin.get<CheckProjectStatusUseCase>()),
         docsReadUseCases = koin.get<DocsReadUseCases>(),
+        designDocumentUseCases = koin.get(),
         modelReadUseCase = koin.get<ReadDesignSystemModelUseCase>(),
         listProjectsUseCase = koin.get(),
         listDesignSystemsUseCase = koin.get(),

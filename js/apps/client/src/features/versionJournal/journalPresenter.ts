@@ -5,12 +5,13 @@ import { presentChangedFields, tokenValueHasStructuralChanges, type JournalChang
 import { presentPaletteChange, type JournalPaletteStep } from './paletteJournalPresentation';
 import { humanizeName } from '../../utils/text';
 import type { JournalComponentMetadata } from '../../api/journalComponentMetadata';
-export type JournalSection = 'themes' | 'tokens' | 'components';
-export type JournalSource = 'themes' | 'palette' | 'colors' | 'typography' | 'sizes' | 'components';
+export type JournalSection = 'themes' | 'tokens' | 'components' | 'documentation';
+export type JournalSource = 'themes' | 'palette' | 'colors' | 'typography' | 'sizes' | 'components' | 'documentation';
 export const journalSources: Array<{
     id: JournalSource;
     label: string;
 }> = [
+    { id: 'documentation', label: 'Документация' },
     {
         id: 'themes',
         label: 'Темы',
@@ -172,6 +173,7 @@ export const buildComponentEntityIndex = (components: Meta[]) => {
     return result;
 };
 const sectionFor = (entityType: string): JournalSection => {
+    if (entityType === 'design-document') return 'documentation';
     if (entityType === 'tenant') return 'themes';
     if (
         entityType === 'token' ||
@@ -183,6 +185,7 @@ const sectionFor = (entityType: string): JournalSection => {
     return 'components';
 };
 const sourceFor = (change: DraftChangeDto, tokenType?: VariationType): JournalSource => {
+    if (change.entityType === 'design-document') return 'documentation';
     if (change.entityType === 'tenant') return 'themes';
     if (change.entityType === 'palette' || change.entityType.startsWith('palette-')) return 'palette';
     if (change.entityType === 'token-group') return 'colors';
@@ -209,6 +212,12 @@ const navigationFor = (
     tokensById: Map<string, TokenDefinitionDto>,
     componentIndex: Map<string, string>,
 ): JournalNavigationTarget => {
+    if (change.entityType === 'design-document')
+        return {
+            kind: 'entity',
+            pathname: `/projects/${context.projectId}/design-systems/${context.designSystemId}/documentation/design.md`,
+            search: query(undefined, context.versionId),
+        };
     if (change.entityType.startsWith('palette-')) {
         const tenantId = String(field(change, 'tenant_id') ?? context.tenantId);
         const params = new URLSearchParams(query(undefined, context.versionId));
@@ -450,6 +459,7 @@ const titleFor = (
     metadata?: JournalPresenterInput['componentMetadata'],
 ) => {
     const prefix = operationLabels[change.operation];
+    if (change.entityType === 'design-document') return `${prefix} DESIGN.md`;
     if (change.entityType === 'palette-group')
         return `Группа палитры: ${String(field(change, 'label') ?? 'Без названия')}`;
     if (change.entityType === 'token-group')

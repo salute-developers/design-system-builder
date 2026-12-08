@@ -55,6 +55,7 @@ class CreateDesignSystemUseCaseTest {
                 "begin:$id",
                 "tokens:$id",
                 "components:$id",
+                "documents:$id",
                 "verify:$id",
                 "draft",
             ),
@@ -143,6 +144,20 @@ class CreateDesignSystemUseCaseTest {
                 override fun page(after: UUID?, channel: String?) = error("unexpected fallback")
             },
             com.dsbuilder.ds.designsystems.application.CreationProjectRole { _, _, _, _ -> "owner" },
+            object : com.dsbuilder.ds.designsystems.application.DesignDocumentRepository {
+                override suspend fun initializeBaseline(designSystemId: UUID, name: String) {
+                    calls += "documents:$designSystemId"
+                }
+                override suspend fun read(context: DsRequestContext, designSystemId: UUID) = error("read")
+                override suspend fun createFromTemplate(
+                    context: DsRequestContext,
+                    command: com.dsbuilder.ds.designsystems.application.CreateDesignDocument,
+                ) = error("create")
+                override suspend fun save(
+                    context: DsRequestContext,
+                    command: com.dsbuilder.ds.designsystems.application.SaveDesignDocument,
+                ) = error("save")
+            },
         )
     }
 

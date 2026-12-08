@@ -1,13 +1,14 @@
 import { test as base, expect } from './test.ts';
 import { baselineView, designSystem } from '../helpers/design-system.api.ts';
 import type { DesignSystem } from '../helpers/design-system.api.ts';
-import { resourceFixtureTimeoutMs } from '../config/timeouts.ts';
+import { resourceFixtureTimeoutMs, systemPreparationTimeoutMs } from '../config/timeouts.ts';
 import { PendingMutation } from '../helpers/pending-mutation.ts';
 import { uniqueSystemName } from '../helpers/test-data.ts';
 import type { Session } from '../helpers/authentication.ts';
 import { DesignSystemSettingsPage } from '../pages/design-system-settings.page.ts';
 
 type Fixtures = {
+    systemCreationTimeoutMs: number;
     createdSystem: DesignSystem;
     setupSession: Session;
     pendingMutation: PendingMutation;
@@ -16,6 +17,7 @@ type Fixtures = {
 
 /** Подготовка отдельной ДС через API; UI-пилот использует прежнюю fixture. */
 export const test = base.extend<Fixtures>({
+    systemCreationTimeoutMs: [systemPreparationTimeoutMs, { option: true }],
     pendingMutation: async ({ page, environment, systemsApi }, use) => {
         const guard = new PendingMutation(page);
         const stopWatching = guard.watchBrowserWrites(environment.gatewayBaseURL, systemsApi.projectId);
@@ -29,14 +31,15 @@ export const test = base.extend<Fixtures>({
         await use({ ...session, trackWrite: (send) => pendingMutation.trackApi(send) });
     },
     createdSystem: [
-        async ({ systemsApi, pendingMutation }, use, info) => {
+        async ({ systemsApi, pendingMutation, systemCreationTimeoutMs }, use, info) => {
             const name = uniqueSystemName();
             const baseline = await systemsApi.list();
             let createdId: string | undefined;
             let scenarioCompleted = false;
             info.annotations.push({ type: 'creation-name', description: name });
             try {
-                const raw = await test.step('Подготовка отдельной ДС через API', () => systemsApi.create(name));
+                const raw = await test.step('Подготовка отдельной ДС через API', () =>
+                    systemsApi.create(name, systemCreationTimeoutMs));
                 const identity = raw as Partial<DesignSystem> | null;
                 expect(identity, 'Идентичность созданной ДС').toMatchObject({
                     id: expect.stringMatching(/\S/u),

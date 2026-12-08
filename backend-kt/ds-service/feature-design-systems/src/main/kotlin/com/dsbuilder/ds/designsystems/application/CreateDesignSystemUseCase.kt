@@ -30,6 +30,7 @@ class CreateDesignSystemUseCase(
     private val repeatedCreates: IdempotentCreateExecutor,
     private val catalog: ComposeSeedCatalog,
     private val roles: CreationProjectRole,
+    private val documents: DesignDocumentRepository,
 ) {
     /** Performs the execute operation. */
     suspend fun execute(
@@ -181,6 +182,7 @@ class CreateDesignSystemUseCase(
                     webSelection.channel,
                 )
             }
+            documents.initializeBaseline(it.id.value, it.name)
             baselineSeed.verify(it.id.value)
             versionBoundaries.initializeDraft(it.id)
         }

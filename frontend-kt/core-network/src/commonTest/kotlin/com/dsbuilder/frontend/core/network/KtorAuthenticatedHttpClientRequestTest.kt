@@ -37,6 +37,31 @@ class KtorAuthenticatedHttpClientRequestTest {
     }
 
     @Test
+    fun notFoundKeepsTheExplicitMachineCodeWithoutExposingTheResponseBody() = runTest {
+        val engine = MockEngine { request ->
+            val body = if (request.url.encodedPath.endsWith("/missing-document")) {
+                """{"code":"DOCUMENT_NOT_FOUND","message":"private body"}"""
+            } else {
+                """{"error":"not_found","message":"private body"}"""
+            }
+            respond(
+                body,
+                HttpStatusCode.NotFound,
+                headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        }
+        HttpClient(engine).use { http ->
+            val client = KtorAuthenticatedHttpClientFactory { http }.create("https://api.example.test", "key")
+            val document = client.get("/missing-document") as AuthenticatedHttpResult.Failure
+            val resource = client.get("/missing-resource") as AuthenticatedHttpResult.Failure
+            assertEquals("DOCUMENT_NOT_FOUND", document.code)
+            assertEquals(null, resource.code)
+            assertEquals(404, document.statusCode)
+            assertFalse(document.message.contains("private body"))
+        }
+    }
+
+    @Test
     fun anonymousReadsNeverSendAuthorization() = runTest {
         var calls = 0
         val engine = MockEngine { request ->
