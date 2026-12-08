@@ -31,3 +31,6 @@ playwright-report
 # Private E2E credentials and browser sessions
 .env.e2e*
 .auth/
+
+# Отчёты сравнения с Storybook (npm run parity)
+parity-report
