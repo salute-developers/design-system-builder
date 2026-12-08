@@ -35,8 +35,8 @@ class HttpCreationProjectRoleTest {
         server.start()
         try {
             val roles = HttpCreationProjectRole("http://127.0.0.1:${server.address.port}", "test-internal-key")
-            assertEquals("owner", roles.resolve("actor", "project", false, "builder"))
-            assertEquals(null, roles.resolve("actor", "project", false, "builder"))
+            assertEquals("owner", roles.refreshUserRole("actor", "project", false, "builder"))
+            assertEquals(null, roles.refreshUserRole("actor", "project", false, "builder"))
             assertEquals<List<List<String?>>>(
                 List(2) { listOf("true", "actor", "false", "test-internal-key", "builder") },
                 requests,

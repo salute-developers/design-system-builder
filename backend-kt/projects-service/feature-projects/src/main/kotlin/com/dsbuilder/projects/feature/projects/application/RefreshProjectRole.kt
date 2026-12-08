@@ -8,7 +8,12 @@ class RefreshProjectRole internal constructor(
     private val authorization: ProjectAuthorization,
 ) {
     /** Учитывает отзыв роли и блокировку пользователя после постановки операции в очередь. */
-    suspend fun resolve(userId: String, projectId: String, initiallyAdmin: Boolean, oauthClient: String?): String? {
+    suspend fun roleForActiveUser(
+        userId: String,
+        projectId: String,
+        initiallyAdmin: Boolean,
+        oauthClient: String?,
+    ): String? {
         val admin = users.activeAdmin(userId, initiallyAdmin, oauthClient) ?: return null
         return authorization.role(userId, projectId, admin)
     }

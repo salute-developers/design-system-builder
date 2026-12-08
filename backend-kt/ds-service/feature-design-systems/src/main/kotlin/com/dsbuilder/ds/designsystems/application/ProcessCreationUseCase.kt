@@ -77,21 +77,9 @@ class ProcessCreationUseCase(
                 queue.finish(row.id, owner, replay.response.status, replay.response.body)
                 return@required DsResult.Success(Unit)
             }
-            if (created is DsResult.Failure) {
-                val failure = created.error
-                if (failure is DsFailure.Unprocessable) {
-                    val id = when (failure.code) {
-                        "COMPOSE_SEED_CORE_INCOMPATIBLE" -> candidates.first
-                        "WEB_SEED_CORE_INCOMPATIBLE" -> candidates.second
-                        else -> return@required created
-                    }
-                    val fields = failure.fields + ("candidate" to id.toString())
-                    return@required DsResult.Failure(failure.copy(fields = fields))
-                }
-                return@required created
-            }
+            val system = created.valueOr { return@required it }
             currentContext(row).valueOr { return@required it }
-            queue.finish(row.id, owner, 201, encode((created as DsResult.Success).value))
+            queue.finish(row.id, owner, 201, encode(system))
             DsResult.Success(Unit)
         }
     }
@@ -127,13 +115,13 @@ class ProcessCreationUseCase(
         encode: (DsFailure) -> IdempotentResponse,
     ) {
         tx.required {
-            val candidate = (failure as? DsFailure.Unprocessable)?.fields?.get("candidate")
-            if (candidate == null) {
-                val response = encode(failure)
-                queue.finish(row.id, owner, response.status, response.body)
-            } else {
-                val web = failure.code == "WEB_SEED_CORE_INCOMPATIBLE"
-                queue.advance(row.id, owner, UUID.fromString(candidate), failure.message, web)
+            when ((failure as? DsFailure.Unprocessable)?.code) {
+                "COMPOSE_SEED_CORE_INCOMPATIBLE" -> queue.advance(row.id, owner, failure.message)
+                "WEB_SEED_CORE_INCOMPATIBLE" -> queue.advance(row.id, owner, failure.message, web = true)
+                else -> {
+                    val response = encode(failure)
+                    queue.finish(row.id, owner, response.status, response.body)
+                }
             }
             DsResult.Success(Unit)
         }

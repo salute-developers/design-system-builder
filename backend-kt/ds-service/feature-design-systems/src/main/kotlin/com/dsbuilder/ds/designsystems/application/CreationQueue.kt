@@ -31,7 +31,7 @@ interface CreationQueue {
     fun selectCandidate(id: UUID, owner: UUID, candidate: UUID, web: Boolean = false)
 
     /** Сохраняет прогресс после отката несовместимого кандидата. */
-    fun advance(id: UUID, owner: UUID, after: UUID, diagnostic: String, web: Boolean = false)
+    fun advance(id: UUID, owner: UUID, diagnostic: String, web: Boolean = false)
 
     /** Фиксирует окончательный результат под текущей арендой. */
     fun finish(id: UUID, owner: UUID, status: Int, body: String)

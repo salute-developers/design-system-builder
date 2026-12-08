@@ -11,7 +11,7 @@ import com.dsbuilder.ds.core.application.valueOr
 /** Обновляет роль интерактивного пользователя у владельца проектных прав. */
 fun interface CreationProjectRole {
     /** Возвращает актуальную роль пользователя в проекте. */
-    suspend fun resolve(actor: String, project: String, admin: Boolean, oauthClient: String?): String?
+    suspend fun refreshUserRole(actor: String, project: String, admin: Boolean, oauthClient: String?): String?
 }
 
 @Suppress("TooGenericExceptionCaught") // Ошибка провайдера доступа отличается от отзыва роли.
@@ -24,7 +24,7 @@ internal suspend fun CreationProjectRole.currentContext(
     correlationId: String,
 ): DsResult<DsRequestContext> {
     val role = try {
-        resolve(actor, project, admin, oauthClient)
+        refreshUserRole(actor, project, admin, oauthClient)
     } catch (cancelled: kotlinx.coroutines.CancellationException) {
         throw cancelled
     } catch (_: Exception) {

@@ -32,7 +32,7 @@ internal class HttpCreationProjectRole(
     private val internalKey: String,
 ) : CreationProjectRole {
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
-    override suspend fun resolve(
+    override suspend fun refreshUserRole(
         actor: String,
         project: String,
         admin: Boolean,

@@ -364,7 +364,9 @@ class ComposeBaselineHttpPostgresIntegrationTest {
     }
 
     @Test
-    fun `async creation pins a compatible Core and exposes one result only to its creator`() = withService { db ->
+    fun `async creation pins a compatible Core and exposes one result only to its creator`() = withService(
+        seed = TEXT_COLOR_SEED,
+    ) { db ->
         registerCore("1.0.0")
         registerCore("1.1.0") { properties ->
             properties.filterNot { it.getValue("name").jsonPrimitive.content == "textColor" }

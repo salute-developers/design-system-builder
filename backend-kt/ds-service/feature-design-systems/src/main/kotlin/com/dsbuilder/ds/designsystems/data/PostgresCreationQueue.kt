@@ -21,7 +21,7 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
             explicitStatementType = StatementType.SELECT,
         ) { if (it.next()) read(it) else null }
 
-    private fun record(rs: ResultSet) = CreationOperation(
+    private fun readOperation(rs: ResultSet) = CreationOperation(
         id = rs.getObject("id", UUID::class.java),
         project = rs.getString("project_id"),
         actor = rs.getString("actor_id"),
@@ -53,7 +53,7 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
             "SELECT * FROM $table WHERE project_id=? AND request_key=?",
             context.projectId.value,
             key,
-            read = ::record,
+            read = ::readOperation,
         )
         if (existing != null) return existing
         query(
@@ -74,7 +74,7 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
                 UUID.randomUUID(), context.projectId.value, context.actorId, context.globalAdmin, key, hash,
                 command.name, command.projectName, command.description, channel, oauthClient, webChannel,
                 context.projectId.value, key,
-                read = ::record,
+                read = ::readOperation,
             ),
         )
     }
@@ -85,7 +85,7 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
             id,
             project,
             actor,
-            read = ::record,
+            read = ::readOperation,
         )
 
     override fun claim(owner: UUID) = query(
@@ -95,7 +95,7 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
         RETURNING *""",
         owner,
         webChannel,
-        read = ::record,
+        read = ::readOperation,
     )
 
     override fun lock(id: UUID, owner: UUID) = query(
@@ -121,13 +121,12 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
         )
     }
 
-    override fun advance(id: UUID, owner: UUID, after: UUID, diagnostic: String, web: Boolean) {
+    override fun advance(id: UUID, owner: UUID, diagnostic: String, web: Boolean) {
         val prefix = if (web) "web_" else ""
         query(
-            """UPDATE $table SET ${prefix}cursor_id=?::uuid, ${prefix}candidate_id=NULL, body=?,
+            """UPDATE $table SET ${prefix}cursor_id=${prefix}candidate_id, ${prefix}candidate_id=NULL, body=?,
                 owner=NULL, lease_until=NULL, queued_at=now()
             WHERE id=?::uuid AND owner=?::uuid AND status IS NULL RETURNING id""",
-            after,
             diagnostic,
             id,
             owner,

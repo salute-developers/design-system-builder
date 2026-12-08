@@ -5,6 +5,7 @@ import com.dsbuilder.ds.core.application.ComposeSeedRelease
 import com.dsbuilder.ds.core.application.DesignSystemInitializationException
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
+import org.jetbrains.exposed.v1.core.IColumnType
 import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.core.UUIDColumnType
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
@@ -22,7 +23,17 @@ internal class RegisteredSeedReleases(
     }
     private val order = " ORDER BY created_at DESC, id ASC"
 
-    fun selected(id: UUID?): ComposeSeedRelease {
+    fun pin(baseline: UUID, candidate: UUID?): ComposeSeedRelease {
+        val release = selected(candidate)
+        TransactionManager.current().exec(
+            "INSERT INTO design_system_version_core_releases(version_id, platform, release_id, selection_mode) " +
+                "VALUES (?, ?::component_platform, ?, 'pinned')",
+            listOf(UUIDColumnType() to baseline, TextColumnType() to platform, UUIDColumnType() to release.id),
+        )
+        return release
+    }
+
+    private fun selected(id: UUID?): ComposeSeedRelease {
         val filter = if (id == null) "" else " AND id = ?"
         val args = parameters + listOfNotNull(id?.let { UUIDColumnType() to it })
         return TransactionManager.current().exec("SELECT id, version $scope$filter$order LIMIT 1", args) { rows ->
@@ -32,22 +43,17 @@ internal class RegisteredSeedReleases(
 
     fun page(after: UUID?): DsResult<ComposeSeedPage> {
         val tx = TransactionManager.current()
-        val timestamp = after?.let {
-            tx.exec("SELECT created_at $scope AND id = ?", parameters + (UUIDColumnType() to it)) { rows ->
-                if (rows.next()) rows.getString(1) else null
-            } ?: return DsResult.Failure(unavailable())
-        }
+        val args: MutableList<Pair<IColumnType<*>, Any?>> = parameters.toMutableList()
         val filter = if (after == null) {
             ""
         } else {
+            val timestamp = tx.exec("SELECT created_at $scope AND id = ?", parameters + (UUIDColumnType() to after)) {
+                if (it.next()) it.getString(1) else null
+            } ?: return DsResult.Failure(unavailable())
+            args += TextColumnType() to timestamp
+            args += TextColumnType() to timestamp
+            args += UUIDColumnType() to after
             " AND (created_at < ?::timestamp OR (created_at = ?::timestamp AND id > ?))"
-        }
-        val args = if (after == null) {
-            parameters
-        } else {
-            parameters + listOf(
-                TextColumnType() to timestamp, TextColumnType() to timestamp, UUIDColumnType() to after,
-            )
         }
         val rows = tx.exec("SELECT id, version $scope$filter$order LIMIT 2", args) { result ->
             buildList {

@@ -58,7 +58,7 @@ fun Application.installBackendDependencies(
                     }
                     single<com.dsbuilder.ds.designsystems.application.CreationProjectRole> {
                         val projects = get<com.dsbuilder.projects.feature.projects.application.RefreshProjectRole>()
-                        com.dsbuilder.ds.designsystems.application.CreationProjectRole(projects::resolve)
+                        com.dsbuilder.ds.designsystems.application.CreationProjectRole(projects::roleForActiveUser)
                     }
                     single<ProjectContextResolver> { InProcessProjectContext(get()) }
                 },

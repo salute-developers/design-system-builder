@@ -242,7 +242,7 @@ private fun Route.internalProjectRoutes(
                 val actor = call.requireActor()
                 val projectId = call.parameters["projectId"].orEmpty()
                 val projectRole = if (call.request.headers["X-Refresh-Actor"] == "true") {
-                    refresh.resolve(
+                    refresh.roleForActiveUser(
                         actor.userId,
                         projectId,
                         actor.isSystemAdmin,

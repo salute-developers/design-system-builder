@@ -4,19 +4,13 @@ package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.application.ComponentModelRepository
 import com.dsbuilder.ds.components.application.EditorRuleViolationException
-import com.dsbuilder.ds.components.data.ComponentModelRows.componentStyle
-import com.dsbuilder.ds.components.data.ComponentModelRows.invariantAdjustment
-import com.dsbuilder.ds.components.data.ComponentModelRows.platformParam
-import com.dsbuilder.ds.components.data.ComponentModelRows.propertyModel
-import com.dsbuilder.ds.components.data.ComponentModelRows.propertyVariation
-import com.dsbuilder.ds.components.data.ComponentModelRows.variationAdjustment
-import com.dsbuilder.ds.components.data.ComponentModelRows.variationModel
 import com.dsbuilder.ds.components.domain.ComponentPropertySummary
 import com.dsbuilder.ds.components.domain.ComponentStyleSummary
 import com.dsbuilder.ds.components.domain.ComponentVariationSummary
 import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.components.domain.InvariantPlatformParamAdjustment
 import com.dsbuilder.ds.components.domain.PropertyPlatformParam
+import com.dsbuilder.ds.components.domain.PropertyStateSupport
 import com.dsbuilder.ds.components.domain.PropertyVariation
 import com.dsbuilder.ds.components.domain.VariationPlatformParamAdjustment
 import com.dsbuilder.ds.core.domain.ProjectId
@@ -782,6 +776,82 @@ private fun readableDesignSystemIds(projectId: ProjectId, systemAdmin: Boolean):
     } else {
         com.dsbuilder.ds.components.data.readableDesignSystemIds(projectId)
     }
+
+private fun variationModel(row: ResultRow) = ComponentVariationSummary(
+    row[VariationsTable.id],
+    row[VariationsTable.componentId],
+    row[VariationsTable.designSystemId],
+    row[VariationsTable.name],
+    row[VariationsTable.description],
+    row[VariationsTable.createdAt],
+    row[VariationsTable.updatedAt],
+)
+
+private fun propertyModel(row: ResultRow) = propertyModel(row, PropertiesTable)
+
+private fun propertyModel(row: ResultRow, table: PropertyCatalogTable) = ComponentPropertySummary(
+    row[table.id],
+    row[table.componentId],
+    row[table.name],
+    row[table.type].wireValue,
+    row[table.defaultValue],
+    row[table.description],
+    row[table.createdAt],
+    row[table.updatedAt],
+    row[table.stateCombinations]?.let { PropertyStateSupport(emptyList(), it) },
+    row[table.enumValues],
+)
+
+private fun componentStyle(row: ResultRow) = ComponentStyleSummary(
+    row[ComponentStylesTable.id],
+    row[ComponentStylesTable.designSystemId],
+    row[ComponentStylesTable.variationId],
+    row[ComponentStylesTable.name],
+    row[ComponentStylesTable.description],
+    row[ComponentStylesTable.createdAt],
+    row[ComponentStylesTable.updatedAt],
+)
+
+private fun platformParam(row: ResultRow) = platformParam(row, PropertyPlatformParamsTable)
+
+private fun platformParam(row: ResultRow, table: PlatformParamCatalogTable) = PropertyPlatformParam(
+    row[table.id],
+    row[table.propertyId],
+    row[table.platform].wireValue,
+    row[table.name],
+    row[table.deprecated],
+    row[table.deprecatedMessage],
+    row[table.createdAt],
+    row[table.updatedAt],
+)
+
+private fun propertyVariation(row: ResultRow) = PropertyVariation(
+    row[PropertyVariationsTable.id],
+    row[PropertyVariationsTable.propertyId],
+    row[PropertyVariationsTable.variationId],
+    row[PropertyVariationsTable.createdAt],
+    row[PropertyVariationsTable.updatedAt],
+)
+
+private fun variationAdjustment(row: ResultRow) = VariationPlatformParamAdjustment(
+    row[VariationPlatformParamAdjustmentsTable.id],
+    row[VariationPlatformParamAdjustmentsTable.vpvId],
+    row[VariationPlatformParamAdjustmentsTable.platformParamId],
+    row[VariationPlatformParamAdjustmentsTable.value],
+    row[VariationPlatformParamAdjustmentsTable.template],
+    row[VariationPlatformParamAdjustmentsTable.createdAt],
+    row[VariationPlatformParamAdjustmentsTable.updatedAt],
+)
+
+private fun invariantAdjustment(row: ResultRow) = InvariantPlatformParamAdjustment(
+    row[InvariantPlatformParamAdjustmentsTable.id],
+    row[InvariantPlatformParamAdjustmentsTable.ipvId],
+    row[InvariantPlatformParamAdjustmentsTable.platformParamId],
+    row[InvariantPlatformParamAdjustmentsTable.value],
+    row[InvariantPlatformParamAdjustmentsTable.template],
+    row[InvariantPlatformParamAdjustmentsTable.createdAt],
+    row[InvariantPlatformParamAdjustmentsTable.updatedAt],
+)
 
 private fun canWritePlatformParam(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean =
     platformParamRow(id)?.get(PropertyPlatformParamsTable.propertyId)

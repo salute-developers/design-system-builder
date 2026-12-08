@@ -4,7 +4,6 @@ import com.dsbuilder.authorization.ProjectActorType
 import com.dsbuilder.ds.core.application.BaselineSeedScope
 import com.dsbuilder.ds.core.application.ComposeSeedCatalog
 import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
-import com.dsbuilder.ds.core.application.DesignSystemInitializationException
 import com.dsbuilder.ds.core.application.DesignSystemTokenInitializer
 import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
@@ -13,6 +12,7 @@ import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
 import com.dsbuilder.ds.core.application.ImportedTokenDefinition
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.seedResult
 import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystem
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
@@ -114,14 +114,14 @@ class CreateDesignSystemUseCase(
         creationLease: UUID? = null,
         webSelection: WebSeedSelection? = null,
         channel: String? = null,
-    ): DsResult<DesignSystem> = try {
+    ): DsResult<DesignSystem> = seedResult {
         repeatedCreates.execute(
             context,
             idempotencyKey,
             "create-design-system",
             requestedRelease?.let { command to it } ?: command,
             { id -> repository.findAccessible(context.projectId, DesignSystemId(id)) },
-            { initialize(context, command, composeReleaseId, definitions, channel, webSelection) },
+            { seedNewSystem(context, command, composeReleaseId, definitions, channel, webSelection) },
             { it.id.value },
             creationLease = creationLease,
             validateCreate = {
@@ -129,12 +129,34 @@ class CreateDesignSystemUseCase(
                 if (repository.isNameTaken(command.name)) DsFailure.Conflict("constraint_conflict") else null
             },
         )
-    } catch (failure: DesignSystemInitializationException) {
-        DsResult.Failure(failure.failure)
     }
 
+    /** Проверяет релиз в отдельной транзакции с обязательным откатом даже при успешной раскладке. */
+    internal suspend fun probeComposeRelease(context: DsRequestContext, releaseId: UUID): DsResult<Boolean> =
+        transactions.rollback(context) {
+            if (!catalog.tryStartProbe()) {
+                return@rollback DsResult.Failure(
+                    DsFailure.Conflict(
+                        "COMPOSE_SEED_PROBE_BUSY",
+                        message = "Проверка занята. Повторите запрос этой версии позже.",
+                    ),
+                )
+            }
+            val probe = CreateDesignSystem("compose-probe-${UUID.randomUUID()}", "compose-probe", null)
+            seedResult { DsResult.Success(seedNewSystem(context, probe, releaseId)) }.valueOr {
+                val failure = it.error
+                val incompatible = (failure as? DsFailure.Unprocessable)?.code == "COMPOSE_SEED_CORE_INCOMPATIBLE"
+                return@rollback if (incompatible) {
+                    DsResult.Success(false)
+                } else {
+                    it
+                }
+            }
+            DsResult.Success(true)
+        }
+
     /** Общая раскладка внутри транзакции создания или откатываемой пробы. */
-    internal suspend fun initialize(
+    private suspend fun seedNewSystem(
         context: DsRequestContext,
         command: CreateDesignSystem,
         composeReleaseId: UUID?,

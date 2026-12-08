@@ -33,8 +33,7 @@ class GeneratedDesignSystemComponentInitializer(
         seedBaseline(designSystemId)
     }
 
-    internal fun checkSeedTokens(designSystemId: UUID) {
-        val available = componentSeedTokens(designSystemId)
+    internal fun checkSeedTokens(available: Map<String, UUID>) {
         for (component in seeds.components) {
             component.values().mapNotNull(ValueSeed::token).firstOrNull { it !in available }?.let {
                 throw com.dsbuilder.ds.core.application.DesignSystemInitializationException(
@@ -48,8 +47,12 @@ class GeneratedDesignSystemComponentInitializer(
     }
 
     /** Проверяет полный Web-пакет и записывает стили только после разрешения всех ссылок. */
-    internal fun seedBaseline(designSystemId: UUID, saveDependencies: Boolean = false): List<String> {
-        val validation = validate(seeds.components, componentSeedTokens(designSystemId), draftTokens = false)
+    internal fun seedBaseline(
+        designSystemId: UUID,
+        tokens: Map<String, UUID> = componentSeedTokens(designSystemId),
+        saveDependencies: Boolean = false,
+    ): List<String> {
+        val validation = validate(seeds.components, tokens, draftTokens = false)
         val context = validation.context ?: return validation.missing
         val writer = ComponentSeedBatchWriter.baseline(designSystemId)
         val written = seeds.components.filterNot { it.onlySkippedValues(context) }
