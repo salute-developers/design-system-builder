@@ -3,14 +3,14 @@
   "core": {
     "libraryId": "uikit-compose",
     "platform": "compose",
-    "version": "0.58.0-dev.012c2f23440754452438164d29783c968597d45a",
+    "version": "0.58.0-dev.96c1098082f2ba51dfd42abb62b4dd34ce8b1050",
     "apiMetaSha256": "1457b62d34448f7ab302cb0721c673e4574511c850a033ff54c70932b63f33e1"
   },
   "preview": {
     "path": "local-dev/compose-preview/preview-compose-plugin.zip",
-    "sha256": "a5153cc4bee9ca355477b39cab0a323254caef656c6f0a929a2f24679bbbd132",
-    "build": "f01250a67373",
-    "sourceCommit": "012c2f23440754452438164d29783c968597d45a",
+    "sha256": "ae18b8f1d9498a0486b52e5f94c085aab2c6b90b42c018c350a8fc6b42f9e0e7",
+    "build": "399db1306765",
+    "sourceCommit": "96c1098082f2ba51dfd42abb62b4dd34ce8b1050",
     "provenance": "Архив из указанной рабочей копии plasma-android; хеш закреплён."
   },
   "sources": {
@@ -34,7 +34,7 @@
     },
     "android": {
       "repository": "salute-developers/plasma-android",
-      "commit": "012c2f23440754452438164d29783c968597d45a",
+      "commit": "96c1098082f2ba51dfd42abb62b4dd34ce8b1050",
       "module": "tokens/sdds.serv.compose"
     }
   },
@@ -226,9 +226,9 @@
   },
   "generator": {
     "repository": "salute-developers/plasma-android",
-    "commit": "012c2f23440754452438164d29783c968597d45a",
+    "commit": "96c1098082f2ba51dfd42abb62b4dd34ce8b1050",
     "module": "tokens/sdds.serv.compose",
-    "coreVersion": "0.58.0-dev.012c2f23440754452438164d29783c968597d45a"
+    "coreVersion": "0.58.0-dev.96c1098082f2ba51dfd42abb62b4dd34ce8b1050"
   },
   "themeExceptions": {
     "path": "local-dev/design-system/theme-placeholder-exceptions.json",
@@ -236,6 +236,6 @@
   },
   "backendSeed": {
     "path": "backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json",
-    "sha256": "cf525ec6590dd40cce014060955881fb301c709cd5c9c18f7495d1eadd13f7b1"
+    "sha256": "aab8c5a6b42862472fdc0c1aab3a74a660d79790a0bb2fd9597aa0c6bce24f04"
   }
 }
