@@ -30,7 +30,7 @@ CodeArea подсвечивает код цветами `syntaxYellow`, `syntaxO
 
 ## Impact
 
-- `backend-kt/ds-service`: `component-seeds.json` (CodeArea) и контрольная сумма сидов; `DefaultPaletteGroups` (правило `syntax.`); миграция `V39__syntax_tokens_backfill.sql` со служебной таблицей и задача дописывания при старте (по образцу `V21__view_axis_backfill.sql` и `ViewAxisBackfill`), подключённая в ds-service и в монолите `backend-kt/app`; интеграционный тест дописывания; отпечаток схемы в `FlywayAdoptionIntegrationTest`.
+- `backend-kt/ds-service`: `component-seeds.json` (CodeArea) и контрольная сумма сидов; `DefaultPaletteGroups` (правило `syntax.`); миграция `V43__syntax_tokens_backfill.sql` со служебной таблицей и задача дописывания при старте (по образцу `V21__view_axis_backfill.sql` и `ViewAxisBackfill`), подключённая в ds-service и в монолите `backend-kt/app`; интеграционный тест дописывания; отпечаток схемы в `FlywayAdoptionIntegrationTest`.
 - `js/apps/client`: правило группы палитры `defaultGroupForToken`, формула состояний для группы `syntax` (`STATEFUL_GROUPS`, `sectionToFormulaMap`), эталон палитры `palette-golden.json`.
 - `js/cli`, `frontend-kt`: не затрагиваются.
 - Стенды dev и prod: при развёртывании задача дописывает токены и ссылки CodeArea в черновики всех дизайн-систем; изменения видны в журнале черновика с автором `system` и уходят в следующую публикацию.

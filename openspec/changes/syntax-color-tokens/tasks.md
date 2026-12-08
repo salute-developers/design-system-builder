@@ -6,7 +6,7 @@
 
 ## 2. Дописывание в существующие дизайн-системы
 
-- [x] 2.1 `V39__syntax_tokens_backfill.sql`: служебная таблица `syntax_tokens_backfill` и строки всех дизайн-систем; пересчитать `FINAL_FINGERPRINT` в `FlywayAdoptionIntegrationTest`
+- [x] 2.1 `V43__syntax_tokens_backfill.sql`: служебная таблица `syntax_tokens_backfill` и строки всех дизайн-систем; пересчитать `FINAL_FINGERPRINT` в `FlywayAdoptionIntegrationTest`
 - [x] 2.2 `SyntaxThemeTokens` (feature-themes): отсутствующие токены `syntax.*` в черновик, раздел `Syntax` в группах токенов, если группы есть; значения тем из сида — ссылка на палитру как `palette_id` (и в основе создания), литерал как `value`; общая функция досоздания строк глобальной палитры, вынесенная из `GeneratedTenantTokenValueInitializer`; основы создания для тем черновика
 - [x] 2.3 `CodeAreaSyntaxTokenBinding` (feature-components): ссылки CodeArea только для литералов прежнего сида без `alpha`, поправок и значений состояний у свойства стиля
 - [x] 2.4 `SyntaxTokensBackfill` и `launchSyntaxTokensBackfill` (по образцу `ViewAxisBackfill`): транзакция на дизайн-систему, отметка `completed_at`, ошибки в журнал сервиса; запуск в ds-service и в монолите `backend-kt/app`
