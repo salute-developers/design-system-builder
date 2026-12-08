@@ -392,15 +392,21 @@ private fun createDatabase(environment: EnvironmentConfiguration): Pair<Database
     val databaseUrl = environment.value(DATABASE_URL, DEFAULT_DATABASE_URL)
     val databaseUser = environment.value(DATABASE_USER, DEFAULT_DATABASE_USER)
     val databasePassword = environment.value(DATABASE_PASSWORD, DEFAULT_DATABASE_PASSWORD)
-    Flyway.configure()
-        .dataSource(databaseUrl, databaseUser, databasePassword)
-        .locations("classpath:dsbuilder/documentation/db/migration")
-        .sqlMigrationPrefix(FLYWAY_VERSIONED_PREFIX)
-        .sqlMigrationSeparator(FLYWAY_SEPARATOR)
-        .sqlMigrationSuffixes(FLYWAY_SQL_SUFFIX)
-        .validateMigrationNaming(true)
-        .load()
-        .migrate()
+    val migration = com.dsbuilder.runtime.DatabaseMigration(
+        databaseUrl, databaseUser, databasePassword,
+        environment.optional("DOCUMENTATION_MIGRATION_USER"), environment.optional("DOCUMENTATION_MIGRATION_PASSWORD"),
+    )
+    migration.run("public") {
+        Flyway.configure()
+            .dataSource(databaseUrl, migration.username, migration.password)
+            .locations("classpath:dsbuilder/documentation/db/migration")
+            .sqlMigrationPrefix(FLYWAY_VERSIONED_PREFIX)
+            .sqlMigrationSeparator(FLYWAY_SEPARATOR)
+            .sqlMigrationSuffixes(FLYWAY_SQL_SUFFIX)
+            .validateMigrationNaming(true)
+            .load()
+            .migrate()
+    }
     val settings = com.zaxxer.hikari.HikariConfig().apply {
         jdbcUrl = databaseUrl
         username = databaseUser

@@ -35,6 +35,8 @@ data class DsServiceConfiguration(
     val projectsInternalApiKey: String = "",
     val composeSeedCoreChannel: String = "stable",
     val webSeedCoreChannel: String = "stable",
+    val migrationUser: String? = null,
+    val migrationPassword: String? = null,
 ) {
     init {
         require(webSeedCoreChannel in setOf("dev", "stable")) {
@@ -44,6 +46,11 @@ data class DsServiceConfiguration(
             "DS_COMPOSE_SEED_CORE_CHANNEL must be dev or stable"
         }
     }
+
+    /** Учётные данные для миграций, если отличаются от runtime. */
+    fun migration() = com.dsbuilder.runtime.DatabaseMigration(
+        databaseUrl, databaseUser, databasePassword, migrationUser, migrationPassword,
+    )
 
     companion object {
         /** Reads and validates the service configuration from [environment]. */
@@ -64,6 +71,8 @@ data class DsServiceConfiguration(
                 projectsInternalApiKey = environment["PROJECTS_INTERNAL_API_KEY"].orEmpty(),
                 composeSeedCoreChannel = environment["DS_COMPOSE_SEED_CORE_CHANNEL"] ?: "stable",
                 webSeedCoreChannel = environment["DS_WEB_SEED_CORE_CHANNEL"] ?: "stable",
+                migrationUser = environment["DS_MIGRATION_USER"]?.takeIf(String::isNotBlank),
+                migrationPassword = environment["DS_MIGRATION_PASSWORD"]?.takeIf(String::isNotBlank),
                 composePreviewPlugin = ComposePreviewPluginConfiguration.fromEnvironment(environment),
             )
 

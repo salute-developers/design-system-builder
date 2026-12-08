@@ -8,6 +8,7 @@ plugins {
 group = "com.dsbuilder.consent"
 version = "1.0.0"
 dependencies {
+    implementation("com.dsbuilder.runtime:runtime-contracts")
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.ktor.server.config.yaml)
