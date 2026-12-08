@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { Meta } from './generator/componentBuilder/type.ts';
 
 import { generateBaseFileStructure, generateComponentsFiles } from './generator/generate.ts';
+import { assertExportsWrapperConfig, assertWrapperExports, createComponentIndex } from './generator/creators/createComponentIndex.ts';
+import { createCompositeIndex } from './generator/creators/createCompositeComponent.ts';
 import { DEFAULT_NPM_PACKAGE_SCOPE, resolveNpmPackageScope } from './generator/utils/index.ts';
 
 /** Компонент без свойств и значений: генератор пишет только обёртку и берёт шаблоны из `templates/<X>`. */
@@ -92,14 +94,89 @@ describe('generator', () => {
             coreVersion: 'latest',
             hasComponents: true,
         });
-        await generateComponentsFiles({ pathToDir, componentsMeta: [emptyComponent('Skeleton'), emptyComponent('Body')] });
+        await generateComponentsFiles({ pathToDir, componentsMeta: [emptyComponent('Body')] });
 
         const components = join(pathToDir, 'src', 'components');
-        // Имя базового конфига ядра — из манифеста `templates/Skeleton/component.json`.
-        assert.match(await readFile(join(components, 'Skeleton', 'Skeleton.ts'), 'utf8'), /lineSkeletonConfig/);
+        // Пустой Skeleton: шаблонная обёртка импортирует конфиг темы, которого у пустого компонента нет.
+        await assert.rejects(generateComponentsFiles({ pathToDir, componentsMeta: [emptyComponent('Skeleton')] }), /Skeleton.*default/);
         // Дополнительный файл шаблона `templates/Body/BodySizes.tsx` скопирован и реэкспортирован.
         assert.ok((await readdir(join(components, 'Body'))).includes('BodySizes.tsx'));
         assert.match(await readFile(join(components, 'Body', 'index.ts'), 'utf8'), /export \* from '\.\/BodySizes'/);
+    });
+
+    it('Skeleton: обёртка из шаблона экспортирует набор sdds-serv без Skeleton, конфиг темы — из данных', async () => {
+        const skeleton = {
+            name: 'Skeleton',
+            description: '',
+            sources: {
+                api: [
+                    {
+                        id: 'lineHeight',
+                        name: 'lineHeight',
+                        type: 'dimension',
+                        variations: null,
+                        platformMappings: { xml: null, compose: null, ios: null, web: [{ name: 'lineHeight', adjustment: null }] },
+                    },
+                ],
+                variations: [{ id: 'size', name: 'size' }],
+                configs: [
+                    {
+                        id: 'default',
+                        name: 'default',
+                        config: {
+                            defaultVariations: [{ variationID: 'size', styleID: 'size:bodyM' }],
+                            invariantProps: [],
+                            variations: [
+                                {
+                                    id: 'size',
+                                    styles: [
+                                        {
+                                            name: 'bodyM',
+                                            id: 'size:bodyM',
+                                            intersections: null,
+                                            props: [{ id: 'lineHeight', value: '20', states: [] }],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    },
+                ],
+            },
+        } as unknown as Meta;
+        await generateBaseFileStructure(base());
+        await generateComponentsFiles({ pathToDir, componentsMeta: [skeleton] });
+
+        const dir = join(pathToDir, 'src', 'components', 'Skeleton');
+        const wrapper = await readFile(join(dir, 'Skeleton.ts'), 'utf8');
+        assert.match(wrapper, /export const LineSkeleton = component\(mergedLineSkeletonConfig\);/);
+        assert.match(wrapper, /export const TextSkeleton = textSkeleton\(LineSkeleton\);/);
+        assert.match(wrapper, /from '\.\/Skeleton\.config'/);
+        assert.match(await readFile(join(dir, 'Skeleton.config.ts'), 'utf8'), /lineHeight/);
+        const index = await readFile(join(dir, 'index.ts'), 'utf8');
+        assert.equal(index.trim(), "export { LineSkeleton, TextSkeleton, RectSkeleton, withSkeleton } from './Skeleton';");
+        assert.doesNotMatch(index, /export \{ Skeleton\b/);
+    });
+
+    it('exports манифеста заменяет имя компонента в реэкспорте обёртки и сочетается с reexports.local', () => {
+        assert.equal(
+            createComponentIndex('Toast', { exports: ['ToastA'], reexports: { local: ['ToastProvider'] } }).split('\n')[0],
+            "export { ToastA, ToastProvider } from './Toast';",
+        );
+        assert.equal(createComponentIndex('Toast', { reexports: { local: ['ToastProvider'] } }).split('\n')[0], "export { Toast, ToastProvider } from './Toast';");
+        const composite = createCompositeIndex('Steps', ['StepItem'], [], { exports: ['StepsA'] });
+        assert.match(composite, /export \{ StepsA \} from '\.\/Steps';/);
+        assert.match(composite, /export \{ StepItem \} from '\.\/StepItem';/);
+        assert.throws(() => createCompositeIndex('Steps', ['StepItem'], [], {}, { StepItem: { exports: ['A'] } }), /StepItem.*exports/);
+    });
+
+    it('exports без шаблонной обёртки — ошибка генерации с именем компонента', () => {
+        assert.throws(() => assertWrapperExports('Badge', { exports: ['BadgeA'] }, false), /Badge.*exports/);
+        assert.doesNotThrow(() => assertWrapperExports('Skeleton', { exports: ['LineSkeleton'] }, true));
+        assert.doesNotThrow(() => assertWrapperExports('Badge', {}, false));
+        assert.throws(() => assertExportsWrapperConfig('Skeleton', { exports: ['A'] }, ['default', 'clear'], false), /default/);
+        assert.throws(() => assertExportsWrapperConfig('Skeleton', { exports: ['A'] }, ['lines'], false), /default/);
+        assert.doesNotThrow(() => assertExportsWrapperConfig('Skeleton', { exports: ['A'] }, ['default'], false));
     });
 
     it('Grid: вид по точкам перелома из значений стиля и число колонок типа integer', async () => {

@@ -1,5 +1,5 @@
 import type { ComponentManifest } from '../types/index.ts';
-import { createExtraLines, createReexportLines } from './createComponentIndex.ts';
+import { createExtraLines, createReexportLines, wrapperExportNames } from './createComponentIndex.ts';
 import { lowerFirstLetter, upperFirstLetter } from '../utils/index.ts';
 import type { RuntimeSpecData } from '../componentBuilder/config.ts';
 import { mergedComponentBlock, runtimeImport } from './createRuntimeSpec.ts';
@@ -85,10 +85,17 @@ export const createCompositeIndex = (
     children: string[],
     extraExports: string[],
     manifest?: ComponentManifest | null,
-) =>
-    [
-        `export { ${[componentName, ...(manifest?.reexports?.local ?? [])].join(', ')} } from './${componentName}';`,
+    childManifests: Readonly<Record<string, ComponentManifest | null | undefined>> = {},
+) => {
+    // Шаблонную обёртку дочернего компонента генератор в папку родителя не копирует: `exports` у него не поддержан.
+    const childWithExports = children.find((name) => childManifests[name]?.exports);
+    if (childWithExports) {
+        throw new Error(`${childWithExports}: "exports" in the manifest of a compose child of ${componentName} is not supported.`);
+    }
+    return [
+        `export { ${wrapperExportNames(componentName, manifest).join(', ')} } from './${componentName}';`,
         ...children.map((name) => `export { ${name} } from './${name}';`),
         ...createExtraLines(extraExports),
         ...createReexportLines(manifest),
     ].join('\n');
+};
