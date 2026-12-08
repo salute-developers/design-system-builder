@@ -7,6 +7,7 @@ import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.readDesignSystem
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemComponentSummary
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 
@@ -21,14 +22,9 @@ class ListDesignSystemComponentsUseCase(
         context: DsRequestContext,
         id: DesignSystemId,
         query: String?,
-    ): DsResult<List<DesignSystemComponentSummary>> = when (
-        val allowed = policy.require(
-            context,
-            ProjectScope.COMPONENTS_READ,
-        )
-    ) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readDesignSystem(
+    ): DsResult<List<DesignSystemComponentSummary>> {
+        policy.require(context, ProjectScope.COMPONENTS_READ).valueOr { return it }
+        return transactions.readDesignSystem(
             context,
             id.value,
         ) { selected ->

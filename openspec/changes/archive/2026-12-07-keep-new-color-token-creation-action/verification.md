@@ -191,3 +191,47 @@ FULL прошёл все Strictacode preflight и дошёл до runtime integr
 - `cd js/apps/client && npm run test:e2e:types` — passed; `/tmp/journal-rebase-dec8-e2e-types.log`. Браузерные E2E после ребейса не запускались.
 - Свежее read-only review range-diff и разрешённых конфликтов — без blocking findings; полный upstream diff отдельно не проверялся.
 - `git diff --check` — passed. Push не выполнялся.
+
+
+## Исправление Strictacode и SQL-замера — 8 декабря 2026 года
+
+После ребейса scoped-проверки обнаружили density `7.93` при baseline `7.90` и одно
+падение SQL-counter теста component editor bundle: 96 вызовов против 98.
+Изолированный повтор прошёл; глобальный счётчик включал также фоновую работу
+нового worker создания ДС. Неуспешный FULL сохранён как история диагностики:
+`/tmp/journal-dec8-backend-full.log`, 421 runtime-тест с одним падением;
+`/tmp/journal-dec8-full-runtime-results` и `/tmp/journal-dec8-full-runtime-report`.
+
+SQL-тест теперь использует уникальный HTTP correlationId через существующий
+CallId/CallLogging MDC. Счётчик учитывает Exposed-вызовы измеряемого запроса,
+отклоняет пустой замер и очищает регистрацию в `finally`. Строгое равенство числа
+вызовов для одного и восьми сочетаний сохранено. Глобальный profiler сохраняет
+прежнее поведение. Новый PostgreSQL regression test выполняет параллельно два SQL
+в измеряемом контексте, три без correlationId и четыре с другим ID; ожидает ровно
+два вызова в измеряемом запросе.
+
+Strictacode исправлен упрощением повторяющейся обработки `DsResult` в
+`feature-design-systems`: `valueOr` для защитных проверок, `mapSuccess` для
+преобразования успешного ответа с метаданными, отдельное пакетное чтение origins.
+Отказы, порядок авторизации и границы savepoint сохранены. `DsResultTest` проверяет
+метаданные Success и передачу Failure без вызова преобразования.
+
+### FAST
+
+- Backend и web client Strictacode preflight — passed. Backend: density `7.90`, score `41`, RP `59`, OP `41`; все метрики на уровне неизменённого baseline.
+- Backend: `./gradlew verifyFast` — passed, 1m8s, 366 tasks; `/tmp/journal-dec8-fixed-backend-fast.log`.
+- Web client: сборка и 2037 unit-тестов в 209 файлах — passed; `/tmp/journal-dec8-fixed-web-fast.log`.
+- Целевые проверки: `DsResultTest`, шесть component editor bundle сценариев и новый SQL-counter regression test — passed; `/tmp/journal-dec8-fix-focused.log`.
+- Fresh read-only review текущего diff и новых файлов — без blocking findings; проверены отказы/метаданные, savepoint rollback, SQL origins и изоляция счётчика.
+
+### FULL
+
+- Backend и web client preflight — passed; `/tmp/journal-dec8-fixed-backend-full-preflight.log`, `/tmp/journal-dec8-fixed-web-full-preflight.log`.
+- Backend: `./gradlew verifyFull` — passed, 31m17s, 438 tasks. Полный runtime: 422 теста, 0 failures/errors/skips, включая исходный SQL-counter тест и новый тест изоляции; `/tmp/journal-dec8-fixed-backend-full.log`.
+- Полный runtime report: `/tmp/journal-dec8-fixed-full-runtime-report/index.html`; XML: `/tmp/journal-dec8-fixed-full-runtime-results`.
+- Web client: повторный preflight, сборка и 2037 unit-тестов в 209 файлах — passed; `/tmp/journal-dec8-fixed-web-full.log`. Клиентская часть FAST/FULL в репозитории одинакова; CLI/Figma исключены по запросу.
+
+Только исправление предложения в KDoc следовало за FAST; FULL повторил FAST
+на окончательном исходнике. `frontend-kt`, JS CLI/Figma и browser E2E в этом прогоне
+не выбраны. Policy, baseline и защищённые архитектурные тесты не менялись.
+Пользователь разрешил коммит и обновление PR #207 после успешного FULL.

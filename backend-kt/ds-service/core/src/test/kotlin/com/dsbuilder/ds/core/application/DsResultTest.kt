@@ -26,4 +26,17 @@ class DsResultTest {
         val input: DsResult<String?> = DsResult.Success(null)
         assertNull(input.valueOr { error("Success must not run the failure handler") })
     }
+
+    @Test
+    fun `success mapping preserves request metadata and does not transform failures`() {
+        val context = ModelReadContext(java.util.UUID.randomUUID(), draftRevision = 42)
+        val page = ModelReadPage(50, "next")
+        val success = DsResult.Success("value", "mutation", context, page)
+        assertEquals(
+            DsResult.Success(5, "mutation", context, page),
+            success.mapSuccess { DsResult.Success(it.value.length, it.mutationMetadata, it.readContext, it.readPage) },
+        )
+        val failure = DsResult.Failure(DsFailure.NotFound)
+        assertSame(failure, failure.mapSuccess<Nothing, Int> { error("Failure must not be transformed") })
+    }
 }

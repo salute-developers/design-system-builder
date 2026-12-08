@@ -3,6 +3,7 @@ package com.dsbuilder.ds.designsystems.application
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadQuery
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.JOURNAL_SOURCES
 
 /** Проверяет продолжение списка действий и выбирает страницу компактного снимка. */
@@ -10,10 +11,7 @@ import com.dsbuilder.ds.designsystems.domain.JOURNAL_SOURCES
 internal fun JournalActionSnapshot.page(read: ModelReadQuery, source: String?): DsResult<JournalActionPage> {
     val size = journalPageSize(read, source)
         ?: return DsResult.Failure(DsFailure.InvalidRequest("INVALID_QUERY"))
-    val cursor = when (val result = JournalActionCursor.decode(read.cursor, read.scope, snapshot, source)) {
-        is DsResult.Failure -> return result
-        is DsResult.Success -> result.value
-    }
+    val cursor = JournalActionCursor.decode(read.cursor, read.scope, snapshot, source).valueOr { return it }
     val position = if (cursor == null) {
         -1
     } else {

@@ -6,14 +6,17 @@ import org.jetbrains.exposed.v1.core.statements.StatementContext
 import org.jetbrains.exposed.v1.core.statements.api.PreparedStatementApi
 import org.jetbrains.exposed.v1.core.statements.expandArgs
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
+import org.slf4j.MDC
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertEquals
 
 /**
  * Считает обращения Exposed к базе во всех транзакциях тестового процесса. Подключается через ServiceLoader
- * (`META-INF/services`), поэтому видит и транзакции, которые открывают HTTP-маршруты. Измерение берётся разностью
- * [snapshot] до и после запроса. Для чтения бандла [readOnlyExecutions] исключает опрос очереди в транзакциях записи.
+ * (`META-INF/services`), поэтому видит и транзакции, которые открывают HTTP-маршруты. [snapshot] включает
+ * фоновую работу. [readOnlyExecutions] исключает транзакции записи. Для изолированного HTTP-замера
+ * используется [countRequest].
  */
 class QueryCounter : GlobalStatementInterceptor {
     override fun afterExecution(
@@ -21,6 +24,7 @@ class QueryCounter : GlobalStatementInterceptor {
         contexts: List<StatementContext>,
         executedStatement: PreparedStatementApi,
     ) {
+        MDC.get("correlationId")?.let { requestExecutions[it]?.incrementAndGet() }
         if ((transaction as JdbcTransaction).connection.readOnly) {
             reads.incrementAndGet()
             capturedReads.get()?.let { captured -> contexts.forEach { captured.add(it.expandArgs(transaction)) } }
@@ -45,6 +49,7 @@ class QueryCounter : GlobalStatementInterceptor {
     }
 
     companion object {
+        private val requestExecutions = ConcurrentHashMap<String, AtomicLong>()
         private val reads = AtomicLong()
         private val capturedReads =
             java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ConcurrentLinkedQueue<String>?>()
@@ -74,6 +79,21 @@ class QueryCounter : GlobalStatementInterceptor {
 
         /** Текущие показания. */
         fun snapshot() = Snapshot(executions.get(), statements.get(), byKind.mapValues { it.value.get() })
+
+        /** Считает все SQL-вызовы HTTP-запроса с переданным correlationId, исключая фоновую работу. */
+        suspend fun <T> countRequest(request: suspend (String) -> T): Pair<T, Long> {
+            val id = UUID.randomUUID().toString()
+            val executions = AtomicLong()
+            requestExecutions[id] = executions
+            try {
+                val result = request(id)
+                val count = executions.get()
+                check(count > 0) { "No SQL executions attributed to HTTP request $id" }
+                return result to count
+            } finally {
+                requestExecutions.remove(id)
+            }
+        }
 
         /** Проверяет число прямых чтений участников внутри одного HTTP-запроса. */
         suspend fun <T> withMemberReads(expected: Long, request: suspend () -> T): T {

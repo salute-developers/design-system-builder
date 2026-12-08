@@ -170,22 +170,22 @@ class RevertDraftChangesUseCase(
         designSystemId: DesignSystemId,
         changes: List<DraftChangeRevertTarget>,
         idempotencyKey: String,
-    ): DsResult<Unit> = when {
-        idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH ->
-            DsResult.Failure(DsFailure.InvalidRequest("idempotency_key_too_long"))
-        changes.isEmpty() -> DsResult.Failure(DsFailure.InvalidRequest("REVERT_BATCH_EMPTY"))
-        changes.size > MAX_REVERT_BATCH_SIZE -> DsResult.Failure(
-            DsFailure.InvalidRequest(
-                "REVERT_BATCH_TOO_LARGE",
-                message = "A batch revert accepts at most $MAX_REVERT_BATCH_SIZE changes",
-            ),
-        )
-        changes.distinctBy(DraftChangeRevertTarget::changeId).size != changes.size ->
-            DsResult.Failure(DsFailure.InvalidRequest("REVERT_BATCH_DUPLICATE_CHANGE"))
-        else -> when (val allowed = policy.require(context, "design-systems:write")) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                revertAll(context, designSystemId, changes, idempotencyKey)
+    ): DsResult<Unit> {
+        return when {
+            idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH ->
+                DsResult.Failure(DsFailure.InvalidRequest("idempotency_key_too_long"))
+            changes.isEmpty() -> DsResult.Failure(DsFailure.InvalidRequest("REVERT_BATCH_EMPTY"))
+            changes.size > MAX_REVERT_BATCH_SIZE -> DsResult.Failure(
+                DsFailure.InvalidRequest(
+                    "REVERT_BATCH_TOO_LARGE",
+                    message = "A batch revert accepts at most $MAX_REVERT_BATCH_SIZE changes",
+                ),
+            )
+            changes.distinctBy(DraftChangeRevertTarget::changeId).size != changes.size ->
+                DsResult.Failure(DsFailure.InvalidRequest("REVERT_BATCH_DUPLICATE_CHANGE"))
+            else -> {
+                policy.require(context, "design-systems:write").valueOr { return it }
+                transactions.required(context) { revertAll(context, designSystemId, changes, idempotencyKey) }
             }
         }
     }

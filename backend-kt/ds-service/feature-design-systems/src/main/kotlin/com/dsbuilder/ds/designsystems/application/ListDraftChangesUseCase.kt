@@ -6,6 +6,7 @@ import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadPage
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.mapSuccess
 import com.dsbuilder.ds.core.application.readDesignSystem
 import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
@@ -29,20 +30,17 @@ class ListDraftChangesUseCase(
             context,
             designSystemId.value,
         ) { selected ->
-            when (
-                val result = repository.actionDetails(
-                    selected.projectId,
-                    selected.globalAdmin,
-                    designSystemId,
-                    selected.versionId?.let(::DesignSystemVersionId),
-                    actionId,
-                    snapshot,
-                    selected.readQuery.limit ?: 50,
-                    selected.readQuery.cursor,
-                )
-            ) {
-                is DsResult.Failure -> result
-                is DsResult.Success -> result.copy(
+            repository.actionDetails(
+                selected.projectId,
+                selected.globalAdmin,
+                designSystemId,
+                selected.versionId?.let(::DesignSystemVersionId),
+                actionId,
+                snapshot,
+                selected.readQuery.limit ?: 50,
+                selected.readQuery.cursor,
+            ).mapSuccess { result ->
+                result.copy(
                     readPage = ModelReadPage(
                         selected.readQuery.limit ?: 50,
                         result.value.nextCursor,
@@ -63,35 +61,30 @@ class ListDraftChangesUseCase(
             context,
             designSystemId.value,
         ) { selected ->
-            when (
-                val result = repository.actionPage(
+            repository.actionPage(
+                selected.projectId,
+                selected.globalAdmin,
+                designSystemId,
+                selected.versionId?.let(::DesignSystemVersionId),
+                selected.readQuery,
+                source,
+            ).mapSuccess { result ->
+                val previews = repository.actionPreviews(
                     selected.projectId,
                     selected.globalAdmin,
                     designSystemId,
                     selected.versionId?.let(::DesignSystemVersionId),
-                    selected.readQuery,
-                    source,
+                    result.value.items.map { it.actionId },
                 )
-            ) {
-                is DsResult.Failure -> result
-                is DsResult.Success -> {
-                    val previews = repository.actionPreviews(
-                        selected.projectId,
-                        selected.globalAdmin,
-                        designSystemId,
-                        selected.versionId?.let(::DesignSystemVersionId),
-                        result.value.items.map { it.actionId },
-                    )
-                    result.copy(
-                        value = result.value.copy(
-                            items = result.value.items.map { it.copy(preview = previews[it.actionId]) },
-                        ),
-                        readPage = ModelReadPage(
-                            selected.readQuery.limit ?: 50,
-                            result.value.nextCursor,
-                        ),
-                    )
-                }
+                result.copy(
+                    value = result.value.copy(
+                        items = result.value.items.map { it.copy(preview = previews[it.actionId]) },
+                    ),
+                    readPage = ModelReadPage(
+                        selected.readQuery.limit ?: 50,
+                        result.value.nextCursor,
+                    ),
+                )
             }
         }
     }
@@ -101,9 +94,8 @@ class ListDraftChangesUseCase(
         context: DsRequestContext,
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
-    ): DsResult<List<DraftChange>> = when (val result = snapshot(context, designSystemId, versionId)) {
-        is DsResult.Failure -> result
-        is DsResult.Success -> DsResult.Success(
+    ): DsResult<List<DraftChange>> = snapshot(context, designSystemId, versionId).mapSuccess { result ->
+        DsResult.Success(
             result.value.changes.items,
             result.mutationMetadata,
             result.readContext,

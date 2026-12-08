@@ -16,6 +16,7 @@ import com.dsbuilder.ds.core.application.JournalValuePresenter
 import com.dsbuilder.ds.core.application.LiteralValueBatchParticipant
 import com.dsbuilder.ds.core.application.ModelReadItems
 import com.dsbuilder.ds.core.application.ModelReadQuery
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.core.data.BatchJdbc
 import com.dsbuilder.ds.core.data.DraftRevertBatch
 import com.dsbuilder.ds.core.data.checkDraftRevertConstraints
@@ -26,7 +27,6 @@ import com.dsbuilder.ds.core.data.lockDraftSubject
 import com.dsbuilder.ds.core.data.modelReadJournalPage
 import com.dsbuilder.ds.core.data.populatedDraftHandlers
 import com.dsbuilder.ds.core.data.resolvedDraftRevision
-import com.dsbuilder.ds.core.domain.JournalMutationOrigin
 import com.dsbuilder.ds.core.domain.JournalValuePresentation
 import com.dsbuilder.ds.core.domain.ProjectId
 import com.dsbuilder.ds.designsystems.application.DraftAddressTarget
@@ -62,11 +62,7 @@ import com.dsbuilder.ds.designsystems.domain.JournalSubjectAddress
 import com.dsbuilder.ds.designsystems.domain.draftChangeDisplayPaths
 import com.dsbuilder.ds.designsystems.domain.draftChangePreview
 import com.dsbuilder.ds.designsystems.domain.journalRevertOrder
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.core.UUIDColumnType
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
@@ -96,17 +92,7 @@ class ExposedDraftChangeRepository(
             ?: return DsResult.Failure(DsFailure.NotFound)
         val revision = if (versionId == null) resolvedDraftRevision(target.id) else null
         val snapshot = "${target.id}/${revision ?: "published"}"
-        val cursor = when (
-            val result = JournalActionCursor.decode(
-                read.cursor,
-                read.scope,
-                snapshot,
-                source,
-            )
-        ) {
-            is DsResult.Failure -> return result
-            is DsResult.Success -> result.value
-        }
+        val cursor = JournalActionCursor.decode(read.cursor, read.scope, snapshot, source).valueOr { return it }
         if (cursor?.indexed != true) {
             return withActionOrigins(
                 actions(projectId, systemAdmin, designSystemId, versionId)?.page(read, source)
@@ -134,45 +120,6 @@ class ExposedDraftChangeRepository(
                 { group, type, after, limit -> projection?.page(projectionScope, group, type, after, limit) },
             ).read(read, source),
             target.id,
-        )
-    }
-
-    private fun withActionOrigins(
-        result: DsResult<JournalActionPage>,
-        boundary: UUID,
-    ): DsResult<JournalActionPage> {
-        if (result !is DsResult.Success) return result
-        val ids = result.value.items.filter { it.grouped }.map { UUID.fromString(it.actionId.removePrefix("g_")) }
-        if (ids.isEmpty()) return result
-        val jdbc = BatchJdbc()
-        val origins = jdbc.read(
-            "SELECT action_id, origins::text FROM journal_actions " +
-                "WHERE design_system_version_id=? AND action_id=ANY(?)",
-            boundary,
-            jdbc.uuids(ids),
-        ) { row ->
-            row.getObject(1, UUID::class.java) to Json.parseToJsonElement(row.getString(2)).jsonArray.map { value ->
-                val item = value.jsonObject
-                JournalMutationOrigin(
-                    UUID.fromString(item.getValue("tokenId").jsonPrimitive.content),
-                    UUID.fromString(item.getValue("tenantId").jsonPrimitive.content),
-                    item.getValue("platform").jsonPrimitive.content,
-                    item.getValue("mode").jsonPrimitive.content,
-                )
-            }
-        }.toMap()
-        return result.copy(
-            value = result.value.copy(
-                items = result.value.items.map { action ->
-                    action.copy(
-                        origins = if (action.grouped) {
-                            origins[UUID.fromString(action.actionId.removePrefix("g_"))].orEmpty()
-                        } else {
-                            emptyList()
-                        },
-                    )
-                },
-            ),
         )
     }
 
@@ -234,21 +181,16 @@ class ExposedDraftChangeRepository(
             return DsResult.Failure(DsFailure.Conflict("JOURNAL_GROUP_STALE"))
         }
         val snapshot = "${target.id}/${resolvedDraftRevision(target.id)}"
-        when (
-            val visible = actionDetails(
-                projectId,
-                systemAdmin,
-                designSystemId,
-                null,
-                "g_$actionId",
-                snapshot,
-                1,
-                null,
-            )
-        ) {
-            is DsResult.Failure -> return visible
-            is DsResult.Success -> Unit
-        }
+        actionDetails(
+            projectId,
+            systemAdmin,
+            designSystemId,
+            null,
+            "g_$actionId",
+            snapshot,
+            1,
+            null,
+        ).valueOr { return it }
         val members = BatchJdbc().read(
             "SELECT entity_type, entity_id FROM entity_edit_states " +
                 "WHERE design_system_version_id=? AND journal_action_id=? ORDER BY entity_type, entity_id",
@@ -342,36 +284,34 @@ class ExposedDraftChangeRepository(
         val subjects = members.mapNotNull { (type, id) -> byType[type]?.let { TrackedSubject(it, id) } }
         val previous = previousSequence(designSystemId, target.sequenceNumber)
         val result = inBatchSavepoint {
-            when (val bulk = revertJournalValues(projectId, systemAdmin, designSystemId, target.id, members)) {
-                is DsResult.Failure -> DraftChangeBatchRevertResult.Failed(
+            val bulk = revertJournalValues(projectId, systemAdmin, designSystemId, target.id, members).valueOr {
+                return@inBatchSavepoint DraftChangeBatchRevertResult.Failed(
                     null,
                     DraftChangeRevertResult.DependencyConflict,
                 )
-                is DsResult.Success -> {
-                    val remaining = subjects.filter { (it.handler.entityType to it.entityId) !in bulk.value }
-                    val (tokenDefinitions, otherSubjects) = remaining.partition { it.handler.entityType == "token" }
-                    val definitions = tokenDefinitions.chunked(500).flatMap { batch ->
-                        addressedChanges(target, designSystemId, previous, batch.map { "token" to it.entityId })
-                            .map(JournalRevertSubject::from)
-                    }
-                    val createdTokenIds = definitions.filter { it.created }
-                        .mapTo(hashSetOf()) { it.address.second.toString() }
-                    val plan = definitions + otherSubjects.chunked(500).flatMap { batch ->
-                        addressedChanges(
-                            target,
-                            designSystemId,
-                            previous,
-                            batch.map { it.handler.entityType to it.entityId },
-                            createdTokenIds = createdTokenIds,
-                        )
-                            .map(JournalRevertSubject::from)
-                    }
-                    val tracked = remaining.associateBy { it.handler.entityType to it.entityId }
-                    val ordered = journalRevertOrder(plan)
-                        .map { tracked.getValue(it) }
-                    revertInOrder(projectId, systemAdmin, designSystemId, target, previous, ordered, createdTokenIds)
-                }
             }
+            val remaining = subjects.filter { (it.handler.entityType to it.entityId) !in bulk }
+            val (tokenDefinitions, otherSubjects) = remaining.partition { it.handler.entityType == "token" }
+            val definitions = tokenDefinitions.chunked(500).flatMap { batch ->
+                addressedChanges(target, designSystemId, previous, batch.map { "token" to it.entityId })
+                    .map(JournalRevertSubject::from)
+            }
+            val createdTokenIds = definitions.filter { it.created }
+                .mapTo(hashSetOf()) { it.address.second.toString() }
+            val plan = definitions + otherSubjects.chunked(500).flatMap { batch ->
+                addressedChanges(
+                    target,
+                    designSystemId,
+                    previous,
+                    batch.map { it.handler.entityType to it.entityId },
+                    createdTokenIds = createdTokenIds,
+                )
+                    .map(JournalRevertSubject::from)
+            }
+            val tracked = remaining.associateBy { it.handler.entityType to it.entityId }
+            val ordered = journalRevertOrder(plan)
+                .map { tracked.getValue(it) }
+            revertInOrder(projectId, systemAdmin, designSystemId, target, previous, ordered, createdTokenIds)
         }
         return when (result) {
             DraftChangeBatchRevertResult.Reverted -> DsResult.Success(Unit)

@@ -3,6 +3,7 @@ package com.dsbuilder.ds.designsystems.data
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadQuery
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.core.data.BatchJdbc
 import com.dsbuilder.ds.core.domain.JournalValuePresentation
 import com.dsbuilder.ds.designsystems.application.JournalActionCursor
@@ -28,10 +29,9 @@ internal class JournalActionContinuationReader(
     @Suppress("ReturnCount") // Неверные лимит и курсор отклоняются до индексного чтения.
     fun read(read: ModelReadQuery, source: String?): DsResult<JournalActionPage> {
         val size = journalPageSize(read, source) ?: return invalid()
-        val cursor = when (val result = JournalActionCursor.decode(read.cursor, read.scope, scope.snapshot, source)) {
-            is DsResult.Failure -> return result
-            is DsResult.Success -> result.value ?: return invalid()
-        }
+        val cursor = JournalActionCursor.decode(read.cursor, read.scope, scope.snapshot, source).valueOr {
+            return it
+        } ?: return invalid()
         return if (!validPosition(cursor, source)) {
             invalid()
         } else {
