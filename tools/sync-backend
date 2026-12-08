@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = "backend-kt/test-fixtures/palette/palette-golden.json"
 EXCLUDED = {".git", ".idea", ".gradle", ".kotlin", "build", "node_modules", ".sdds"}
 MANIFEST = ".backend-sync.json"
+LEGACY_CERTIFICATE = "app/certs/russian_trusted_root_ca.pem"
+CERTIFICATE = "app/certs/russian_trusted_root_ca.crt"
 
 
 def git(*args):
@@ -29,7 +31,7 @@ def allowed(name):
         return False
     if any(part.startswith(".env") and not part.endswith(".example") for part in path.parts):
         return False
-    return path.parts[0] == "backend-kt"
+    return path.parts[0] == "backend-kt" and path.name != MANIFEST
 
 
 def inventory(directory):
@@ -61,75 +63,152 @@ def export(commit, destination):
                 continue
             if not member.isfile():
                 raise ValueError(f"Экспорт ссылок и специальных файлов запрещён: {member.name}")
-            path = destination / member.name
+            path = destination / PurePosixPath(member.name).relative_to("backend-kt")
+            if path.relative_to(destination).as_posix() == LEGACY_CERTIFICATE:
+                path = destination / CERTIFICATE
+            if path.exists():
+                raise ValueError(f"Несколько исходных файлов имеют один путь экспорта: {path.relative_to(destination)}")
             path.parent.mkdir(parents=True, exist_ok=True)
-            with stream.extractfile(member) as source, path.open("wb") as output:
-                shutil.copyfileobj(source, output)
+            with stream.extractfile(member) as source:
+                content = source.read()
+            if path.suffix in {".md", ".yml", ".yaml"} or path.name.startswith("Dockerfile"):
+                content = content.replace(b"russian_trusted_root_ca.pem", b"russian_trusted_root_ca.crt")
+            path.write_bytes(content)
             path.chmod(0o755 if member.mode & 0o111 else 0o644)
-    for required in ("backend-kt/gradlew", "backend-kt/authorization/policy.json", FIXTURE):
+    for required in ("gradlew", "authorization/policy.json", "test-fixtures/palette/palette-golden.json"):
         if not (destination / required).is_file():
             raise ValueError(f"В выбранном коммите отсутствует обязательный файл: {required}")
 
 
-def verify_previous(target):
-    source = target / "source"
+def split_keycloak(backend, keycloak):
+    source = backend / "identity-gateway/keycloak"
+    if source.exists():
+        source.rename(keycloak)
+    else:
+        keycloak.mkdir()
+    # Dockerfile нового сервиса собирается с контекстом services/dsbuilder-auth.
+    if (keycloak / "Dockerfile").exists():
+        if (keycloak / "Dockerfile.local").exists():
+            raise ValueError("Keycloak содержит одновременно Dockerfile и Dockerfile.local")
+        (keycloak / "Dockerfile").rename(keycloak / "Dockerfile.local")
+    for path in keycloak.glob("Dockerfile*"):
+        path.write_text(path.read_text().replace("./identity-gateway/keycloak/", "./"))
+    for path in backend.glob("docker-compose*.y*ml"):
+        path.write_text(path.read_text().replace("./identity-gateway/keycloak/", "../dsbuilder-auth/")
+                        .replace("dockerfile: backend-kt/", "dockerfile: dsbuilder-api/"))
+    readme = backend / "identity-gateway/README.md"
+    if readme.exists():
+        readme.write_text(readme.read_text()
+                          .replace("backend-kt/identity-gateway/keycloak", "services/dsbuilder-auth")
+                          .replace("`keycloak/", "`../../dsbuilder-auth/"))
+    # Preserve the container workspace layout; adapt only host context paths.
+    for path in (backend / "app").glob("Dockerfile*"):
+        lines = path.read_text().splitlines(keepends=True)
+        path.write_text("".join(
+            line.replace("backend-kt/", "dsbuilder-api/", 1)
+            if line.startswith("COPY ") and not line.startswith("COPY --from=") else line
+            for line in lines
+        ))
+    catalog = backend / "api-reference/src/catalog.mjs"
+    if catalog.exists():
+        catalog.write_text(catalog.read_text().replace("'backend-kt/", "'dsbuilder-api/"))
+    bootstrap = backend / "bootstrap-base.sh"
+    if bootstrap.exists():
+        bootstrap.write_text(bootstrap.read_text().replace("$ROOT_DIR/backend-kt/", "$ROOT_DIR/dsbuilder-api/")
+                             .replace("cd backend-kt", "cd dsbuilder-api"))
+    bundle = backend / "build-deploy-bundle.sh"
+    if bundle.exists():
+        text = bundle.read_text().replace('"$IDENTITY_DIR/keycloak/', '"$ROOT_DIR/../dsbuilder-auth/')
+        # Архив самодостаточен: внутри него сохраняется прежняя локальная структура.
+        text = text.replace(
+            'copy_file "$ROOT_DIR/docker-compose.local.yml" "$BUNDLE_DIR/docker-compose.local.yml"',
+            "sed 's|../dsbuilder-auth/|./identity-gateway/keycloak/|g' "
+            '\"$ROOT_DIR/docker-compose.local.yml\" > \"$BUNDLE_DIR/docker-compose.local.yml\"')
+        bundle.write_text(text)
+
+
+def verify_previous(target, incoming=None):
     manifest = target / MANIFEST
-    actual = inventory(source)
+    actual = inventory(target)
+    actual.pop(MANIFEST, None)
     if manifest.is_symlink():
         raise ValueError("Манифест не может быть символьной ссылкой")
     if not manifest.exists():
-        if source.exists():
-            raise ValueError("Каталог source уже существует без манифеста; переносите его вручную")
-        return actual
+        if actual:
+            raise ValueError("Каталог назначения уже содержит файлы без манифеста")
+        return {}
     previous = json.loads(manifest.read_text())
-    if previous.get("schemaVersion") != 1 or not isinstance(previous.get("files"), dict):
+    if not isinstance(previous, dict) or previous.get("schemaVersion") != 2 or not isinstance(previous.get("files"), dict):
         raise ValueError("Неизвестный формат манифеста")
-    if actual != previous["files"]:
-        conflicts = sorted(key for key in actual.keys() | previous["files"].keys()
-                           if actual.get(key) != previous["files"].get(key))
+    conflicts = sorted(key for key in previous["files"]
+                       if actual.get(key) != previous["files"][key]
+                       and not (key == LEGACY_CERTIFICATE and key not in actual))
+    if incoming:
+        conflicts += sorted(key for key in incoming if key not in previous["files"] and key in actual)
+    if conflicts:
         raise ValueError("Копия изменена вручную; синхронизация отменена:\n" + "\n".join(conflicts))
-    return actual
+    return previous["files"]
 
 
-def replace(target, staged_source, manifest_text):
-    # Блокировка защищает только применение, просмотр не создаёт целевых файлов.
-    lock = target / ".backend-sync-lock"
+def prepare(target, staged_source, manifest_text, incoming):
+    previous = verify_previous(target, inventory(staged_source))
+    if target.exists():
+        shutil.copytree(target, incoming)
+    else:
+        incoming.mkdir(parents=True)
+    for name in previous:
+        path = PurePosixPath(name)
+        if path.is_absolute() or ".." in path.parts:
+            raise ValueError("Недопустимый путь в манифесте")
+        (incoming / name).unlink(missing_ok=True)
+    directories = {parent for name in previous for parent in PurePosixPath(name).parents
+                   if str(parent) != "."}
+    for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+        try:
+            (incoming / directory).rmdir()
+        except OSError:
+            pass  # Не удаляем каталоги с дополнительными файлами получателя.
+    expected = inventory(staged_source)
+    for name in expected:
+        if (incoming / name).is_dir():
+            raise ValueError(f"Путь исходного файла занят каталогом получателя: {name}")
+    shutil.copytree(staged_source, incoming, dirs_exist_ok=True)
+    prepared = inventory(incoming)
+    if any(prepared.get(name) != entry for name, entry in expected.items()):
+        raise ValueError("Подготовленная копия не соответствует исходникам")
+    (incoming / MANIFEST).write_text(manifest_text)
+
+
+def replace(target, staged_source, manifest_text, siblings=()):
+    # Оба сервиса проверяются и подготавливаются до первой замены.
+    lock = target.parent / ".backend-kt-sync-lock"
     try:
         lock.mkdir()
     except FileExistsError:
         raise ValueError(f"Обнаружена блокировка {lock}; см. инструкцию восстановления") from None
+    entries = [(target, staged_source, manifest_text), *siblings]
+    backups = []
+    installed = []
     try:
-        verify_previous(target)
-        with tempfile.TemporaryDirectory(prefix=".backend-sync-", dir=target) as temporary:
-            temporary = Path(temporary)
-            incoming = temporary / "incoming"
-            shutil.copytree(staged_source, incoming)
-            (temporary / "manifest").write_text(manifest_text)
-            source = target / "source"
-            manifest = target / MANIFEST
-            old_source = source.exists()
-            old_manifest = manifest.exists()
-            if old_source:
-                source.rename(lock / "source")
-            if old_manifest:
-                manifest.rename(lock / "manifest")
-            try:
-                incoming.rename(source)
-                (temporary / "manifest").rename(manifest)
-            except BaseException:
-                if source.exists():
-                    shutil.rmtree(source)
-                if old_source:
-                    (lock / "source").rename(source)
-                if manifest.exists():
-                    manifest.unlink()
-                if old_manifest:
-                    (lock / "manifest").rename(manifest)
-                raise
+        for destination, source, manifest in entries:
+            workspace = lock / destination.name
+            workspace.mkdir()
+            prepare(destination, source, manifest, workspace / "incoming")
+        for destination, _, _ in entries:
+            workspace = lock / destination.name
+            if destination.exists():
+                backup = workspace / "previous"
+                destination.rename(backup)
+                backups.append((destination, backup))
+            (workspace / "incoming").rename(destination)
+            installed.append(destination)
     except BaseException:
-        # При ошибке до/во время сохранения старой копии оставляем резервные файлы.
-        if not any(lock.iterdir()):
-            lock.rmdir()
+        # Если сам откат прерван, сохраняем блокировку и резервные копии.
+        for destination in reversed(installed):
+            shutil.rmtree(destination)
+        for destination, backup in reversed(backups):
+            backup.rename(destination)
+        shutil.rmtree(lock)
         raise
     else:
         shutil.rmtree(lock)
@@ -138,7 +217,7 @@ def replace(target, staged_source, manifest_text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=Path, required=True,
-                        help="Корень checkout sdds-ds-builder (не services/backend)")
+                        help="Корень checkout sdds-ds-builder (не services/dsbuilder-api)")
     parser.add_argument("--ref", default="HEAD", help="Git-коммит или ссылка, по умолчанию HEAD")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="Показать изменения без записи")
@@ -157,37 +236,47 @@ def main():
         raise ValueError("--target должен указывать на корень Git checkout")
     if checkout == ROOT or checkout in ROOT.parents or ROOT in checkout.parents:
         raise ValueError("Источник и получатель не должны пересекаться")
-    target = checkout / "services" / "backend"
-    for path in (target.parent, target):
+    target = checkout / "services" / "dsbuilder-api"
+    keycloak = checkout / "services" / "dsbuilder-auth"
+    for legacy in (target.parent / "backend-kt", target.parent / "keycloak"):
+        if legacy.exists() or legacy.is_symlink():
+            raise ValueError(f"Сначала перенесите старый каталог сервиса: {legacy}")
+    for path in (target.parent, target, keycloak):
         if path.is_symlink() or (path.exists() and not path.is_dir()):
             raise ValueError(f"Недопустимый каталог назначения: {path}")
-    if (target / ".backend-sync-lock").exists():
+    if (target.parent / ".backend-kt-sync-lock").exists():
         raise ValueError("Предыдущая операция не завершена или ещё выполняется; см. инструкцию")
     commit = git("rev-parse", "--verify", "--end-of-options", args.ref + "^{commit}").decode().strip()
     with tempfile.TemporaryDirectory(prefix="dsbuilder-backend-") as temporary:
-        staged = Path(temporary)
+        staged = Path(temporary) / "backend-kt"
+        staged.mkdir()
         export(commit, staged)
-        files = inventory(staged)
-        manifest_text = json.dumps({"schemaVersion": 1, "exportRulesVersion": 2,
-                                    "sourceCommit": commit, "files": files},
-                                   ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        previous = verify_previous(target)
+        staged_keycloak = Path(temporary) / "keycloak"
+        split_keycloak(staged, staged_keycloak)
+        entries = []
         changes = 0
-        for name in sorted(previous.keys() | files.keys()):
-            if previous.get(name) != files.get(name):
-                action = "ADD" if name not in previous else "DELETE" if name not in files else "UPDATE"
-                print(f"{action} source/{name}")
+        for destination, source in ((target, staged), (keycloak, staged_keycloak)):
+            files = inventory(source)
+            manifest_text = json.dumps({"schemaVersion": 2, "exportRulesVersion": 7,
+                                        "sourceCommit": commit, "files": files},
+                                       ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+            previous = verify_previous(destination, files)
+            for name in sorted(previous.keys() | files.keys()):
+                if previous.get(name) != files.get(name):
+                    action = "ADD" if name not in previous else "DELETE" if name not in files else "UPDATE"
+                    print(f"{action} {destination.name}/{name}")
+                    changes += 1
+            manifest = destination / MANIFEST
+            if not manifest.exists() or manifest.read_text() != manifest_text:
+                print(f"UPDATE {destination.name}/{MANIFEST}")
                 changes += 1
-        manifest = target / MANIFEST
-        if not manifest.exists() or manifest.read_text() != manifest_text:
-            print(f"UPDATE {MANIFEST}")
-            changes += 1
-        print(f"Источник: {commit}; файлов: {len(files)}; изменений: {changes}")
+            entries.append((destination, source, manifest_text))
+        print(f"Источник: {commit}; изменений: {changes}")
         if args.check:
             return int(bool(changes))
         if args.apply and changes:
-            target.mkdir(parents=True, exist_ok=True)
-            replace(target, staged, manifest_text)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            replace(*entries[0], siblings=entries[1:])
     return 0
 
 

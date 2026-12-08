@@ -9,3 +9,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "consent-history"
 includeBuild("../build-system")
+
+includeBuild("../runtime-contracts")

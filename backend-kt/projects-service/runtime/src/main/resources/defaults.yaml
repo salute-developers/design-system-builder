@@ -4,6 +4,8 @@ database:
   url: "$PROJECTS_DATABASE_URL:jdbc:postgresql://localhost:5434/projects_service"
   username: "$PROJECTS_POSTGRES_USER:projects"
   password: "$PROJECTS_POSTGRES_PASSWORD:projects"
+  migrationUsername: "$PROJECTS_MIGRATION_USER:"
+  migrationPassword: "$PROJECTS_MIGRATION_PASSWORD:"
 
 authorization:
   policyPath: "$PROJECT_AUTHORIZATION_POLICY_PATH:"

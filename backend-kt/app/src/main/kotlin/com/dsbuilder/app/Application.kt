@@ -33,7 +33,6 @@ import com.dsbuilder.ds.app.installDsRoutes
 import com.dsbuilder.ds.core.presentation.configureDsBodyConsumption
 import com.dsbuilder.ds.core.presentation.configureDsPublicEntry
 import com.dsbuilder.identity.auth.application.GatewayAuthorizer
-import com.dsbuilder.projects.app.initializeProjectsDatabase
 import com.dsbuilder.projects.core.DatabaseProvider
 import com.dsbuilder.projects.feature.projects.presentation.configureProjectsPublicEntry
 import com.dsbuilder.projects.feature.projects.presentation.projectsRoutes
@@ -156,7 +155,6 @@ fun Application.monolith(configuration: GatewayConfiguration = GatewayConfigurat
         installBackendDependencies(evaluator, dsConfiguration, ds)
         val koin = getKoin()
         owned += koin.get<DatabaseProvider>()
-        initializeProjectsDatabase(koin)
         val userSettings = koin.get<UserSettingsModule>().also { owned += it }
         userSettings.initialize()
         val consent = com.dsbuilder.consent.di.ConsentRuntime(

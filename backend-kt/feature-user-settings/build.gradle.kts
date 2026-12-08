@@ -7,6 +7,7 @@ plugins {
 group = "com.dsbuilder.settings"
 version = "1.0.0"
 dependencies {
+    implementation("com.dsbuilder.runtime:runtime-contracts")
     implementation("com.dsbuilder.authorization:authorization-core")
     implementation(libs.ktor.client.cio)
     implementation(libs.ktor.client.content.negotiation)
