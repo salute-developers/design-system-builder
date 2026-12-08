@@ -14,7 +14,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -149,7 +153,9 @@ class RunChatTurnUseCaseTest {
 
     @Test
     fun `confirmation decision under the limit continues and spends the hourly limit`() = runBlocking<Unit> {
-        val llm = ScriptedLlm({ LlmResponse.ToolCalls(listOf(reset)) }, { LlmResponse.ToolCalls(listOf(reset)) })
+        // После отказа модель предлагает сброс другого оформления: это другая операция и новая карточка.
+        val other = reset.copy(id = "c5", arguments = args("appearanceId" to "a2"))
+        val llm = ScriptedLlm({ LlmResponse.ToolCalls(listOf(reset)) }, { LlmResponse.ToolCalls(listOf(other)) })
         val harness = TurnHarness(llm, store = InMemoryTurnStore(1_000_000, maxTurnsPerHour = 2))
         val first = harness.run(listOf(user("сбрось"))).filterIsInstance<ChatEvent.ConfirmationRequired>().single()
         val check = harness.signer.verify(first.confirmationToken, scope) as ConfirmationCheck.Valid
@@ -162,6 +168,173 @@ class RunChatTurnUseCaseTest {
         assertEquals(2, llm.requests.size, "the continuation is the second counted turn, the third is not served")
         assertEquals("turn_limit_reached", third.filterIsInstance<ChatEvent.Error>().single().code)
     }
+
+    @Test
+    fun `tool results mark reads writes and rejected operations`() = runBlocking<Unit> {
+        val harness = TurnHarness(
+            ScriptedLlm(
+                { LlmResponse.ToolCalls(listOf(read, write)) },
+                { LlmResponse.ToolCalls(listOf(reset)) },
+                { LlmResponse.Text("ок") },
+            ),
+        )
+        val first = harness.run(listOf(user("перекрась и сбрось")))
+        val pause = first.filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        val check = harness.signer.verify(pause.confirmationToken, scope) as ConfirmationCheck.Valid
+        val second = harness.run(first.finalState(), ConfirmedOperation(check.operation, approved = false))
+
+        val finished = first.filterIsInstance<ChatEvent.ToolFinished>().associate { it.tool to it.write }
+        assertEquals(mapOf("components_list" to false, "component_property_set" to true), finished)
+        val rejected = second.filterIsInstance<ChatEvent.ToolFinished>().single()
+        assertEquals("user_rejected", rejected.code)
+        assertTrue(rejected.write && rejected.isError)
+    }
+
+    @Test
+    fun `blank model text ends with empty_reply and no message`() = runBlocking<Unit> {
+        val events = TurnHarness(ScriptedLlm({ LlmResponse.Text("  \n ") })).run(listOf(user("привет")))
+
+        assertTrue(events.none { it is ChatEvent.Message })
+        val error = assertIs<ChatEvent.Error>(events[0])
+        assertEquals("empty_reply", error.code)
+        assertTrue(error.message.isNotBlank())
+        assertIs<ChatEvent.State>(events[1])
+        assertEquals(ChatEvent.Done, events.last())
+        assertTrue(events.finalState().none { it.role == ChatRole.ASSISTANT })
+    }
+
+    @Test
+    fun `repeated rejected reset is refused without a new confirmation`() = runBlocking<Unit> {
+        val again = reset.copy(id = "c5")
+        val harness = TurnHarness(
+            ScriptedLlm(
+                { LlmResponse.ToolCalls(listOf(reset)) },
+                { LlmResponse.ToolCalls(listOf(again)) },
+                { LlmResponse.Text("Не сбрасываю.") },
+            ),
+        )
+        val pause = harness.run(listOf(user("сбрось"))).filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        val check = harness.signer.verify(pause.confirmationToken, scope) as ConfirmationCheck.Valid
+
+        val events = harness.run(listOf(user("сбрось")), ConfirmedOperation(check.operation, approved = false))
+
+        assertTrue(harness.toolbox.executed.isEmpty())
+        assertTrue(events.none { it is ChatEvent.ConfirmationRequired })
+        val repeated = events.filterIsInstance<ChatEvent.ToolFinished>().single { it.callId == "c5" }
+        assertEquals("user_rejected", repeated.code)
+        assertTrue(repeated.isError)
+        assertTrue("уже отклонил" in repeated.summary)
+        assertEquals(ChatEvent.Message("Не сбрасываю."), events.filterIsInstance<ChatEvent.Message>().single())
+    }
+
+    @Test
+    fun `repeated color update with fresh nested revisions is refused`() = runBlocking<Unit> {
+        val first = ToolCall("c6", COLOR_UPDATE, colorUpdate(editRevision = 3, baseRevision = 5))
+        // Повтор с явным полем null равен исходному вызову без этого поля.
+        val again =
+            ToolCall(
+                "c7",
+                COLOR_UPDATE,
+                JsonObject(colorUpdate(editRevision = 4, baseRevision = 6) + ("platform" to JsonNull)),
+            )
+        val harness = TurnHarness(
+            ScriptedLlm(
+                { LlmResponse.ToolCalls(listOf(write, first)) },
+                { LlmResponse.ToolCalls(listOf(again)) },
+                { LlmResponse.Text("ок") },
+            ),
+            colorToolbox(),
+            limits(maxWrites = 1),
+        )
+        val pause = harness.run(listOf(user("x"))).filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        assertEquals(ConfirmationReason.WRITE_LIMIT, pause.reason)
+        val check = harness.signer.verify(pause.confirmationToken, scope) as ConfirmationCheck.Valid
+        harness.toolbox.executed.clear()
+
+        val events = harness.run(listOf(user("x")), ConfirmedOperation(check.operation, approved = false))
+
+        assertTrue(harness.toolbox.executed.isEmpty())
+        assertTrue(events.none { it is ChatEvent.ConfirmationRequired })
+        val repeated = events.filterIsInstance<ChatEvent.ToolFinished>().single { it.callId == "c7" }
+        assertEquals("user_rejected", repeated.code)
+    }
+
+    @Test
+    fun `same tool for another object after rejection follows the usual confirmation`() = runBlocking<Unit> {
+        val other = reset.copy(id = "c5", arguments = args("appearanceId" to "a2"))
+        val harness = TurnHarness(
+            ScriptedLlm({ LlmResponse.ToolCalls(listOf(reset)) }, { LlmResponse.ToolCalls(listOf(other)) }),
+        )
+        val pause = harness.run(listOf(user("сбрось"))).filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        val check = harness.signer.verify(pause.confirmationToken, scope) as ConfirmationCheck.Valid
+
+        val events = harness.run(listOf(user("сбрось")), ConfirmedOperation(check.operation, approved = false))
+
+        val next = events.filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        assertEquals("c5", next.callId)
+        assertEquals(ConfirmationReason.DESTRUCTIVE, next.reason)
+        assertTrue(harness.toolbox.executed.isEmpty())
+    }
+
+    @Test
+    fun `write after rejection on the write limit asks for confirmation again`() = runBlocking<Unit> {
+        val limited = write.copy(id = "c9", arguments = args("appearanceId" to "a1", "value" to "blue"))
+        val another = ToolCall("c10", "token_value_update", args("valueId" to "v1", "value" to "#000000"))
+        val harness = TurnHarness(
+            ScriptedLlm({ LlmResponse.ToolCalls(listOf(write, limited)) }, { LlmResponse.ToolCalls(listOf(another)) }),
+            limits = limits(maxWrites = 1),
+        )
+        val pause = harness.run(listOf(user("x"))).filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        assertEquals(ConfirmationReason.WRITE_LIMIT, pause.reason)
+        val check = harness.signer.verify(pause.confirmationToken, scope) as ConfirmationCheck.Valid
+        harness.toolbox.executed.clear()
+
+        val events = harness.run(listOf(user("x")), ConfirmedOperation(check.operation, approved = false))
+
+        assertTrue(harness.toolbox.executed.isEmpty())
+        val next = events.filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        assertEquals("c10", next.callId)
+        assertEquals(ConfirmationReason.WRITE_LIMIT, next.reason)
+    }
+
+    @Test
+    fun `approval on the write limit grants a new limit`() = runBlocking<Unit> {
+        fun set(id: String, value: String) =
+            write.copy(id = id, arguments = args("appearanceId" to "a1", "value" to value))
+        val harness = TurnHarness(
+            ScriptedLlm(
+                { LlmResponse.ToolCalls(listOf(set("c2", "red"), set("c6", "green"), set("c9", "blue"))) },
+                { LlmResponse.ToolCalls(listOf(set("c10", "black"))) },
+                { LlmResponse.ToolCalls(listOf(set("c11", "white"))) },
+            ),
+            limits = limits(maxWrites = 2),
+        )
+        val pause = harness.run(listOf(user("x"))).filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        assertEquals("c9", pause.callId)
+        val check = harness.signer.verify(pause.confirmationToken, scope) as ConfirmationCheck.Valid
+        harness.toolbox.executed.clear()
+
+        val events = harness.run(listOf(user("x")), ConfirmedOperation(check.operation, approved = true))
+
+        assertEquals(listOf("c9", "c10"), harness.toolbox.executed.map { it.id })
+        val next = events.filterIsInstance<ChatEvent.ConfirmationRequired>().single()
+        assertEquals("c11", next.callId)
+        assertEquals(ConfirmationReason.WRITE_LIMIT, next.reason)
+    }
+
+    private fun colorToolbox() = FakeToolbox(
+        writes = setOf("component_property_set", COLOR_UPDATE),
+        allowed = setOf("component_property_set", COLOR_UPDATE),
+    )
+
+    /** Аргументы color_token_values_update: ревизии вложены в объект и элементы массивов. */
+    private fun colorUpdate(editRevision: Int, baseRevision: Int): JsonObject = Json.parseToJsonElement(
+        """
+        {"tenantId":"t1","tokenId":"k1","editRevision":$editRevision,"members":[{"id":"m1",
+        "baseRevisions":{"web:light":$baseRevision},
+        "values":[{"platform":"web","mode":"light","value":"#FF0000","baseRevision":$baseRevision}]}]}
+        """.trimIndent(),
+    ).jsonObject
 
     @Test
     fun `draft_changed backend code reaches the event`() = runBlocking<Unit> {
@@ -489,5 +662,9 @@ class RunChatTurnUseCaseTest {
             0,
         )
         assertIs<TurnRegistration.Started>(again)
+    }
+
+    private companion object {
+        const val COLOR_UPDATE = "color_token_values_update"
     }
 }

@@ -96,6 +96,14 @@ class GigaChatClientTest {
     )
 
     @Test
+    fun nullContentIsAnEmptyReplyNotTheWordNull() = runBlocking<Unit> {
+        chatReplies += HttpStatusCode.OK to
+            """{"choices":[{"message":{"role":"assistant","content":null},"index":0,"finish_reason":"stop"}]}"""
+
+        assertEquals(LlmResponse.Text(""), client.complete(request))
+    }
+
+    @Test
     fun tokenIsFetchedOnceAndReused() = runBlocking<Unit> {
         client.complete(request)
         client.complete(request)
