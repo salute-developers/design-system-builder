@@ -24,11 +24,8 @@ internal class ExposedComposeSeedCatalog(
 
     override fun webPage(after: UUID?, channel: String?) = webReleases(channel).page(after)
 
-    override fun awaitCreationSlot() {
-        TransactionManager.current().exec(
-            "SELECT pg_advisory_xact_lock(hashtextextended('ds-builder:compose-create', 0))",
-        ) {}
-    }
+    override suspend fun <T : Any> withCreationSlot(wait: Boolean, block: suspend () -> T): T? =
+        withSeedCreationSlot(wait, block)
 
     override fun tryStartProbe(): Boolean = TransactionManager.current().exec(
         "SELECT pg_try_advisory_xact_lock(hashtextextended('ds-builder:compose-seed-probe', 0))",

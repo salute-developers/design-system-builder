@@ -32,7 +32,6 @@ class CreateDesignSystemUseCase(
     private val roles: CreationProjectRole,
 ) {
     /** Performs the execute operation. */
-    @Suppress("ReturnCount") // Каждая предметная ошибка завершает проверку до следующей транзакции.
     suspend fun execute(
         context: DsRequestContext,
         command: CreateDesignSystem,
@@ -41,29 +40,50 @@ class CreateDesignSystemUseCase(
         oauthClient: String? = null,
     ): DsResult<DesignSystem> {
         accessPolicy.require(context, "design-systems:write").valueOr { return it }
+        return withCompatibleCore(
+            context,
+            composeReleaseId,
+            beforeCommit = { verifyCreationAccess(context, oauthClient) },
+        ) { compose, web ->
+            createInTransaction(
+                context,
+                command,
+                idempotencyKey,
+                composeReleaseId = compose,
+                requestedRelease = composeReleaseId,
+                webSelection = WebSeedSelection(web, null),
+            )
+        }
+    }
+
+    private suspend fun verifyCreationAccess(context: DsRequestContext, oauthClient: String?) =
+        if (context.principal.type == ProjectActorType.USER) {
+            roles.currentContext(
+                accessPolicy,
+                context.actorId,
+                context.projectId.value,
+                context.globalAdmin,
+                oauthClient,
+                context.correlationId,
+            )
+        } else {
+            DsResult.Success(context)
+        }
+
+    /** Повторяет всю транзакцию вызывающего сценария после несовместимости одной из платформ. */
+    @Suppress("ReturnCount") // Подбор заканчивается при успехе, технической ошибке или исчерпании канала.
+    internal suspend fun <T> withCompatibleCore(
+        context: DsRequestContext,
+        composeReleaseId: UUID? = null,
+        beforeCommit: suspend () -> DsResult<*> = { DsResult.Success(Unit) },
+        attempt: suspend (UUID?, UUID?) -> DsResult<T>,
+    ): DsResult<T> {
         var candidate = composeReleaseId
         var webCandidate: UUID? = null
         while (true) {
             val result = transactions.required(context) {
-                catalog.awaitCreationSlot()
-                val created = createInTransaction(
-                    context,
-                    command,
-                    idempotencyKey,
-                    composeReleaseId = candidate,
-                    requestedRelease = composeReleaseId,
-                    webSelection = WebSeedSelection(webCandidate, null),
-                )
-                if (created is DsResult.Success && context.principal.type == ProjectActorType.USER) {
-                    roles.currentContext(
-                        accessPolicy,
-                        context.actorId,
-                        context.projectId.value,
-                        context.globalAdmin,
-                        oauthClient,
-                        context.correlationId,
-                    ).valueOr { return@required it }
-                }
+                val created = requireNotNull(catalog.withCreationSlot(wait = true) { attempt(candidate, webCandidate) })
+                if (created is DsResult.Success) beforeCommit().valueOr { return@required it }
                 created
             }
             val problem = (result as? DsResult.Failure)?.error as? DsFailure.Unprocessable

@@ -90,7 +90,7 @@ class ThemeImportHttpPostgresIntegrationTest {
                 assertEquals(HttpStatusCode.PayloadTooLarge, streamed.status, streamed.bodyAsText())
                 val malformed = upload(byteArrayOf(1), "malformed", "Malformed", partLength = "bad")
                 assertEquals(HttpStatusCode.BadRequest, malformed.status, malformed.bodyAsText())
-                val bytes = archive(false)
+                val bytes = themeImportArchive(false)
                 val result = upload(bytes, "one", "Imported")
                 val body = result.bodyAsText()
                 assertEquals(HttpStatusCode.Created, result.status, body)
@@ -133,7 +133,7 @@ class ThemeImportHttpPostgresIntegrationTest {
                 }
                 concurrent.forEach { assertEquals(HttpStatusCode.Created, it.status, it.bodyAsText()) }
                 assertEquals(1, concurrent.map { it.bodyAsText() }.distinct().size)
-                val rejected = upload(archive(true), "bad", "Rollback")
+                val rejected = upload(themeImportArchive(true), "bad", "Rollback")
                 assertEquals(HttpStatusCode.BadRequest, rejected.status, rejected.bodyAsText())
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { sql ->
                     sql.createStatement().use { query ->
@@ -157,43 +157,43 @@ class ThemeImportHttpPostgresIntegrationTest {
     private fun configuration(postgres: IsolatedPostgresDatabase) = DsServiceConfiguration(
         0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000, null, true, false, null,
     )
+}
 
-    private fun archive(invalidColor: Boolean): ByteArray {
-        val meta = """{"name":"brand","tokens":[
-            {"name":"dark.surface.default.transparent-card","type":"gradient"},
-            {"name":"custom.space","type":"spacing"},
-            {"name":"dark.custom.color","type":"color"},
-            {"name":"dark.text.default.primary","type":"color","displayName":"Imported primary",
-             "description":"Archive description","enabled":false}]}"""
-        val gradient = """{"dark.surface.default.transparent-card":[{
-            "kind":"linear","locations":[0,1],"colors":["#FFFFFF","#000000"],"angle":90},
-            {"kind":"angular","locations":[0,1],"colors":["#FFFFFF","#000000"],
-             "centerX":0.5,"centerY":0.5,"startAngle":0,"endAngle":360},
-            {"kind":"color","background":"#FFFFFF"}]}"""
-        val files = linkedMapOf("meta.json" to meta)
-        listOf("web", "ios", "android").forEach { platform ->
-            files["$platform/${platform}_gradient.json"] = if (platform == "web") {
-                """{"dark.surface.default.transparent-card":["#FFFFFF"]}"""
-            } else {
-                gradient
-            }
-            files["$platform/${platform}_spacing.json"] = if (platform == "web") {
-                """{"custom.space":"1rem"}"""
-            } else {
-                """{"custom.space":{"value":16}}"""
-            }
-            val color = if (invalidColor) "not-a-color" else "#FFFFFF"
-            files["$platform/${platform}_color.json"] =
-                """{"dark.custom.color":"$color","dark.text.default.primary":"#FFFFFF"}"""
+internal fun themeImportArchive(invalidColor: Boolean, primaryEnabled: Boolean = false): ByteArray {
+    val meta = """{"name":"brand","tokens":[
+        {"name":"dark.surface.default.transparent-card","type":"gradient"},
+        {"name":"custom.space","type":"spacing"},
+        {"name":"dark.custom.color","type":"color"},
+        {"name":"dark.text.default.primary","type":"color","displayName":"Imported primary",
+         "description":"Archive description","enabled":$primaryEnabled}]}"""
+    val gradient = """{"dark.surface.default.transparent-card":[{
+        "kind":"linear","locations":[0,1],"colors":["#FFFFFF","#000000"],"angle":90},
+        {"kind":"angular","locations":[0,1],"colors":["#FFFFFF","#000000"],
+         "centerX":0.5,"centerY":0.5,"startAngle":0,"endAngle":360},
+        {"kind":"color","background":"#FFFFFF"}]}"""
+    val files = linkedMapOf("meta.json" to meta)
+    listOf("web", "ios", "android").forEach { platform ->
+        files["$platform/${platform}_gradient.json"] = if (platform == "web") {
+            """{"dark.surface.default.transparent-card":["#FFFFFF"]}"""
+        } else {
+            gradient
         }
-        return ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { zip ->
-                files.forEach { (name, value) ->
-                    zip.putNextEntry(ZipEntry(name))
-                    zip.write(value.toByteArray())
-                    zip.closeEntry()
-                }
-            }
-        }.toByteArray()
+        files["$platform/${platform}_spacing.json"] = if (platform == "web") {
+            """{"custom.space":"1rem"}"""
+        } else {
+            """{"custom.space":{"value":16}}"""
+        }
+        val color = if (invalidColor) "not-a-color" else "#FFFFFF"
+        files["$platform/${platform}_color.json"] =
+            """{"dark.custom.color":"$color","dark.text.default.primary":"#FFFFFF"}"""
     }
+    return ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { zip ->
+            files.forEach { (name, value) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(value.toByteArray())
+                zip.closeEntry()
+            }
+        }
+    }.toByteArray()
 }

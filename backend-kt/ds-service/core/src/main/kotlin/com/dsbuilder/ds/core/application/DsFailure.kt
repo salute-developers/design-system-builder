@@ -50,6 +50,7 @@ sealed interface DsFailure {
     data class Unprocessable(
         val code: String,
         val message: String,
+        /** Атрибуты отказа при выборе кандидата стартового набора. */
         val fields: Map<String, String> = emptyMap(),
         val details: kotlinx.serialization.json.JsonObject? = null,
     ) : DsFailure

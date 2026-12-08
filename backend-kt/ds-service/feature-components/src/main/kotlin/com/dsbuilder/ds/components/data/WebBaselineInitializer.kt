@@ -63,7 +63,11 @@ internal class WebBaselineInitializer(
         listOf(TextColumnType() to types, UUIDColumnType() to release),
     ) { row ->
         if (row.next()) {
-            "${row.getString(1)}.${row.getString(2)}: ожидался тип ${row.getString(3)}, в релизе ${row.getString(4) ?: "свойство отсутствует"}"
+            "${row.getString(
+                1,
+            )}.${row.getString(
+                2,
+            )}: ожидался тип ${row.getString(3)}, в релизе ${row.getString(4) ?: "свойство отсутствует"}"
         } else {
             null
         }

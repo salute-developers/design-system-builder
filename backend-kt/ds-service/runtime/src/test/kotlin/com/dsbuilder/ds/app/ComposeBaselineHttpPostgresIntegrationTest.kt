@@ -7,7 +7,10 @@ import com.dsbuilder.ds.components.data.ExposedComponentDependencyRepository
 import com.dsbuilder.ds.components.data.GeneratedDesignSystemComponentInitializer
 import com.dsbuilder.ds.core.data.withCoreReadScope
 import com.dsbuilder.ds.core.domain.ProjectId
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.header
+import io.ktor.client.request.post
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -37,6 +40,74 @@ import kotlin.test.assertTrue
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComposeBaselineHttpPostgresIntegrationTest {
     @Test
+    fun `ZIP import retries both platforms and commits one design system and theme`() = withService { db ->
+        registerCore("1.0.0")
+        registerCore("2.0.0", withoutState = "in-edit")
+        registerWebCore("0.394.0", missingComponent = "TabItem")
+        val bytes = themeImportArchive(false, primaryEnabled = true)
+        suspend fun upload() = client.post("/api/design-systems/import") {
+            header("X-Actor-Type", "user")
+            header("X-User-Id", "admin")
+            header("X-Project-Id", "project")
+            header("X-Project-Role", "owner")
+            header("Idempotency-Key", "zip-both")
+            setBody(
+                MultiPartFormDataContent(
+                    formData {
+                        append(
+                            "archive",
+                            bytes,
+                            io.ktor.http.Headers.build {
+                                append("Content-Disposition", "filename=theme.zip")
+                                append("Content-Type", "application/zip")
+                            },
+                        )
+                    },
+                ),
+            )
+        }
+        val response = upload()
+        assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
+        assertEquals(response.bodyAsText(), upload().bodyAsText())
+        assertEquals("1", query(db, "SELECT count(*) FROM design_systems"))
+        assertEquals("1", query(db, "SELECT count(*) FROM tenants"))
+        assertEquals(
+            "4",
+            query(
+                db,
+                "SELECT count(*) FROM design_system_version_core_releases b JOIN core_releases r ON r.id=b.release_id WHERE r.version IN ('1.0.0','0.393.0-dev.0') AND b.selection_mode='pinned'",
+            ),
+        )
+    }
+
+    @Test
+    fun `unexpected worker exception completes the operation with a safe error`() {
+        val inserted = java.util.concurrent.atomic.AtomicBoolean()
+        withService(initialize = { id ->
+            inserted.set(
+                TransactionManager.current().exec("SELECT count(*) FROM design_systems WHERE id='$id'") { row ->
+                    row.next() && row.getInt(1) == 1
+                } == true,
+            )
+            error("test-only failure after insert")
+        }) { db ->
+            registerCore()
+            val response =
+                api("POST", "/api/design-systems", """{"name":"broken","projectName":"web"}""", asynchronous = true)
+            assertEquals(HttpStatusCode.Accepted, response.status)
+            val state =
+                awaitOperation(
+                    java.net.URI("/api/design-systems").resolve(requireNotNull(response.headers["Location"])).path,
+                )
+            assertTrue(inserted.get(), "Worker reached the initializer after inserting the design system")
+            assertEquals("failed", state.getValue("state").jsonPrimitive.content)
+            assertEquals("500", state.getValue("status").jsonPrimitive.content)
+            assertEquals("CREATION_FAILED", state.getValue("error").jsonObject.getValue("code").jsonPrimitive.content)
+            assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+        }
+    }
+
+    @Test
     fun `duplicate seed dependencies and axes terminate queued creation`() {
         for ((file, reason) in listOf(
             "duplicate-web-dependency.json" to "Tabs → TabItem",
@@ -63,12 +134,15 @@ class ComposeBaselineHttpPostgresIntegrationTest {
 
     @Test
     fun `revoked writer cannot commit synchronous creation after seeding`() {
+        lateinit var slotAvailable: () -> String
         var checked = false
         withService(role = { client ->
             assertEquals("verified-client", client)
+            assertEquals("t", slotAvailable())
             checked = true
             "viewer"
         }) { db ->
+            slotAvailable = { query(db, "SELECT pg_try_advisory_xact_lock(hashtextextended('ds-builder:compose-create', 0))") }
             registerCore("0.8.0")
             val result = api(
                 "POST",
@@ -345,6 +419,11 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                     }
                 }
                 assertEquals("0", query(db, "SELECT count(*) FROM design_systems"))
+                kotlinx.coroutines.withTimeout(10_000L) {
+                    while (query(db, "SELECT count(*) FROM design_system_creation_operations WHERE owner IS NULL AND lease_until IS NOT NULL AND state='pending'") == "0") {
+                        kotlinx.coroutines.delay(100)
+                    }
+                }
                 holder.rollback()
                 assertEquals(HttpStatusCode.Created, sync.await().status)
                 assertEquals("succeeded", awaitOperation(location).getValue("state").jsonPrimitive.content)
@@ -875,6 +954,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
     private fun withService(
         seed: String? = null,
         seedWeb: Boolean = true,
+        initialize: ((UUID) -> Unit)? = null,
         webResource: String? = null,
         role: (String?) -> String? = { "owner" },
         block: suspend io.ktor.server.testing.ApplicationTestBuilder.(IsolatedPostgresDatabase) -> Unit,
@@ -885,6 +965,19 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                     module(
                         configuration(db),
                         dependencyOverrides = seed?.let(::seedOverrides).orEmpty() + org.koin.dsl.module {
+                            if (initialize != null) {
+                                single<com.dsbuilder.ds.core.application.DesignSystemComponentInitializer> {
+                                    object : com.dsbuilder.ds.core.application.DesignSystemComponentInitializer {
+                                        override suspend fun initialize(
+                                            designSystemId: UUID,
+                                            composeReleaseId: UUID?,
+                                            channel: String?,
+                                        ) {
+                                            initialize.invoke(designSystemId)
+                                        }
+                                    }
+                                }
+                            }
                             if (webResource != null) {
                                 single {
                                     GeneratedDesignSystemComponentInitializer(webResource)

@@ -100,9 +100,16 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
 
     override fun lock(id: UUID, owner: UUID) = query(
         "SELECT id FROM $table WHERE id=?::uuid AND owner=?::uuid AND status IS NULL FOR UPDATE", id, owner,
-    ) { true } == true && query(
-        "SELECT pg_try_advisory_xact_lock(hashtextextended('ds-builder:compose-create', 0))",
-    ) { it.getBoolean(1) } == true
+    ) { true } == true
+
+    override fun defer(id: UUID, owner: UUID) {
+        query(
+            """UPDATE $table SET state='pending', owner=NULL, queued_at=now(), lease_until=now()+interval '1 second'
+            WHERE id=?::uuid AND owner=?::uuid AND status IS NULL RETURNING id""",
+            id,
+            owner,
+        ) { true }
+    }
 
     override fun selectCandidate(id: UUID, owner: UUID, candidate: UUID, web: Boolean) {
         val candidateColumn = if (web) "web_candidate_id" else "candidate_id"

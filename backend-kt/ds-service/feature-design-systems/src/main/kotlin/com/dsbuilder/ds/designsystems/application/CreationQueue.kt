@@ -21,8 +21,11 @@ interface CreationQueue {
     /** Захватывает доступную операцию на ограниченное время. */
     fun claim(owner: UUID): CreationOperation?
 
-    /** Проверяет аренду и занимает место для импорта внутри транзакции. */
+    /** Проверяет владельца аренды и блокирует строку операции до конца транзакции. */
     fun lock(id: UUID, owner: UUID): Boolean
+
+    /** Возвращает занятую операцию в очередь с короткой задержкой. */
+    fun defer(id: UUID, owner: UUID)
 
     /** Закрепляет кандидата под арендой до начала импорта. */
     fun selectCandidate(id: UUID, owner: UUID, candidate: UUID, web: Boolean = false)

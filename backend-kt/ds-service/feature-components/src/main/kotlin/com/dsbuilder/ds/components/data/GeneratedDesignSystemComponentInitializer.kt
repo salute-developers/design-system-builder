@@ -123,13 +123,8 @@ class GeneratedDesignSystemComponentInitializer(
         val components = ComponentsTable.selectAll().where { ComponentsTable.platform eq ComponentPlatformDb.WEB }
             .associate { it[ComponentsTable.name] to it[ComponentsTable.id] }
         val selectedNames = selected.map(ComponentSeed::name).toSet()
-        val requiredComponents = buildSet {
-            addAll(selectedNames)
-            seeds.dependencies.filter { it.parent in selectedNames }.forEach { dependency ->
-                add(dependency.parent)
-                add(dependency.child)
-            }
-        }
+        val requiredComponents = selectedNames + seeds.dependencies.filter { it.parent in selectedNames }
+            .map(DependencySeed::child)
         val missingComponents = requiredComponents.filterNot(components::containsKey)
         if (missingComponents.isNotEmpty()) return SeedValidation(null, missingComponents.sorted())
 

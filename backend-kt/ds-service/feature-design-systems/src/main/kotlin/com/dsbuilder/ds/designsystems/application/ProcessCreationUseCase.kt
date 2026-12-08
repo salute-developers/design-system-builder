@@ -23,15 +23,29 @@ class ProcessCreationUseCase(
     private val roles: CreationProjectRole,
 ) {
     /** Обрабатывает одного кандидата очереди. */
+    @Suppress("TooGenericExceptionCaught") // Неожиданная ошибка завершает операцию после отката.
     suspend fun execute(encode: (DesignSystem) -> String, error: (DsFailure) -> IdempotentResponse): Boolean {
         val owner = UUID.randomUUID()
         val row = tx.required { DsResult.Success(queue.claim(owner)) }.valueOr { return false } ?: return false
-        val result = when (val authorized = currentContext(row)) {
-            is DsResult.Failure -> authorized
-            is DsResult.Success -> process(row, owner, authorized.value.withIdempotentResponse(encode), encode)
+        val result = try {
+            authorizedAttempt(row, owner, encode)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            org.slf4j.LoggerFactory.getLogger(javaClass).error("Creation operation ${row.id} failed", failure)
+            DsResult.Failure(DsFailure.TechnicalFailure)
         }
         if (result is DsResult.Failure) saveFailure(row, owner, result.error, error)
         return true
+    }
+
+    private suspend fun authorizedAttempt(
+        row: CreationOperation,
+        owner: UUID,
+        encode: (DesignSystem) -> String,
+    ): DsResult<Unit> = when (val authorized = currentContext(row)) {
+        is DsResult.Failure -> authorized
+        is DsResult.Success -> process(row, owner, authorized.value.withIdempotentResponse(encode), encode)
     }
 
     private suspend fun process(
@@ -44,16 +58,21 @@ class ProcessCreationUseCase(
         return tx.required(context) {
             if (!queue.lock(row.id, owner)) return@required DsResult.Success(Unit)
             val created = try {
-                create.createInTransaction(
-                    context,
-                    row.command,
-                    row.key,
-                    composeReleaseId = candidates.first,
-                    webSelection = WebSeedSelection(candidates.second, row.webChannel),
-                    requestedRelease = null,
-                    creationLease = owner,
-                    channel = row.channel,
-                )
+                catalog.withCreationSlot(wait = false) {
+                    create.createInTransaction(
+                        context,
+                        row.command,
+                        row.key,
+                        composeReleaseId = candidates.first,
+                        webSelection = WebSeedSelection(candidates.second, row.webChannel),
+                        requestedRelease = null,
+                        creationLease = owner,
+                        channel = row.channel,
+                    )
+                } ?: run {
+                    queue.defer(row.id, owner)
+                    return@required DsResult.Success(Unit)
+                }
             } catch (replay: IdempotentReplayException) {
                 queue.finish(row.id, owner, replay.response.status, replay.response.body)
                 return@required DsResult.Success(Unit)

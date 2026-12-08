@@ -68,7 +68,19 @@ internal fun Application.startCreationWorker(json: Json) {
             val worked = try {
                 operations.execute(
                     { json.encodeToString(DesignSystemResponse.serializer(), DesignSystemResponse.from(it)) },
-                    { IdempotentResponse(it.status().value, json.encodeToString(it.toErrorResponse())) },
+                    { failure ->
+                        val response = if (failure == com.dsbuilder.ds.core.application.DsFailure.TechnicalFailure) {
+                            com.dsbuilder.ds.core.presentation.ErrorResponse(
+                                "CREATION_FAILED",
+                                "Не удалось создать дизайн-систему. Повторите создание. Если ошибка повторится, " +
+                                    "сообщите администратору название дизайн-системы и время попытки.",
+                                "CREATION_FAILED",
+                            )
+                        } else {
+                            failure.toErrorResponse()
+                        }
+                        IdempotentResponse(failure.status().value, json.encodeToString(response))
+                    },
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled

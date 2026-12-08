@@ -131,14 +131,7 @@ fun DsFailure.toErrorResponse() = when (this) {
         error = JsonPrimitive(code),
         message = message,
         code = code,
-        details = if (details.isEmpty() && listDetails.isEmpty()) {
-            null
-        } else {
-            buildJsonObject {
-                details.forEach { (name, value) -> put(name, value) }
-                listDetails.forEach { (name, values) -> put(name, buildJsonArray { values.forEach { add(it) } }) }
-            }
-        },
+        details = invalidRequestDetails(),
     )
     is DsFailure.Unprocessable -> ErrorResponse(
         error = JsonPrimitive(code),
@@ -154,4 +147,13 @@ fun DsFailure.toErrorResponse() = when (this) {
 
 private fun Map<String, String>.toErrorDetails() = takeIf { it.isNotEmpty() }?.let { values ->
     buildJsonObject { values.forEach { (name, value) -> put(name, value) } }
+}
+
+private fun DsFailure.InvalidRequest.invalidRequestDetails() = if (details.isEmpty() && listDetails.isEmpty()) {
+    null
+} else {
+    buildJsonObject {
+        details.forEach { (name, value) -> put(name, value) }
+        listDetails.forEach { (name, values) -> put(name, buildJsonArray { values.forEach { add(it) } }) }
+    }
 }
