@@ -400,6 +400,7 @@ function mergeDefaults(
 
 const STATE_AXES = new Set(['disabled', 'readOnly']);
 const NUM = /^(-?\d*\.?\d+)(rem|px)?$/;
+const COLOR_KEYWORDS = new Set(['transparent', 'inherit']);
 const COLOR_LITERAL = /^(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\))$/i;
 const toPx = (txt: string) => {
     const m = NUM.exec(txt)!;
@@ -607,7 +608,7 @@ function classify(
     const isPlain = (raw: string) =>
         NUM.test(raw) || raw.split(/\s+/).every((t) => NUM.test(t) || t === 'auto');
     const isModelled = (raw: string) =>
-        isPlain(raw) || raw === 'transparent' || raw === 'inherit' || COLOR_LITERAL.test(raw) || /^\$\{\w+(\.\w+)?\}$/.test(raw) || /^var\(--shadow-/.test(raw) ||
+        isPlain(raw) || COLOR_KEYWORDS.has(raw) || COLOR_LITERAL.test(raw) || /^\$\{\w+(\.\w+)?\}$/.test(raw) || /^var\(--shadow-/.test(raw) ||
         fallbackToken(raw) !== null;
     const forceValue = new Set<string>();
     {
@@ -691,7 +692,7 @@ function classify(
                     continue;
                 }
                 // Литерал цвета (`#F3A912`, `rgba(...)`) — значение без токена, как `transparent`.
-                if (raw === 'transparent' || raw === 'inherit' || COLOR_LITERAL.test(raw)) {
+                if (COLOR_KEYWORDS.has(raw) || COLOR_LITERAL.test(raw)) {
                     addProp(key, 'color', [key], variation);
                     rows.push({ variation, style, prop: key, token: null, value: raw });
                     continue;
@@ -704,13 +705,13 @@ function classify(
                     rows.push({ variation, style, prop: key, token: null, value: name });
                     continue;
                 }
-                if (annotation?.type === 'value' && NUM.test(raw)) {
-                    // Поле Core принимает готовое CSS-значение вместе с единицей измерения.
-                    addProp(key, 'value', [key], variation);
-                    rows.push({ variation, style, prop: key, token: null, value: raw });
-                    continue;
-                }
                 if (NUM.test(raw)) {
+                    if (annotation?.type === 'value') {
+                        // Поле Core принимает готовое CSS-значение вместе с единицей измерения.
+                        addProp(key, 'value', [key], variation);
+                        rows.push({ variation, style, prop: key, token: null, value: raw });
+                        continue;
+                    }
                     // Радиус: и `0.25rem`, и безразмерный `0` — иначе `0` ушёл бы во float и конфликтовал.
                     if (RADIUS_KEY.test(key) && (/(rem|px)$/.test(raw) || raw === '0')) {
                         if (!radii.has(key)) radii.set(key, []);
@@ -1232,10 +1233,11 @@ function readIndexReexports(args: Args, component: string): Manifest['reexports'
 /** Найти файл `<name>.tsx` в папке компонента ядра (конфиги ядра Tabs лежат в ui/<appearance>/<Name>/). */
 function findCoreFile(dir: string, name: string): string | null {
     if (!fs.existsSync(dir)) return null;
+    const names = new Set([`${name}.tsx`, `${name}.ts`]);
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) { const f = findCoreFile(full, name); if (f) return f; }
-        else if (entry.name === `${name}.tsx` || entry.name === `${name}.ts`) return full;
+        else if (names.has(entry.name)) return full;
     }
     return null;
 }

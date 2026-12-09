@@ -7,7 +7,7 @@ import type { EditorContextKey } from './editorContracts';
 import { API_GATEWAY_URL } from './constants';
 import { EditorReadQueue } from './editorReadQueue';
 
-type Entry = { controller: AbortController; users: number; promise: Promise<AxiosResponse> };
+type Entry = { controller: AbortController; users: Set<{ href: string }>; promise: Promise<AxiosResponse> };
 const pending = new Map<string, Entry>();
 const confirmed = new Map<string, { response: AxiosResponse; expiresAt: number; url: string; mutable: boolean }>();
 const metadataRevisions = new Map<string, number>();
@@ -79,7 +79,7 @@ export function readEditor<T>(
     freshFor = 0,
 ): Promise<AxiosResponse<T>> {
     const { signal, ...request } = config;
-    const locationAtRequest = window.location.href;
+    const consumer = { href: window.location.href };
     const root = dsRoot(url);
     const pathname = new URL(url, API_GATEWAY_URL || window.location.origin).pathname;
     const params = { ...request.params };
@@ -126,6 +126,7 @@ export function readEditor<T>(
     let entry = pending.get(key);
     if (!entry) {
         const controller = new AbortController();
+        const users: Entry['users'] = new Set();
         const run = async () => {
             for (let attempt = 0; ; attempt++) {
                 const background = /\/changes(?:\/|$)|\/component-templates$/.test(path);
@@ -145,7 +146,7 @@ export function readEditor<T>(
                             root,
                             pathname,
                             params: request.params,
-                            locationAtRequest,
+                            consumers: users,
                             current: epoch === requestEpoch,
                         },
                         response.headers?.['x-ds-read-context'],
@@ -185,7 +186,7 @@ export function readEditor<T>(
                 await delay(500 * (attempt + 1), controller.signal);
             }
         };
-        entry = { controller, users: 0, promise: run() };
+        entry = { controller, users, promise: run() };
         const created = entry;
         pending.set(key, created);
         void created.promise
@@ -195,19 +196,19 @@ export function readEditor<T>(
             .catch(() => undefined);
     }
     const shared = entry;
-    shared.users++;
+    shared.users.add(consumer);
     return new Promise((resolve, reject) => {
         let settled = false;
         const finish = (failure?: unknown, value?: AxiosResponse) => {
             if (settled) return;
             settled = true;
             signal?.removeEventListener?.('abort', cancel);
-            shared.users--;
+            shared.users.delete(consumer);
             if (failure) reject(failure);
             else resolve(value as AxiosResponse<T>);
             // StrictMode может тут же присоединить нового владельца этого же чтения.
             queueMicrotask(() => {
-                if (shared.users === 0 && pending.get(key) === shared) {
+                if (shared.users.size === 0 && pending.get(key) === shared) {
                     pending.delete(key);
                     shared.controller.abort();
                 }

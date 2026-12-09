@@ -1,5 +1,8 @@
 import { EditorRailItems, editorSectionLabels } from '../features/themeEditor/EditorRailItems';
 import { getDsReadBoundary } from '../api/dsReadBoundary';
+import { ComposePreviewHostProvider } from '../composePreview/ComposePreviewHost';
+import { isComposePreviewEnvironmentSupported } from '../composePreview/environment';
+import { useCorePreview } from '../composePreview/useCorePreview';
 import { authService } from '../api/authService';
 import { useCoreCompatibility } from '../hooks/useCoreCompatibility';
 import '../styles/core-compatibility.css';
@@ -122,6 +125,7 @@ export const Main = () => {
         componentLoading,
         componentError,
         hasConfiguredComponents,
+        hasComposeComponents,
         reload,
         loadComponent,
         palette,
@@ -139,6 +143,18 @@ export const Main = () => {
         ? getDsReadBoundary(editorContext.projectId, editorContext.designSystemId)
         : undefined;
     const navigationVersionId = editorVersionId ?? boundary?.versionId;
+    const composeSupported = useMemo(() => isComposePreviewEnvironmentSupported(), []);
+    // Раздел «Компоненты» показываем, если к ДС привязан хотя бы один компонент. Пока тема грузится, кнопка видна
+    // вместе с остальными: иначе она появляется с задержкой и сдвигает нижние кнопки.
+    const hasComponents = all(isComponentEditorEnabled(), any(hasConfiguredComponents, !designSystem));
+    const preloadCompose = all(
+        editorContext,
+        !loadError,
+        isComponentEditorEnabled(),
+        composeSupported,
+        any(!designSystem, hasComposeComponents),
+    );
+    const composePreview = useCorePreview('compose', editorContext, preloadCompose);
     const themeEditorSearch = navigationVersionId ? `?${new URLSearchParams({ versionId: navigationVersionId })}` : '';
 
     // Режим редактирования — когда в URL выбрана конкретная тема дизайн-системы
@@ -157,9 +173,6 @@ export const Main = () => {
     );
     const projectReadContext = choose(all(designSystem, !loadError, !isPublicView), undefined, editorContext);
     const compatibility = useCoreCompatibility(projectReadContext);
-    // Раздел «Компоненты» показываем, если к ДС привязан хотя бы один компонент. Пока тема грузится, кнопка видна
-    // вместе с остальными: иначе она появляется с задержкой и сдвигает нижние кнопки.
-    const hasComponents = all(isComponentEditorEnabled(), any(hasConfiguredComponents, !designSystem));
     // Режим просмотра проектов — есть только projectId, дизайн-система не выбрана
     const isHome = !isEditingDesignSystem;
     const isEditorLoading = all(editorContext, !designSystem, !loadError);
@@ -372,81 +385,96 @@ export const Main = () => {
                     </>
                 ) : null}
                 <EditorCanvas>
-                    {loadError ? (
-                        <div className="editor-load-error" role="alert">
-                            <h1>{loadErrorMessages[loadError]}</h1>
-                            {loadError === 'not-found' && <p>Проверьте ссылку или войдите, если у вас есть доступ.</p>}
-                            <div className="editor-load-error-actions">
-                                <button className="ps-button" type="button" onClick={reload}>
+                    <ComposePreviewHostProvider
+                        scope={JSON.stringify([
+                            composePreview.key,
+                            composePreview.coreRelease?.releaseId,
+                            composePreview.buildId,
+                        ])}
+                        pluginUrl={preloadCompose ? composePreview.pluginUrl : undefined}
+                        coreRelease={composePreview.coreRelease}
+                        loading={composePreview.loading}
+                        error={composePreview.error}
+                        preload={preloadCompose}
+                    >
+                        {loadError ? (
+                            <div className="editor-load-error" role="alert">
+                                <h1>{loadErrorMessages[loadError]}</h1>
+                                {loadError === 'not-found' && (
+                                    <p>Проверьте ссылку или войдите, если у вас есть доступ.</p>
+                                )}
+                                <div className="editor-load-error-actions">
+                                    <button className="ps-button" type="button" onClick={reload}>
+                                        Повторить
+                                    </button>
+                                    {!authService.isAuthenticated() &&
+                                        (loadError === 'not-found' || loadError === 'forbidden') && (
+                                            <button
+                                                className="ps-button"
+                                                type="button"
+                                                onClick={() =>
+                                                    navigate(
+                                                        `/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`,
+                                                    )
+                                                }
+                                            >
+                                                Войти
+                                            </button>
+                                        )}
+                                </div>
+                            </div>
+                        ) : componentsSkeleton && sectionPending ? (
+                            <ComponentsSectionSkeleton />
+                        ) : !ownsSectionStates && sectionPending ? (
+                            <div
+                                className="editor-section-loading"
+                                role="status"
+                                aria-label={isEditorLoading ? 'Загружаем тему…' : 'Открываем раздел'}
+                            >
+                                <EditorLoadingSpinner aria-hidden="true" />
+                            </div>
+                        ) : sectionError && !ownsSectionStates ? (
+                            <div role="alert">
+                                Не удалось загрузить раздел{' '}
+                                <button type="button" onClick={reload}>
                                     Повторить
                                 </button>
-                                {!authService.isAuthenticated() &&
-                                    (loadError === 'not-found' || loadError === 'forbidden') && (
-                                        <button
-                                            className="ps-button"
-                                            type="button"
-                                            onClick={() =>
-                                                navigate(
-                                                    `/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`,
-                                                )
-                                            }
-                                        >
-                                            Войти
-                                        </button>
-                                    )}
                             </div>
-                        </div>
-                    ) : componentsSkeleton && sectionPending ? (
-                        <ComponentsSectionSkeleton />
-                    ) : !ownsSectionStates && sectionPending ? (
-                        <div
-                            className="editor-section-loading"
-                            role="status"
-                            aria-label={isEditorLoading ? 'Загружаем тему…' : 'Открываем раздел'}
-                        >
-                            <EditorLoadingSpinner aria-hidden="true" />
-                        </div>
-                    ) : sectionError && !ownsSectionStates ? (
-                        <div role="alert">
-                            Не удалось загрузить раздел{' '}
-                            <button type="button" onClick={reload}>
-                                Повторить
-                            </button>
-                        </div>
-                    ) : (
-                        <EditorFocusProvider value={reportEditorFocus}>
-                            <Outlet
-                                context={{
-                                    projectName: editorParameters?.projectName ?? designSystem?.getName(),
-                                    projectId: projectId ?? designSystemProjectId,
-                                    designSystem,
-                                    theme,
-                                    components,
-                                    composeComponents,
-                                    updated,
-                                    rerender,
-                                    reload,
-                                    loadComponent,
-                                    componentLoading,
-                                    componentError,
-                                    palette,
-                                    paletteError,
-                                    setPalette,
-                                    tokenDefinitions,
-                                    colorTokenGroups,
-                                    incompleteTokenIds,
-                                    editorContext,
-                                    autosaveStatus,
-                                    editorJournal: { ...editorJournal, reloadChecked: reloadJournalAfterRevert },
-                                    changedTokenNames,
-                                    refreshChanges,
-                                    sectionError,
-                                    // Тема ещё не загружена целиком: экраны токенов и палитра показывают свои скелетоны.
-                                    sectionPending,
-                                }}
-                            />
-                        </EditorFocusProvider>
-                    )}
+                        ) : (
+                            <EditorFocusProvider value={reportEditorFocus}>
+                                <Outlet
+                                    context={{
+                                        projectName: editorParameters?.projectName ?? designSystem?.getName(),
+                                        projectId: projectId ?? designSystemProjectId,
+                                        designSystem,
+                                        theme,
+                                        components,
+                                        composeComponents,
+                                        updated,
+                                        rerender,
+                                        reload,
+                                        loadComponent,
+                                        componentLoading,
+                                        componentError,
+                                        palette,
+                                        paletteError,
+                                        setPalette,
+                                        tokenDefinitions,
+                                        colorTokenGroups,
+                                        incompleteTokenIds,
+                                        editorContext,
+                                        autosaveStatus,
+                                        editorJournal: { ...editorJournal, reloadChecked: reloadJournalAfterRevert },
+                                        changedTokenNames,
+                                        refreshChanges,
+                                        sectionError,
+                                        // Тема ещё не загружена целиком: экраны токенов и палитра показывают свои скелетоны.
+                                        sectionPending,
+                                    }}
+                                />
+                            </EditorFocusProvider>
+                        )}
+                    </ComposePreviewHostProvider>
                 </EditorCanvas>
                 {!loadError && incompleteTokenIds.length > 0 ? (
                     <>

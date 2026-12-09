@@ -288,6 +288,50 @@ describe('публичная опубликованная граница', () =>
         expect(mocks.get).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+        ['components/compose-Accordion', true],
+        ['components/compose-Accordion?version=2.0.0', false],
+    ])('проверяет контекст незавершённого чтения при переходе в %s', async (section, sameVersion) => {
+        const previousLocation = window.location.href;
+        const editor = '/dev/design-system-builder/client/projects/project/design-systems/system/themes/main/';
+        try {
+            window.history.replaceState({}, '', editor + 'colors');
+            const pending = deferred();
+            mocks.get.mockReturnValue(pending.promise);
+            const read = readEditor(root);
+            await vi.runAllTimersAsync();
+            window.history.replaceState({}, '', editor + section);
+            pending.resolve(published());
+            await read;
+            expect(getDsReadBoundary('project', 'system')?.versionId).toBe(sameVersion ? versionId : undefined);
+        } finally {
+            window.history.replaceState({}, '', previousLocation);
+        }
+    });
+
+    it.each([true, false])('учитывает потребителя новой темы, пока его чтение активно: %s', async (active) => {
+        const previousLocation = window.location.href;
+        const editor = '/projects/project/design-systems/system/themes/';
+        const consumer = new AbortController();
+        const pending = deferred();
+        mocks.get.mockReturnValue(pending.promise);
+        try {
+            window.history.replaceState({}, '', editor + 'first/colors');
+            const first = readEditor(root);
+            await vi.runAllTimersAsync();
+            window.history.replaceState({}, '', editor + 'second/components');
+            const second = readEditor(root, { signal: consumer.signal });
+            const result = active ? second : expect(second).rejects.toThrow();
+            if (!active) consumer.abort();
+            pending.resolve(published());
+            await Promise.all([first, result]);
+            expect(mocks.get).toHaveBeenCalledOnce();
+            expect(getDsReadBoundary('project', 'system')?.versionId).toBe(active ? versionId : undefined);
+        } finally {
+            window.history.replaceState({}, '', previousLocation);
+        }
+    });
+
     it('does not replace the current boundary with a late response after navigation', async () => {
         const pending = deferred();
         mocks.get.mockReturnValue(pending.promise);
