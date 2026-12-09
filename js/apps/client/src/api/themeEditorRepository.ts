@@ -5,7 +5,7 @@ import type { ProjectDto, DesignSystemDto, TenantDto } from './contracts';
 import type {
     EditorContextKey,
     ThemeEditorSnapshot,
-    DesignSystemComponentDto,
+    ComponentDto,
     DesignSystemVersionDto,
     AppearanceDto,
 } from './editorContracts';
@@ -21,12 +21,12 @@ export async function loadThemeShell(context: EditorContextKey, signal?: AbortSi
     const designSystem = await readEditor<DesignSystemDto>(`${root}`, request);
     const boundary = getDsReadBoundary(context.projectId, context.designSystemId);
     const publicRead = boundary?.accessMode === 'public';
-    const [project, tenant, links, version] = await Promise.all([
+    const [project, tenant, components, version] = await Promise.all([
         publicRead
             ? Promise.resolve(undefined)
             : readEditor<ProjectDto>(`${PROJECTS_URL}/${context.projectId}`, { signal }),
         readEditor<TenantDto>(`${root}/tenants/${context.tenantId}`, request),
-        readEditor<DesignSystemComponentDto[]>(`${root}/design-system-components`, request),
+        readEditor<ComponentDto[]>(`${root}/components`, request),
         context.versionId
             ? readEditor<DesignSystemVersionDto>(`${root}/versions/${context.versionId}`, { signal })
             : Promise.resolve(undefined),
@@ -35,7 +35,7 @@ export async function loadThemeShell(context: EditorContextKey, signal?: AbortSi
     // Раздел компонентов доступен, когда все компоненты скрыты (у скрытых остаются оформления) и когда их нет совсем,
     // но есть шаблоны: добавить и вернуть компоненты можно только из раздела. Дополнительные чтения — лишь без связей.
     const hasComponents =
-        links.data.some((link) => link.designSystemId === context.designSystemId) ||
+        components.data.length > 0 ||
         (await readEditor<AppearanceDto[]>(`${root}/appearances`, request)).data.length > 0 ||
         (!publicRead && (await componentRepository.loadComponentTemplates(context, signal)).length > 0);
     if (version && version.data.designSystemId !== context.designSystemId)
@@ -75,6 +75,7 @@ export async function loadThemeShell(context: EditorContextKey, signal?: AbortSi
         componentsData: [],
         composeComponentsData: [],
         hasComponents,
+        hasComposeComponents: components.data.some((component) => component.platform === 'compose'),
         parameters: themeParameters(context, designSystem.data, tenant.data.editRevision, project?.data),
     };
 }

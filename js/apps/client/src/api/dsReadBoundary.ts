@@ -6,11 +6,32 @@ export type DsReadBoundary = {
     version?: string;
     versionId?: string;
     accessMode?: 'project' | 'public';
+    /** Граница подтверждена только запросом с явным селектором версии. */
+    requiresVersionSelector?: true;
 };
 const boundaries = new Map<string, DsReadBoundary>();
 export const readBoundaryForRoot = (root: string) => boundaries.get(root);
-export const rememberDsReadBoundary = (root: string, boundary: DsReadBoundary) => boundaries.set(root, boundary);
-export const clearDsReadBoundaries = () => boundaries.clear();
+const listeners = new Set<() => void>();
+export const subscribeDsReadBoundary = (notify: () => void) => {
+    listeners.add(notify);
+    return () => {
+        listeners.delete(notify);
+    };
+};
+export const rememberDsReadBoundary = (root: string, boundary: DsReadBoundary, explicitVersion = false) => {
+    const previous = boundaries.get(root);
+    const knownDefault =
+        previous &&
+        !previous.requiresVersionSelector &&
+        previous.accessMode === boundary.accessMode &&
+        previous.versionId === boundary.versionId;
+    boundaries.set(root, explicitVersion && !knownDefault ? { ...boundary, requiresVersionSelector: true } : boundary);
+    listeners.forEach((notify) => notify());
+};
+export const clearDsReadBoundaries = () => {
+    boundaries.clear();
+    listeners.forEach((notify) => notify());
+};
 export const getDsReadBoundary = (projectId: string, designSystemId: string) =>
     readBoundaryForRoot(`/api/projects/${projectId}/design-systems/${designSystemId}`);
 export const isPublicDsRead = (context: Pick<EditorContextKey, 'projectId' | 'designSystemId'>) =>
@@ -20,9 +41,22 @@ interface BoundaryResponseRequest {
     root?: string;
     pathname: string;
     params?: Record<string, unknown>;
-    locationAtRequest: string;
+    consumers: ReadonlySet<{ href: string }>;
     current: boolean;
 }
+
+/** Маршруты разделов одной темы используют общее корневое чтение. */
+const readLocationKey = (href: string) => {
+    const url = new URL(href);
+    const editor = url.pathname.match(/^(.*\/projects\/[^/]+\/design-systems\/[^/]+\/themes\/[^/]+)(?:\/|$)/);
+    if (!editor) return href;
+    return JSON.stringify([
+        url.origin,
+        editor[1],
+        url.searchParams.getAll('version'),
+        url.searchParams.getAll('versionId'),
+    ]);
+};
 
 /** Проверяет ответ до записи границы; старый экран не меняет контекст текущего просмотра. */
 export const receiveDsReadBoundary = (request: BoundaryResponseRequest, raw: unknown) => {
@@ -39,6 +73,15 @@ export const receiveDsReadBoundary = (request: BoundaryResponseRequest, raw: unk
     const selectors: Array<'versionId' | 'version'> = ['versionId', 'version'];
     const matches = selectors.every((name) => selected[name] === undefined || actual[name] === selected[name]);
     if (!matches) throw new Error('DS_READ_CONTEXT_MISMATCH');
-    const stillCurrent = [rootRead, request.current, window.location.href === request.locationAtRequest].every(Boolean);
-    if (stillCurrent) rememberDsReadBoundary(request.root, actual);
+    if (
+        rootRead &&
+        request.current &&
+        Array.from(request.consumers).some(({ href }) => readLocationKey(href) === readLocationKey(window.location.href))
+    ) {
+        rememberDsReadBoundary(
+            request.root,
+            actual,
+            selectors.some((name) => selected[name] !== undefined),
+        );
+    }
 };
