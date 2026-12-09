@@ -99,7 +99,7 @@ button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid
 <div class="filters">
 <select id="f-component"></select>
 <select id="f-theme"><option value="">Все темы</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
-<select id="f-status"><option value="diff,error">Расхождения и ошибки</option><option value="diff">Расхождения</option><option value="theme">Только из-за темы</option><option value="error">Ошибки</option><option value="match">Совпадения</option><option value="">Все</option></select>
+<select id="f-status"><option value="diff,theme-pixels,error">Расхождения и ошибки</option><option value="diff">Расхождения</option><option value="theme-pixels">Тема и пиксели</option><option value="theme">Только из-за темы</option><option value="error">Ошибки</option><option value="match">Совпадения</option><option value="">Все</option></select>
 <select id="f-kind"><option value="">Все виды точек</option><option value="combination">Сочетания вариаций</option><option value="variation">Прочие вариации</option><option value="prop">Пропсы</option><option value="state">Состояния</option><option value="scenario">Сценарии поведения</option><option value="full">Полный перебор</option></select>
 <input id="f-text" placeholder="Вариация, проп, переменная…" size="28">
 <span id="f-count" class="meta"></span>
@@ -146,10 +146,10 @@ const rows = report.components.map((c) => {
   const layers = pts.filter((p) => p.overlay);
   const layer = layers.length ? layers.filter((p) => p.overlay.status === 'diff').length + ' / ' + layers.filter((p) => p.overlay.status === 'error').length : '—';
   return '<tr><td><b>' + esc(c.component) + '</b>' + (c.status !== 'compared' ? ' <span class="bad">' + esc(c.status === 'error' ? 'ошибка: ' + (c.error || '') : 'не сопоставлен') + '</span>' : '') +
-    '</td><td class="num">' + (pts.length + sc.length) + '</td><td class="num ok">' + count('match') + '</td><td class="num">' + count('theme') + '</td><td class="num bad">' + count('diff') +
+    '</td><td class="num">' + (pts.length + sc.length) + '</td><td class="num ok">' + count('match') + '</td><td class="num">' + count('theme') + '</td><td class="num warn">' + count('theme-pixels') + '</td><td class="num bad">' + count('diff') +
     '</td><td class="num warn">' + count('error') + '</td><td class="num">' + layer + '</td><td class="num">' + c.findings.length + '</td><td class="num">' + fmtMs(c.durationMs) + '</td></tr>';
 });
-$('summary').innerHTML = '<tr><th>Компонент</th><th>Точек</th><th>Совпало</th><th>Только тема</th><th>Расхождений</th><th>Ошибок</th><th title="Точки с расхождением и с ошибкой слоя">Слой: расх. / ошибок</th><th>Находок</th><th>Время</th></tr>' + rows.join('');
+$('summary').innerHTML = '<tr><th>Компонент</th><th>Точек</th><th>Совпало</th><th>Только тема</th><th title="Расхождение темы и разница снимков: проверить вручную">Тема и пиксели</th><th>Расхождений</th><th>Ошибок</th><th title="Точки с расхождением и с ошибкой слоя">Слой: расх. / ошибок</th><th>Находок</th><th>Время</th></tr>' + rows.join('');
 
 // Тема
 const themeDiffs = new Map();
@@ -196,7 +196,7 @@ for (const c of report.components) for (const p of c.pairs) {
 }
 $('f-component').innerHTML = '<option value="">Все компоненты</option>' + report.components.map((c) => '<option>' + esc(c.component) + '</option>').join('');
 let limit = 60;
-const statusHtml = (status) => status === 'match' ? '<span class="ok">совпадает</span>' : status === 'error' ? '<span class="warn">ошибка</span>' : status === 'theme' ? '<span class="warn">только из-за темы</span>' : '<span class="bad">расхождение</span>';
+const statusHtml = (status) => status === 'match' ? '<span class="ok">совпадает</span>' : status === 'error' ? '<span class="warn">ошибка</span>' : status === 'theme' ? '<span class="warn">только из-за темы</span>' : status === 'theme-pixels' ? '<span class="warn">тема и пиксели: проверить</span>' : '<span class="bad">расхождение</span>';
 const metrics = (cmp) => cmp ? ' · пиксели ' + (cmp.pixelRatio * 100).toFixed(2) + '% · размер ' + esc(cmp.size.storybook) + ' / ' + esc(cmp.size.builder) : '';
 /** Снимки, переменные ядра и вычисленные стили одного сравнения (поле или слой). */
 function comparisonHtml(cmp, images) {

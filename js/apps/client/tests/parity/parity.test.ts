@@ -167,6 +167,32 @@ test('матрица пары TextField Default: сочетания, прочи�
     assert.equal(both, undefined);
 });
 
+test('полный перебор расширяет сочетания, сохраняя точки состояний и исходную точку сценариев', () => {
+    const mapping = mapPair('TextField', textFieldStory, textFieldBuilder, 'Default');
+    const regular = buildMatrix(mapping, ['view', 'size']);
+    const full = buildMatrix(mapping, ['view', 'size'], true);
+    const states = (points: typeof full.points) => points.filter((point) => point.kind === 'state').map((point) => point.id);
+    assert.equal(full.points.filter((point) => point.kind === 'combination').length, 0);
+    // Проп, который условие Storybook в сочетании не допускает (hintSize без hasHint), не задаётся, а не отбрасывает
+    // сочетание целиком; одинаковые точки не повторяются.
+    const fullPoints = full.points.filter((point) => point.kind === 'full');
+    assert.ok(fullPoints.length > regular.points.filter((point) => point.kind === 'combination').length);
+    assert.equal(new Set(fullPoints.map((point) => point.id)).size, fullPoints.length);
+    const byName = new Map(mapping.argTypes.map((argType) => [argType.name, argType]));
+    for (const point of fullPoints) {
+        for (const [name, value] of Object.entries(point.args)) {
+            if (value !== mapping.baseArgs[name]) assert.ok(includeArg(byName.get(name)?.condition, point.args), name);
+        }
+    }
+    assert.deepEqual(states(full.points), states(regular.points));
+    assert.ok(full.scenarioBase);
+    assert.deepEqual(full.scenarioBase, regular.scenarioBase);
+    assert.deepEqual(
+        regular.scenarioBase,
+        regular.points.find((point) => point.kind === 'combination' && point.appearance === mapping.defaultAppearance),
+    );
+});
+
 test('закреплённый аргумент входит во все точки и не перебирается; пустой список состояний убирает точки состояний', () => {
     const mapping = mapPair('TextField', textFieldStory, textFieldBuilder, 'Default', { disabled: true, size: 'l' });
     assert.equal(mapping.baseArgs.disabled, true);
@@ -217,7 +243,7 @@ test('сравнение: только тема, шрифт по первому 
         nodes: [{ path: 'div', styles: { 'font-family': '"SB Sans Text", Helvetica, Arial, sans-serif' } }],
     };
     const right: Capture = {
-        png: png(4, 4, [9, 9, 9, 255]),
+        png: png(4, 4, [0, 0, 0, 255]),
         variables: {
             '--plasma-x-color': 'rgb(16, 142, 38)',
             '--plasma-x-font-family': '"SB Sans Text", sans-serif',
@@ -235,6 +261,27 @@ test('сравнение: только тема, шрифт по первому 
             ['--plasma-x-hover', false, true],
         ],
     );
+});
+
+test('сравнение: разница снимков при расхождении темы — «тема и пиксели», а не «только из-за темы»', () => {
+    const left: Capture = {
+        png: png(4, 4, [255, 0, 0, 255]),
+        variables: { '--plasma-x-color': 'rgb(26, 158, 50)' },
+        nodes: [{ path: 'div', styles: {} }],
+    };
+    const right: Capture = {
+        png: png(4, 4, [0, 0, 255, 255]),
+        variables: { '--plasma-x-color': 'rgb(16, 142, 38)' },
+        nodes: [{ path: 'div', styles: {} }],
+    };
+    const themePairs = new Set(['rgb(26, 158, 50)|rgb(16, 142, 38)']);
+    const result = compareCaptures(left, right, new Map(), 0.001, themePairs);
+    assert.equal(result.status, 'theme-pixels');
+    assert.ok(result.diffPng);
+    assert.equal(compareCaptures(left, { ...right, png: left.png }, new Map(), 0.001, themePairs).status, 'theme');
+    assert.equal(combineStatus('theme-pixels', { status: 'theme' }), 'theme-pixels');
+    assert.equal(combineStatus('theme', { status: 'theme-pixels' }), 'theme-pixels');
+    assert.equal(combineStatus('theme-pixels', { status: 'diff' }), 'diff');
 });
 
 test('сравнение: снимки разного размера и узлы только на одной стороне', () => {

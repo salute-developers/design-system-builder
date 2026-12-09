@@ -79,9 +79,9 @@ export function overlayResult(
     };
 }
 
-const SEVERITY: readonly PointStatus[] = ['match', 'theme', 'diff', 'error'];
+const SEVERITY: readonly PointStatus[] = ['match', 'theme', 'theme-pixels', 'diff', 'error'];
 
-/** Итог точки по полю и слою: худший из статусов (ошибка > расхождение > только тема > совпадение). */
+/** Итог точки по полю и слою: худший из статусов (ошибка > расхождение > тема и пиксели > только тема > совпадение). */
 export function combineStatus(field: PointStatus, overlay?: OverlayResult): PointStatus {
     if (!overlay) return field;
     return SEVERITY.indexOf(overlay.status) > SEVERITY.indexOf(field) ? overlay.status : field;

@@ -3,7 +3,7 @@ import type { OverlayResult } from './overlay.ts';
 import type { Finding, MatrixPoint } from './types.ts';
 
 /** Статус точки, шага сценария или слоя. */
-export type PointStatus = 'match' | 'diff' | 'theme' | 'error';
+export type PointStatus = 'match' | 'diff' | 'theme' | 'theme-pixels' | 'error';
 
 /**
  * Результат точки в одной теме; снимки — относительные пути внутри каталога отчёта. `comparison` и `images` —

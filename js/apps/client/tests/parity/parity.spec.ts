@@ -286,7 +286,7 @@ async function compareComponent(
             }
 
             // Сценарии поведения — один раз, в последней теме, от исходной точки.
-            const basePoint = matrix.points.find((point) => point.kind === 'combination' && point.appearance === mapping.defaultAppearance);
+            const basePoint = matrix.scenarioBase;
             if (theme !== options.themes[options.themes.length - 1] || !basePoint || !config.scenarios.length) continue;
             await render(basePoint);
             for (const step of config.scenarios) {

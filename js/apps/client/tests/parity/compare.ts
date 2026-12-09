@@ -42,7 +42,7 @@ export type StyleDiff = Readonly<{
 /** Результат сравнения точки. */
 export type PointComparison = Readonly<{
     /** `theme` — все расхождения объясняются темой дизайн-системы. */
-    status: 'match' | 'diff' | 'theme';
+    status: 'match' | 'diff' | 'theme' | 'theme-pixels';
     variableDiffs: readonly VariableDiff[];
     styleDiffs: readonly StyleDiff[];
     missingNodes: readonly Readonly<{ side: 'storybook' | 'builder'; path: string }>[];
@@ -190,9 +190,16 @@ export function compareCaptures(
     const own = variableDiffs.some((diff) => !diff.theme && !diff.oneSided) || styleDiffs.some((diff) => !diff.theme);
     const themed = variableDiffs.some((diff) => diff.theme) || styleDiffs.some((diff) => diff.theme);
     const pixelsDiffer = pixels.ratio > pixelThreshold;
-    // Пиксели без собственных расхождений объясняет тема, если она расходится; иначе это расхождение точки.
+    // «Только из-за темы» — без собственных расхождений и при совпадающих снимках. Разницу пикселей тема не объясняет
+    // сама по себе (форма SVG видна только по пикселям): при расхождениях темы это отдельный статус для ручной проверки.
     const status: PointComparison['status'] =
-        own || missingNodes.length > 0 || (pixelsDiffer && !themed) ? 'diff' : themed ? 'theme' : 'match';
+        own || missingNodes.length > 0 || (pixelsDiffer && !themed)
+            ? 'diff'
+            : themed
+              ? pixelsDiffer
+                  ? 'theme-pixels'
+                  : 'theme'
+              : 'match';
     const differs = status !== 'match' || pixelsDiffer;
     return {
         status,
