@@ -1,5 +1,5 @@
 import { getDsReadBoundary, subscribeDsReadBoundary } from '../api/dsReadBoundary';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import { http } from '../api/http';
@@ -17,7 +17,10 @@ export const useCorePreview = (platform: 'web' | 'compose', parameters?: Partial
         projectId && designSystemId ? getDsReadBoundary(projectId, designSystemId) : undefined,
     );
     // На новом входе публичный адрес без версии может уже указывать на другую публикацию.
-    const boundaryAtEntry = useMemo(() => boundary, [projectId, designSystemId, parameters?.tenantId]);
+    const [entry, setEntry] = useState({ projectId, designSystemId, boundary });
+    if (entry.projectId !== projectId || entry.designSystemId !== designSystemId) {
+        setEntry({ projectId, designSystemId, boundary });
+    }
     const search = new URLSearchParams(location.search);
     const requestedVersion = search.get('version') ?? undefined;
     const explicitId = search.get('versionId') ?? undefined;
@@ -27,7 +30,7 @@ export const useCorePreview = (platform: 'web' | 'compose', parameters?: Partial
     const matchingBoundary =
         boundary && (requestedVersion ? requestedVersion === boundary.version : !boundary.requiresVersionSelector);
     const resolvingVersion =
-        platform === 'compose' && !explicitId && (!matchingBoundary || boundary === boundaryAtEntry);
+        platform === 'compose' && !explicitId && (!matchingBoundary || boundary === entry.boundary);
     const versionId = explicitId ?? boundary?.versionId;
     const key = JSON.stringify([platform, projectId, designSystemId, versionId, resolvingVersion, enabled]);
     const [state, setState] = useState<{

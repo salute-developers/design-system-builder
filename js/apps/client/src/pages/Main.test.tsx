@@ -185,6 +185,7 @@ describe('Theme editor shell', () => {
             const navigate = useNavigate();
             return (
                 <>
+                    <button onClick={() => navigate(path.replace('theme-1', 'theme-2') + search)}>Другая тема</button>
                     <button onClick={() => navigate(path + '?versionId=publication')}>По UUID</button>
                     <button onClick={() => navigate(-1)}>Назад</button>
                 </>
@@ -223,6 +224,10 @@ describe('Theme editor shell', () => {
         expect(requests()).toHaveLength(1);
         expect(requests()[0][1]?.params).toEqual({ versionId: 'publication' });
         expect(screen.getByTestId('colors-section')).toHaveAttribute('data-pending', 'true');
+        fireEvent.click(screen.getByText('Другая тема'));
+        expect(screen.getByTitle('Compose component preview')).toBe(frame);
+        act(() => rememberDsReadBoundary(root, { ...publication }, Boolean(search)));
+        expect(screen.getByTitle('Compose component preview')).toBe(frame);
         fireEvent.click(screen.getByText('По UUID'));
         act(() => rememberDsReadBoundary(root, publication, true));
         fireEvent.click(screen.getByText('Назад'));
@@ -230,8 +235,24 @@ describe('Theme editor shell', () => {
         expect(screen.getByTitle('Compose component preview')).toBe(frame);
     });
 
+    it('освобождает прогретый iframe и прекращает запросы после загрузки пустой ДС', async () => {
+        hookState.loading = true;
+        vi.stubEnv('VITE_COMPONENT_EDITOR_ENABLED', 'true');
+        vi.spyOn(WebAssembly, 'validate').mockReturnValue(true);
+        const get = vi.spyOn(http, 'get').mockResolvedValue({ data: { pluginUrl: 'https://plugin.example/' } });
+        const view = renderEditor();
+        act(() => rememberDsReadBoundary('/api/projects/project-1/design-systems/ds-1', { designSystemId: 'ds-1' }));
+        await screen.findByTitle('Compose component preview');
+        hookState.loading = false;
+        view.rerender(editor());
+        expect(screen.queryByTitle('Compose component preview')).toBeNull();
+        fireEvent.focus(window);
+        expect(get.mock.calls.filter(([url]) => url.endsWith('/preview/compose'))).toHaveLength(1);
+    });
+
     it.each([true, false])('без доступного плагина оставляет раздел токенов доступным (Wasm %s)', async (supported) => {
         vi.stubEnv('VITE_COMPONENT_EDITOR_ENABLED', 'true');
+        hookState.hasComponents = true;
         vi.spyOn(WebAssembly, 'validate').mockReturnValue(supported);
         const get = vi.spyOn(http, 'get').mockRejectedValue({ isAxiosError: true, response: { status: 404 } });
         renderEditor();

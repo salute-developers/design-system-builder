@@ -164,7 +164,10 @@ export const Main = () => {
         : undefined;
     const navigationVersionId = editorVersionId ?? boundary?.versionId;
     const composeSupported = useMemo(() => isComposePreviewEnvironmentSupported(), []);
-    const preloadCompose = all(editorContext, !loadError, isComponentEditorEnabled(), composeSupported);
+    // Раздел «Компоненты» показываем, если к ДС привязан хотя бы один компонент. Пока тема грузится, кнопка видна
+    // вместе с остальными: иначе она появляется с задержкой и сдвигает нижние кнопки.
+    const hasComponents = all(isComponentEditorEnabled(), any(hasConfiguredComponents, !designSystem));
+    const preloadCompose = all(editorContext, !loadError, hasComponents, composeSupported);
     const composePreview = useCorePreview('compose', editorContext, preloadCompose);
     const themeEditorSearch = navigationVersionId ? `?${new URLSearchParams({ versionId: navigationVersionId })}` : '';
 
@@ -184,9 +187,6 @@ export const Main = () => {
     );
     const projectReadContext = choose(all(designSystem, !loadError, !isPublicView), undefined, editorContext);
     const compatibility = useCoreCompatibility(projectReadContext);
-    // Раздел «Компоненты» показываем, если к ДС привязан хотя бы один компонент. Пока тема грузится, кнопка видна
-    // вместе с остальными: иначе она появляется с задержкой и сдвигает нижние кнопки.
-    const hasComponents = all(isComponentEditorEnabled(), any(hasConfiguredComponents, !designSystem));
     // Режим просмотра проектов — есть только projectId, дизайн-система не выбрана
     const isHome = !isEditingDesignSystem;
     const isEditorLoading = all(editorContext, !designSystem, !loadError);
@@ -521,7 +521,6 @@ export const Main = () => {
                     <ComposePreviewHostProvider
                         scope={JSON.stringify([
                             composePreview.key,
-                            tenantId,
                             composePreview.coreRelease?.releaseId,
                             composePreview.buildId,
                         ])}
