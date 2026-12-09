@@ -171,6 +171,10 @@ class GeneratedComponentInitializationPostgresIntegrationTest {
         }
         val invariants = appearances.flatMap { it.items("invariants") }
         val combinations = appearances.flatMap { it.items("combinations") }
+        // Объявленные пересечения: одно на набор стилей конфигурации.
+        val declarations = appearances.flatMap { appearance ->
+            appearance.items("combinations").map { it.getValue("styles").jsonObject }.distinct()
+        }
         val axes = components.flatMap { component ->
             component.items("appearances").flatMap { appearance ->
                 val declared = appearance["variations"]?.jsonArray?.toSet()
@@ -205,6 +209,8 @@ class GeneratedComponentInitializationPostgresIntegrationTest {
             "invariant_platform_param_adjustments" to invariants.sumOf { it.items("adjust").size },
             "style_combinations" to combinations.size,
             "style_combination_members" to combinations.sumOf { it.getValue("styles").jsonObject.size },
+            "appearance_combinations" to declarations.size,
+            "appearance_combination_members" to declarations.sumOf { it.size },
         )
     }
 
@@ -235,5 +241,7 @@ class GeneratedComponentInitializationPostgresIntegrationTest {
         "invariant_platform_param_adjustments" to "invariant_platform_param_adjustment_revisions",
         "style_combinations" to "style_combination_revisions",
         "style_combination_members" to "style_combination_member_revisions",
+        "appearance_combinations" to "appearance_combination_revisions",
+        "appearance_combination_members" to "appearance_combination_member_revisions",
     )
 }
