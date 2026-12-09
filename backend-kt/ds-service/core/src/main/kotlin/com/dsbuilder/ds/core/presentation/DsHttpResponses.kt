@@ -52,15 +52,35 @@ private class LegacyValidationProvider(
     val provider: suspend () -> kotlinx.serialization.json.JsonElement?,
 )
 
-private fun DsFailure.telemetryOutcome(): String = when (this) {
-    DsFailure.Forbidden -> "rbac_denied"
-    DsFailure.NotFound -> "ownership_or_missing"
-    is DsFailure.InvalidRequest -> if (transactionFailure) "transaction_failure" else "invalid_request"
-    is DsFailure.Conflict -> if (transactionFailure) "transaction_failure" else "constraint_conflict"
-    is DsFailure.Unprocessable -> "unprocessable"
-    is DsFailure.DependencyUnavailable -> "dependency_unavailable"
-    DsFailure.TechnicalFailure -> "transaction_failure"
+private enum class FailureHttpKind(
+    val status: HttpStatusCode,
+    val outcome: String,
+    val message: String? = null,
+) {
+    INVALID(HttpStatusCode.BadRequest, "invalid_request"),
+    INVALID_TRANSACTION(HttpStatusCode.BadRequest, "transaction_failure"),
+    FORBIDDEN(HttpStatusCode.Forbidden, "rbac_denied", "Forbidden"),
+    NOT_FOUND(HttpStatusCode.NotFound, "ownership_or_missing", "Not found"),
+    CONFLICT(HttpStatusCode.Conflict, "constraint_conflict"),
+    CONFLICT_TRANSACTION(HttpStatusCode.Conflict, "transaction_failure"),
+    UNPROCESSABLE(HttpStatusCode.UnprocessableEntity, "unprocessable"),
+    DEPENDENCY(HttpStatusCode.ServiceUnavailable, "dependency_unavailable", "Dependency unavailable"),
+    TECHNICAL(HttpStatusCode.InternalServerError, "transaction_failure", "Internal server error"),
 }
+
+private fun DsFailure.httpKind(): FailureHttpKind = when (this) {
+    is DsFailure.InvalidRequest ->
+        if (transactionFailure) FailureHttpKind.INVALID_TRANSACTION else FailureHttpKind.INVALID
+    DsFailure.Forbidden -> FailureHttpKind.FORBIDDEN
+    DsFailure.NotFound -> FailureHttpKind.NOT_FOUND
+    is DsFailure.Conflict ->
+        if (transactionFailure) FailureHttpKind.CONFLICT_TRANSACTION else FailureHttpKind.CONFLICT
+    is DsFailure.Unprocessable -> FailureHttpKind.UNPROCESSABLE
+    is DsFailure.DependencyUnavailable -> FailureHttpKind.DEPENDENCY
+    DsFailure.TechnicalFailure -> FailureHttpKind.TECHNICAL
+}
+
+private fun DsFailure.telemetryOutcome(): String = httpKind().outcome
 
 private fun DsFailure.InvalidRequest.validationError() = buildJsonObject {
     val parameter = code.removePrefix("invalid_").takeUnless { it == code || it == "body" }
@@ -80,15 +100,7 @@ private fun DsFailure.InvalidRequest.validationError() = buildJsonObject {
 }
 
 /** HTTP-статус сохранённого результата. */
-fun DsFailure.status() = when (this) {
-    is DsFailure.InvalidRequest -> HttpStatusCode.BadRequest
-    DsFailure.Forbidden -> HttpStatusCode.Forbidden
-    DsFailure.NotFound -> HttpStatusCode.NotFound
-    is DsFailure.Conflict -> HttpStatusCode.Conflict
-    is DsFailure.Unprocessable -> HttpStatusCode.UnprocessableEntity
-    is DsFailure.DependencyUnavailable -> HttpStatusCode.ServiceUnavailable
-    DsFailure.TechnicalFailure -> HttpStatusCode.InternalServerError
-}
+fun DsFailure.status(): HttpStatusCode = httpKind().status
 
 /** Предметный код отказа (`INVALID_TOKEN_VALUE`) — в отличие от legacy-кодов проверки полей (`invalid_body`). */
 private fun DsFailure.InvalidRequest.isDomainCode() = DOMAIN_CODE.matches(code) || code in LOWERCASE_DOMAIN_CODES
@@ -139,10 +151,7 @@ fun DsFailure.toErrorResponse() = when (this) {
         message = message,
         details = details ?: fields.toErrorDetails(),
     )
-    DsFailure.Forbidden -> ErrorResponse("Forbidden")
-    DsFailure.NotFound -> ErrorResponse("Not found")
-    is DsFailure.DependencyUnavailable -> ErrorResponse("Dependency unavailable")
-    DsFailure.TechnicalFailure -> ErrorResponse("Internal server error")
+    else -> ErrorResponse(requireNotNull(httpKind().message))
 }
 
 private fun Map<String, String>.toErrorDetails() = takeIf { it.isNotEmpty() }?.let { values ->
