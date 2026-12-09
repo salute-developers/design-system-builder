@@ -41,7 +41,7 @@ interface BoundaryResponseRequest {
     root?: string;
     pathname: string;
     params?: Record<string, unknown>;
-    locationAtRequest: string;
+    consumers: ReadonlySet<{ href: string }>;
     current: boolean;
 }
 
@@ -76,7 +76,7 @@ export const receiveDsReadBoundary = (request: BoundaryResponseRequest, raw: unk
     if (
         rootRead &&
         request.current &&
-        readLocationKey(request.locationAtRequest) === readLocationKey(window.location.href)
+        Array.from(request.consumers).some(({ href }) => readLocationKey(href) === readLocationKey(window.location.href))
     ) {
         rememberDsReadBoundary(
             request.root,

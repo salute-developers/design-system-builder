@@ -309,6 +309,29 @@ describe('публичная опубликованная граница', () =>
         }
     });
 
+    it.each([true, false])('учитывает потребителя новой темы, пока его чтение активно: %s', async (active) => {
+        const previousLocation = window.location.href;
+        const editor = '/projects/project/design-systems/system/themes/';
+        const consumer = new AbortController();
+        const pending = deferred();
+        mocks.get.mockReturnValue(pending.promise);
+        try {
+            window.history.replaceState({}, '', editor + 'first/colors');
+            const first = readEditor(root);
+            await vi.runAllTimersAsync();
+            window.history.replaceState({}, '', editor + 'second/components');
+            const second = readEditor(root, { signal: consumer.signal });
+            const result = active ? second : expect(second).rejects.toThrow();
+            if (!active) consumer.abort();
+            pending.resolve(published());
+            await Promise.all([first, result]);
+            expect(mocks.get).toHaveBeenCalledOnce();
+            expect(getDsReadBoundary('project', 'system')?.versionId).toBe(active ? versionId : undefined);
+        } finally {
+            window.history.replaceState({}, '', previousLocation);
+        }
+    });
+
     it('does not replace the current boundary with a late response after navigation', async () => {
         const pending = deferred();
         mocks.get.mockReturnValue(pending.promise);
