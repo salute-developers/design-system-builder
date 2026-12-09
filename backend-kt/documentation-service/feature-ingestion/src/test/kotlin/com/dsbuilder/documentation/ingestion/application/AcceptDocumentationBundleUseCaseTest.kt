@@ -17,7 +17,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class AcceptDocumentationBundleUseCaseTest {
@@ -70,45 +69,48 @@ class AcceptDocumentationBundleUseCaseTest {
         )
     }
 
-    @Test fun `persistence failure triggers compensating delete`() = runBlocking {
+    @Test fun `retry after metadata failure uses the original storage key`() = runBlocking {
         val fixture = Fixture(failPersistence = true)
         assertEquals(
             AcceptanceFailure.UNAVAILABLE,
             assertIs<AcceptanceResult.Rejected>(fixture.useCase().execute(source(), actor("editor"))).failure,
         )
-        assertEquals(fixture.stored.single(), fixture.deleted.single())
+        assertIs<AcceptanceResult.Accepted>(fixture.useCase().execute(source(), actor("editor")))
+        assertEquals(2, fixture.stored.size)
+        assertEquals(1, fixture.stored.distinct().size)
+        assertEquals(1, fixture.jobs.size)
     }
 
     @Test fun `commit acknowledgement failure returns accepted and preserves object when metadata exists`() = runBlocking {
         val fixture = Fixture(commitThenFail = true)
-        assertIs<AcceptanceResult.Accepted>(fixture.useCase().execute(source(), actor("editor")))
-        assertTrue(fixture.deleted.isEmpty())
+        val result = assertIs<AcceptanceResult.Accepted>(fixture.useCase().execute(source(), actor("editor")))
+        assertEquals(fixture.jobs.single().id, result.jobId)
     }
 
     @Test fun `unknown persistence state preserves object for reconciliation`() = runBlocking {
         val fixture = Fixture(failPersistence = true, failExistsCheck = true)
         val result = assertIs<AcceptanceResult.Rejected>(fixture.useCase().execute(source(), actor("editor")))
         assertEquals("PERSISTENCE_STATE_UNKNOWN", result.errors.single().code)
-        assertTrue(fixture.deleted.isEmpty())
     }
 
     @Test fun `transaction cancellation propagates without read back or compensation`() = runBlocking {
         val fixture = Fixture(cancelPersistence = true)
         assertFailsWith<CancellationException> { fixture.useCase().execute(source(), actor("editor")) }
         assertTrue(fixture.existsChecks == 0)
-        assertTrue(fixture.deleted.isEmpty())
     }
 
-    @Test fun `same checksum creates new bundle identifiers`() = runBlocking {
+    @Test fun `same archive returns its existing job without a second put`() = runBlocking {
         val fixture = Fixture()
         val first = assertIs<AcceptanceResult.Accepted>(fixture.useCase().execute(source(), actor("editor")))
         val second = assertIs<AcceptanceResult.Accepted>(fixture.useCase().execute(source(), actor("editor")))
-        assertNotEquals(first.bundleId, second.bundleId)
+        assertEquals(first, second)
+        assertEquals(1, fixture.stored.size)
+        assertEquals(1, fixture.jobs.size)
     }
 
     private class Fixture(
         private val ownership: OwnershipResult = OwnershipResult.OWNED,
-        private val failPersistence: Boolean = false,
+        private var failPersistence: Boolean = false,
         private val commitThenFail: Boolean = false,
         private val failExistsCheck: Boolean = false,
         private val cancelPersistence: Boolean = false,
@@ -116,7 +118,7 @@ class AcceptDocumentationBundleUseCaseTest {
         val bundles = mutableListOf<DocumentationBundle>()
         val jobs = mutableListOf<IngestionJob>()
         val stored = mutableListOf<StoredBundle>()
-        val deleted = mutableListOf<StoredBundle>()
+        private var pending: AcceptanceResult.Accepted? = null
         private var sequence = 0
         var existsChecks = 0
 
@@ -129,10 +131,33 @@ class AcceptDocumentationBundleUseCaseTest {
                     projectId: String,
                     bundleId: String,
                 ) = StoredBundle("bucket", "projects/$projectId/$bundleId").also(stored::add)
-                override suspend fun delete(stored: StoredBundle) { deleted += stored }
             },
             object : DocumentationBundleRepository {
-                override suspend fun create(bundle: DocumentationBundle) { bundles += bundle }
+                override suspend fun prepare(
+                    projectId: String,
+                    sha256: String,
+                    proposed: AcceptanceResult.Accepted,
+                ): UploadPlan {
+                    val existing = bundles.find { it.projectId == projectId && it.sha256 == sha256 }
+                    if (existing != null) {
+                        val job = jobs.single { it.bundleId == existing.id }
+                        return UploadPlan(AcceptanceResult.Accepted(existing.id, job.id), false)
+                    }
+                    return UploadPlan(pending ?: proposed.also { pending = it }, true)
+                }
+                override suspend fun takeReservation(
+                    projectId: String,
+                    sha256: String,
+                    ids: AcceptanceResult.Accepted,
+                ) = pending == ids
+                override suspend fun create(bundle: DocumentationBundle) {
+                    if (failPersistence) {
+                        failPersistence = false
+                        error("metadata write failed")
+                    }
+                    bundles += bundle
+                    pending = null
+                }
                 override suspend fun exists(bundleId: String): Boolean {
                     existsChecks++
                     if (failExistsCheck) error("read unavailable")
@@ -143,9 +168,8 @@ class AcceptDocumentationBundleUseCaseTest {
             object : TransactionManager {
                 override suspend fun <T> transaction(block: suspend () -> T): T {
                     if (cancelPersistence) throw CancellationException("cancelled")
-                    if (failPersistence) error("database unavailable")
                     val result = block()
-                    if (commitThenFail) error("commit acknowledgement lost")
+                    if (commitThenFail && jobs.isNotEmpty()) error("commit acknowledgement lost")
                     return result
                 }
             },

@@ -3,6 +3,7 @@
 package com.dsbuilder.documentation.ingestion.presentation
 
 import com.dsbuilder.documentation.ingestion.application.AcceptDocumentationBundleUseCase
+import com.dsbuilder.documentation.ingestion.application.AcceptanceResult
 import com.dsbuilder.documentation.ingestion.application.BundleArchiveInspector
 import com.dsbuilder.documentation.ingestion.application.Clock
 import com.dsbuilder.documentation.ingestion.application.DesignSystemOwnershipVerifier
@@ -14,6 +15,7 @@ import com.dsbuilder.documentation.ingestion.application.OwnershipResult
 import com.dsbuilder.documentation.ingestion.application.RawBundleStorage
 import com.dsbuilder.documentation.ingestion.application.StoredBundle
 import com.dsbuilder.documentation.ingestion.application.TransactionManager
+import com.dsbuilder.documentation.ingestion.application.UploadPlan
 import com.dsbuilder.documentation.ingestion.data.BoundedBundleUpload
 import com.dsbuilder.documentation.ingestion.domain.ArtifactDeclaration
 import com.dsbuilder.documentation.ingestion.domain.ArtifactKind
@@ -234,9 +236,18 @@ class DocumentationBundleRoutesTest {
                     projectId: String,
                     bundleId: String,
                 ) = StoredBundle("bucket", bundleId)
-                override suspend fun delete(stored: StoredBundle) = Unit
             },
             object : DocumentationBundleRepository {
+                override suspend fun prepare(
+                    projectId: String,
+                    sha256: String,
+                    proposed: AcceptanceResult.Accepted,
+                ) = UploadPlan(proposed, true)
+                override suspend fun takeReservation(
+                    projectId: String,
+                    sha256: String,
+                    ids: AcceptanceResult.Accepted,
+                ) = true
                 override suspend fun create(
                     bundle: com.dsbuilder.documentation.ingestion.domain.DocumentationBundle,
                 ) = Unit
