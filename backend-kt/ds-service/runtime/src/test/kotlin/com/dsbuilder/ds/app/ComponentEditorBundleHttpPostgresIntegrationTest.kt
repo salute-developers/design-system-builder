@@ -160,6 +160,7 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
             assertEquals(SIZES, crossedValues(manyBundle))
             // Участники сочетаний читаются фиксированным числом запросов на оформление: раньше каждый ключ
             // сочетания стоил отдельного чтения всех участников дизайн-системы.
+            assertTrue(fewCalls > 0, "expected a read-only bundle transaction")
             assertEquals(fewCalls, manyCalls, "1 combination: $fewCalls calls, $SIZES combinations: $manyCalls calls")
         }
 
@@ -327,9 +328,9 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
     }
 
     private suspend fun countedBundle(ds: String, component: String): Pair<JsonObject, Long> {
-        val before = QueryCounter.snapshot()
+        val before = QueryCounter.readOnlyExecutions
         val bundle = bundle(ds, component, "compose")
-        return bundle to (QueryCounter.snapshot() - before).executions
+        return bundle to (QueryCounter.readOnlyExecutions - before)
     }
 
     /** Число значений вариаций с пересечениями в выгрузке бандла. */

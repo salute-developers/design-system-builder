@@ -19,8 +19,8 @@
 Происхождение текущих файлов:
 
 <!-- provenance:start -->
-- Compose Core: `uikit-compose/compose` `0.58.0-dev.012c2f23440754452438164d29783c968597d45a`, api-meta SHA-256 `1457b62d34448f7ab302cb0721c673e4574511c850a033ff54c70932b63f33e1`.
-- Compose plugin: build `f01250a67373`, SHA-256 `a5153cc4bee9ca355477b39cab0a323254caef656c6f0a929a2f24679bbbd132`.
+- Compose Core: `uikit-compose/compose` `0.58.0-dev.96c1098082f2ba51dfd42abb62b4dd34ce8b1050`, api-meta SHA-256 `1457b62d34448f7ab302cb0721c673e4574511c850a033ff54c70932b63f33e1`.
+- Compose plugin: build `399db1306765`, SHA-256 `ae18b8f1d9498a0486b52e5f94c085aab2c6b90b42c018c350a8fc6b42f9e0e7`.
 - theme: `sdds_serv` `0.9.0`, source `c19f56145435a9bbed5d0f3f9c54a2d63e24fea3`, archive SHA-256 `2bd7bdefa3c4c378a5886a3e3f734b2b5112b10783ca010df12b93ae2f4930e2`.
 - components: `sdds_serv` `0.19.0`, source `c19f56145435a9bbed5d0f3f9c54a2d63e24fea3`, archive SHA-256 `7e5e04ae8656230f3d37ff81a3056d392baae41840fe8658ce4e91483b771e97`.
 - Adaptation: `local-dev/design-system/legacy-core-overrides.json`, SHA-256 `4b02fb29f9c056b59cffac44bc7b590b936c8fcaea22d3e2faf39954a6631998`.
@@ -278,8 +278,8 @@ Compose, тома, порты и рабочую копию генератора.
 не отбрасываются автоматически. Изменения ресурсов, манифеста и правок рассматриваются
 в одном PR. Существующие пользовательские ДС автоматически не мигрируют.
 
-GitHub Actions запускает проверки при изменении ресурсов и их потребителей,
-полный ручной прогон и еженедельную проверку источника. Расписание начинает работать
+В PR и при push в `dev` и `master` GitHub Actions запускает проверки только при изменении
+файлов Compose-сида. Полный прогон доступен вручную, а версии источников сверяются еженедельно. Расписание начинает работать
 после появления workflow в основной ветке репозитория.
 
 Список исключений темы в `design-system/theme-placeholder-exceptions.json` пуст.

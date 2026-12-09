@@ -4,6 +4,7 @@ import org.jetbrains.exposed.v1.core.Transaction
 import org.jetbrains.exposed.v1.core.statements.GlobalStatementInterceptor
 import org.jetbrains.exposed.v1.core.statements.StatementContext
 import org.jetbrains.exposed.v1.core.statements.api.PreparedStatementApi
+import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertEquals
@@ -11,7 +12,7 @@ import kotlin.test.assertEquals
 /**
  * Считает обращения Exposed к базе во всех транзакциях тестового процесса. Подключается через ServiceLoader
  * (`META-INF/services`), поэтому видит и транзакции, которые открывают HTTP-маршруты. Измерение берётся разностью
- * [snapshot] до и после запроса: параллельной работы вне запроса в этих тестах нет.
+ * [snapshot] до и после запроса. Для чтения бандла [readOnlyExecutions] исключает опрос очереди в транзакциях записи.
  */
 class QueryCounter : GlobalStatementInterceptor {
     override fun afterExecution(
@@ -19,6 +20,7 @@ class QueryCounter : GlobalStatementInterceptor {
         contexts: List<StatementContext>,
         executedStatement: PreparedStatementApi,
     ) {
+        if ((transaction as JdbcTransaction).connection.readOnly) reads.incrementAndGet()
         executions.incrementAndGet()
         statements.addAndGet(contexts.size.toLong())
         if (profiling.get()) {
@@ -39,6 +41,11 @@ class QueryCounter : GlobalStatementInterceptor {
     }
 
     companion object {
+        private val reads = AtomicLong()
+
+        /** Число выполнений в read-only транзакциях Exposed. */
+        val readOnlyExecutions: Long get() = reads.get()
+
         private val executions = AtomicLong()
         private val statements = AtomicLong()
         private val byKind = ConcurrentHashMap<String, AtomicLong>()
