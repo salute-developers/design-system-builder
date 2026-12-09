@@ -191,6 +191,34 @@ describe('journal action pages', () => {
         expect(mocks.listActions).toHaveBeenLastCalledWith(context, expect.objectContaining({ cursor: 'next' }));
     });
 
+    it('keeps component labels when the next page contains only tokens', async () => {
+        const metadata = {
+            componentNames: { component: 'Button' },
+            referenceNames: { gap: 'Gap', style: 'm' },
+            styleVariations: { style: 'size' },
+            stateSetStates: {},
+        };
+        mocks.loadJournalComponentMetadata.mockResolvedValue(metadata);
+        mocks.listActions.mockResolvedValueOnce(page([{
+            ...item('component-value', 'variation-property-value'),
+            sources: ['components'],
+            subject: { component_id: 'component', property_id: 'gap', style_id: 'style' },
+            preview: { path: '/value', before: '16', after: '18' },
+        }], 'next', 2));
+        const { result } = renderHook(() => useJournal(context, components, 'draft:1'));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        expect(result.current.componentMetadata).toEqual(metadata);
+        const firstAction = result.current.actions[0];
+        mocks.listActions.mockResolvedValueOnce({ ...page([item('token-value')]), summary: null });
+
+        await act(() => result.current.loadMore());
+
+        expect(result.current.componentMetadata).toEqual(metadata);
+        expect(result.current.actions[0].title).toBe(firstAction.title);
+        expect(result.current.actions[0].changedFields).toEqual(firstAction.changedFields);
+        expect(mocks.loadJournalComponentMetadata).toHaveBeenCalledOnce();
+    });
+
     it('restarts from the first page when a draft cursor becomes stale', async () => {
         mocks.listActions.mockResolvedValueOnce(page([item('old')], 'next', 17));
         const { result } = renderHook(() => useJournal(context, components, 'draft:1'));

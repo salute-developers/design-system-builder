@@ -299,6 +299,7 @@ export const useJournal = (
             if (controller.signal.aborted || generation.current !== currentGeneration || !loaded.actionPage) return;
             const merged: JournalData = {
                 ...loaded,
+                componentMetadata: loaded.componentMetadata ?? previous.data.componentMetadata,
                 total: previous.data.total,
                 changes: [...previous.data.changes, ...loaded.changes],
                 actionPage: {

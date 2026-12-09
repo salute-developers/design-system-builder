@@ -62,6 +62,7 @@ const fieldLabels: Record<string, string> = {
     description: 'Описание',
     enabled: 'Включён',
     value: 'Значение',
+    reference: 'Вложенный стиль',
     type: 'Тип',
     colorconfig: 'Цвета темы',
     profile: 'Цветовой профиль',

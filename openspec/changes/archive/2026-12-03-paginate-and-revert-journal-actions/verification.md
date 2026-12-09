@@ -1,3 +1,88 @@
+## Исправление замечаний ревью — 9 декабря 2026 года
+
+Исправлен [комментарий к пагинации](https://github.com/salute-developers/design-system-builder/pull/207#discussion_r4855561820):
+`loadMore` сохраняет прежний `componentMetadata`, если новая страница не загружала
+справочник компонентов. Новая регрессия до исправления теряла справочник после
+страницы токенов; после исправления сохраняет его, заголовок и поля первой строки
+без повторного запроса метаданных.
+
+Дополнительно воспроизведён дефект удаления ссылки в разделе «Вложенные стили».
+Редактор удаляет базовое или вариативное значение через общий API property-values.
+Эти два пути записывали удаление владельца, но не удаляли его записи
+`component-style-reference` и `component-style-reference-style`.
+При создании и удалении в одном черновике журнал продолжал показывать их создание;
+для опубликованной ссылки её внутренние записи оставались активными.
+Обе регрессии воспроизведены до исправления.
+
+Общий API теперь использует существующий `StyleReferenceWriter.removeWithStyles`
+по точному ID владельца. Ссылка, её связи и значение удаляются в одной транзакции
+и входят в одну группу отмены. Восстановление группы возвращает значение и ссылку.
+В клиенте удаление подписано «Удаление ссылки на вложенный стиль», поле — «Вложенный стиль».
+Новых маршрутов, миграций и правил эвристического объединения нет.
+
+Проверки текущего исправления:
+
+- `:runtime:integrationTest` для `AppearanceEditorHttpPostgresIntegrationTest`,
+  `ComponentStyleReferenceSegmentsIntegrationTest` и
+  `JournalActionMembershipPostgresIntegrationTest`: **64 теста**, без ошибок и пропусков.
+  В том же запуске прошли Spotless и Detekt `feature-components` и `runtime`; 58 секунд.
+  Лог: `/private/tmp/dsb-pr207-review-backend-tests.log`.
+- Vitest: `useJournal.test.tsx`, `journalPresenter.test.ts`, `VersionJournalPages.test.tsx` —
+  **100 тестов**, без ошибок. Лог: `/private/tmp/dsb-pr207-review-client-final.log`.
+- TypeScript/Vite `npm run build` — **PASS**; предупреждение о размере выходного блока.
+  Лог: `/private/tmp/dsb-pr207-review-client-final-build.log`.
+- Strictacode compare `backend` и `javascript-client` — **PASS**, baseline не менялся.
+  Логи: `/private/tmp/dsb-pr207-review-backend-metrics.log`,
+  `/private/tmp/dsb-pr207-review-client-final-metrics.log`.
+
+Проверена предметная разница: удаление существовавшей ссылки видно как удаление;
+создание и удаление новой ссылки в одном черновике не оставляют её изменений.
+Полные FAST/FULL и отдельное независимое ревью этого исправления не запускались.
+Пользовательские данные не изменялись: в локальной БД выполнены только SELECT
+в транзакции `READ ONLY`; мутации регрессий выполнялись в изолированных тестовых БД.
+
+Прежний сетевой отказ CI подтверждён как временный: повторная
+[проверка IDE-плагина для 67040da3](https://github.com/salute-developers/design-system-builder/actions/runs/48284800103)
+прошла для всех пяти версий Android Studio. Это результат предыдущего коммита,
+не проверка текущего исправления ревью.
+
+## Совмещение с dev и диагностика CI — 9 декабря 2026 года
+
+Backend CI коммита `5b4becb3` прошёл:
+[Validate Kotlin backend](https://github.com/salute-developers/design-system-builder/actions/runs/48258919071).
+Два падения проверки IDE-плагина в том же коммите произошли до запуска Plugin Verifier:
+не удалось скачать базовую Android Studio `2024.3.2.15`, ошибка `Network is unreachable`.
+Лог: [Validate IDE plugin](https://github.com/salute-developers/design-system-builder/actions/runs/48258918626).
+Проверки совместимости с тремя другими версиями в этом запуске прошли.
+
+В ветку влит `origin/dev` на `04a0aad4`. Разрешены три конфликта:
+
+- `TypographyPlatformValues.kt`: сохранены `fontFamily` и платформенное редактирование
+  из PR, разбор старых строковых значений и `storedForm` из `dev`.
+- `QueryCounter.kt`: сохранены точный счётчик запроса по `correlationId`, регрессия его
+  изоляции и счётчик транзакций чтения из `dev`.
+- `ComponentEditorBundleHttpPostgresIntegrationTest.kt`: сохранено измерение конкретного
+  HTTP-запроса, строгое равенство числа SQL-вызовов и проверка ненулевого замера.
+
+Команда из `backend-kt/ds-service`:
+
+```bash
+./gradlew :feature-themes:test --tests '*Typography*' :runtime:integrationTest \
+  --tests 'com.dsbuilder.ds.app.ComponentEditorBundleHttpPostgresIntegrationTest' \
+  --tests 'com.dsbuilder.ds.app.QueryCounterPostgresIntegrationTest' \
+  --tests 'com.dsbuilder.ds.app.TypographyTokenValueShapeHttpPostgresIntegrationTest' \
+  --tests 'com.dsbuilder.ds.app.TypographyStyleHttpPostgresIntegrationTest' \
+  :feature-themes:spotlessCheck :runtime:spotlessCheck \
+  :feature-themes:detekt :runtime:detekt --console=plain
+```
+
+Результат: exit 0, `BUILD SUCCESSFUL in 54s`: 25 модульных тестов типографики
+и 10 PostgreSQL/HTTP-тестов, без ошибок и пропусков. Spotless и Detekt затронутых
+модулей прошли. Локальный лог: `/private/tmp/dsb-pr207-merge-dev-tests.log`.
+Полные FAST/FULL после слияния не повторялись. Политики и baseline не менялись.
+Повторная проверка скачивания IDE выполняется CI после обновления ветки;
+сетевой отказ не скрывается отключением проверки совместимости.
+
 ## Исправление путей диагностических отчётов — 9 декабря 2026 года
 
 В CI коммита `c254ec39` упали пять из 422 runtime-интеграционных тестов:
