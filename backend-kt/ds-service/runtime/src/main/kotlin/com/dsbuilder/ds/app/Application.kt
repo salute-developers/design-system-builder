@@ -327,7 +327,6 @@ fun Application.module(
     installDsHttpPlugins(json, runtime.metrics)
     installDsRoutes(runtime, json)
     launchViewAxisBackfill(runtime)
-    launchSyntaxTokensBackfill(runtime)
 }
 
 /** Возвращает модули зависимостей без создания глобального Koin. */

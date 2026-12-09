@@ -1,7 +1,5 @@
 package com.dsbuilder.ds.app
 
-import com.dsbuilder.ds.core.data.ExposedTransactionRunner
-import com.dsbuilder.ds.core.data.PostgresTransactionFailureMapper
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -16,17 +14,15 @@ import io.ktor.test.dispatcher.runTestWithRealTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.jetbrains.exposed.v1.jdbc.Database
 import java.sql.DriverManager
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.seconds
 
-/** Токены подсветки кода `syntax.*` у новых дизайн-систем из сидов и у прежних — задачей старта. */
+/** Токены подсветки кода `syntax.*` у новых дизайн-систем из сидов и у прежних — миграцией V43. */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
-class SyntaxTokensBackfillPostgresIntegrationTest {
+class SyntaxTokensMigrationPostgresIntegrationTest {
     @Test
     fun `a new design system gets syntax tokens, theme values and CodeArea references from seeds`() = withService {
         val ids = ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
@@ -41,7 +37,7 @@ class SyntaxTokensBackfillPostgresIntegrationTest {
     }
 
     @Test
-    fun `the backfill adds syntax tokens to an older draft once and keeps user colors`() = withService {
+    fun `the migration adds syntax tokens to an older draft once and keeps user colors`() = withService {
         val ids = ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
         val system = createDesignSystem("older")
         val tenant = createTheme(system)
@@ -63,9 +59,8 @@ class SyntaxTokensBackfillPostgresIntegrationTest {
             """.trimIndent(),
             withoutTriggers = true,
         )
-        execute("INSERT INTO syntax_tokens_backfill(design_system_id) VALUES ('$system')")
 
-        assertEquals(1, backfill().run())
+        migrate()
         assertEquals("72", syntaxTokenCount(system))
         assertEquals("432", syntaxValueCount(tenant))
         assertEquals("432", syntaxValueCount(draftTheme))
@@ -102,14 +97,16 @@ class SyntaxTokensBackfillPostgresIntegrationTest {
                     "JOIN design_system_versions v ON v.id = r.design_system_version_id " +
                     "WHERE g.design_system_id = '$system' AND r.code = 'syntax' AND v.status = 'draft' LIMIT 1",
             ),
-            "раздел Syntax создан задачей в черновике",
-        )
-        assertNotNull(
-            scalarOrNull("SELECT completed_at FROM syntax_tokens_backfill WHERE design_system_id = '$system'"),
+            "раздел Syntax создан миграцией в черновике",
         )
 
+        // Миграция пишет те же значения, что и создание темы приложением, включая форму ссылки на палитру.
+        val fresh = createTheme(createDesignSystem("reference"))
+        assertEquals(syntaxThemeValues(fresh), syntaxThemeValues(tenant))
+        assertEquals(syntaxThemeValues(fresh), syntaxThemeValues(draftTheme))
+
         val markers = scalar("SELECT count(*) FROM draft_transaction_markers WHERE design_system_id = '$system'")
-        assertEquals(0, backfill().run())
+        migrate()
         assertEquals(
             markers,
             scalar("SELECT count(*) FROM draft_transaction_markers WHERE design_system_id = '$system'"),
@@ -128,27 +125,22 @@ class SyntaxTokensBackfillPostgresIntegrationTest {
         )
         val deleted = api("DELETE", "/api/design-systems/$system/tokens/$token")
         assertEquals(true, deleted.status.value in 200..299, deleted.bodyAsText())
-        execute("INSERT INTO syntax_tokens_backfill(design_system_id) VALUES ('$system')")
 
-        assertEquals(1, backfill().run())
+        migrate()
         assertEquals("71", syntaxTokenCount(system))
     }
 
     @Test
-    fun `a deleted design system is marked without writes`() = withService {
+    fun `a deleted design system is left as it is`() = withService {
         ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
         val system = createDesignSystem("removed")
         createTheme(system)
         makeOlder(system)
         val removed = api("DELETE", "/api/design-systems/$system")
         assertEquals(true, removed.status.value in 200..299, removed.bodyAsText())
-        execute("INSERT INTO syntax_tokens_backfill(design_system_id) VALUES ('$system')")
 
-        assertEquals(1, backfill().run())
+        migrate()
         assertEquals("0", syntaxTokenCount(system))
-        assertNotNull(
-            scalarOrNull("SELECT completed_at FROM syntax_tokens_backfill WHERE design_system_id = '$system'"),
-        )
     }
 
     // ── harness ────────────────────────────────────────────────────────────────────────────────────
@@ -156,12 +148,16 @@ class SyntaxTokensBackfillPostgresIntegrationTest {
     private lateinit var database: IsolatedPostgresDatabase
     private lateinit var client: HttpClient
 
-    private fun backfill() = SyntaxTokensBackfill(
-        ExposedTransactionRunner(
-            Database.connect(database.jdbcUrl, user = database.username, password = database.password),
-            PostgresTransactionFailureMapper(),
-        ),
-    )
+    /** Выполняет SQL миграции одной транзакцией, как Flyway. */
+    private fun migrate() {
+        val sql = requireNotNull(javaClass.getResource("/dsbuilder/ds/db/migration/V43__syntax_tokens_backfill.sql"))
+            .readText()
+        DriverManager.getConnection(database.jdbcUrl, database.username, database.password).use { connection ->
+            connection.autoCommit = false
+            connection.createStatement().use { it.execute(sql) }
+            connection.commit()
+        }
+    }
 
     /** Дизайн-система «до изменения»: без токенов `syntax.*` и их значений, CodeArea с литералами прежних сидов. */
     private fun makeOlder(system: String) {
@@ -274,6 +270,24 @@ class SyntaxTokensBackfillPostgresIntegrationTest {
         )
     }
 
+    /** Значения `syntax.*` темы: имя, платформа, режим, строка палитры и JSON значения (`<null>` — SQL NULL). */
+    private fun syntaxThemeValues(tenant: String): String = scalar(
+        """
+        SELECT string_agg(line, ';' ORDER BY line) FROM (
+            SELECT r.name || '|' || v.platform || '|' || COALESCE(v.mode::text, '') || '|' ||
+                   COALESCE(p.type || '/' || p.shade || '/' || p.saturation, '') || '|' ||
+                   COALESCE(rv.value::text, '<null>') AS line
+            FROM token_values v
+            JOIN LATERAL (SELECT name FROM token_revisions WHERE token_id = v.token_id
+                          ORDER BY version_sequence_number DESC LIMIT 1) r ON true
+            JOIN LATERAL (SELECT * FROM token_value_revisions WHERE token_value_id = v.id
+                          ORDER BY version_sequence_number DESC LIMIT 1) rv ON NOT rv.deleted
+            LEFT JOIN palette p ON p.id = rv.palette_id
+            WHERE v.tenant_id = '$tenant' AND r.name LIKE 'syntax.%'
+        ) lines
+        """.trimIndent(),
+    )
+
     private fun syntaxValueCount(tenant: String): String = scalar(
         "SELECT count(*) FROM token_values v JOIN token_revisions r ON r.token_id = v.token_id " +
             "WHERE v.tenant_id = '$tenant' AND r.name LIKE 'syntax.%' AND NOT r.deleted",
@@ -303,13 +317,13 @@ class SyntaxTokensBackfillPostgresIntegrationTest {
         """.trimIndent(),
     )
 
-    private fun withService(body: suspend SyntaxTokensBackfillPostgresIntegrationTest.() -> Unit) {
+    private fun withService(body: suspend SyntaxTokensMigrationPostgresIntegrationTest.() -> Unit) {
         IsolatedPostgresDatabase.create().use { postgres ->
             database = postgres
             runTestWithRealTime(timeout = 300.seconds) {
                 runTestApplication {
                     application { partialCatalogModule(configuration(postgres)) }
-                    this@SyntaxTokensBackfillPostgresIntegrationTest.client = client
+                    this@SyntaxTokensMigrationPostgresIntegrationTest.client = client
                     body()
                 }
             }

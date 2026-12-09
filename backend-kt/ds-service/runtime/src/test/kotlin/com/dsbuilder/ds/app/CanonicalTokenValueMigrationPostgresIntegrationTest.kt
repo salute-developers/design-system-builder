@@ -67,7 +67,7 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 METADATA_TABLES.forEach { assertEquals(metadata[it], fixture.rows(it), it) }
                 assertEquals(triggers, fixture.rows("pg_trigger"))
                 assertTrue(sql.unwrap(PGConnection::class.java).getNotifications(100).isNullOrEmpty())
-                flyway(postgres, "latest").migrate()
+                flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate()
                 assertMigratedReads(postgres, fixture)
                 val after = changes(database, journal, fixture)
                 assertEquals(
