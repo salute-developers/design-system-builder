@@ -69,10 +69,32 @@ class KeycloakBootstrapIntegrationTest(unittest.TestCase):
         service_user = api.call("GET", f"/clients/{service_id}/service-account-user")
         service_roles_path = f'/users/{service_user["id"]}/role-mappings/realm/composite'
         service_roles_before = {role["name"] for role in api.call("GET", service_roles_path)}
+
+        def tokens(**form):
+            request = Request(
+                base_url + "/realms/fixture/protocol/openid-connect/token", data=urlencode(form).encode(),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            with urlopen(request, timeout=10) as response:
+                return json.load(response)
+
+        roles_id = api.ensure_client_scope("roles")
+        shared_path = f"/client-scopes/{roles_id}/protocol-mappers/models"
+        mapper = next(m for m in api.call("GET", shared_path) if m["name"] == "realm roles")
+        original_config = dict(mapper["config"])
+        mapper["config"].update({"claim.name": "external_roles", "usermodel.realmRoleMapping.rolePrefix": "ext:"})
+        api.call("PUT", f'{shared_path}/{mapper["id"]}', mapper)
+        other_client = dict(client_id="unrelated-service", client_secret="fixture-secret", grant_type="client_credentials")
+        before = claims(tokens(**other_client)["access_token"])
+        self.assertTrue(before["external_roles"])
+        self.assertTrue(all(role.startswith("ext:") for role in before["external_roles"]))
         api.upsert_client({"clientId": "dsbuilder-figma-plugin", "protocol": "openid-connect", "fullScopeAllowed": False})
         with contextlib.redirect_stdout(io.StringIO()):
             bootstrap.bootstrap(env)
             bootstrap.bootstrap(env)
+        after = claims(tokens(**other_client)["access_token"])
+        self.assertCountEqual(before["external_roles"], after["external_roles"])
+        self.assertEqual(before.get("realm_access"), after.get("realm_access"))
         self.assertEqual(service_roles_before, {role["name"] for role in api.call("GET", service_roles_path)})
         figma = api.find_client("dsbuilder-figma-plugin")
         self.assertTrue(figma["consentRequired"])
@@ -89,24 +111,28 @@ class KeycloakBootstrapIntegrationTest(unittest.TestCase):
         # Device flow в production остаётся единственным способом входа Figma-плагина.
         api.call("PUT", f'/clients/{figma["id"]}', {"directAccessGrantsEnabled": True, "consentRequired": False})
 
-        def tokens():
-            request = Request(base_url + "/realms/fixture/protocol/openid-connect/token", data=urlencode({
-                "client_id": "dsbuilder-figma-plugin", "grant_type": "password", "username": "legacy",
-                "password": "fixture-user-password", "scope": "openid offline_access",
-            }).encode(), headers={"Content-Type": "application/x-www-form-urlencoded"})
-            with urlopen(request, timeout=10) as response:
-                return json.load(response)
-
-        result = tokens()
+        figma_login = dict(client_id="dsbuilder-figma-plugin", grant_type="password", username="legacy",
+                           password="fixture-user-password", scope="openid offline_access")
+        result = tokens(**figma_login)
         self.assertEqual("Offline", claims(result["refresh_token"])["typ"])
         self.assertNotIn("system_admin", claims(result["access_token"])["realm_access"]["roles"])
         admin = api.call("GET", "/roles/system_admin")
         api.call("POST", f'/users/{legacy["id"]}/role-mappings/realm', [admin])
-        result = tokens()
+        result = tokens(**figma_login)
         access = claims(result["access_token"])
         self.assertIn("system_admin", access["realm_access"]["roles"])
         self.assertEqual("dsbuilder-figma-plugin", access["azp"])
         self.assertIn("dsbuilder-api", access["aud"])
+
+        # Даже стандартный mapper общей области может быть недоступен этому пользователю.
+        mapper["config"] = original_config
+        api.call("PUT", f'{shared_path}/{mapper["id"]}', mapper)
+        restricted_role = api.ensure_role("other-client-only", "Fixture scope restriction")
+        api.call("POST", f"/client-scopes/{roles_id}/scope-mappings/realm", [restricted_role])
+        with contextlib.redirect_stdout(io.StringIO()):
+            bootstrap.bootstrap(env)
+        api.call("PUT", f'/clients/{figma["id"]}', {"directAccessGrantsEnabled": True, "consentRequired": False})
+        self.assertIn("system_admin", claims(tokens(**figma_login)["access_token"])["realm_access"]["roles"])
 
 
 if __name__ == "__main__":

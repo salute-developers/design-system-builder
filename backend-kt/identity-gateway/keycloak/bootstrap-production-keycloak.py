@@ -112,33 +112,56 @@ class AdminApi:
             raise BootstrapError("Required OIDC client scope was not found uniquely")
         return quote(matches[0]["id"], safe="")
 
+    def ensure_plugin_role_mapper(self, client_id, roles_scope):
+        provider = "oidc-usermodel-realm-role-mapper"
+        required = {
+            "claim.name": "realm_access.roles", "multivalued": "true", "jsonType.label": "String",
+            "access.token.claim": "true", "usermodel.realmRoleMapping.rolePrefix": "",
+        }
+
+        def compatible(mapper):
+            config = mapper.get("config", {})
+            return (mapper.get("protocol") == "openid-connect" and mapper.get("protocolMapper") == provider
+                    and all(config.get(key, "") == value for key, value in required.items()))
+
+        shared = self.call("GET", f"/client-scopes/{roles_scope}/protocol-mappers/models")
+        path = f"/clients/{client_id}/protocol-mappers/models"
+        local = self.call("GET", path)
+        name = "dsbuilder-figma-realm-roles"
+        managed = next((mapper for mapper in local if mapper["name"] == name), None)
+        if any(compatible(mapper) for mapper in shared):
+            # Keycloak пропускает весь scope, если у пользователя нет ни одной из разрешающих ролей.
+            restrictions = self.call("GET", f"/client-scopes/{roles_scope}/scope-mappings")
+            if not (restrictions.get("realmMappings") or restrictions.get("clientMappings")):
+                if managed:
+                    self.call("DELETE", path + "/" + quote(managed["id"], safe=""))
+                return
+        if any(compatible(mapper) for mapper in local):
+            return
+        mapper = dict(managed or {}, name=name, protocol="openid-connect", protocolMapper=provider,
+                      config={**(managed or {}).get("config", {}), **required})
+        if managed:
+            self.call("PUT", path + "/" + quote(managed["id"], safe=""), mapper)
+        else:
+            self.call("POST", path, mapper)
+
     def plugin_roles(self, client_id, roles):
         roles_scope = self.ensure_client_scope("roles")
         offline_scope = self.ensure_client_scope("offline_access")
-        path = f"/client-scopes/{roles_scope}/protocol-mappers/models"
-        mappers = self.call("GET", path)
-        matches = [mapper for mapper in mappers if mapper["name"] == "realm roles"]
-        if len(matches) > 1:
-            raise BootstrapError("Duplicate realm roles protocol mappers")
-        mapper = dict(matches[0]) if matches else {"name": "realm roles"}
-        mapper.update({
-            "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-realm-role-mapper",
-            "config": {
-                **mapper.get("config", {}), "claim.name": "realm_access.roles",
-                "multivalued": "true", "jsonType.label": "String", "access.token.claim": "true",
-                "usermodel.realmRoleMapping.rolePrefix": "",
-            },
-        })
-        if matches:
-            self.call("PUT", path + "/" + quote(mapper["id"], safe=""), mapper)
-        else:
-            self.call("POST", path, mapper)
-        # Переносим только управляемые области, сохраняя остальные назначения клиента.
+        self.ensure_plugin_role_mapper(client_id, roles_scope)
+        path = f"/clients/{client_id}"
+        assigned = {
+            group: {quote(scope["id"], safe="") for scope in self.call("GET", f"{path}/{group}-client-scopes")}
+            for group in ("default", "optional")
+        }
         for scope_id, target, previous in (
             (roles_scope, "default", "optional"), (offline_scope, "optional", "default"),
         ):
-            self.call("DELETE", f"/clients/{client_id}/{previous}-client-scopes/{scope_id}")
-            self.call("PUT", f"/clients/{client_id}/{target}-client-scopes/{scope_id}")
+            if scope_id in assigned[target]:
+                continue
+            if scope_id in assigned[previous]:
+                self.call("DELETE", f"{path}/{previous}-client-scopes/{scope_id}")
+            self.call("PUT", f"{path}/{target}-client-scopes/{scope_id}")
         self.call("PUT", f"/clients/{client_id}", {"fullScopeAllowed": False})
         self.call("POST", f"/clients/{client_id}/scope-mappings/realm", roles)
 

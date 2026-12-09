@@ -11,7 +11,8 @@ Bootstrap обеспечивает `user → offline_access` и обеспечи
 Существующим пользовательским аккаунтам без эффективной `offline_access` добавляется эта роль;
 служебные аккаунты исключаются из прямой выдачи роли. Уже назначенные роли сохраняются.
 Для `dsbuilder-figma-plugin` область `roles` подключается как Default, `offline_access` — как Optional,
-а mapper `realm roles` передаёт `realm_access.roles` в access token. При `fullScopeAllowed=false`
+а mapper передаёт `realm_access.roles` в access token. Bootstrap использует подходящий mapper
+общей области или настраивает его непосредственно у Figma-клиента. При `fullScopeAllowed=false`
 клиенту разрешены `user`, `offline_access`, `system_admin`; сторонние разрешения сохраняются.
 `system_admin` создаётся при отсутствии, но пользователям и роли по умолчанию не назначается.
 После развёртывания обновлённого образа нужно повторно выполнить `keycloak-bootstrap` и заново войти

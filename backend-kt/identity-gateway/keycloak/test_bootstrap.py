@@ -58,6 +58,8 @@ class FakeAdmin(BaseHTTPRequestHandler):
             return self.respond(200, list(state["scopes"].values()))
         if path.startswith("/client-scopes/"):
             parts = path.split("/")
+            if parts[3:] == ["scope-mappings"] and self.command == "GET":
+                return self.respond(200, {})
             mappers = state["scope_mappers"].setdefault(parts[2], [])
             if self.command == "POST":
                 mapper = json.loads(body)
@@ -109,16 +111,27 @@ class FakeAdmin(BaseHTTPRequestHandler):
                 return self.respond(204)
             if tail and tail[0] in ("default-client-scopes", "optional-client-scopes"):
                 scopes = state["assignments"].setdefault((client_id, tail[0]), set())
+                if self.command == "GET":
+                    return self.respond(200, [{"id": scope_id} for scope_id in scopes])
                 if self.command == "DELETE":
-                    scopes.discard(tail[1])
+                    # В Keycloak 26 удаление scope снимает назначение независимо от группы.
+                    for group in ("default-client-scopes", "optional-client-scopes"):
+                        state["assignments"].get((client_id, group), set()).discard(tail[1])
                 else:
                     scopes.add(tail[1])
                 return self.respond(204)
-            if tail == ["protocol-mappers", "models"]:
+            if tail[:2] == ["protocol-mappers", "models"]:
                 mappers = state["mappers"].setdefault(client_id, [])
                 if self.command == "POST":
-                    mappers.append(json.loads(body))
+                    mappers.append(dict(json.loads(body), id="local-" + str(len(mappers))))
                     return self.respond(201)
+                if self.command in ("PUT", "DELETE"):
+                    mapper = next(m for m in mappers if m["id"] == tail[2])
+                    if self.command == "PUT":
+                        mapper.update(json.loads(body))
+                    else:
+                        mappers.remove(mapper)
+                    return self.respond(204)
                 return self.respond(200, mappers)
             if tail == ["service-account-user"]:
                 return self.respond(200, {"id": "user-" + client_id})
@@ -156,7 +169,14 @@ class BootstrapTest(unittest.TestCase):
             "composites": set(), "mappings": {}, "login_forms": [],
             "realm": {"defaultRole": {"id": "default-role", "name": "default-roles-fixture"}},
             "default_composites": {"existing-default"}, "requests": [],
-            "scopes": {}, "scope_mappers": {}, "assignments": {}, "client_roles": {},
+            "scopes": {"roles-scope": {"id": "roles-scope", "name": "roles", "protocol": "openid-connect"}},
+            "scope_mappers": {"roles-scope": [{
+                "id": "realm-mapper", "name": "realm roles", "protocol": "openid-connect",
+                "protocolMapper": "oidc-usermodel-realm-role-mapper", "config": {
+                    "claim.name": "realm_access.roles", "multivalued": "true", "jsonType.label": "String",
+                    "access.token.claim": "true",
+                },
+            }]}, "assignments": {}, "client_roles": {},
             "users": [], "user_roles": {}, "user_pages": [], "deny_plugin_roles": False,
             "readiness_failures": 0, "expire_token": False, "deny_roles": False,
         }
@@ -267,7 +287,10 @@ class BootstrapTest(unittest.TestCase):
         mapper["config"].update({"access.token.claim": "false", "claim.name": "wrong", "custom": "keep"})
         state["scope_mappers"][roles_id].append({"id": "custom", "name": "custom-mapper"})
         self.run_bootstrap()
+        state["requests"].clear()
         self.run_bootstrap()
+        self.assertFalse(any(method in ("DELETE", "PUT") and "-client-scopes/" in path
+                             for method, path in state["requests"]))
         self.assertEqual({roles_id, "custom-default"}, state["assignments"][(figma_id, "default-client-scopes")])
         self.assertEqual({offline_id, "custom-optional"}, state["assignments"][(figma_id, "optional-client-scopes")])
         self.assertEqual({"user", "offline_access", "system_admin", "custom-role"}, state["client_roles"][figma_id])
@@ -275,8 +298,22 @@ class BootstrapTest(unittest.TestCase):
         self.assertEqual(2, len(state["scopes"]))
         self.assertEqual(2, len(state["scope_mappers"][roles_id]))
         self.assertEqual("keep", mapper["config"]["custom"])
-        self.assertEqual("realm_access.roles", mapper["config"]["claim.name"])
-        self.assertEqual("true", mapper["config"]["access.token.claim"])
+        self.assertEqual("wrong", mapper["config"]["claim.name"])
+        self.assertEqual("false", mapper["config"]["access.token.claim"])
+        dedicated, = [m for m in state["mappers"][figma_id] if m["name"] == "dsbuilder-figma-realm-roles"]
+        self.assertEqual("realm_access.roles", dedicated["config"]["claim.name"])
+        self.assertEqual("true", dedicated["config"]["access.token.claim"])
+
+    def test_missing_shared_mapper_is_configured_only_on_figma(self):
+        state = self.server.state
+        state["scopes"].clear()
+        state["scope_mappers"].clear()
+        self.run_bootstrap()
+        self.run_bootstrap()
+        self.assertTrue(all(not mappers for mappers in state["scope_mappers"].values()))
+        figma_id = self.client("dsbuilder-figma-plugin")["id"]
+        self.assertEqual(["dsbuilder-api-audience", "dsbuilder-figma-realm-roles"],
+                         [m["name"] for m in state["mappers"][figma_id]])
 
     def test_existing_users_backfilled_across_pages_without_granting_admin_or_touching_service_accounts(self):
         state = self.server.state
