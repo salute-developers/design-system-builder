@@ -2,30 +2,19 @@ name: Validate Compose seed
 
 on:
   pull_request:
-    paths:
-      - 'local-dev/**'
-      - 'refresh-local-dev-assets.sh'
-      - 'check-compose-seed.sh'
-      - 'publish-*.sh'
-      - 'seed-local-design-system.sh'
-      - 'backend-kt/**'
-      - 'frontend-kt/**'
-      - 'js/apps/client/**'
-      - 'authorization/**'
-      - '.github/workflows/validate-compose-seed.yml'
+    paths: &seed-paths
+      - 'local-dev/design-system/compose-seed-manifest.json'
+      - 'local-dev/design-system/components/**'
+      - 'local-dev/design-system/theme/**'
+      - 'local-dev/design-system/upstream/*.zip'
+      - 'local-dev/design-system/legacy-core-overrides.json'
+      - 'local-dev/design-system/theme-placeholder-exceptions.json'
+      - 'local-dev/compose-preview/preview-compose-plugin.zip'
+      - 'backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json'
+      - 'backend-kt/ds-service/runtime/src/test/resources/compose-seed/core-import.json'
   push:
     branches: [dev, master]
-    paths:
-      - 'local-dev/**'
-      - 'refresh-local-dev-assets.sh'
-      - 'check-compose-seed.sh'
-      - 'publish-*.sh'
-      - 'seed-local-design-system.sh'
-      - 'backend-kt/**'
-      - 'frontend-kt/**'
-      - 'js/apps/client/**'
-      - 'authorization/**'
-      - '.github/workflows/validate-compose-seed.yml'
+    paths: *seed-paths
   workflow_dispatch:
   schedule:
     - cron: '17 6 * * 1'
