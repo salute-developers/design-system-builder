@@ -563,10 +563,25 @@ INSERT INTO v43_code_area (prop, literal, token) VALUES
     ('syntaxSkyBlue', '#8AE6FF', 'syntax.default.sky-blue'),
     ('syntaxRed', '#FF8F9A', 'syntax.default.red');
 
+-- Исключительная блокировка публикации каждой дизайн-системы с черновиком, в одном порядке, как у приложения. Черновики
+-- определяются уже под блокировкой: при поэтапной выкладке прежний экземпляр мог опубликовать черновик раньше.
+CREATE TEMP TABLE v43_locked ON COMMIT DROP AS
+SELECT DISTINCT design_system_id AS ds FROM design_system_versions WHERE status = 'draft';
+DO $$
+DECLARE
+    locked record;
+BEGIN
+    FOR locked IN SELECT ds FROM v43_locked ORDER BY ds LOOP
+        PERFORM pg_advisory_xact_lock(hashtextextended(locked.ds::text, 684313));
+    END LOOP;
+END
+$$;
+
 CREATE TEMP TABLE v43_drafts ON COMMIT DROP AS
 SELECT boundary.design_system_id AS ds, boundary.id AS ver, boundary.sequence_number AS seq
 FROM design_system_versions boundary
 WHERE boundary.status = 'draft'
+  AND boundary.design_system_id IN (SELECT ds FROM v43_locked)
   AND NOT COALESCE((
       SELECT revision.deleted FROM design_system_revisions revision
       WHERE revision.design_system_id = boundary.design_system_id
@@ -590,8 +605,6 @@ DECLARE
     child uuid;
     empty_states constant uuid := '00000000-0000-4000-8000-0000000000ff';
 BEGIN
-    -- Исключительная блокировка публикации каждой дизайн-системы в одном порядке, как у приложения.
-    PERFORM pg_advisory_xact_lock(hashtextextended(ds::text, 684313)) FROM v43_drafts ORDER BY ds;
 
     -- Строки глобальной палитры, на которые ссылаются значения сида; на пустой базе ничего не пишется.
     IF EXISTS (SELECT 1 FROM v43_drafts) THEN

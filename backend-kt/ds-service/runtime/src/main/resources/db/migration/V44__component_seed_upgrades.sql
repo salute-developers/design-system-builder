@@ -160,10 +160,25 @@ INSERT INTO v44_operations (kind, component, variation, style, styles, prop, bef
     ('variation', 'Steps', 'size', 's', NULL, 'contentPaddingTop', NULL, '6', NULL, '4', NULL),
     ('invariant', 'Switch', NULL, NULL, NULL, 'disableAlpha', NULL, '1', NULL, '0.4', NULL);
 
+-- Исключительная блокировка публикации каждой дизайн-системы с черновиком, в одном порядке, как у приложения. Черновики
+-- определяются уже под блокировкой: при поэтапной выкладке прежний экземпляр мог опубликовать черновик раньше.
+CREATE TEMP TABLE v44_locked ON COMMIT DROP AS
+SELECT DISTINCT design_system_id AS ds FROM design_system_versions WHERE status = 'draft';
+DO $$
+DECLARE
+    locked record;
+BEGIN
+    FOR locked IN SELECT ds FROM v44_locked ORDER BY ds LOOP
+        PERFORM pg_advisory_xact_lock(hashtextextended(locked.ds::text, 684313));
+    END LOOP;
+END
+$$;
+
 CREATE TEMP TABLE v44_drafts ON COMMIT DROP AS
 SELECT boundary.design_system_id AS ds, boundary.id AS ver, boundary.sequence_number AS seq
 FROM design_system_versions boundary
 WHERE boundary.status = 'draft'
+  AND boundary.design_system_id IN (SELECT ds FROM v44_locked)
   AND NOT COALESCE((
       SELECT revision.deleted FROM design_system_revisions revision
       WHERE revision.design_system_id = boundary.design_system_id
@@ -211,8 +226,6 @@ DECLARE
     write_paths text;
     empty_states constant uuid := '00000000-0000-4000-8000-0000000000ff';
 BEGIN
-    -- Исключительная блокировка публикации каждой дизайн-системы в одном порядке, как у приложения.
-    PERFORM pg_advisory_xact_lock(hashtextextended(ds::text, 684313)) FROM v44_drafts ORDER BY ds;
 
     FOR draft IN SELECT * FROM v44_drafts ORDER BY ds LOOP
         -- Действующее состояние черновика.
