@@ -16,7 +16,7 @@ export const formControls: Record<CreatePhase, FormControls> = {
         canSubmit: true,
     },
     creating: {
-        status: 'Подготавливаем дизайн-систему…',
+        status: '',
         submitLabel: 'Создаём дизайн-систему…',
         canEdit: false,
         canSubmit: false,
