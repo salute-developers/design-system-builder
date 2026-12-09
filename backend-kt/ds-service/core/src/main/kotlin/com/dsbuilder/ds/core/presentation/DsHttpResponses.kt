@@ -13,10 +13,10 @@ import kotlinx.serialization.json.put
 
 /** Maps typed application failures to the stable JSON error envelope. */
 suspend fun ApplicationCall.respondFailure(failure: DsFailure) {
-    attributes.put(DsFailureOutcome, failure.telemetryOutcome())
+    attributes.put(DsFailureOutcome, failure.httpKind().outcome)
     val error = if (failure is DsFailure.InvalidRequest && !failure.isDomainCode()) {
         if (failure.code == "invalid_body") {
-            legacyValidationError()?.invoke() ?: failure.validationError()
+            attributes.getOrNull(LegacyValidationError)?.provider?.invoke() ?: failure.validationError()
         } else {
             failure.validationError()
         }
@@ -42,8 +42,6 @@ fun ApplicationCall.markDsFailureOutcome(outcome: String) {
 fun ApplicationCall.installLegacyValidationError(provider: suspend () -> kotlinx.serialization.json.JsonElement?) {
     attributes.put(LegacyValidationError, LegacyValidationProvider(provider))
 }
-
-private fun ApplicationCall.legacyValidationError() = attributes.getOrNull(LegacyValidationError)?.provider
 
 private val DsFailureOutcome = AttributeKey<String>("DsFailureOutcome")
 private val LegacyValidationError = AttributeKey<LegacyValidationProvider>("LegacyValidationError")
@@ -79,8 +77,6 @@ private fun DsFailure.httpKind(): FailureHttpKind = when (this) {
     is DsFailure.DependencyUnavailable -> FailureHttpKind.DEPENDENCY
     DsFailure.TechnicalFailure -> FailureHttpKind.TECHNICAL
 }
-
-private fun DsFailure.telemetryOutcome(): String = httpKind().outcome
 
 private fun DsFailure.InvalidRequest.validationError() = buildJsonObject {
     val parameter = code.removePrefix("invalid_").takeUnless { it == code || it == "body" }
@@ -151,7 +147,11 @@ fun DsFailure.toErrorResponse() = when (this) {
         message = message,
         details = details ?: fields.toErrorDetails(),
     )
-    else -> ErrorResponse(requireNotNull(httpKind().message))
+    DsFailure.Forbidden,
+    DsFailure.NotFound,
+    is DsFailure.DependencyUnavailable,
+    DsFailure.TechnicalFailure,
+    -> ErrorResponse(requireNotNull(httpKind().message))
 }
 
 private fun Map<String, String>.toErrorDetails() = takeIf { it.isNotEmpty() }?.let { values ->

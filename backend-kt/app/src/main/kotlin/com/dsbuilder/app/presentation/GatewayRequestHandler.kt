@@ -30,13 +30,10 @@ internal class GatewayRequestHandler(
     private val fixedBodyLimits = pluginPublishPaths.associateWith { 64L * 1024 * 1024 } + mapOf(
         "/api/privacy/analytics/consent" to 4096L,
         ICON_CATALOG_UPLOAD_PATH to 32L * 1024 * 1024,
+        "/api/admin/component-config/import-api-meta" to 16L * 1024 * 1024,
     )
     private val personalTokenUserPermissions = mapOf(
         (HttpMethod.Get to "/api/projects") to "projects:read",
-    )
-    private val rejectedStatuses = mapOf(
-        GatewayAuthDecision.Unauthorized::class to HttpStatusCode.Unauthorized,
-        GatewayAuthDecision.Unavailable::class to HttpStatusCode.ServiceUnavailable,
     )
 
     @Suppress("ReturnCount") // Ограничения входа завершают запрос до предметного обработчика.
@@ -128,7 +125,11 @@ internal class GatewayRequestHandler(
     }
 
     private suspend fun rejectIdentity(call: ApplicationCall, decision: GatewayAuthDecision): Boolean {
-        val status = rejectedStatuses.getOrDefault(decision::class, HttpStatusCode.Forbidden)
+        val status = when (decision) {
+            is GatewayAuthDecision.Unauthorized -> HttpStatusCode.Unauthorized
+            is GatewayAuthDecision.Unavailable -> HttpStatusCode.ServiceUnavailable
+            is GatewayAuthDecision.Forbidden, is GatewayAuthDecision.Allowed -> HttpStatusCode.Forbidden
+        }
         reject(call, status)
         return false
     }
@@ -153,7 +154,7 @@ internal class GatewayRequestHandler(
     ): Boolean {
         val maxBytes = fixedBodyLimits[path] ?: when {
             policy.documentation -> configuration.documentationMaxBytes
-            policy.ds || path == "/api/admin/component-config/import-api-meta" -> 16L * 1024 * 1024
+            policy.ds -> 16L * 1024 * 1024
             else -> 2L * 1024 * 1024
         }
         call.attributes.put(requestLimitKey, maxBytes)
@@ -204,7 +205,10 @@ internal class GatewayRequestHandler(
                     call.attributes.put(verifiedContextKey, verifiedHeaders(call.request.headers, context))
                     true
                 }
-                else -> rejectIdentity(call, decision)
+                is GatewayAuthDecision.Unauthorized,
+                is GatewayAuthDecision.Unavailable,
+                is GatewayAuthDecision.Forbidden,
+                -> rejectIdentity(call, decision)
             }
         }
     }
