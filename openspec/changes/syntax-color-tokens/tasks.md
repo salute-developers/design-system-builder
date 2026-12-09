@@ -6,16 +6,14 @@
 
 ## 2. Дописывание в существующие дизайн-системы
 
-- [x] 2.1 `V43__syntax_tokens_backfill.sql`: служебная таблица `syntax_tokens_backfill` и строки всех дизайн-систем; пересчитать `FINAL_FINGERPRINT` в `FlywayAdoptionIntegrationTest`
-- [x] 2.2 `SyntaxThemeTokens` (feature-themes): отсутствующие токены `syntax.*` в черновик, раздел `Syntax` в группах токенов, если группы есть; значения тем из сида — ссылка на палитру как `palette_id` (и в основе создания), литерал как `value`; общая функция досоздания строк глобальной палитры, вынесенная из `GeneratedTenantTokenValueInitializer`; основы создания для тем черновика
-- [x] 2.3 `CodeAreaSyntaxTokenBinding` (feature-components): ссылки CodeArea только для литералов прежнего сида без `alpha`, поправок и значений состояний у свойства стиля
-- [x] 2.4 `SyntaxTokensBackfill` и `launchSyntaxTokensBackfill` (по образцу `ViewAxisBackfill`): транзакция на дизайн-систему, отметка `completed_at`, ошибки в журнал сервиса; запуск в ds-service и в монолите `backend-kt/app`
-- [x] 2.5 Интеграционный тест Postgres: новая дизайн-система (токены, значения как в сиде, ссылки CodeArea); старая дизайн-система с опубликованной версией — токены, значения (у базовых цветов `palette_id` не пустой, у состояний литералы) и раздел `Syntax` в черновике, публикация не изменилась, пользовательское значение CodeArea сохранено, основы создания только у темы черновика, повторный запуск ничего не пишет; удалённый токен не возвращается; удалённая дизайн-система отмечается без записи
+- [x] 2.1 `V43__syntax_tokens_backfill.sql` — SQL без служебной таблицы: данные сида таблицами значений; токены, раздел `Syntax`, значения тем (`palette_id` или `value`, досоздание строк палитры), основы создания для тем черновика и ссылки CodeArea — редакциями активного черновика
+- [x] 2.2 Удалить `SyntaxTokensBackfill`, `SyntaxThemeTokens`, `CodeAreaSyntaxTokenBinding` и их запуск в ds-service и монолите (`ensureSeedPaletteRows` остаётся общей функцией инициализатора тем)
+- [x] 2.3 Интеграционный тест Postgres `SyntaxTokensMigrationPostgresIntegrationTest`: SQL миграции на дизайн-системе до изменения (сценарии из design.md), значения дописанных тем совпадают со значениями темы, созданной приложением; `FlywayAdoptionIntegrationTest` не считает дописанные значения фикстуры
 
 ## 3. Проверка
 
-- [x] 3.1 `cd backend-kt && JAVA_TOOL_OPTIONS=-Dapi.version=1.44 ./gradlew verifyFast`, интеграционные тесты дописывания, `FlywayAdoptionIntegrationTest`, `InProcessChatToolsIntegrationTest`; `js/apps/client`: `npm test`, `npm run build`
-- [ ] 3.2 [внешняя проверка] До выкатки: запросом только на чтение на dev и prod — число дизайн-систем, созданных после #208, у которых правились шкалы группы `Neutral`; результат в итогах
-- [x] 3.3 Локальный стенд (после `setup-local.sh --reset` на актуальной ветке): новая дизайн-система `parity7` — 72 токена `syntax.*` в группе палитры `Syntax` (`GET …/palette`); существующие дизайн-системы проверены на стенде до актуализации (6 из 7 дописаны, удалённая отмечена) и интеграционными тестами на значениях #208 (ссылки на палитру)
+- [x] 3.1 `cd backend-kt && JAVA_TOOL_OPTIONS=-Dapi.version=1.44 ./gradlew verifyFast`, интеграционные тесты миграции, `FlywayAdoptionIntegrationTest`, `InProcessChatToolsIntegrationTest`; `js/apps/client`: `npm test`, `npm run build`
+- [x] 3.2 [внешняя проверка] До выкатки: запросом только на чтение на dev и prod — число дизайн-систем, созданных после #208, у которых правились шкалы группы `Neutral`; результат в итогах (2026-12-10: dev — 24 живые дизайн-системы, 2 уже с токенами `syntax.*`; prod — 37 и 10; растяжек amber, orange, pink, spring, skyBlue, red в группе `Neutral` и правок группы `Syntax` нет ни на одном стенде — цвета подсветки не изменятся)
+- [ ] 3.3 Локальный стенд (после `setup-local.sh --reset` на актуальной ветке): новая дизайн-система — 72 токена `syntax.*` в группе палитры `Syntax` (`GET …/palette`)
 - [x] 3.4 Сравнение CodeArea со Storybook sdds-serv на новой и на дописанной дизайн-системе: цвета подсветки совпадают в светлой и тёмной теме
-- [x] 3.5 `openspec validate syntax-color-tokens --strict`; независимое ревью изменения с кодом (код дописывания и CodeArea — ревью до актуализации; спека после #208 — повторное ревью)
+- [ ] 3.5 `openspec validate syntax-color-tokens --strict`; независимое ревью изменения с кодом (код дописывания и CodeArea — ревью до актуализации; спека после #208 — повторное ревью)
