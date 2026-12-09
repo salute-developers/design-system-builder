@@ -317,6 +317,36 @@ class PublicGatewayTest {
     }
 
     @Test
+    fun `user and project authorization preserve each rejection status`() = testApplication {
+        val decisions = mapOf(
+            "unauthorized" to GatewayAuthDecision.Unauthorized("missing"),
+            "forbidden" to GatewayAuthDecision.Forbidden("denied"),
+            "unavailable" to GatewayAuthDecision.Unavailable("offline"),
+        )
+        val rejecting = object : GatewayAuthorizer {
+            override suspend fun user(authorization: String?) = decisions.getValue(requireNotNull(authorization))
+            override suspend fun project(authorization: String?, projectId: String) = user(authorization)
+        }
+        application {
+            installPublicGateway(configuration, rejecting)
+            routing {
+                get("/api/projects") { call.respondText("unexpected") }
+                get("/api/projects/p/private") { call.respondText("unexpected") }
+            }
+        }
+        val statuses = mapOf(
+            "unauthorized" to HttpStatusCode.Unauthorized,
+            "forbidden" to HttpStatusCode.Forbidden,
+            "unavailable" to HttpStatusCode.ServiceUnavailable,
+        )
+        statuses.forEach { (authorization, status) ->
+            listOf("/api/projects", "/api/projects/p/private").forEach { path ->
+                assertEquals(status, client.get(path) { header("Authorization", authorization) }.status)
+            }
+        }
+    }
+
+    @Test
     fun `streamed body is bounded without content length`() = testApplication {
         application {
             installPublicGateway(configuration, authorizer)

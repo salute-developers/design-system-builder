@@ -196,6 +196,27 @@ describe('import:plasma', () => {
         }
     });
 
+    it('preserves numeric units for value annotations before classifying dimensions and radii', () => {
+        mkdirSync(join(sdds, 'web'), { recursive: true });
+        writeFileSync(
+            join(sdds, 'web', 'web-api-meta.json'),
+            JSON.stringify([
+                { componentName: 'Chip', params: [
+                    { paramName: 'height', type: 'value', id: 'height' },
+                    { paramName: 'borderRadius', type: 'value', id: 'borderRadius' },
+                ] },
+            ]),
+        );
+        const result = run(sdds, plasma, '--apply', `--templates=${join(root, 'templates')}`);
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        const config = JSON.parse(readFileSync(join(sdds, 'components', 'chip_default_config.json'), 'utf8'));
+        const byId = Object.fromEntries(config.variations.map((v: { id: string; props: unknown }) => [v.id, v.props]));
+        assert.deepEqual(byId.m.height, { type: 'value', value: '2rem' });
+        assert.deepEqual(byId.l.height, { type: 'value', value: '3rem' });
+        assert.deepEqual(byId.m.borderRadius, { type: 'value', value: '0.75rem' });
+        assert.deepEqual(byId.l.borderRadius, { type: 'value', value: '1rem' });
+    });
+
     it('reports type mismatches with the web api meta and takes a shape token from --shape', () => {
         // Глобальный слой считает padding значением целиком, а borderRadius — формой с другими числами.
         mkdirSync(join(sdds, 'web'), { recursive: true });
