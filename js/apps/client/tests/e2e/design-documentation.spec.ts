@@ -154,6 +154,66 @@ test('design-documentation: две сессии, чистое слияние, р
     }
 });
 
+test('design-documentation: Назад и Вперёд с несохранённым текстом', async ({
+    page,
+    systems,
+    createdSystem,
+    setupSession,
+    systemsApi,
+}) => {
+    const overview = systems.systemURL(createdSystem.id);
+    const documentation = overview + '/documentation/design.md';
+    const api = systemsApi.url('/' + encodeURIComponent(createdSystem.id) + '/documents/design');
+    const original = await (await authenticatedRequest(setupSession, api, 'GET', [200])).json();
+
+    // Все три записи относятся к одной загрузке приложения: обзор → документ → обзор.
+    await page.goto(overview);
+    await page.getByRole('link', { name: 'Документация', exact: true }).click();
+    await expect(page).toHaveURL(documentation);
+    await page
+        .locator('.builder-hierarchy-path')
+        .getByRole('link', { name: createdSystem.name, exact: true })
+        .click();
+    await expect(page).toHaveURL(overview);
+    await page.goBack();
+    await expect(page).toHaveURL(documentation);
+    await openEditor(page);
+
+    const draft = 'Unsaved text for browser history';
+    await editor(page).fill(draft);
+    const tryHistory = async (direction: 'back' | 'forward', accept: boolean) => {
+        const [prompt] = await Promise.all([
+            page.waitForEvent('dialog', { timeout: 10_000 }).then(async (dialog) => {
+                if (accept) await dialog.accept();
+                else await dialog.dismiss();
+                return dialog;
+            }),
+            page.evaluate((method) => window.history[method](), direction),
+        ]);
+        expect(prompt.type()).toBe('confirm');
+        expect(prompt.message()).toContain('несохранённые изменения DESIGN.md');
+    };
+
+    for (const direction of ['back', 'forward'] as const) {
+        await tryHistory(direction, false);
+        await expect(page).toHaveURL(documentation);
+        await expect(editor(page)).toContainText(draft);
+    }
+
+    await tryHistory('back', true);
+    await expect(page).toHaveURL(overview);
+    await page.goForward();
+    await expect(page).toHaveURL(documentation);
+    await openEditor(page);
+    await expect(editor(page)).not.toContainText(draft);
+
+    await editor(page).fill(draft);
+    await tryHistory('forward', true);
+    await expect(page).toHaveURL(overview);
+    const after = await (await authenticatedRequest(setupSession, api, 'GET', [200])).json();
+    expect(after).toMatchObject({ content: original.content, editToken: original.editToken });
+});
+
 test('design-documentation: публикация при вводе, явный перенос, история и откат', async ({
     page,
     environment,

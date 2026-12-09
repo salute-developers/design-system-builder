@@ -55,3 +55,8 @@ CREATE TRIGGER document_seed_guard_insert BEFORE INSERT ON design_system_documen
 CREATE TRIGGER document_seed_guard_change BEFORE UPDATE OR DELETE ON design_system_document_revisions
     FOR EACH ROW WHEN (COALESCE(current_setting('ds.baseline_seed', true), '') <> '')
     EXECUTE FUNCTION reject_baseline_seed_foreign_write();
+
+-- Откат и уплотнение удаляют строку черновика: токен документа должен продвигаться и при DELETE.
+CREATE TRIGGER document_edit_state_delete AFTER DELETE ON design_system_document_revisions
+    FOR EACH ROW WHEN (COALESCE(current_setting('ds.baseline_seed', true), '') = '')
+    EXECUTE FUNCTION track_subject_edit_revision('design-document', 'document_id');

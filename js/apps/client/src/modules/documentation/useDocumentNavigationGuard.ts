@@ -1,8 +1,24 @@
-import { useContext, useEffect } from 'react';
+import { useContext, useEffect, useLayoutEffect } from 'react';
 import { UNSAFE_NavigationContext } from 'react-router-dom';
 import type { DocumentSession } from './DocumentSession';
 
-/** BrowserRouter не предоставляет useBlocker: проверяем его навигатор и нативный переход по истории. */
+let onDocumentPop: ((event: PopStateEvent) => void) | undefined;
+
+/** Монтируется внутри BrowserRouter, чтобы подписаться раньше его layout-эффекта. */
+export const DocumentHistoryListener = () => {
+    useLayoutEffect(() => {
+        const onPop = (event: PopStateEvent) => onDocumentPop?.(event);
+        window.addEventListener('popstate', onPop, true);
+        return () => window.removeEventListener('popstate', onPop, true);
+    }, []);
+    return null;
+};
+
+/**
+ * Текущий BrowserRouter не поддерживает useBlocker, которому нужен data router (createBrowserRouter).
+ * До перехода на data router перехватываем навигатор и popstate. При обновлении React Router
+ * проверяйте сценарий «Назад» и «Вперёд» в design-documentation.spec.ts.
+ */
 export const useDocumentNavigationGuard = (session: DocumentSession) => {
     const { navigator } = useContext(UNSAFE_NavigationContext);
     useEffect(() => {
@@ -55,13 +71,13 @@ export const useDocumentNavigationGuard = (session: DocumentSession) => {
                 event.returnValue = '';
             }
         };
-        window.addEventListener('popstate', pop, true);
+        onDocumentPop = pop;
         window.addEventListener('beforeunload', unload);
         return () => {
             if (navigator.push === guardedPush) navigator.push = push;
             if (navigator.replace === guardedReplace) navigator.replace = replace;
             if (navigator.go === guardedGo) navigator.go = go;
-            window.removeEventListener('popstate', pop, true);
+            if (onDocumentPop === pop) onDocumentPop = undefined;
             window.removeEventListener('beforeunload', unload);
         };
     }, [navigator, session]);

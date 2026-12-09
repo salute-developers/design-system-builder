@@ -33,6 +33,7 @@ import { authService, designSystemsApi } from './api';
 import { AnalyticsConsent } from './analytics/AnalyticsConsent';
 import { AnalyticsNavigation } from './analytics/AnalyticsNavigation';
 import { getBaseName } from './utils/baseName';
+import { DocumentHistoryListener } from './modules/documentation/useDocumentNavigationGuard';
 import {
     CreateDesignSystemDialog,
     CreateProjectDialog,
@@ -110,6 +111,7 @@ const LegacyThemeRedirect = () => {
 function App() {
     return (
         <Router basename={getBaseName()}>
+            <DocumentHistoryListener />
             <Routes>
                 <Route
                     path="/login"

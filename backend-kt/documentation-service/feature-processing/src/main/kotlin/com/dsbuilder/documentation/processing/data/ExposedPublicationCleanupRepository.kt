@@ -91,7 +91,11 @@ class ExposedPublicationCleanupRepository(
 
     /** Читает точный список объектов заменённой публикации без захвата задания и обращений к S3. */
     suspend fun preview(publicationId: String): List<StoredObjectDescriptor>? = withContext(Dispatchers.IO) {
-        transaction(Connection.TRANSACTION_REPEATABLE_READ, readOnly = true, db = database) {
+        transaction(
+            db = database,
+            transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ,
+            readOnly = true,
+        ) {
             val raw = rawBundle(publicationId, null) ?: return@transaction null
             publicationObjects(publicationId) + raw
         }
