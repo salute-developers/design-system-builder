@@ -123,9 +123,10 @@ class ExposedDesignDocumentRepository : DesignDocumentRepository {
     private fun readDocument(designSystemId: UUID): DesignDocument? = BatchJdbc().read(
         """
         SELECT document.id, revision.content, boundary.id AS boundary_id, boundary.status,
-               COALESCE(CASE WHEN edit.revision > 0 THEN edit.updated_at END, revision.updated_at) AS updated_at,
-               COALESCE(CASE WHEN edit.revision > 0 THEN edit.last_actor_id END, author.last_actor_id, 'system') AS actor_id,
-               COALESCE(edit.revision, 0) AS edit_revision
+               COALESCE(latest_edit.updated_at, revision.updated_at) AS updated_at,
+               COALESCE(latest_edit.last_actor_id, 'system') AS actor_id,
+               CASE WHEN latest_edit.design_system_version_id = boundary.id THEN latest_edit.revision
+                    ELSE 0 END AS edit_revision
         FROM design_system_documents document
         JOIN design_system_versions boundary ON boundary.design_system_id = document.design_system_id
             AND ${selectedVersionBoundarySql("boundary")}
@@ -134,10 +135,17 @@ class ExposedDesignDocumentRepository : DesignDocumentRepository {
             WHERE candidate.document_id = document.id AND candidate.version_sequence_number <= boundary.sequence_number
             ORDER BY candidate.version_sequence_number DESC LIMIT 1
         ) revision ON NOT revision.deleted
-        LEFT JOIN entity_edit_states edit ON edit.design_system_version_id = boundary.id
-            AND edit.entity_type = 'design-document' AND edit.entity_id = document.id
-        LEFT JOIN entity_edit_states author ON author.design_system_version_id = revision.design_system_version_id
-            AND author.entity_type = 'design-document' AND author.entity_id = document.id
+        LEFT JOIN LATERAL (
+            -- Откат может удалить строку текста, сохранив автора и время в состоянии границы.
+            SELECT edit.design_system_version_id, edit.revision, edit.updated_at, edit.last_actor_id
+            FROM design_system_versions edited
+            JOIN entity_edit_states edit ON edit.design_system_version_id = edited.id
+                AND edit.entity_type = 'design-document' AND edit.entity_id = document.id
+            WHERE edited.design_system_id = document.design_system_id
+                AND edited.sequence_number BETWEEN revision.version_sequence_number AND boundary.sequence_number
+                AND edit.revision > 0
+            ORDER BY edited.sequence_number DESC LIMIT 1
+        ) latest_edit ON TRUE
         WHERE document.design_system_id = ?
         """.trimIndent(),
         designSystemId,
@@ -180,9 +188,17 @@ class ExposedDesignDocumentRepository : DesignDocumentRepository {
     }
 
     private fun renderTemplate(name: String): String {
-        val escaped = name.replace('\n', ' ').replace('\r', ' ').map { character ->
-            if (character in "\\`*_{}[]()#+-.!|>~") "\\$character" else character.toString()
-        }.joinToString("")
+        val singleLineName = name.replace('\n', ' ').replace('\r', ' ')
+        val escaped = if (autolinkMarker.containsMatchIn(singleLineName)) {
+            // GFM распознаёт ссылки после снятия обратных косых черт, но не внутри code span.
+            val backticks = backtickRun.findAll(singleLineName).maxOfOrNull { it.value.length } ?: 0
+            val fence = "`".repeat(backticks + 1)
+            "$fence $singleLineName $fence"
+        } else {
+            singleLineName.map { character ->
+                if (character in MARKDOWN_PUNCTUATION) "\\$character" else character.toString()
+            }.joinToString("")
+        }
         return template.replace("{{name}}", escaped)
     }
 
@@ -190,3 +206,9 @@ class ExposedDesignDocumentRepository : DesignDocumentRepository {
 }
 
 private data class DocumentBoundary(val id: UUID, val sequence: Long)
+
+// CommonMark разрешает экранировать любой ASCII-знак пунктуации.
+private const val MARKDOWN_PUNCTUATION = """!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~"""
+
+private val autolinkMarker = Regex("""https?://|www\.|@""", RegexOption.IGNORE_CASE)
+private val backtickRun = Regex("`+")

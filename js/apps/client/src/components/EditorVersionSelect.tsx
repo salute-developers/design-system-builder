@@ -29,10 +29,14 @@ export const EditorVersionSelect = ({
 
     const { versions, loading, error: loadError, reload } = useVersionList(context, draftId, true, opened);
 
+    const requestedVersion = searchParams.get('version');
+    const publicationVersion = requestedVersion && requestedVersion !== 'draft' ? requestedVersion : undefined;
     const selectedId =
         versionId ??
-        versions.find((item) => item.version === selectedVersion)?.id ??
-        (selectedVersion && selectedVersion !== 'draft' ? `version:${selectedVersion}` : undefined);
+        (publicationVersion
+            ? (versions.find((item) => item.version === publicationVersion)?.id ?? `version:${publicationVersion}`)
+            : undefined);
+    const displayVersion = versionId ? selectedVersion : publicationVersion;
     const selectVersion = async (selected: string) => {
         if (selected === (selectedId ?? 'draft')) return;
         setSwitching(true);
@@ -74,8 +78,8 @@ export const EditorVersionSelect = ({
     if (selectedId && !versions.some(({ id }) => id === selectedId)) {
         options.push({
             value: selectedId,
-            label: selectedVersion
-                ? `v${selectedVersion}`
+            label: displayVersion
+                ? `v${displayVersion}`
                 : !opened
                   ? 'Опубликованная версия'
                   : loading

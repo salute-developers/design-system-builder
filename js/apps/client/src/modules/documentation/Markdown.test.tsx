@@ -20,6 +20,12 @@ describe('Markdown в DS Builder', () => {
         expect(screen.getByRole('link', { name: 'good' })).toHaveAttribute('rel', 'noopener noreferrer');
         expect(screen.queryByText('bad')?.getAttribute('href')).not.toContain('javascript:');
     });
+    it('показывает имя из шаблона буквально, включая URL, email, кавычки и HTML-сущность', () => {
+        const name = 'https://example.test/`` www.example.test test@example.test R&amp;D';
+        render(<MarkdownPreview content={'# ``` ' + name + ' ```'} />);
+        expect(screen.getByRole('heading', { name })).toBeVisible();
+        expect(screen.queryByRole('link')).toBeNull();
+    });
     it('требует явного решения каждого фрагмента и сохраняет непересекающуюся часть', () => {
         const resolve = vi.fn();
         render(

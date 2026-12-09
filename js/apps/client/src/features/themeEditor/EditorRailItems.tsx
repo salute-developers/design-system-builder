@@ -1,5 +1,5 @@
 import { Visible } from '../../components/rendering';
-import type { ReactNode } from 'react';
+import type { ReactElement } from 'react';
 import { IconSettingsOutline } from '@salutejs/plasma-icons';
 import { FileTextOutline, SymbolsOutline } from '@salutejs/sdds-icons/16';
 import { IconColorSwatchOutline } from '../../icons';
@@ -57,7 +57,7 @@ export const EditorRailItems = ({
         validation: hasCompatibilityProblems ? 'Валидация, есть проблемы совместимости' : 'Валидация',
     };
     const image = (source: string) => <img className="builder-rail-icon" src={source} alt="" />;
-    const button = (section: string, icon: ReactNode) => (
+    const button = (section: string, icon: ReactElement) => (
         <StyledIconButton
             key={section}
             className={`builder-rail-button ${activeSection === section ? 'is-active' : ''}`}

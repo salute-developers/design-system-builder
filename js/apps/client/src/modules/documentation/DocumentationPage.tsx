@@ -16,6 +16,7 @@ import { isAiChatEnabled } from '../../utils/featureFlags';
 import { Modal } from '../../components/Overlay/Overlay';
 import { useLoad } from '../../shared/data/useLoad';
 import { http } from '../../api/http';
+import type { DsReadBoundary } from '../../api/dsReadBoundary';
 import { projectsApi } from '../projects/data/projectsApi';
 import { can } from '../projects/domain/permissions';
 import type { DesignSystem } from '../designSystems/domain/designSystem';
@@ -28,6 +29,18 @@ import { DocumentConflictDialog } from './DocumentConflictDialog';
 import { useDocumentNavigationGuard } from './useDocumentNavigationGuard';
 import './documentation.css';
 
+function readPublicationId(header: unknown, designSystemId: string, version: string | undefined) {
+    if (typeof header !== 'string' || !version || version === 'draft') return undefined;
+    try {
+        const boundary = JSON.parse(header) as DsReadBoundary | null;
+        if (boundary?.designSystemId === designSystemId && boundary.version === version) {
+            return typeof boundary.versionId === 'string' ? boundary.versionId : undefined;
+        }
+    } catch {
+        // Без подтверждённой границы сводка публикации не запрашивается.
+    }
+}
+
 /** Документ имеет собственное состояние и открывается без загрузки токенов или обязательной темы. */
 export default function DocumentationPage() {
     const { projectId = '', designSystemId = '' } = useParams();
@@ -39,15 +52,16 @@ export default function DocumentationPage() {
     const publishedSelection = !!versionId || ![undefined, 'draft'].includes(version);
     const root = `/api/projects/${projectId}/design-systems/${designSystemId}`;
     const system = useLoad(
-        async (signal) =>
-            (
-                await http.get<DesignSystem>(root, {
-                    signal,
-                    params: versionId
-                        ? { versionId, ...(version ? { version } : {}) }
-                        : { version: version ?? 'draft' },
-                })
-            ).data,
+        async (signal) => {
+            const response = await http.get<DesignSystem>(root, {
+                signal,
+                params: versionId ? { versionId, ...(version ? { version } : {}) } : { version: version ?? 'draft' },
+            });
+            return {
+                ...response.data,
+                publicationId: readPublicationId(response.headers?.['x-ds-read-context'], designSystemId, version),
+            };
+        },
         [projectId, designSystemId, versionId, version],
         `documentation-system:${projectId}:${designSystemId}:${versionId ?? version ?? 'draft'}`,
     );
@@ -88,14 +102,11 @@ export default function DocumentationPage() {
         setEditingSession(undefined);
         void session.discard();
     };
+    const resolvedVersionId =
+        versionId ?? (state.base?.readOnly ? state.base.versionId : undefined) ?? system.data?.publicationId;
     const context = useMemo(
-        () => ({
-            projectId,
-            designSystemId,
-            tenantId: '',
-            versionId: versionId ?? (state.base?.readOnly ? state.base.versionId : undefined),
-        }),
-        [projectId, designSystemId, versionId, state.base?.readOnly, state.base?.versionId],
+        () => ({ projectId, designSystemId, tenantId: '', versionId: resolvedVersionId }),
+        [projectId, designSystemId, resolvedVersionId],
     );
     useEffect(() => {
         if (publishedSelection || state.base?.readOnly || !draftId) return;
@@ -121,7 +132,11 @@ export default function DocumentationPage() {
     const themeSearch = new URLSearchParams(location.search);
     themeSearch.delete('themeId');
     const suffix = themeSearch.size ? `?${themeSearch}` : '';
-    const journal = useJournalSummary(context, state.base?.editToken, systemReady);
+    const journal = useJournalSummary(
+        context,
+        state.base?.editToken,
+        systemReady && (!publishedSelection || !!resolvedVersionId),
+    );
     const aiChatAvailable = isAiChatEnabled() && writable;
     const { versions } = useVersionList(context, draftId, false, !!versionId);
     const publishedVersion = versions.find((item) => item.id === versionId)?.version;

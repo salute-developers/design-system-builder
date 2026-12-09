@@ -1,11 +1,16 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import DocumentationPage from './DocumentationPage';
 import { invalidateQueryCache, resetQueryCache } from '../../shared/data/useLoad';
 
-const fixture = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), subscribe: vi.fn() }));
-vi.mock('../../features/versionJournal/useJournalSummary', () => ({ useJournalSummary: () => ({ total: 0 }) }));
+const fixture = vi.hoisted(() => ({
+    get: vi.fn(),
+    post: vi.fn(),
+    subscribe: vi.fn(),
+    journal: vi.fn((_context: { versionId?: string }, _refreshKey: unknown, _enabled: boolean) => ({ total: 0 })),
+}));
+vi.mock('../../features/versionJournal/useJournalSummary', () => ({ useJournalSummary: fixture.journal }));
 vi.mock('../../features/versionJournal/useVersionList', () => ({ useVersionList: () => ({ versions: [] }) }));
 vi.mock('../../api/http', () => ({ http: { get: fixture.get, post: fixture.post } }));
 vi.mock('../projects/data/projectsApi', () => ({
@@ -22,7 +27,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     fixture.subscribe.mockImplementation(async () => {});
 });
-const page = () => {
+const page = (search = '') => {
     const router = createMemoryRouter(
         [
             {
@@ -30,7 +35,7 @@ const page = () => {
                 element: <DocumentationPage />,
             },
         ],
-        { initialEntries: ['/projects/p/design-systems/d/documentation/design.md'] },
+        { initialEntries: [`/projects/p/design-systems/d/documentation/design.md${search}`] },
     );
     render(<RouterProvider router={router} />);
     return router;
@@ -88,7 +93,10 @@ it('обновление metadata после пустого снимка не п
         expect(fixture.get.mock.calls.filter(([path]) => !path.endsWith('/documents/design')).length).toBe(2),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Добавить DESIGN.md' }));
-    await screen.findByRole('alert');
+    const documentPanel = screen.getByRole('region', { name: 'Документ DESIGN.md' });
+    expect(await within(documentPanel).findByRole('alert')).toHaveTextContent(
+        'Дизайн-система опубликована. Обновите страницу перед добавлением документа.',
+    );
     expect(fixture.post.mock.calls[0][1]).toEqual({ expectedDraftId: 'A' });
 });
 
@@ -130,4 +138,28 @@ it('metadata предыдущего маршрута не запускает д�
     fireEvent.click(screen.getByRole('button', { name: 'Добавить DESIGN.md' }));
     await screen.findByText('new');
     expect(fixture.post.mock.calls[0][1]).toEqual({ expectedDraftId: 'B' });
+});
+
+it.each([
+    { header: { designSystemId: 'd', version: '1.0.0', versionId: 'published' }, publicationId: 'published' },
+    { header: { designSystemId: 'd', version: '2.0.0', versionId: 'other' }, publicationId: undefined },
+    { header: undefined, publicationId: undefined },
+])('сводка отсутствующего документа ограничена выбранной публикацией ($header)', async ({ header, publicationId }) => {
+    fixture.get.mockImplementation(async (path: string) => {
+        if (path.endsWith('/documents/design'))
+            throw { response: { status: 404, data: { code: 'DOCUMENT_NOT_FOUND' } } };
+        return {
+            data: { name: 'System', themePreviews: [{ tenantId: 'theme' }], draftId: 'draft' },
+            headers: { 'x-ds-read-context': JSON.stringify(header) },
+        };
+    });
+    page('?version=1.0.0');
+    expect(await screen.findByText('В выбранной версии документа ещё нет.')).toBeVisible();
+    const enabledContexts = fixture.journal.mock.calls.filter(([, , enabled]) => enabled).map(([context]) => context);
+    if (publicationId) {
+        expect(enabledContexts.length).toBeGreaterThan(0);
+        expect(enabledContexts.every(({ versionId }) => versionId === publicationId)).toBe(true);
+    } else {
+        expect(enabledContexts).toEqual([]);
+    }
 });

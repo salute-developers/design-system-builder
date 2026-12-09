@@ -1,5 +1,6 @@
 package com.dsbuilder.ds.app
 
+import com.dsbuilder.ds.designsystems.domain.DesignDocumentEditToken
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -35,9 +36,10 @@ import kotlin.time.Duration.Companion.seconds
 class DesignDocumentHttpPostgresIntegrationTest {
     @Test
     fun `new system contains baseline template and racing writes never overwrite a stale copy`() = withService {
-        val system = client.api("POST", "/api/design-systems", body("name" to "Docs", "projectName" to "docs")).obj()
+        val system = client.api("POST", "/api/design-systems", body("name" to "R&amp;D", "projectName" to "docs")).obj()
         val path = "/api/design-systems/${system.field("id")}/documents/design"
         val initial = client.api("GET", path).obj()
+        assertEquals("# R\\&amp\\;D", initial.field("content").lineSequence().first())
         assertTrue(initial.field("content").contains("## Принципы"))
         val noOp = client.api(
             "PUT",
@@ -248,7 +250,8 @@ class DesignDocumentHttpPostgresIntegrationTest {
         val (system, draft) = legacySystem(postgres)
         val root = "/api/design-systems/$system"
         val path = "$root/documents/design"
-        assertEquals(HttpStatusCode.OK, client.api("PATCH", root, body("name" to "Legacy renamed")).status)
+        val name = "https://example.test/`` R&amp;D"
+        assertEquals(HttpStatusCode.OK, client.api("PATCH", root, body("name" to name)).status)
         val cursor = client.api("GET", root).obj()
         val publication = client.api(
             "POST",
@@ -259,7 +262,12 @@ class DesignDocumentHttpPostgresIntegrationTest {
         val stale = client.api("POST", path, body("expectedDraftId" to draft.toString()))
         assertEquals("DRAFT_STALE", stale.obj().field("code"))
         assertEquals(HttpStatusCode.NotFound, client.api("GET", path).status)
-        val missing = client.api("GET", "$path?versionId=$draft")
+        val metadata = client.api("GET", "$root?version=1.0.0")
+        assertEquals(HttpStatusCode.OK, metadata.status, metadata.bodyAsText())
+        val boundary = Json.parseToJsonElement(requireNotNull(metadata.headers["X-DS-Read-Context"])).jsonObject
+        assertEquals(draft.toString(), boundary.field("versionId"))
+        assertEquals("1.0.0", boundary.field("version"))
+        val missing = client.api("GET", "$path?version=1.0.0")
         assertEquals("DOCUMENT_NOT_FOUND", missing.obj().field("code"))
         for (invalidPath in listOf(
             "$path?version=99.0.0",
@@ -272,6 +280,7 @@ class DesignDocumentHttpPostgresIntegrationTest {
         val next = client.api("GET", root).obj().field("draftId")
         val added = client.api("POST", path, body("expectedDraftId" to next))
         assertEquals(HttpStatusCode.Created, added.status)
+        assertEquals("# ``` $name ```", added.obj().field("content").lineSequence().first())
         assertEquals(HttpStatusCode.NotFound, client.api("GET", "$path?versionId=$draft").status)
         val publishedWrite = client.api(
             "PUT",
@@ -282,7 +291,7 @@ class DesignDocumentHttpPostgresIntegrationTest {
     }
 
     @Test
-    fun `successful revert invalidates the previously issued document token`() = withService {
+    fun `revert invalidates the old token and its metadata survives publication`() = withService { postgres ->
         val system = client.api(
             "POST",
             "/api/design-systems",
@@ -314,6 +323,37 @@ class DesignDocumentHttpPostgresIntegrationTest {
         val stale = client.api("PUT", path, body("content" to "Lost revert", "editToken" to saved.field("editToken")))
         assertEquals("DOCUMENT_EDIT_CONFLICT", stale.obj().field("code"))
         assertEquals(initial.field("content"), client.api("GET", path).obj().field("content"))
+
+        importFixtureCore(postgres)
+        assertEquals(HttpStatusCode.OK, client.api("PATCH", root, body("description" to "To publish")).status)
+        val cursor = client.api("GET", root).obj()
+        val publishBody = buildJsonObject {
+            put("version", "1.0.0")
+            put("draftId", cursor.field("draftId"))
+            put("draftRevision", cursor.getValue("draftRevision"))
+        }
+        val published = client.api("POST", "$root/versions", publishBody.toString())
+        assertEquals(HttpStatusCode.Created, published.status, published.bodyAsText())
+
+        val historical = client.api("GET", "$path?version=1.0.0").obj()
+        val nextDraft = client.api("GET", path).obj()
+        for (inherited in listOf(historical, nextDraft)) {
+            for (field in listOf("content", "updatedBy", "updatedAt")) {
+                assertEquals(restored.field(field), inherited.field(field), field)
+            }
+        }
+        assertEquals("true", historical.field("readOnly"))
+        val nextToken = requireNotNull(DesignDocumentEditToken.parse(nextDraft.field("editToken")))
+        assertEquals(nextDraft.field("versionId"), nextToken.draftId.toString())
+        assertEquals(0L, nextToken.revision)
+        val nextSave = client.api(
+            "PUT",
+            path,
+            body("content" to "New draft text", "editToken" to nextDraft.field("editToken")),
+        )
+        assertEquals(HttpStatusCode.OK, nextSave.status, nextSave.bodyAsText())
+        val afterEdit = client.api("GET", "$path?version=1.0.0").obj()
+        assertEquals(historical, afterEdit)
     }
 
     private fun legacySystem(postgres: IsolatedPostgresDatabase): Pair<UUID, UUID> {

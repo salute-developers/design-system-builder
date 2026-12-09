@@ -179,6 +179,7 @@ private class DocumentRequestsStub : IdempotentRequestRepository {
         key: String,
         operation: String,
         requestHash: String,
+        creationLease: UUID?,
     ): IdempotentRequestLookup {
         lookups++
         return replay?.let { IdempotentRequestLookup.Replayed(it) } ?: IdempotentRequestLookup.New

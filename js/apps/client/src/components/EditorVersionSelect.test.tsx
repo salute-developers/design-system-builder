@@ -80,19 +80,24 @@ it('preserves project draft selection and the existing autosave wait', async () 
             <Routes>
                 <Route
                     path="/editor"
-                    element={<EditorVersionSelect context={{ projectId: 'p', designSystemId: 'd', tenantId: 't' }} />}
+                    element={
+                        <EditorVersionSelect
+                            context={{ projectId: 'p', designSystemId: 'd', tenantId: 't' }}
+                            selectedVersion="1.0.0"
+                        />
+                    }
                 />
             </Routes>
         </MemoryRouter>,
     );
-    expect(screen.getByRole('option', { name: 'Черновик' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox')).toHaveValue('draft');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'published-2' } });
     await vi.waitFor(() => expect(waitForSave).toHaveBeenCalledOnce());
 });
 
 it('показывает публикацию по номеру версии без versionId', () => {
     render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/editor?version=1.0.0']}>
             <EditorVersionSelect
                 context={{ projectId: 'p', designSystemId: 'd', tenantId: '' }}
                 selectedVersion="1.0.0"
