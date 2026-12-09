@@ -79,6 +79,7 @@ export const useDesignSystem = (
     const [theme, setTheme] = useState<Theme | null>(null);
     const [components, setComponents] = useState<Config[] | null>(null);
     const [composeComponents, setComposeComponents] = useState<Config[]>([]);
+    const [hasComposeComponents, setHasComposeComponents] = useState(false);
     const [hasConfiguredComponents, setHasConfiguredComponents] = useState(false);
     const [tokenDefinitions, setTokenDefinitions] = useState<TokenDefinitionDto[]>([]);
     const [colorTokenGroups, setColorTokenGroups] = useState<ThemeEditorSnapshot['colorTokenGroups']>();
@@ -197,6 +198,9 @@ export const useDesignSystem = (
                         composeComponentsData: snapshot.composeComponentsData,
                     });
                     setDesignSystem(nextDesignSystem);
+                    setHasComposeComponents(
+                        snapshot.hasComposeComponents ?? Boolean(snapshot.composeComponentsData?.length),
+                    );
                     setHasConfiguredComponents(
                         snapshot.hasComponents ??
                             Boolean(snapshot.componentsData.length || snapshot.composeComponentsData?.length),
@@ -432,6 +436,7 @@ export const useDesignSystem = (
         theme,
         components,
         hasConfiguredComponents,
+        hasComposeComponents,
         composeComponents,
         tokenDefinitions,
         colorTokenGroups,

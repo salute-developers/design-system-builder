@@ -146,6 +146,7 @@ export const Main = () => {
         componentLoading,
         componentError,
         hasConfiguredComponents,
+        hasComposeComponents,
         reload,
         loadComponent,
         palette,
@@ -167,7 +168,13 @@ export const Main = () => {
     // Раздел «Компоненты» показываем, если к ДС привязан хотя бы один компонент. Пока тема грузится, кнопка видна
     // вместе с остальными: иначе она появляется с задержкой и сдвигает нижние кнопки.
     const hasComponents = all(isComponentEditorEnabled(), any(hasConfiguredComponents, !designSystem));
-    const preloadCompose = all(editorContext, !loadError, hasComponents, composeSupported);
+    const preloadCompose = all(
+        editorContext,
+        !loadError,
+        isComponentEditorEnabled(),
+        composeSupported,
+        any(!designSystem, hasComposeComponents),
+    );
     const composePreview = useCorePreview('compose', editorContext, preloadCompose);
     const themeEditorSearch = navigationVersionId ? `?${new URLSearchParams({ versionId: navigationVersionId })}` : '';
 

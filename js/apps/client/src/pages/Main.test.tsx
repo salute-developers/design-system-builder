@@ -14,6 +14,7 @@ const { hookState, reload, loadComponent, mainUtils, retryAutosave, themeLoadCon
         readOnly: false,
         components: [] as unknown[],
         hasComponents: false,
+        hasComposeComponents: false,
         autosaveStatus: 'saved' as 'saved' | 'saving' | 'error',
         sectionLoading: false,
         componentLoading: false,
@@ -51,6 +52,7 @@ vi.mock('../hooks', () => ({
             theme: hookState.loading ? null : { getName: () => 'Brand' },
             components: hookState.loading ? null : hookState.components,
             composeComponents: [],
+            hasComposeComponents: hookState.hasComposeComponents,
             hasConfiguredComponents: hookState.hasComponents,
             incompleteTokenIds: [],
             loadError: null,
@@ -116,6 +118,7 @@ afterEach(() => {
     clearDsReadBoundaries();
     hookState.components = [];
     hookState.hasComponents = false;
+    hookState.hasComposeComponents = false;
     hookState.autosaveStatus = 'saved';
     hookState.sectionLoading = false;
     hookState.componentLoading = false;
@@ -235,24 +238,36 @@ describe('Theme editor shell', () => {
         expect(screen.getByTitle('Compose component preview')).toBe(frame);
     });
 
-    it('освобождает прогретый iframe и прекращает запросы после загрузки пустой ДС', async () => {
-        hookState.loading = true;
-        vi.stubEnv('VITE_COMPONENT_EDITOR_ENABLED', 'true');
-        vi.spyOn(WebAssembly, 'validate').mockReturnValue(true);
-        const get = vi.spyOn(http, 'get').mockResolvedValue({ data: { pluginUrl: 'https://plugin.example/' } });
-        const view = renderEditor();
-        act(() => rememberDsReadBoundary('/api/projects/project-1/design-systems/ds-1', { designSystemId: 'ds-1' }));
-        await screen.findByTitle('Compose component preview');
-        hookState.loading = false;
-        view.rerender(editor());
-        expect(screen.queryByTitle('Compose component preview')).toBeNull();
-        fireEvent.focus(window);
-        expect(get.mock.calls.filter(([url]) => url.endsWith('/preview/compose'))).toHaveLength(1);
-    });
+    it.each([
+        { components: 'empty', hasCompose: false },
+        { components: 'web', hasCompose: false },
+        { components: 'mixed', hasCompose: true },
+    ])(
+        'при входе через токены сохраняет прогрев только для ДС с Compose ($components)',
+        async ({ components, hasCompose }) => {
+            hookState.hasComponents = components !== 'empty';
+            hookState.hasComposeComponents = hasCompose;
+            hookState.loading = true;
+            vi.stubEnv('VITE_COMPONENT_EDITOR_ENABLED', 'true');
+            vi.spyOn(WebAssembly, 'validate').mockReturnValue(true);
+            const get = vi.spyOn(http, 'get').mockResolvedValue({ data: { pluginUrl: 'https://plugin.example/' } });
+            const view = renderEditor();
+            act(() =>
+                rememberDsReadBoundary('/api/projects/project-1/design-systems/ds-1', { designSystemId: 'ds-1' }),
+            );
+            const frame = await screen.findByTitle('Compose component preview');
+            hookState.loading = false;
+            view.rerender(editor());
+            expect(screen.queryByTitle('Compose component preview')).toBe(hasCompose ? frame : null);
+            fireEvent.focus(window);
+            expect(get.mock.calls.filter(([url]) => url.endsWith('/preview/compose'))).toHaveLength(hasCompose ? 2 : 1);
+        },
+    );
 
     it.each([true, false])('без доступного плагина оставляет раздел токенов доступным (Wasm %s)', async (supported) => {
         vi.stubEnv('VITE_COMPONENT_EDITOR_ENABLED', 'true');
         hookState.hasComponents = true;
+        hookState.hasComposeComponents = true;
         vi.spyOn(WebAssembly, 'validate').mockReturnValue(supported);
         const get = vi.spyOn(http, 'get').mockRejectedValue({ isAxiosError: true, response: { status: 404 } });
         renderEditor();
