@@ -1,3 +1,42 @@
+## Исправление путей диагностических отчётов — 9 декабря 2026 года
+
+В CI коммита `c254ec39` упали пять из 422 runtime-интеграционных тестов:
+один в `JournalActionConcurrencyPostgresIntegrationTest`, один в
+`JournalActionListPostgresIntegrationTest` и три в `JournalActionScalePostgresIntegrationTest`.
+Все пять XML-отчётов указывают `FileNotFoundException` при записи в `/private/tmp`:
+этот macOS-путь отсутствует на Linux runner. Запуск:
+https://github.com/salute-developers/design-system-builder/actions/runs/48103352818.
+
+Диагностические записи этих классов и `JournalActionsPerformanceTest` используют
+общий `journalReport`, создающий каталог `runtime/build/reports/journal` перед записью.
+Каталог относителен рабочему каталогу Gradle-теста — проекту `runtime`.
+Предметные проверки, production-код, базовые метрики и политика CI не изменялись.
+
+Команда из `backend-kt/ds-service`:
+
+```bash
+./gradlew :runtime:integrationTest \
+  --tests 'com.dsbuilder.ds.app.JournalActionConcurrencyPostgresIntegrationTest' \
+  --tests 'com.dsbuilder.ds.app.JournalActionListPostgresIntegrationTest' \
+  --tests 'com.dsbuilder.ds.app.JournalActionScalePostgresIntegrationTest' \
+  :runtime:compilePerformanceKotlin :runtime:spotlessCheck :runtime:detekt --console=plain
+```
+
+Результат: exit 0, `BUILD SUCCESSFUL in 6m 25s`. Все 10 тестов трёх классов прошли
+без ошибок и пропусков, включая пять сценариев, упавших в CI. Проверены реальные
+PostgreSQL/HTTP-сценарии: конкурентные сохранение и публикация, счётчики и старый API,
+2000 страниц для 100 000 участников с постоянным отпечатком, отмена 401 адреса,
+сброс 10 001 записи, откат внутренних порций и идемпотентный повтор.
+Прошли компиляция нагрузочного стенда, Spotless и Detekt. Подтверждено появление
+JSON-ответов, планов SQL первой/глубокой страниц и метрик в новом каталоге.
+Локальный лог: `/private/tmp/dsb-pr207-ci-paths-tests.log`; путь этого внешнего лога
+не является зависимостью тестов.
+
+Это целевой локальный прогон на macOS с Docker/PostgreSQL. Полные FAST/FULL
+и отдельный нагрузочный стенд повторно не запускались: исправлена только запись
+диагностических файлов. Проверка Linux выполняется новым запуском CI после push;
+локальный успех не объявляется результатом нового CI.
+
 ## Передача работы — 7 декабря 2026 года
 
 В [journal-rules.md](journal-rules.md) сохранены целевые правила, точные связи,

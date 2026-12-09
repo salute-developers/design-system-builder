@@ -458,7 +458,7 @@ class JournalActionListPostgresIntegrationTest {
                     )
                     legacyCursor = response.headers["x-ds-next-cursor"]
                 }
-                java.io.File("/private/tmp/dsb-journal-legacy-responses.json")
+                journalReport("dsb-journal-legacy-responses.json")
                     .writeText(kotlinx.serialization.json.JsonArray(legacyPages).toString())
                 val first = api.get("$root/actions?limit=2").jsonObject
                 assertEquals(2, first.getValue("items").jsonArray.size)

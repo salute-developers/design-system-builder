@@ -6,7 +6,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import java.io.File
 import kotlin.system.measureNanoTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +15,7 @@ import kotlin.test.assertTrue
 class JournalActionsPerformanceTest {
     @Test
     fun measureTenAndHundredThousandActions() {
-        val report = File("/private/tmp/dsb-journal-actions-performance.txt")
+        val report = journalReport("dsb-journal-actions-performance.txt")
         report.writeText("")
         for (size in listOf(10_000, 100_000)) {
             IsolatedPostgresDatabase.create().use { postgres ->
@@ -108,7 +107,7 @@ class JournalActionsPerformanceTest {
             val result = jdbc.readArguments("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) $query", args) {
                 it.getString(1)
             }.single()
-            File("/private/tmp/dsb-journal-$size-$label.json").writeText(result)
+            journalReport("dsb-journal-$size-$label.json").writeText(result)
         }
         val fields = kotlinx.serialization.json.Json.parseToJsonElement(
             String(java.util.Base64.getUrlDecoder().decode(cursor), Charsets.UTF_8),

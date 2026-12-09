@@ -12,7 +12,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import java.io.File
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -206,12 +205,12 @@ class JournalActionScalePostgresIntegrationTest {
                 "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) $sql",
                 fixture.owner, fixture.draft, 1L, 0L, null, position, group, null, 51,
             ) { it.getString(1) }.single()
-            File("/private/tmp/dsb-journal-group-$label.json").writeText(plan)
+            journalReport("dsb-journal-group-$label.json").writeText(plan)
         }
     }
 
     private fun record(label: String, milliseconds: Double) {
-        File("/private/tmp/dsb-journal-scale-metrics.txt").appendText("$label: $milliseconds ms\n")
+        journalReport("dsb-journal-scale-metrics.txt").appendText("$label: $milliseconds ms\n")
     }
 
     private fun configuration(postgres: IsolatedPostgresDatabase) = DsServiceConfiguration(
