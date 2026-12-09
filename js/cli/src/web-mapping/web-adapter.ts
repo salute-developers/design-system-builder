@@ -92,13 +92,10 @@ export const selectTemplate = (
     byVariation: TemplatesByVariation | undefined,
     selection: Readonly<Record<string, string>>,
 ): string | undefined => {
-    if (byVariation) {
-        for (const [variation, value] of Object.entries(selection)) {
-            const template = byVariation[variation]?.[value];
-            if (template) return template;
-        }
-    }
-    return base || undefined;
+    const own = Object.entries(selection)
+        .map(([variation, value]) => byVariation?.[variation]?.[value])
+        .find(Boolean);
+    return own ?? (base || undefined);
 };
 
 /** Имя из `meta.json` в имя компонента кода: `icon-tab-item` → `IconTabItem`. */

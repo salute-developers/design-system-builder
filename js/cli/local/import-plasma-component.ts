@@ -51,7 +51,6 @@ import { type NativeConfig, componentKebab, removeComponentEntries, toNativeConf
 import { assertVariationsFitCore } from '../src/component-source.ts';
 import { isEntrypoint } from '../src/entrypoint.ts';
 import { colorVariableName, typographyVariableBase, type ApiMetaComponent } from '../src/web-mapping/index.ts';
-import { variationTemplatesFor } from './variation-templates.ts';
 
 const cliDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Манифесты генератора; `--templates=<dir>` уводит запись в другую папку (тесты). */
@@ -497,10 +496,7 @@ function typoValue(ident: string, base: Map<string, string>): string | null {
 const typoBase = (ident: string) => ident.replace(/(Bold|Medium)$/, '');
 
 type PropType = 'color' | 'dimension' | 'float' | 'shadow' | 'shape' | 'typography' | 'value';
-/** Шаблоны по значению одной вариации (`variationTemplates` web-адаптера): значение вариации → шаблон. */
-/** `approx` — предупреждение о приближённом шаблоне, если шаблоны по значению в итоге не заведутся. */
-type ValueTemplates = { variation: string; templates: Record<string, string>; approx: string | null };
-type Prop = { name: string; type: PropType; web: string[]; template: string | null; usedIn: string[]; valueTemplates?: ValueTemplates };
+type Prop = { name: string; type: PropType; web: string[]; template: string | null; usedIn: string[] };
 type Row = { variation: string; style: string; prop: string; token: string | null; value: string | null };
 
 const INVARIANT_AXES = new Set(['disabled', 'readOnly']);
@@ -884,21 +880,12 @@ function classify(
             exact = P.length === varying.length;
         }
         const template = tokLists.get(anchor)!.map((t, i) => (P.includes(i) ? '$1' : t)).join(' ');
-        // Константы шаблона по значениям вариации: там, где они отличаются от опорного значения, —
-        // свой шаблон значения (`variationTemplates`), а не приближение опорным.
-        const valueTemplates = variationTemplatesFor(template, new Map(styles.map((s) => [s, byStyle.get(s)!])));
-        const resolved = valueTemplates.problems.length === 0;
-        if (resolved && Object.keys(valueTemplates.templates).length) {
-            note('info', `${variation}.${key}: шаблон «${template}» по «${anchor}», для ${Object.keys(valueTemplates.templates).join(', ')} — свои шаблоны по значению`);
+        if (!exact) {
+            const lost = styles.filter((s) => s !== anchor).map((s) => `${s}: ${byStyle.get(s)}`).join('; ');
+            note('approx', `${variation}.${key}: шаблон «${template}», точен для «${anchor}»; в остальных размерах второе число взято из него (${lost})`);
         }
-        const lost = styles.filter((s) => s !== anchor).map((s) => `${s}: ${byStyle.get(s)}`).join('; ');
-        const approx = exact ? null : `${variation}.${key}: шаблон «${template}», точен для «${anchor}»; в остальных размерах второе число взято из него (${lost})`;
-        if (approx && !resolved) note('approx', approx);
         addProp(key, 'dimension', [key], variation);
-        // Шаблоны по значению всегда от того же базового шаблона: новая вариация заменяет и то и другое.
         props.get(key)!.template = template;
-        props.get(key)!.valueTemplates =
-            resolved && Object.keys(valueTemplates.templates).length ? { variation, templates: valueTemplates.templates, approx } : undefined;
         for (const s of styles) rows.push({ variation, style: s, prop: key, token: null, value: fmt(toPx(tokLists.get(s)![P[0]])) });
     }
 
@@ -912,17 +899,6 @@ function classify(
     const variationRows: Row[] = [];
     for (const r of rows) (INVARIANT_AXES.has(r.variation) ? invariantRows : variationRows).push(r);
     for (const p of props.values()) p.usedIn = p.usedIn.filter((v) => !INVARIANT_AXES.has(v));
-    // Плагин превью видит значения сведёнными и выбирает шаблон по выбранным значениям вариаций: свойство,
-    // заданное ещё в другой вариации или в инвариантах, шаблонов по значению не получает (то же правило у
-    // `web-adapter:variation-templates`).
-    const invariantProps = new Set(invariantRows.map((r) => r.prop));
-    for (const p of props.values()) {
-        if (!p.valueTemplates) continue;
-        const elsewhere = [...p.usedIn.filter((v) => v !== p.valueTemplates!.variation), ...(invariantProps.has(p.name) ? ['инварианты'] : [])];
-        if (!elsewhere.length) continue;
-        note('approx', `${p.name}: задаётся ещё в ${elsewhere.join(', ')} — шаблоны по значению ${p.valueTemplates.variation} не заводятся${p.valueTemplates.approx ? `; ${p.valueTemplates.approx}` : ''}`);
-        p.valueTemplates = undefined;
-    }
     const order = parsed.order.filter((v) => !INVARIANT_AXES.has(v));
     for (const v of parsed.order.filter((v) => INVARIANT_AXES.has(v))) {
         note('info', `вариация «${v}» не заводится как вариация: её ${Object.values(parsed.variations[v]).flat().length} токенов ушли в инварианты`);
@@ -1008,21 +984,11 @@ function emitPackage(
     const webTemplates = Object.fromEntries(
         [...props.values()].filter((p) => p.template).map((p) => [p.name, { [p.web[0]]: p.template! }]),
     );
-    // Шаблоны по значению вариации строятся только по конфигурации `default`.
-    const variationTemplates: Record<string, Record<string, Record<string, Record<string, string>>>> = {};
-    for (const p of props.values()) {
-        if (!p.template || !p.valueTemplates) continue;
-        for (const [value, template] of Object.entries(p.valueTemplates.templates)) {
-            ((variationTemplates[p.valueTemplates.variation] ??= {})[value] ??= {})[p.name] = { [p.web[0]]: template };
-        }
-    }
     if (Object.keys(webTemplates).length) {
-        const styleOf = (name: string) =>
-            name === 'default' && Object.keys(variationTemplates).length ? { templates: webTemplates, variationTemplates } : { templates: webTemplates };
         const entry = {
             componentName: componentKebab(COMP),
             name: COMP,
-            styles: Object.fromEntries(appearances.map(({ name }) => [name, styleOf(name)])),
+            styles: Object.fromEntries(appearances.map(({ name }) => [name, { templates: webTemplates }])),
         };
         console.log(`  шаблоны web-параметров — перенесите в js/cli/src/data/web-adapter.json:`);
         console.log(JSON.stringify(entry, null, 4).replace(/^/gm, '    '));
@@ -1336,21 +1302,12 @@ function runComposite(args: Args) {
 
             for (const p of data.props.values()) {
                 const existing = props.get(p.name);
-                const dropped = (value?: ValueTemplates) => {
-                    if (value) note('approx', `${p.name}: шаблоны по значению «${name}» не заводятся, они строятся только по default${value.approx ? `; ${value.approx}` : ''}`);
-                };
-                if (!existing) {
-                    if (name !== 'default') dropped(p.valueTemplates);
-                    props.set(p.name, { ...p, web: [...p.web], usedIn: [...p.usedIn], valueTemplates: name === 'default' ? p.valueTemplates : undefined });
-                    continue;
-                }
+                if (!existing) { props.set(p.name, { ...p, web: [...p.web], usedIn: [...p.usedIn] }); continue; }
                 if (existing.type !== p.type) throw new Error(`${element}: тип ${p.name} различается между appearance (${existing.type} / ${p.type})`);
                 for (const w of p.web) if (!existing.web.includes(w)) existing.web.push(w);
                 for (const v of p.usedIn) if (!existing.usedIn.includes(v)) existing.usedIn.push(v);
                 if (p.template && !existing.template) existing.template = p.template;
                 else if (p.template && existing.template && p.template !== existing.template) note('approx', `${p.name}: шаблон в «${name}» (${p.template}) отличается от принятого (${existing.template}); шаблон один на свойство`);
-                if (p.valueTemplates && name === 'default') existing.valueTemplates = p.valueTemplates;
-                else dropped(p.valueTemplates);
             }
             appearances.push({ name, parsed, data });
         }

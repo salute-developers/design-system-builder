@@ -149,28 +149,14 @@ describe('import:plasma', () => {
         assert.notEqual(views[0].props.color.default, views[1].props.color.default);
     });
 
-    it('печатает шаблоны по значению вариации, когда константы шаблона различаются по размерам', () => {
+    it('печатает базовый шаблон и предупреждает о приближённом, шаблоны по значению строит отдельная команда', () => {
         const config = join(plasma, 'packages/sdds-serv/src/components/Chip/Chip.config.ts');
         writeFileSync(config, readFileSync(config, 'utf8').replace('padding}: 0.25rem 1rem;', 'padding}: 0.375rem 1rem;'));
         const result = run(sdds, plasma);
         assert.equal(result.status, 0, result.stdout + result.stderr);
         assert.match(result.stdout, /"padding": "0\.25rem \$1"/);
-        assert.match(result.stdout, /"variationTemplates": \{\s+"size": \{\s+"l": \{\s+"padding": \{\s+"padding": "0\.375rem \$1"/);
-        assert.doesNotMatch(result.stdout, /второе число взято из него/);
-    });
-
-    it('не заводит шаблоны по значению, если свойство задаётся ещё в другой вариации', () => {
-        const config = join(plasma, 'packages/sdds-serv/src/components/Chip/Chip.config.ts');
-        writeFileSync(
-            config,
-            readFileSync(config, 'utf8')
-                .replace('padding}: 0.25rem 1rem;', 'padding}: 0.375rem 1rem;')
-                .replace('\${tokens.background}: \${surfaceAccent};', '\${tokens.background}: \${surfaceAccent};\n                \${tokens.padding}: 0.25rem 0.75rem;'),
-        );
-        const result = run(sdds, plasma);
-        assert.equal(result.status, 0, result.stdout + result.stderr);
+        assert.match(result.stdout, /второе число взято из него/);
         assert.doesNotMatch(result.stdout, /"variationTemplates"/);
-        assert.match(result.stdout, /padding: задаётся ещё в/);
     });
 
     it('writes the package config by the model rules and prints templates for web-adapter.json', () => {

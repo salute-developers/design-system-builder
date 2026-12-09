@@ -2,24 +2,15 @@ import type { ComponentManifest } from '../types/index.ts';
 
 const CORE = '@salutejs/plasma-new-hope/styled-components';
 
-/** Строки реэкспортов ядра из манифеста: значения и типы отдельно, как в index.ts sdds-serv. */
-export const createReexportLines = (manifest?: ComponentManifest | null) => {
-    const runtime = manifest?.reexports?.runtime ?? [];
-    const types = manifest?.reexports?.types ?? [];
-    const lines: string[] = [];
-    if (runtime.length) {
-        lines.push(`export { ${runtime.join(', ')} } from '${CORE}';`);
-    }
-    if (types.length) {
-        lines.push(`export type { ${types.join(', ')} } from '${CORE}';`);
-    }
-    const coreTypes = manifest?.reexports?.coreTypes ?? [];
-    if (coreTypes.length) {
-        lines.push(`export type { ${coreTypes.join(', ')} } from '@salutejs/plasma-new-hope';`);
-    }
-
-    return lines;
-};
+/** Строки реэкспортов ядра из манифеста: значения и типы отдельно, как в index.ts sdds-serv; пустые группы пропускаются. */
+export const createReexportLines = (manifest?: ComponentManifest | null) =>
+    [
+        { keyword: 'export', names: manifest?.reexports?.runtime, from: CORE },
+        { keyword: 'export type', names: manifest?.reexports?.types, from: CORE },
+        { keyword: 'export type', names: manifest?.reexports?.coreTypes, from: '@salutejs/plasma-new-hope' },
+    ]
+        .filter(({ names }) => names?.length)
+        .map(({ keyword, names, from }) => `${keyword} { ${names!.join(', ')} } from '${from}';`);
 
 /** Имена строки реэкспорта обёртки: `exports` манифеста вместо имени компонента и локальные экспорты обёртки. */
 export const wrapperExportNames = (componentName: string, manifest?: ComponentManifest | null) => [
@@ -46,11 +37,10 @@ export const assertExportsWrapperConfig = (
     configurations: readonly string[],
     empty: boolean,
 ) => {
-    if (!manifest?.exports) return;
-    if (empty || configurations.length !== 1 || configurations[0] !== 'default') {
+    if (manifest?.exports && (empty || configurations.join() !== 'default')) {
         throw new Error(
             `${componentName}: the wrapper template imports ./${componentName}.config, so the component needs values and ` +
-                `exactly one configuration "default" (got ${configurations.length ? configurations.join(', ') : 'none'}${empty ? ', no values' : ''}).`,
+                `exactly one configuration "default" (configurations: [${configurations.join(', ')}], values: ${!empty}).`,
         );
     }
 };

@@ -8,15 +8,18 @@
 
 const NUMBER = /^-?(\d+\.?\d*|\.\d+)(rem|px)?$/;
 
-/** Сокращённая запись отступов до четырёх частей (`a b` → `a b a b`), как её разворачивает CSS. */
-const expandBox = (parts: string[]): string[] =>
-    parts.length === 1
-        ? [parts[0], parts[0], parts[0], parts[0]]
-        : parts.length === 2
-          ? [parts[0], parts[1], parts[0], parts[1]]
-          : parts.length === 3
-            ? [parts[0], parts[1], parts[2], parts[1]]
-            : parts;
+/** Позиции частей сокращённой записи отступов в полной из четырёх частей, как её разворачивает CSS. */
+const BOX_POSITIONS: Record<number, number[]> = { 1: [0, 0, 0, 0], 2: [0, 1, 0, 1], 3: [0, 1, 2, 1] };
+
+/**
+ * Части значения `raw` в форме шаблона из частей `base`: для шаблона из четырёх частей сокращённая запись отступов
+ * разворачивается (`a b` → `a b a b`).
+ */
+const partsLike = (base: readonly string[], raw: string): string[] => {
+    const parts = raw.trim().split(/\s+/);
+    const positions = base.length === 4 ? BOX_POSITIONS[parts.length] : undefined;
+    return positions?.map((index) => parts[index]) ?? parts;
+};
 
 /** Числа сравниваются в px с округлением до тысячных (`0.5rem` = `8px`, `-0` = `0`); прочее — строкой. */
 const sameConstant = (left: string, right: string): boolean => {
@@ -52,8 +55,7 @@ export const variationTemplatesFor = (base: string, values: ReadonlyMap<string, 
     const templates: Record<string, string> = {};
     const problems: string[] = [];
     for (const [style, raw] of values) {
-        let parts = raw.trim().split(/\s+/);
-        if (parts.length !== baseParts.length && baseParts.length === 4) parts = expandBox(parts);
+        const parts = partsLike(baseParts, raw);
         if (parts.length !== baseParts.length) {
             problems.push(`${style}: «${raw}» не ложится на шаблон «${base}»`);
             continue;
@@ -94,8 +96,7 @@ export const configurationTemplateFor = (
     seed: string,
 ): { template?: string; problem?: string } => {
     const baseParts = selected.trim().split(/\s+/);
-    let parts = raw.trim().split(/\s+/);
-    if (parts.length !== baseParts.length && baseParts.length === 4) parts = expandBox(parts);
+    const parts = partsLike(baseParts, raw);
     const reproduces =
         parts.length === baseParts.length &&
         baseParts.every((part, index) => sameConstant(PLACEHOLDER.test(part) ? seed : part, parts[index]));
