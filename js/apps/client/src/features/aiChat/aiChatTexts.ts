@@ -88,6 +88,9 @@ export const rejectionText = (status: number, code: string, retryAfterSeconds?: 
     }
 };
 
+/** Итог хода, в котором модель не дала ответа: `empty_reply` или `done` без ответа и ошибки. */
+export const EMPTY_REPLY_TEXT = 'Ассистент не дал ответа. Проверьте изменения в редакторе или повторите запрос.';
+
 /** Сообщение об ошибке хода из события `error`. */
 export const turnErrorText = (code: string, message: string): string => {
     switch (code) {
@@ -109,6 +112,8 @@ export const turnErrorText = (code: string, message: string): string => {
             return 'Запрос остановлен.';
         case 'internal_error':
             return 'Внутренняя ошибка ассистента.';
+        case 'empty_reply':
+            return EMPTY_REPLY_TEXT;
         default:
             return message || GENERIC_FAILURE;
     }

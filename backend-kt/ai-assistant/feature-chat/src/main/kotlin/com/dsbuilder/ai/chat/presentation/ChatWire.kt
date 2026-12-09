@@ -167,6 +167,7 @@ internal object ChatWire {
         is ChatEvent.ToolFinished -> "tool_result" to buildJsonObject {
             put("callId", event.callId)
             put("tool", event.tool)
+            put("write", event.write)
             put("isError", event.isError)
             if (event.isError) {
                 put("code", event.code?.let(::JsonPrimitive) ?: JsonNull)

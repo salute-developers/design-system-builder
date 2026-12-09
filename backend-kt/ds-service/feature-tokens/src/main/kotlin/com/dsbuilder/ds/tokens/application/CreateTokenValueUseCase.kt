@@ -82,7 +82,9 @@ class CreateTokenValueUseCase(
     private fun CreateTokenValue.write(): TokenValueWrite? {
         val token = tokenId ?: return null
         val tenant = tenantId ?: return null
-        return platform?.let { TokenValueWrite(token, tenant, it.wireValue, paletteId != null, value) }
+        return platform?.let {
+            TokenValueWrite(token, tenant, it.wireValue, paletteId != null, value, valueProvided = value != null)
+        }
     }
 
     private suspend fun create(context: DsRequestContext, command: CreateTokenValue): TokenValue? {

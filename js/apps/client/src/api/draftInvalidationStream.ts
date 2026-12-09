@@ -23,7 +23,8 @@ export const subscribeEditorDataInvalidation = (context: EditorContextKey, liste
     dataInvalidationListeners.set(key, listeners);
     return () => {
         listeners.delete(listener);
-        if (!listeners.size) dataInvalidationListeners.delete(key);
+        // После сброса сессии под ключом может лежать уже новый набор: чужой не удаляем.
+        if (!listeners.size && dataInvalidationListeners.get(key) === listeners) dataInvalidationListeners.delete(key);
     };
 };
 
@@ -36,7 +37,35 @@ export const notifyEditorDataInvalidated = (
     if (!context.versionId)
         dataInvalidationListeners.get(dataKey(context))?.forEach((listener) => listener(scopes, types));
 };
-authService.onSessionReset(() => dataInvalidationListeners.clear());
+type EditorDataRefreshListener = () => void;
+const editorDataRefreshListeners = new Map<string, Set<EditorDataRefreshListener>>();
+
+/**
+ * Подписка владельца редактора на просьбу перечитать данные черновика целиком, например после хода ИИ-ассистента
+ * с записью: страховка на случай, если событие потока инвалидации задержалось или потерялось.
+ */
+export const subscribeEditorDataRefresh = (context: EditorContextKey, listener: EditorDataRefreshListener) => {
+    if (context.versionId) return () => {};
+    const key = dataKey(context);
+    const listeners = editorDataRefreshListeners.get(key) ?? new Set<EditorDataRefreshListener>();
+    listeners.add(listener);
+    editorDataRefreshListeners.set(key, listeners);
+    return () => {
+        listeners.delete(listener);
+        if (!listeners.size && editorDataRefreshListeners.get(key) === listeners)
+            editorDataRefreshListeners.delete(key);
+    };
+};
+
+/** Просит открытый редактор черновика перечитать данные тем же путём, что и событие инвалидации. */
+export const requestEditorDataRefresh = (context: EditorContextKey) => {
+    if (!context.versionId) editorDataRefreshListeners.get(dataKey(context))?.forEach((listener) => listener());
+};
+
+authService.onSessionReset(() => {
+    dataInvalidationListeners.clear();
+    editorDataRefreshListeners.clear();
+});
 
 export interface DraftInvalidationEvent {
     eventId?: string;

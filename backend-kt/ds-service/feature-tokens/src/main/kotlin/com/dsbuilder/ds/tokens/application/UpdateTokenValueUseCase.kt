@@ -84,6 +84,8 @@ class UpdateTokenValueUseCase(
         val tenant = tenantId ?: return null
         val paletteId = if (command.paletteIdPresent) command.paletteId else paletteId
         val value = if (command.valuePresent) command.value else value
-        return platform?.let { TokenValueWrite(token, tenant, it.wireValue, paletteId != null, value) }
+        return platform?.let {
+            TokenValueWrite(token, tenant, it.wireValue, paletteId != null, value, valueProvided = command.valuePresent)
+        }
     }
 }

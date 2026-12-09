@@ -91,6 +91,7 @@ sealed interface ChatEvent {
      *
      * @property callId идентификатор вызова.
      * @property tool имя инструмента.
+     * @property write инструмент записи или удаляющий инструмент; у чтения и неизвестного инструмента — false.
      * @property isError вызов завершился ошибкой.
      * @property code код ошибки верхнего уровня, если есть.
      * @property backendCode код ds-service, если есть.
@@ -99,6 +100,7 @@ sealed interface ChatEvent {
     data class ToolFinished(
         val callId: String,
         val tool: String,
+        val write: Boolean,
         val isError: Boolean,
         val code: String?,
         val backendCode: String?,

@@ -18,6 +18,7 @@ import { TokenAutosaveQueue, type AutosaveOperation, type AutosaveStatus } from 
 import { isRetryableAutosaveError } from '../../api/autosaveHttp';
 import {
     subscribeToDraftInvalidations,
+    subscribeEditorDataRefresh,
     notifyEditorDataInvalidated,
     type DraftInvalidationEvent,
     type DraftInvalidationScope,
@@ -124,6 +125,7 @@ export class ThemeEditorSession {
     private readonly queue: TokenAutosaveQueue<PendingTokenSave, TokenSaveResult>;
     private cancelDeferredReload: () => void = () => undefined;
     private cancelIncompleteMetadataRefresh: () => void = () => undefined;
+    private cancelEditorDataRefresh: () => void = () => undefined;
     private retryRemoteReload: number | undefined;
     private remoteReloadRunning = false;
     private reloadChain: Promise<void> = Promise.resolve();
@@ -158,6 +160,14 @@ export class ThemeEditorSession {
             invalidateEditorReads(this.context);
             this.latestRemoteEvent = undefined;
             this.pendingRemoteScopes.add(scope);
+            this.scheduleRemoteReload();
+        });
+        // Просьба перечитать всё, например после хода ИИ-ассистента с записью; разделы уведомит refreshSnapshot.
+        this.cancelEditorDataRefresh = subscribeEditorDataRefresh(this.context, () => {
+            if (this.signal.aborted) return;
+            invalidateEditorReads(this.context);
+            this.latestRemoteEvent = undefined;
+            this.pendingRemoteScopes.add('all');
             this.scheduleRemoteReload();
         });
         setDraftAutosaveActivity(this.context, 'tokens', 'saved');
@@ -245,6 +255,7 @@ export class ThemeEditorSession {
         this.mounted = false;
         this.cancelDeferredReload();
         this.cancelIncompleteMetadataRefresh();
+        this.cancelEditorDataRefresh();
         if (this.retryRemoteReload !== undefined) window.clearTimeout(this.retryRemoteReload);
         setPendingMutationListener(null);
         window.removeEventListener('pagehide', this.flushOnPageHide);

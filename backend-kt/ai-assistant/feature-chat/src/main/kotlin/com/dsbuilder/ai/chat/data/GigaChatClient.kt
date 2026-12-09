@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -234,9 +235,10 @@ internal class GigaChatClient(
     private fun textReply(choice: JsonObject, message: JsonObject): LlmResponse {
         val finish = (choice["finish_reason"] as? JsonPrimitive)?.content
         if (finish == "error") throw LlmFailure.InvalidResponse("GigaChat generated invalid function arguments.")
-        val text = (message["content"] as? JsonPrimitive)?.content
+        val content = message["content"] as? JsonPrimitive
             ?: throw LlmFailure.InvalidResponse("GigaChat message has no content.")
-        return LlmResponse.Text(text)
+        // `content: null` — пустой ответ модели, а не текст «null»: ход завершится ошибкой `empty_reply`.
+        return LlmResponse.Text(if (content is JsonNull) "" else content.content)
     }
 
     private companion object {

@@ -12,11 +12,12 @@ import {
     streamAiTurn,
 } from '../../api/aiChat';
 import { authService } from '../../api/authService';
-import { rejectionText, toolLabel, toolErrorText, turnErrorText } from './aiChatTexts';
+import { EMPTY_REPLY_TEXT, rejectionText, toolLabel, toolErrorText, turnErrorText } from './aiChatTexts';
 
 /** Строка ленты панели. */
 export type AiChatItem =
-    | { kind: 'user'; id: string; text: string }
+    /** `sending` — сообщение отправлено, а ответа на запуск хода ещё нет. */
+    | { kind: 'user'; id: string; text: string; sending?: boolean }
     | { kind: 'assistant'; id: string; text: string }
     | { kind: 'step'; id: string; label: string; state: 'running' | 'done' | 'failed'; detail?: string }
     | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' };
@@ -37,9 +38,18 @@ interface Options {
     getContext?: () => AiScreenContext | undefined;
     /** Подменяется в тестах. */
     newKey?: () => string;
+    /** Чтение хода закончилось, и в ходе была запись, которая могла пройти: редактор пора перечитать. */
+    onTurnWrote?: () => void;
 }
 
 const INTERRUPTED: AiChatMessage = { role: 'interrupted' };
+
+/** Коды агента, при которых запись точно не исполнялась. */
+const NOT_EXECUTED_CODES = new Set(['user_rejected', 'not_confirmed', 'tool_not_allowed', 'invalid_arguments']);
+
+/** Результат инструмента записи, которая могла пройти, в том числе с неизвестным исходом (`OUTCOME_UNKNOWN`). */
+const mayHaveWritten = (event: AiChatEvent) =>
+    event.type === 'tool_result' && event.write && !(event.code && NOT_EXECUTED_CODES.has(event.code));
 
 /** Ход другой вкладки: его проект нужен, чтобы остановить ход из другого проекта. */
 interface ForeignTurn {
@@ -63,7 +73,13 @@ const isTemporary = (error: AiChatError) =>
  * Состояние чата: история только в памяти вкладки, ход в фоне на сервере, восстановление потока и пометка
  * `interrupted`, если связь с ходом потеряна безвозвратно.
  */
-export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () => crypto.randomUUID() }: Options) => {
+export const useAiChat = ({
+    projectId,
+    designSystemId,
+    getContext,
+    newKey = () => crypto.randomUUID(),
+    onTurnWrote,
+}: Options) => {
     const [status, setStatus] = useState<AiChatStatus | null>(null);
     const [items, setItems] = useState<AiChatItem[]>([]);
     const [pending, setPending] = useState<PendingConfirmation | null>(null);
@@ -81,6 +97,8 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
     }, []);
     const abort = useRef<AbortController | null>(null);
     const counter = useRef(0);
+    const turnWrote = useRef(onTurnWrote);
+    turnWrote.current = onTurnWrote;
 
     const add = useCallback((item: AiChatItem) => setItems((current) => [...current, item]), []);
     const notice = useCallback(
@@ -142,14 +160,17 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
                     });
                     break;
                 case 'message':
-                    add({ kind: 'assistant', id: `item-${++counter.current}`, text: event.text });
+                    // Старый сервер присылает пустой ответ модели как `message`: пустую строку не показываем.
+                    if (event.text.trim())
+                        add({ kind: 'assistant', id: `item-${++counter.current}`, text: event.text });
                     break;
                 case 'state':
                     // Ход другой вкладки не заменяет историю этой вкладки.
                     if (!attached) setHistory(event.messages);
                     break;
                 case 'error':
-                    notice(turnErrorText(event.code, event.message));
+                    // Пустой ответ — тот же итог, что ход без ответа, и показывается тем же тоном.
+                    notice(turnErrorText(event.code, event.message), event.code === 'empty_reply' ? 'info' : 'error');
                     break;
                 case 'done':
                     break;
@@ -165,13 +186,28 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
             const controller = new AbortController();
             abort.current = controller;
             setActiveTurnId(turnId);
+            let wrote = false;
+            let answered = false;
+            let done = false;
             try {
                 await streamAiTurn({
                     projectId,
                     turnId,
                     signal: controller.signal,
-                    received: (event) => handleEvent(event, attached),
+                    received: (event) => {
+                        if (mayHaveWritten(event)) wrote = true;
+                        if (
+                            (event.type === 'message' && event.text.trim()) ||
+                            event.type === 'error' ||
+                            event.type === 'confirmation_required'
+                        )
+                            answered = true;
+                        if (event.type === 'done') done = true;
+                        handleEvent(event, attached);
+                    },
                 });
+                // Ход своей вкладки закончился без ответа: без итога пользователь не поймёт, что произошло.
+                if (done && !answered && !attached && from === generation.current) notice(EMPTY_REPLY_TEXT, 'info');
             } catch {
                 if (!controller.signal.aborted && !attached) markInterrupted();
             } finally {
@@ -179,9 +215,12 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
                     abort.current = null;
                     setActiveTurnId(null);
                 }
+                // Чтение закончилось (`done`, обрыв или пометка прерванным): поток инвалидации мог не доставить правки.
+                // После сброса разговора или ухода из DS ход к открытому редактору уже не относится.
+                if (wrote && from === generation.current) turnWrote.current?.();
             }
         },
-        [handleEvent, markInterrupted, projectId],
+        [handleEvent, markInterrupted, notice, projectId],
     );
 
     /** «Остановить» нажали, пока ход запускается: `turnId` ещё нет, DELETE уйдёт, когда он придёт. */
@@ -210,9 +249,19 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
             confirmations: { confirmationToken: string; approved: boolean }[] = [],
             userText?: string,
         ): Promise<StartOutcome> => {
-            const shown = () => {
-                if (userText !== undefined) add({ kind: 'user', id: `item-${++counter.current}`, text: userText });
-            };
+            // Сообщение видно сразу с пометкой отправки; после ответа на запуск пометка снимается или строка убирается.
+            const userId = userText !== undefined ? `item-${++counter.current}` : undefined;
+            if (userId !== undefined && userText !== undefined)
+                add({ kind: 'user', id: userId, text: userText, sending: true });
+            const shown = () =>
+                setItems((current) =>
+                    current.map((item) =>
+                        item.kind === 'user' && item.id === userId
+                            ? { kind: 'user', id: item.id, text: item.text }
+                            : item,
+                    ),
+                );
+            const dropped = () => setItems((current) => current.filter((item) => item.id !== userId));
             const from = generation.current;
             const stale = () => from !== generation.current;
             let turnId: string;
@@ -228,7 +277,10 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
                     context: getContext?.(),
                 });
             } catch (error) {
-                if (stale()) return { kind: 'stale' };
+                if (stale()) {
+                    dropped();
+                    return { kind: 'stale' };
+                }
                 setStarting(false);
                 // Своего хода нет (отказ) или его id неизвестен (сеть): останавливать нечего.
                 stopRequested.current = false;
@@ -240,6 +292,8 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
                     markInterrupted();
                     return { kind: 'unknown' };
                 }
+                // Отказ: сообщение не принято, его текст вернётся в поле ввода.
+                dropped();
                 if (failure.code === 'ai_busy') {
                     const active = failure.details.activeTurnId;
                     const busyProject = failure.details.projectId ?? projectId;
@@ -256,6 +310,7 @@ export const useAiChat = ({ projectId, designSystemId, getContext, newKey = () =
                 return { kind: 'rejected', error: failure };
             }
             if (stale()) {
+                dropped();
                 // Разговор сбросили, пока ход запускался: запрошенную остановку всё равно отправляем.
                 if (stopRequested.current) void sendStop({ projectId, turnId });
                 stopRequested.current = false;

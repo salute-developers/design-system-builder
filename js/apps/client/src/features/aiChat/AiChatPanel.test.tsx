@@ -175,7 +175,14 @@ describe('ai chat panel', () => {
         vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
         vi.spyOn(api, 'streamAiTurn').mockImplementation(
             streamOf(
-                { type: 'tool_result', callId: 'c1', tool: 'component_property_reset', isError: false, summary: '' },
+                {
+                    type: 'tool_result',
+                    callId: 'c1',
+                    tool: 'component_property_reset',
+                    write: true,
+                    isError: false,
+                    summary: '',
+                },
                 { type: 'error', code: 'turn_limit_reached', message: '' },
                 { type: 'error', code: 'access_revoked', message: '' },
                 { type: 'done' },
@@ -433,7 +440,14 @@ describe('ai chat panel', () => {
         vi.spyOn(api, 'streamAiTurn').mockImplementation(
             streamOf(
                 { type: 'tool_started', callId: 'c1', tool: 'components_list', arguments: {} },
-                { type: 'tool_result', callId: 'c1', tool: 'components_list', isError: false, summary: '' },
+                {
+                    type: 'tool_result',
+                    callId: 'c1',
+                    tool: 'components_list',
+                    write: false,
+                    isError: false,
+                    summary: '',
+                },
                 { type: 'message', text: 'готово' },
                 { type: 'state', messages: finalHistory },
                 { type: 'done' },
@@ -548,6 +562,7 @@ describe('ai chat panel', () => {
                     type: 'tool_result',
                     callId: 'c1',
                     tool: 'component_property_reset',
+                    write: true,
                     isError: true,
                     code: 'CONFLICT',
                     backendCode: 'draft_changed',
@@ -557,6 +572,7 @@ describe('ai chat panel', () => {
                     type: 'tool_result',
                     callId: 'c2',
                     tool: 'component_property_set',
+                    write: true,
                     isError: true,
                     code: 'OUTCOME_UNKNOWN',
                     summary: '',
@@ -593,7 +609,14 @@ describe('ai chat panel', () => {
         vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
         vi.spyOn(api, 'streamAiTurn').mockImplementation(
             streamOf(
-                { type: 'tool_result', callId: 'c1', tool: 'component_property_set', isError: false, summary: '' },
+                {
+                    type: 'tool_result',
+                    callId: 'c1',
+                    tool: 'component_property_set',
+                    write: true,
+                    isError: false,
+                    summary: '',
+                },
                 { type: 'done' },
             ),
         );
@@ -604,4 +627,434 @@ describe('ai chat panel', () => {
         await screen.findByText(/Меняю свойство компонента/);
         expect(screen.queryByText(/Отменить/)).toBeNull();
     });
+});
+
+describe('ai chat panel feedback', () => {
+    beforeEach(() => {
+        vi.spyOn(api, 'getAiChatStatus').mockResolvedValue(status);
+        vi.spyOn(api, 'stopAiTurn').mockResolvedValue();
+        vi.spyOn(authService, 'refreshAccessToken').mockResolvedValue('token');
+    });
+    afterEach(() => {
+        cleanup();
+        vi.restoreAllMocks();
+    });
+
+    const EMPTY = 'Ассистент не дал ответа. Проверьте изменения в редакторе или повторите запрос.';
+    const WORKING = 'Ассистент работает…';
+
+    const deferred = <T,>() => {
+        let resolve: (value: T) => void = () => {};
+        let reject: (error: unknown) => void = () => {};
+        const promise = new Promise<T>((done, fail) => {
+            resolve = done;
+            reject = fail;
+        });
+        return { promise, resolve, reject };
+    };
+
+    /** Поток хода, события которого тест отдаёт сам. */
+    const controlledStream = () => {
+        let emit: (event: AiChatEvent) => void = () => {};
+        let finish: () => void = () => {};
+        let fail: (error: unknown) => void = () => {};
+        let id = 0;
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(
+            ({ received }) =>
+                new Promise<void>((resolve, reject) => {
+                    emit = (event) => received(event, ++id);
+                    finish = resolve;
+                    fail = reject;
+                }),
+        );
+        return {
+            emit: (event: AiChatEvent) => emit(event),
+            finish: () => finish(),
+            fail: (error: unknown) => fail(error),
+        };
+    };
+
+    const sendFromPanel = async (text: string) => {
+        const input = (await screen.findByLabelText('Сообщение ассистенту')) as HTMLTextAreaElement;
+        fireEvent.change(input, { target: { value: text } });
+        fireEvent.click(screen.getByLabelText('Отправить'));
+        return input;
+    };
+
+    const writeResult = (code?: string): AiChatEvent => ({
+        type: 'tool_result',
+        callId: `c-${code ?? 'ok'}`,
+        tool: 'token_value_update',
+        write: true,
+        isError: code !== undefined,
+        code,
+        summary: '',
+    });
+
+    const hookWith = (onTurnWrote: () => void) =>
+        renderHook(() =>
+            useAiChat({ projectId: 'p', designSystemId: 'ds', newKey: () => `key-${Math.random()}`, onTurnWrote }),
+        );
+
+    it('shows the message as sending before 202 and the working line until done', async () => {
+        const accepted = deferred<string>();
+        vi.spyOn(api, 'startAiTurn').mockReturnValue(accepted.promise);
+        const stream = controlledStream();
+        render(<AiChatPanel projectId="p" designSystemId="ds" open onClose={() => {}} />);
+        const input = await sendFromPanel('привет');
+
+        const bubble = await screen.findByText('привет', { selector: 'li' });
+        expect(bubble.getAttribute('aria-busy')).toBe('true');
+        expect(input.value).toBe('');
+        expect(screen.getByText(WORKING)).toBeTruthy();
+
+        await act(async () => accepted.resolve('turn-1'));
+        expect(screen.getByText('привет', { selector: 'li' }).getAttribute('aria-busy')).toBeNull();
+        expect(screen.getAllByText('привет', { selector: 'li' })).toHaveLength(1);
+        expect(screen.getByText(WORKING)).toBeTruthy();
+
+        await act(async () => {
+            stream.emit({ type: 'message', text: 'готово' });
+            stream.emit({ type: 'done' });
+            stream.finish();
+        });
+        expect(screen.queryByText(WORKING)).toBeNull();
+    });
+
+    it('removes a rejected message from the feed and returns its text to the input', async () => {
+        const rejected = deferred<string>();
+        vi.spyOn(api, 'startAiTurn').mockReturnValue(rejected.promise);
+        render(<AiChatPanel projectId="p" designSystemId="ds" open onClose={() => {}} />);
+        const input = await sendFromPanel('привет');
+        await screen.findByText('привет', { selector: 'li' });
+
+        await act(async () => rejected.reject(new AiChatError(429, 'ai_turn_limit', {}, 61)));
+        expect(screen.queryAllByText('привет', { selector: 'li' })).toHaveLength(0);
+        expect(input.value).toBe('привет');
+        expect(screen.queryByText(WORKING)).toBeNull();
+    });
+
+    it('keeps the message without the sending mark when the network never answers', async () => {
+        vi.spyOn(api, 'startAiTurn').mockRejectedValue(new AiChatError(0, 'network_error'));
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('a');
+        });
+
+        const users = result.current.items.filter((item) => item.kind === 'user');
+        expect(users).toEqual([{ kind: 'user', id: expect.any(String), text: 'a' }]);
+    });
+
+    it('drops the sending message when the conversation is reset while starting', async () => {
+        const accepted = deferred<string>();
+        vi.spyOn(api, 'startAiTurn').mockReturnValue(accepted.promise);
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        let sending: Promise<boolean> = Promise.resolve(true);
+        await act(async () => {
+            sending = result.current.send('старое');
+        });
+        expect(result.current.items).toMatchObject([{ kind: 'user', text: 'старое', sending: true }]);
+
+        await act(async () => result.current.reset());
+        await act(async () => {
+            accepted.resolve('turn-old');
+            await sending;
+        });
+        expect(result.current.items).toEqual([]);
+    });
+
+    it('hides the working line when the turn is interrupted', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        const stream = controlledStream();
+        render(<AiChatPanel projectId="p" designSystemId="ds" open onClose={() => {}} />);
+        await sendFromPanel('привет');
+        await screen.findByText(WORKING);
+
+        await act(async () => stream.fail(new AiChatError(0, 'connection_lost')));
+        expect(screen.queryByText(WORKING)).toBeNull();
+        expect(screen.getByText(/Связь с ходом потеряна/)).toBeTruthy();
+    });
+
+    it('scrolls the feed to the end on send and on new entries only while it was at the end', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        const stream = controlledStream();
+        render(<AiChatPanel projectId="p" designSystemId="ds" open onClose={() => {}} />);
+        await screen.findByLabelText('Сообщение ассистенту');
+        const feed = screen.getByRole('list');
+        let height = 500;
+        let top = 0;
+        Object.defineProperty(feed, 'scrollHeight', { configurable: true, get: () => height });
+        Object.defineProperty(feed, 'clientHeight', { configurable: true, get: () => 100 });
+        Object.defineProperty(feed, 'scrollTop', {
+            configurable: true,
+            get: () => top,
+            set: (value: number) => {
+                top = value;
+            },
+        });
+        // Пользователь читает начало разговора, но своё сообщение прокручивает ленту всегда.
+        fireEvent.scroll(feed);
+        height = 600;
+        await sendFromPanel('привет');
+        await screen.findByText(WORKING);
+        expect(top).toBe(600);
+
+        height = 700;
+        await act(async () => {
+            stream.emit({ type: 'tool_started', callId: 'c1', tool: 'tokens_list', arguments: {} });
+        });
+        expect(top).toBe(700);
+
+        top = 100;
+        fireEvent.scroll(feed);
+        height = 800;
+        await act(async () => {
+            stream.emit({ type: 'tool_started', callId: 'c2', tool: 'token_get', arguments: {} });
+        });
+        expect(top).toBe(100);
+
+        // Почти у конца — тоже конец.
+        top = 690;
+        fireEvent.scroll(feed);
+        height = 900;
+        await act(async () => {
+            stream.emit({ type: 'message', text: 'готово' });
+        });
+        expect(top).toBe(900);
+        await act(async () => {
+            stream.emit({ type: 'done' });
+            stream.finish();
+        });
+    });
+
+    it('ends a turn without an answer with a notice', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(
+            streamOf(
+                { type: 'tool_started', callId: 'c1', tool: 'tokens_list', arguments: {} },
+                { ...writeResult(), write: false, tool: 'tokens_list', callId: 'c1' },
+                { type: 'state', messages: [{ role: 'user', text: 'x' }] },
+                { type: 'done' },
+            ),
+        );
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('x');
+        });
+
+        expect(result.current.items.at(-1)).toMatchObject({ kind: 'notice', text: EMPTY });
+    });
+
+    it('treats an empty message of an older server as no answer', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(
+            streamOf(
+                { type: 'message', text: '  ' },
+                { type: 'state', messages: [{ role: 'user', text: 'x' }] },
+                { type: 'done' },
+            ),
+        );
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('x');
+        });
+
+        expect(result.current.items.some((item) => item.kind === 'assistant')).toBe(false);
+        expect(result.current.items.at(-1)).toMatchObject({ kind: 'notice', text: EMPTY, tone: 'info' });
+    });
+
+    it('scrolls entries that arrived while the panel was closed into view on open', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        const stream = controlledStream();
+        const view = render(<AiChatPanel projectId="p" designSystemId="ds" open onClose={() => {}} />);
+        await screen.findByLabelText('Сообщение ассистенту');
+        const feed = screen.getByRole('list');
+        let height = 500;
+        let top = 0;
+        Object.defineProperty(feed, 'scrollHeight', { configurable: true, get: () => height });
+        Object.defineProperty(feed, 'clientHeight', { configurable: true, get: () => 100 });
+        Object.defineProperty(feed, 'scrollTop', {
+            configurable: true,
+            get: () => top,
+            set: (value: number) => {
+                top = value;
+            },
+        });
+        await sendFromPanel('привет');
+        expect(top).toBe(500);
+
+        view.rerender(<AiChatPanel projectId="p" designSystemId="ds" open={false} onClose={() => {}} />);
+        // Скрытая лента не имеет высоты: прокрутка к концу ничего не даёт.
+        height = 0;
+        await act(async () => {
+            stream.emit({ type: 'message', text: 'готово' });
+        });
+        top = 0;
+        height = 900;
+        view.rerender(<AiChatPanel projectId="p" designSystemId="ds" open onClose={() => {}} />);
+        expect(top).toBe(900);
+        await act(async () => {
+            stream.emit({ type: 'done' });
+            stream.finish();
+        });
+    });
+
+    it('shows empty_reply once', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(
+            streamOf(
+                { type: 'error', code: 'empty_reply', message: 'Модель вернула пустой ответ.' },
+                { type: 'state', messages: [{ role: 'user', text: 'x' }] },
+                { type: 'done' },
+            ),
+        );
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('x');
+        });
+
+        const notices = result.current.items.filter((item) => item.kind === 'notice').map((item) => item.text);
+        expect(notices).toEqual([EMPTY]);
+    });
+
+    it('does not report an empty answer for a turn of another tab', async () => {
+        vi.spyOn(api, 'startAiTurn').mockRejectedValue(
+            new AiChatError(429, 'ai_busy', { activeTurnId: 'turn-9', projectId: 'p', designSystemId: 'ds' }),
+        );
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(streamOf({ type: 'done' }));
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('x');
+        });
+        await waitFor(() => expect(api.streamAiTurn).toHaveBeenCalled());
+        await waitFor(() => expect(result.current.running).toBe(false));
+
+        expect(result.current.items.some((item) => item.kind === 'notice' && item.text === EMPTY)).toBe(false);
+    });
+
+    it.each([
+        ['a successful write', [writeResult()]],
+        ['a write with an unknown outcome', [writeResult('OUTCOME_UNKNOWN')]],
+        ['a failed write after a rejected one', [writeResult('user_rejected'), writeResult('CONFLICT')]],
+    ])('asks to refresh the editor once after %s', async (_, results) => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(
+            streamOf(...results, { type: 'message', text: 'готово' }, { type: 'done' }),
+        );
+        const onTurnWrote = vi.fn();
+        const { result } = hookWith(onTurnWrote);
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('x');
+        });
+
+        expect(onTurnWrote).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ['only reads', [{ ...writeResult(), write: false }]],
+        ['user_rejected', [writeResult('user_rejected')]],
+        ['not_confirmed', [writeResult('not_confirmed')]],
+        ['tool_not_allowed', [writeResult('tool_not_allowed')]],
+        ['invalid_arguments', [writeResult('invalid_arguments')]],
+    ])('does not refresh the editor after a turn with %s', async (_, results) => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(
+            streamOf(...(results as AiChatEvent[]), { type: 'message', text: 'готово' }, { type: 'done' }),
+        );
+        const onTurnWrote = vi.fn();
+        const { result } = hookWith(onTurnWrote);
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('x');
+        });
+
+        expect(onTurnWrote).not.toHaveBeenCalled();
+    });
+
+    it('refreshes the editor when the stream breaks after a write', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        const stream = controlledStream();
+        const onTurnWrote = vi.fn();
+        const { result } = hookWith(onTurnWrote);
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        let sending: Promise<boolean> = Promise.resolve(true);
+        await act(async () => {
+            sending = result.current.send('x');
+        });
+        await waitFor(() => expect(api.streamAiTurn).toHaveBeenCalled());
+
+        await act(async () => stream.emit(writeResult()));
+        expect(onTurnWrote).not.toHaveBeenCalled();
+        await act(async () => {
+            stream.fail(new AiChatError(0, 'connection_lost'));
+            await sending;
+        });
+
+        expect(onTurnWrote).toHaveBeenCalledOnce();
+        expect(result.current.historySnapshot().at(-1)).toEqual({ role: 'interrupted' });
+    });
+
+    it('refreshes the editor after an attached turn of another tab with a write', async () => {
+        vi.spyOn(api, 'startAiTurn').mockRejectedValue(
+            new AiChatError(429, 'ai_busy', { activeTurnId: 'turn-9', projectId: 'p', designSystemId: 'ds' }),
+        );
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(streamOf(writeResult(), { type: 'done' }));
+        const onTurnWrote = vi.fn();
+        const { result } = hookWith(onTurnWrote);
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('x');
+        });
+
+        await waitFor(() => expect(onTurnWrote).toHaveBeenCalledOnce());
+    });
+
+    it('refreshes the editor when reading of an attached turn breaks after a write', async () => {
+        vi.spyOn(api, 'startAiTurn').mockRejectedValue(
+            new AiChatError(429, 'ai_busy', { activeTurnId: 'turn-9', projectId: 'p', designSystemId: 'ds' }),
+        );
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(async ({ received }) => {
+            received(writeResult(), 1);
+            throw new AiChatError(0, 'connection_lost');
+        });
+        const onTurnWrote = vi.fn();
+        const { result } = hookWith(onTurnWrote);
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(async () => {
+            await result.current.send('x');
+        });
+
+        await waitFor(() => expect(onTurnWrote).toHaveBeenCalledOnce());
+    });
+
+    it('does not refresh the editor for a turn of a conversation that was reset', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        const stream = controlledStream();
+        const onTurnWrote = vi.fn();
+        const { result } = hookWith(onTurnWrote);
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        let sending: Promise<boolean> = Promise.resolve(true);
+        await act(async () => {
+            sending = result.current.send('x');
+        });
+        await waitFor(() => expect(api.streamAiTurn).toHaveBeenCalled());
+        await act(async () => stream.emit(writeResult()));
+
+        await act(async () => {
+            result.current.reset();
+            stream.finish();
+            await sending;
+        });
+        expect(onTurnWrote).not.toHaveBeenCalled();
+    });
+
+    const hook = () =>
+        renderHook(() => useAiChat({ projectId: 'p', designSystemId: 'ds', newKey: () => `key-${Math.random()}` }));
 });

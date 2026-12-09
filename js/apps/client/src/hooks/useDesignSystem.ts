@@ -9,7 +9,7 @@ import { applyDraftChanges, pendingDraftTokens, setActiveDraftContext } from '..
 import { loadThemeEditor, loadThemeShell } from '../api/themeEditorRepository';
 import { EditorSectionData } from '../features/themeEditor/EditorSectionData';
 import { sectionTokenTypes, type EditorSection } from '../features/themeEditor/editorSections';
-import { notifyEditorDataInvalidated } from '../api/draftInvalidationStream';
+import { notifyEditorDataInvalidated, subscribeEditorDataRefresh } from '../api/draftInvalidationStream';
 import { invalidateEditorReads } from '../api/editorReads';
 import type {
     EditorContextKey,
@@ -124,6 +124,18 @@ export const useDesignSystem = (
     useEffect(() => {
         void sectionLoader.current?.();
     }, [sectionKey]);
+
+    // Просьба перечитать черновик (например, после хода ИИ-ассистента с записью) приходит без события потока: курсор
+    // черновика не меняется, поэтому счётчик журнала перечитывается по отдельной ревизии, как после локальной отмены.
+    const refreshContext = typeof designSystemProjectId === 'object' ? designSystemProjectId : undefined;
+    const refreshContextKey = refreshContext
+        ? `${refreshContext.projectId}:${refreshContext.designSystemId}:${refreshContext.versionId ?? ''}`
+        : '';
+    useEffect(() => {
+        if (!refreshContext) return;
+        // Подписка зависит только от ключа контекста: объект контекста пересоздаётся при каждом рендере.
+        return subscribeEditorDataRefresh(refreshContext, () => setRefreshRevision((revision) => revision + 1));
+    }, [refreshContextKey]);
 
     useEffect(() => {
         const revalidate = () => {
