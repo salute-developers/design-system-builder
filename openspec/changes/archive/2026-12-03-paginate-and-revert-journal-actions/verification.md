@@ -1,3 +1,26 @@
+## Исправление E2E-потребителя журнала — 10 декабря 2026 года
+
+На коммите `95ca9bf8` [Tests (client)](https://github.com/salute-developers/design-system-builder/actions/runs/48527106381/job/149085898168)
+завершился на `npm run test:e2e:check`: сценарий документации приводил новый список
+действий к прежнему DTO с `changeId` и `editRevision` (`TS2352`). До запуска Vitest job не дошёл.
+
+Сценарий теперь получает отфильтрованную страницу `documentation`, её `snapshot`
+и подробности выбранного `actionId`. Адресный откат использует `entityId` и
+`editRevision` фактического участника из подробностей; проверяется ID ответа.
+Утверждения о публикации, переносе ввода, откате и устаревшем `editToken` сохранены.
+Тестовые DTO остаются узкими и не подключают граф приложения к строгой E2E-компиляции.
+
+- Точный упавший шаг `npm --prefix js/apps/client run test:e2e:check` — **PASS**:
+  TypeScript и обнаружение **54 сценариев в 33 файлах**. Это не выполнение браузерных E2E.
+  Лог `/private/tmp/dsb-pr207-dec10-e2e-contract-check-final.log`.
+- `tools/verify fast --base HEAD --change paginate-and-revert-journal-actions`
+  при HEAD `95ca9bf8` — **PASS**, только JavaScript-контур: два сравнения Strictacode,
+  сборка и проверки CLI/Figma. Лог `/private/tmp/dsb-pr207-dec10-e2e-js-fast.log`.
+- Свежее независимое read-only ревью Astra 6.2: **NO BLOCKING**; связь снимка, действия
+  и технической редакции участника подтверждена.
+- Production-код, baseline и конфигурация проверок не менялись. FULL не запускался
+  по указанию разработчика; прежние проверки runtime и производительности остаются действительными.
+
 ## Проверки исправлений ревью — 10 декабря 2026 года
 
 Ветка повторно перебазирована на `origin/dev a9006430` после включения PR224 и PR219.

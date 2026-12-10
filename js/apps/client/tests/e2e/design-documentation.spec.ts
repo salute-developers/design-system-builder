@@ -2,6 +2,7 @@ import { test, expect } from '../fixtures/versions.ts';
 import { authenticate, authenticatedRequest } from '../helpers/authentication.ts';
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
+import type { JournalActionDetailsDto, JournalActionPageDto } from '../helpers/versions.api.ts';
 
 // Наполнение комплектных компонентов на локальном контуре может занимать больше 90 секунд.
 test.use({ systemCreationTimeoutMs: 180_000 });
@@ -296,12 +297,23 @@ test('design-documentation: публикация при вводе, явный �
     await expect(page.getByRole('status').filter({ hasText: /^Сохранено/ })).toBeVisible();
     await openEditor(page);
     await expect(editor(page)).toContainText('Late input');
-    const changes = (await versionsApi.changes()) as Array<{
-        entityType: string;
-        changeId: string;
-        editRevision: number;
-    }>;
-    const change = changes.find((item) => item.entityType === 'design-document');
+    const actions = (await (
+        await authenticatedRequest(setupSession, root + '/changes/actions?source=documentation', 'GET', [200])
+    ).json()) as JournalActionPageDto;
+    expect(actions.items).toHaveLength(1);
+    const action = actions.items[0]!;
+    expect(action.entityType).toBe('design-document');
+    const details = (await (
+        await authenticatedRequest(
+            setupSession,
+            root + '/changes/actions/' + encodeURIComponent(action.actionId) +
+                '?snapshot=' + encodeURIComponent(actions.snapshot),
+            'GET',
+            [200],
+        )
+    ).json()) as JournalActionDetailsDto;
+    expect(details.actionId).toBe(action.actionId);
+    const change = details.items.find((item) => item.entityType === 'design-document');
     expect(change).toBeDefined();
     const historical = await (
         await authenticatedRequest(setupSession, root + '/documents/design?versionId=' + version.id, 'GET', [200])
@@ -329,11 +341,7 @@ test('design-documentation: публикация при вводе, явный �
             targets: [
                 {
                     entityType: 'design-document',
-                    entityId: (
-                        await (
-                            await authenticatedRequest(setupSession, root + '/documents/design', 'GET', [200])
-                        ).json()
-                    ).documentId,
+                    entityId: change!.entityId,
                     expectedRevision: change!.editRevision,
                 },
             ],

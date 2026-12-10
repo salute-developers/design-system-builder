@@ -2,8 +2,12 @@ import { randomUUID } from 'node:crypto';
 type JournalActionDto = Readonly<{
     actionId: string; grouped: boolean; entityType: string; entityId: string; operation: string;
 }>;
-type JournalActionPageDto = Readonly<{
+export type JournalActionPageDto = Readonly<{
     items: JournalActionDto[]; snapshot: string; nextCursor?: string | null;
+}>;
+export type JournalActionDetailsDto = Readonly<{
+    actionId: string;
+    items: ReadonlyArray<Readonly<{ entityType: string; entityId: string; editRevision: number }>>;
 }>;
 import { expect } from '@playwright/test';
 import { authenticatedRequest } from './authentication.ts';
