@@ -177,3 +177,5 @@ private fun AuthErrorCode.toStatusErrorCode(): CheckProjectStatusErrorCode =
         AuthErrorCode.BACKEND_UNAVAILABLE -> CheckProjectStatusErrorCode.BACKEND_UNAVAILABLE
         AuthErrorCode.INVALID_AUTH_URL -> CheckProjectStatusErrorCode.BACKEND_UNAVAILABLE
     }
+
+// QA verification 229: frontend selection probe.
