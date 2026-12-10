@@ -61,6 +61,10 @@ tasks.register<Test>("queryPerformance") {
     classpath = performance.runtimeClasspath
     include("**/ThemeQueryPerformanceTest.class")
     environment("DS_QUERY_PERFORMANCE_STATS", "true")
+    if (providers.gradleProperty("performanceScenario").orNull == "editor-bundle") {
+        environment("DS_QUERY_DIAGNOSTICS", "true")
+        include("**/EditorBundlePerformanceSupportTest.class")
+    }
     systemProperty("ds.performance.output", providers.gradleProperty("performanceOutput")
         .getOrElse(layout.buildDirectory.file("query-performance/report.json").get().asFile.absolutePath))
     systemProperty("ds.performance.fixtureImport", providers.gradleProperty("performanceFixtureImport").getOrElse(""))

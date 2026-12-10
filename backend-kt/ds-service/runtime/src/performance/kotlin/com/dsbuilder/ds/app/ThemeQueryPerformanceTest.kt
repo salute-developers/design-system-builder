@@ -34,6 +34,10 @@ import kotlin.test.assertTrue
 class ThemeQueryPerformanceTest {
     @Test
     fun `measure full theme reads and journal on representative data`() {
+        if (System.getProperty("ds.performance.scenario") == "editor-bundle") {
+            measureEditorBundles()
+            return
+        }
         if (System.getProperty("ds.performance.scenario") == "journal-baselines") {
             measureJournalBaselines()
             return

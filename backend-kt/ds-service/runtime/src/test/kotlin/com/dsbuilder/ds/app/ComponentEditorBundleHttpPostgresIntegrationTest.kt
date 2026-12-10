@@ -164,6 +164,47 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
             assertEquals(fewCalls, manyCalls, "1 combination: $fewCalls calls, $SIZES combinations: $manyCalls calls")
         }
 
+    @Test
+    fun `configuration property catalog is scanned once across large core history in draft and publication`() =
+        withService {
+            val ds = designSystem("catalog-plan")
+            val button = component("PlanButton", "compose")
+            val noise = component("CatalogNoise", "compose")
+            property(button, "gap", "value")
+            query(
+                "WITH added AS (INSERT INTO properties(component_id,name,type) " +
+                    "SELECT '$noise','noise-'||n,'value' FROM generate_series(1,5000) n RETURNING id) " +
+                    "SELECT count(*) FROM added",
+            )
+            repeat(3) { importFixtureCore(service.postgres) }
+            val values = (0 until 55).joinToString(",") {
+                """{"name":"s$it","properties":{"gap":{"type":"value","value":$it}}}"""
+            }
+            val config = """{"invariants":{},"variations":[{"id":"size","name":"size","values":[$values]}]}"""
+            imported(ds, importBody(ds, "compose", "planbutton", "default", config))
+            val foreign = designSystem("foreign-plan-history")
+            importFixtureCore(service.postgres)
+            imported(foreign, importBody(foreign, "compose", "planbutton", "default", config))
+            publish(ds)
+            val version =
+                query("SELECT id FROM design_system_versions WHERE design_system_id='$ds' AND status='published'")
+            DriverManager.getConnection(
+                service.postgres.jdbcUrl,
+                service.postgres.username,
+                service.postgres.password,
+            ).use {
+                it.createStatement().use { statement -> statement.execute("ANALYZE") }
+            }
+            for (boundary in listOf(null, version)) {
+                val (body, statements) = QueryCounter.captureReads { bundle(ds, button, "compose", boundary) }
+                assertEquals(1, body.list("appearances").size)
+                val sql = statements.single {
+                    it.contains(" AS variation_property_values") && it.contains("ORDER BY properties.")
+                }
+                assertConfigCatalogPlan(service.postgres, ds, boundary, sql)
+            }
+        }
+
     // ── сравнение с существующими маршрутами ───────────────────────────────────────────────────────
 
     @Suppress("LongMethod")
