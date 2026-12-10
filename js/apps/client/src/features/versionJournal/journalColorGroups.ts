@@ -10,18 +10,19 @@ import type { JournalChangedField } from './journalFields';
 
 const contexts = ['default', 'onlight', 'ondark', 'inverse'];
 type ColorDefinition = Pick<TokenDefinitionDto, 'id' | 'name' | 'type' | 'displayName'>;
-type CreatedColorDefinition = ColorDefinition & Pick<TokenDefinitionDto, 'description' | 'enabled'>;
+type CreatedTokenDefinition = ColorDefinition & Pick<TokenDefinitionDto, 'description' | 'enabled'>;
 
 /** Состав создания берётся из снимка действия, а не из текущего состояния редактора. */
-export const journalCreatedColorDefinitions = (changes: DraftChangeDto[]): CreatedColorDefinition[] =>
-    changes.flatMap<CreatedColorDefinition>((change) => {
+export const journalCreatedTokenDefinitions = (changes: DraftChangeDto[]): CreatedTokenDefinition[] =>
+    changes.flatMap<CreatedTokenDefinition>((change) => {
         const value = change.currentValue;
         if (
             change.entityType !== 'token' ||
             change.operation !== 'created' ||
             !value ||
             typeof value.name !== 'string' ||
-            (value.type !== 'color' && value.type !== 'gradient')
+            (value.type !== 'color' && value.type !== 'gradient' && value.type !== 'shape' &&
+                value.type !== 'spacing' && value.type !== 'shadow' && value.type !== 'typography' && value.type !== 'fontFamily')
         ) {
             return [];
         }

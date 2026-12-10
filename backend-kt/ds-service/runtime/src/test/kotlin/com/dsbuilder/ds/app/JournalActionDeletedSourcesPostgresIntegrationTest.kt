@@ -56,6 +56,7 @@ class JournalActionDeletedSourcesPostgresIntegrationTest {
                         val page = api.get("$root/changes/actions?source=$source&limit=1$suffix").jsonObject
                         page.getValue("items").jsonArray.forEach { raw ->
                             val action = raw.jsonObject
+                            assertEquals("deleted", action.getValue("operation").jsonPrimitive.content)
                             assertEquals(
                                 listOf(source),
                                 action.getValue("sources").jsonArray.map {

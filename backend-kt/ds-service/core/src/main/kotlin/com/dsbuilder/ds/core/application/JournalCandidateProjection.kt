@@ -22,6 +22,9 @@ interface JournalCandidateProjection {
     /** Сворачивает точные одинаковые отличия; false сохраняет общий путь без частичного результата. */
     fun visitSummary(scope: JournalProjectionScope, consume: (List<JournalSummaryChange>) -> Unit): Boolean = false
 
+    /** Точные ID токенов видимых значений темы без загрузки снимков; null оставляет общий обход. */
+    fun changedValueTokenIds(scope: JournalProjectionScope): Set<UUID>? = null
+
     /** Адресная порция участников одного пакета; null сохраняет общий предметный путь. */
     fun page(
         scope: JournalProjectionScope,

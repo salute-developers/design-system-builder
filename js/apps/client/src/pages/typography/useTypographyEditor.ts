@@ -447,5 +447,14 @@ export const useTypographyEditor = ({ context, theme, rerender, readOnly }: Edit
         retry: () => session.autosave.retry(),
         fieldError,
         reload: () => load(session),
+        reloadChecked: async () => {
+            await session.loading;
+            const expected = session.loads + 1;
+            await load(session);
+            if (session.loadError || session.loads !== expected || session.readController?.signal.aborted ||
+                session.loadedInvalidation !== session.invalidation) {
+                throw new Error(session.loadError ?? 'Не удалось подтвердить загрузку данных.');
+            }
+        },
     };
 };

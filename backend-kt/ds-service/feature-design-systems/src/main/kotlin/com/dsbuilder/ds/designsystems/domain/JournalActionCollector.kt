@@ -39,11 +39,14 @@ internal class JournalActionCollector {
                 next
             } else {
                 val latest = listOf(previous, next).minWith(
-                    compareByDescending<JournalAction> { it.changedAt }
+                    compareBy<JournalAction> {
+                        if (it.entityType == "token" && it.operation != ChangeOperation.UPDATED) 0 else 1
+                    }.thenByDescending { it.changedAt }
                         .thenBy { it.entityType }.thenBy { it.entityId.toString() },
                 )
                 latest.copy(
                     sources = previous.sources + source,
+                    changedAt = maxOf(previous.changedAt, next.changedAt),
                 )
             }
         }

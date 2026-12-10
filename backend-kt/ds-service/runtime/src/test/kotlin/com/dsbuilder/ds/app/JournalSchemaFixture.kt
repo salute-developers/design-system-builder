@@ -10,6 +10,7 @@ internal object JournalSchemaFixture {
                 "V48__journal_action_membership.sql",
                 "V49__journal_action_origins.sql",
                 "V50__color_token_creation_action.sql",
+                "V51__journal_action_order.sql",
             )) {
                 val resource = requireNotNull(javaClass.getResource("/dsbuilder/ds/db/migration/$file"))
                 statement.execute(resource.readText())

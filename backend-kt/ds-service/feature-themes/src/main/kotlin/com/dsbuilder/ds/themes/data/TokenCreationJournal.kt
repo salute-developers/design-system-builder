@@ -3,8 +3,8 @@ package com.dsbuilder.ds.themes.data
 import com.dsbuilder.ds.core.data.BatchJdbc
 import java.util.UUID
 
-/** Точные связи создания цветового семейства в метаданных текущей границы версии. */
-internal fun registerColorTokenCreation(designSystemId: UUID, tokenIds: Collection<UUID>, ownerTokenId: UUID?) {
+/** Точные связи создания токенов в метаданных текущей границы версии. */
+internal fun registerTokenCreation(designSystemId: UUID, tokenIds: Collection<UUID>, ownerTokenId: UUID?) {
     if (tokenIds.isEmpty()) return
     val jdbc = BatchJdbc()
     val boundary = themeDraft(designSystemId)?.get(ThemeVersionBoundariesTable.id) ?: return
@@ -30,15 +30,15 @@ internal fun registerColorTokenCreation(designSystemId: UUID, tokenIds: Collecti
         jdbc.uuids(tokenIds),
     )
     jdbc.query(
-        "UPDATE journal_actions SET revision=txid_current(), changed_at=now() " +
+        "UPDATE journal_actions SET revision=txid_current(), changed_at=journal_command_time() " +
             "WHERE design_system_version_id=? AND action_id=?",
         boundary,
         action,
     )
 }
 
-/** Включает сохранение действия только для полного семейства с общим созданием. */
-internal fun preserveColorTokenCreation(designSystemId: UUID, tokenIds: Collection<UUID>): Boolean {
+/** Включает сохранение действия только для полного набора токенов с общим созданием. */
+internal fun preserveTokenCreation(designSystemId: UUID, tokenIds: Collection<UUID>): Boolean {
     val jdbc = BatchJdbc()
     val boundary = themeDraft(designSystemId)?.get(ThemeVersionBoundariesTable.id) ?: return false
     // Проверяем весь явный состав: совпадение имён при чтении семейства не доказывает общего создания.

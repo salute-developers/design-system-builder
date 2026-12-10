@@ -105,7 +105,8 @@ internal class JournalActionContinuationReader(
         }
         val collector = JournalActionCollector()
         for (kind in kinds) {
-            firstVisible(group, kind)?.let { change ->
+            val lifecycle = if (kind.entityType == "token") firstVisible(group, kind, lifecycleOnly = true) else null
+            (lifecycle ?: firstVisible(group, kind))?.let { change ->
                 val id = tokenId(change)
                 val types = if (id == null) emptyMap() else mapOf(id to kind.tokenType)
                 collector.add(change, group, types)
@@ -123,13 +124,13 @@ internal class JournalActionContinuationReader(
         else -> null
     }
 
-    private fun firstVisible(group: UUID, kind: Kind): DraftChange? {
+    private fun firstVisible(group: UUID, kind: Kind, lifecycleOnly: Boolean = false): DraftChange? {
         var after: UUID? = null
         while (true) {
             val ids = if (kind.entityType == "token-value") {
-                projected(group, kind.tokenType, after, 50) ?: keys(group, kind, after)
+                projected(group, kind.tokenType, after, 50) ?: keys(group, kind, after, lifecycleOnly)
             } else {
-                keys(group, kind, after)
+                keys(group, kind, after, lifecycleOnly)
             }
             if (ids.isEmpty()) return null
             describe(ids.map { kind.entityType to it }).firstOrNull()?.let { return it }
@@ -148,14 +149,17 @@ internal class JournalActionContinuationReader(
         group,
     ) { Kind(it.getString(1), it.getString(2), it.getTimestamp(3).toInstant()) }
 
-    private fun keys(group: UUID, kind: Kind, after: UUID?): List<UUID> {
+    private fun keys(group: UUID, kind: Kind, after: UUID?, lifecycleOnly: Boolean): List<UUID> {
         val position = if (after == null) "" else " AND edits.entity_id>?"
         val arguments = mutableListOf<Any?>(scope.sequence, scope.boundary, group, kind.entityType, kind.tokenType)
+        if (lifecycleOnly) arguments.addAll(listOf(scope.previous, scope.sequence))
         if (after != null) arguments.add(after)
+        // Существование определения проверяется по предметным редакциям, не по времени или порядку UUID.
+        val lifecycle = if (lifecycleOnly) TOKEN_LIFECYCLE else ""
         return BatchJdbc().readArguments(
             "SELECT edits.entity_id FROM entity_edit_states edits $TOKEN_JOIN " +
                 "WHERE edits.design_system_version_id=? AND edits.journal_action_id=? AND edits.entity_type=? " +
-                "AND CAST(token.type AS text) IS NOT DISTINCT FROM ?::text$position " +
+                "AND CAST(token.type AS text) IS NOT DISTINCT FROM ?::text $lifecycle$position " +
                 "ORDER BY edits.entity_id LIMIT 50",
             arguments,
         ) { it.getObject(1, UUID::class.java) }
@@ -189,6 +193,24 @@ internal class JournalActionContinuationReader(
         val CANDIDATE_SQL = requireNotNull(
             JournalActionContinuationReader::class.java.getResource("/dsbuilder/ds/journal/action-candidates.sql"),
         ).readText()
+
+        val TOKEN_LIFECYCLE = """
+            AND EXISTS (
+                SELECT 1 FROM tokens entity
+                LEFT JOIN LATERAL (
+                    SELECT deleted FROM token_revisions revision WHERE revision.token_id=entity.id
+                      AND revision.version_sequence_number<=?
+                    ORDER BY revision.version_sequence_number DESC LIMIT 1
+                ) before ON true
+                LEFT JOIN LATERAL (
+                    SELECT deleted FROM token_revisions revision WHERE revision.token_id=entity.id
+                      AND revision.version_sequence_number<=?
+                    ORDER BY revision.version_sequence_number DESC LIMIT 1
+                ) after ON true
+                WHERE entity.id=edits.entity_id
+                  AND COALESCE(NOT before.deleted,false) IS DISTINCT FROM COALESCE(NOT after.deleted,false)
+            )
+        """.trimIndent()
 
         val TOKEN_JOIN = """
             LEFT JOIN token_values value ON edits.entity_type='token-value' AND value.id=edits.entity_id

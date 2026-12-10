@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
-import type { EditorContextKey, TenantTokenValueDto } from '../../api/editorContracts';
+import type { DraftRefreshChange, DraftRefreshOptions, EditorContextKey, TenantTokenValueDto } from '../../api/editorContracts';
 import type { DimensionToken, NativePlatform } from '../../modules/sizeTokens/domain/types';
 import { OtherThemesSection, cssPx, webValue } from '../../components/tokenWorkspace/OtherThemesSection';
 import { useNavigate } from 'react-router-dom';
@@ -30,7 +30,7 @@ import {
     newTokenFromName,
     newTokenName,
     normalizeNewName,
-    reloadSizeTokens,
+    reloadSizeTokensChecked,
     saveSizeTokenDescription,
     scopeLayers,
     SizeTokenOperationError,
@@ -72,6 +72,8 @@ export interface SizeTokensScreenProps {
     changedTokenNames?: Set<string>;
     /** Перечитать тему редактора: после сброса описание токена приходит из модели темы. */
     reload?: () => void;
+    /** Подтверждённое обновление снимка темы и метаданных после отмены. */
+    refreshChanges?: (changes: DraftRefreshChange[], options?: DraftRefreshOptions) => Promise<void>;
 }
 
 const COLLAPSED_KEY = 'ds_size_tokens_collapsed';
@@ -162,9 +164,10 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
     const [creating, setCreating] = useState<CreatingRow | null>(null);
     const [deleting, setDeleting] = useState<Deleting | null>(null);
     const [removing, setRemoving] = useState(false);
-    const tokenReset = useTokenReset(context, async () => {
-        props.reload?.();
-        await reloadSizeTokens(session);
+    const tokenReset = useTokenReset(context, async (changes, options) => {
+        if (props.refreshChanges) await props.refreshChanges(changes, options);
+        else await props.reload?.();
+        await reloadSizeTokensChecked(session);
         props.rerender();
     });
     const [notice, setNotice] = useState<string | null>(null);
@@ -348,8 +351,7 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
               null)
             : null;
     /** Ошибка операции другого токена, создания или удаления, которая повторяется автоматически. */
-    const resetError = tokenReset.error ? new SizeTokenOperationError('failed', tokenReset.error) : null;
-    const otherError = resetError ?? (status.state === 'error' && save.state !== 'error' ? status.error : null);
+    const otherError = status.state === 'error' && save.state !== 'error' ? status.error : null;
 
     return (
         <div className="size-tokens-screen st-shell" data-testid="size-tokens-screen" data-editor-section="shapes">
@@ -401,6 +403,16 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
                     />
                 </main>
                 <aside className="properties-panel">
+                    {tokenReset.error && (
+                        <div className="st-banner" role="alert">
+                            {tokenReset.error}
+                            {tokenReset.refreshFailed && (
+                                <button type="button" disabled={tokenReset.busy} onClick={() => void tokenReset.retryRefresh()}>
+                                    Повторить загрузку данных
+                                </button>
+                            )}
+                        </div>
+                    )}
                     {notice && (
                         <div className="st-banner" role="status">
                             {notice}
@@ -434,7 +446,7 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
                             onToggleEnabled={(enabled) => setEnabled(selected, enabled)}
                             onRename={readOnly ? undefined : (value) => editor.rename(selected, value)}
                             onReset={readOnly ? undefined : () => void tokenReset.reset(new Set([selected.tokenId]))}
-                            resetDisabled={tokenReset.busy || !props.changedTokenNames?.has(selected.name)}
+                            resetDisabled={tokenReset.busy || tokenReset.refreshFailed || !props.changedTokenNames?.has(selected.name)}
                             save={save}
                             otherError={otherError}
                             colorLabel={(layer) => layerColorLabel(layer, rampName(selected.name))}

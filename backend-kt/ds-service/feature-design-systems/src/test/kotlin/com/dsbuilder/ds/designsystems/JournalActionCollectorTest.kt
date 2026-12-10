@@ -141,6 +141,27 @@ class JournalActionCollectorTest {
         }
     }
 
+    @Test
+    fun `token lifecycle represents derived updates independently of visitation order`() {
+        val definition = value().copy(
+            entityType = "token",
+            entityId = token,
+            operation = ChangeOperation.DELETED,
+            previousValue = JsonObject(mapOf("type" to JsonPrimitive("gradient"))),
+            currentValue = null,
+        )
+        val derived = value().copy(changedAt = Instant.ofEpochSecond(2))
+        for (changes in listOf(listOf(definition, derived), listOf(derived, definition))) {
+            val collector = JournalActionCollector()
+            val group = UUID.randomUUID()
+            changes.forEach { collector.add(it, group, mapOf(token to "gradient")) }
+            val action = collector.result().single()
+            assertEquals("token", action.entityType)
+            assertEquals(ChangeOperation.DELETED, action.operation)
+            assertEquals(derived.changedAt, action.changedAt)
+        }
+    }
+
     private fun value(): DraftChange = DraftChange(
         UUID.randomUUID(), DesignSystemVersionId(version), DesignSystemId(owner),
         "token-value", UUID.randomUUID(), ChangeOperation.UPDATED, setOf("/value"),

@@ -15,6 +15,9 @@ export class TokenResetError extends Error {
 
 const CREATED_IN_DRAFT = 'Токен создан в этом черновике: отменить его можно только удалением токена.';
 const RESET_FAILED = 'Не удалось сбросить изменения токена.';
+const RESET_UNCONFIRMED =
+    'Не удалось подтвердить полный сброс токена. Изменения могли отмениться частично. Проверьте актуальные значения.';
+const REFRESH_FAILED = 'Не удалось обновить данные после сброса. Повторите загрузку данных.';
 
 /** Предел записей одного пакетного отката на сервере. */
 const REVERT_BATCH_LIMIT = 200;
@@ -23,7 +26,8 @@ const REVERT_BATCH_LIMIT = 200;
  * Откатывает изменения токенов [tokenIds] в черновике темы пакетным откатом журнала: от новой записи к старой, одним
  * запросом и одной транзакцией для каждой группы. Возвращает число отменённых записей. Больше
  * [REVERT_BATCH_LIMIT] записей уходит несколькими пакетами, атомарен каждый пакет. Токен, созданный в черновике,
- * не откатывается: откат его записи удалил бы токен во всех темах.
+ * не откатывается: откат его записи удалил бы токен во всех темах. Сбой следующей команды может оставить сброс
+ * частичным; вызывающий код перечитывает состояние всех попыток, включая команду с потерянным ответом.
  */
 export const resetTokenChanges = async (
     context: EditorContextKey,
@@ -90,7 +94,7 @@ export const useTokenReset = (
             setRefreshFailed(false);
             setError(operationError.current);
         } catch {
-            setError('Не удалось обновить данные после сброса. Повторите загрузку данных.');
+            setError([operationError.current, REFRESH_FAILED].filter(Boolean).join(' '));
         } finally {
             running.current = false;
             setBusy(false);
@@ -99,7 +103,7 @@ export const useTokenReset = (
     const reset = async (tokenIds: ReadonlySet<string>) => {
         if (!context || context.versionId || running.current) return;
         if (pendingRead.current) {
-            setError('Сначала повторите загрузку данных после предыдущего сброса.');
+            setError([operationError.current, 'Сначала повторите загрузку данных после предыдущего сброса.'].filter(Boolean).join(' '));
             return;
         }
         running.current = true;
@@ -115,7 +119,8 @@ export const useTokenReset = (
         } catch (cause) {
             unknownOutcome = attempted.length > 0;
             discoveryFailed = !attempted.length && !(cause instanceof TokenResetError);
-            operationError.current = cause instanceof TokenResetError ? cause.message : RESET_FAILED;
+            const failure = unknownOutcome ? RESET_UNCONFIRMED : RESET_FAILED;
+            operationError.current = cause instanceof TokenResetError ? cause.message : failure;
             if (cause instanceof TokenResetError) setGroupActionId(cause.actionId);
             setError(operationError.current);
         } finally {
@@ -130,7 +135,7 @@ export const useTokenReset = (
                 setRefreshFailed(false);
             } catch {
                 setRefreshFailed(true);
-                setError('Не удалось обновить данные после сброса. Повторите загрузку данных.');
+                setError([operationError.current, REFRESH_FAILED].filter(Boolean).join(' '));
             } finally {
                 running.current = false;
                 setBusy(false);

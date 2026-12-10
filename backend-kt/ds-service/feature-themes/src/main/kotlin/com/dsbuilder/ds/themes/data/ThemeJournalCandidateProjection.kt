@@ -39,15 +39,21 @@ class ThemeJournalCandidateProjection : JournalCandidateProjection {
         )
     }
 
+    override fun changedValueTokenIds(scope: JournalProjectionScope): Set<UUID> {
+        prepareProjectionRead()
+        return BatchJdbc().read(
+            tokenIdsSql,
+            scope.designSystemId,
+            scope.boundaryId,
+            scope.sequenceNumber,
+            scope.previousSequenceNumber,
+            scope.tenantId,
+        ) { it.getObject("token_id", UUID::class.java) }.toSet()
+    }
+
     override fun visitSummary(scope: JournalProjectionScope, consume: (List<JournalSummaryChange>) -> Unit): Boolean {
         val jdbc = BatchJdbc()
-        // Settings are transaction-local: PostgreSQL restores them on COMMIT or ROLLBACK.
-        // A generic cached plan loses selectivity for owner and revision bounds of large journals.
-        jdbc.query(
-            "SELECT set_config('work_mem', CASE WHEN pg_size_bytes(current_setting('work_mem'))<16777216 " +
-                "THEN '16MB' ELSE current_setting('work_mem') END,true), " +
-                "set_config('plan_cache_mode','force_custom_plan',true)",
-        )
+        prepareProjectionRead()
         jdbc.visit(
             summarySql,
             listOf(scope.designSystemId, scope.boundaryId, scope.sequenceNumber, scope.previousSequenceNumber),
@@ -82,9 +88,22 @@ class ThemeJournalCandidateProjection : JournalCandidateProjection {
         ) { it.getObject("id", UUID::class.java) }
     }
 
+    private fun prepareProjectionRead() {
+        // Settings are transaction-local: PostgreSQL restores them on COMMIT or ROLLBACK.
+        // A generic cached plan loses selectivity for owner and revision bounds of large journals.
+        BatchJdbc().query(
+            "SELECT set_config('work_mem', CASE WHEN pg_size_bytes(current_setting('work_mem'))<16777216 " +
+                "THEN '16MB' ELSE current_setting('work_mem') END,true), " +
+                "set_config('plan_cache_mode','force_custom_plan',true)",
+        )
+    }
+
     private val sql = requireNotNull(javaClass.getResource("/dsbuilder/ds/seeds/journal-candidates.sql")).readText()
     private val summarySql = requireNotNull(
         javaClass.getResource("/dsbuilder/ds/seeds/journal-summary.sql"),
+    ).readText()
+    private val tokenIdsSql = requireNotNull(
+        javaClass.getResource("/dsbuilder/ds/seeds/journal-token-ids.sql"),
     ).readText()
     private val groupSql = requireNotNull(
         javaClass.getResource("/dsbuilder/ds/seeds/journal-group-candidates.sql"),

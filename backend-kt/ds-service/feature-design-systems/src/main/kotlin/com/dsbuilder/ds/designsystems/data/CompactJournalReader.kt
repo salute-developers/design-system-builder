@@ -64,7 +64,19 @@ internal class CompactJournalReader(
         ) { it.next() } ?: false
         if (!exists) return null
         val result = linkedSetOf<UUID>()
-        visitVisible(setOf("token", "token-value"), tenantId) { subject, batch ->
+        val projection = projections.singleOrNull {
+            it.entityType == "token-value" && it.supportsSummary(policies) &&
+                (it.requiredChangedTypes + it.entityType).all { type ->
+                    (handlers.singleOrNull { handler -> handler.entityType == type } as? JournalProjectionHandler)
+                        ?.supportsValueSummary == true
+                }
+        }
+        val projected = projection?.changedValueTokenIds(
+            JournalProjectionScope(owner.value, versionId, sequence, previous, tenantId),
+        )
+        if (projected != null) result.addAll(projected)
+        val selected = if (projected == null) setOf("token", "token-value") else setOf("token")
+        visitVisible(selected, tenantId) { subject, batch ->
             for (difference in batch) {
                 if (subject.entityType == "token") {
                     result.add(difference.entityId)

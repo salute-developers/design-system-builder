@@ -109,6 +109,82 @@ class JournalActionsPerformanceTest {
         }
         assertTrue(slow.isEmpty(), "Journal p95 must be <=500ms: $slow")
     }
+
+    @Test
+    fun measureChangedTokenIds() {
+        val report = journalReport("dsb-journal-token-ids-performance.txt")
+        report.writeText("")
+        val slow = mutableListOf<String>()
+        for (size in listOf(10_000, 100_000)) {
+            IsolatedPostgresDatabase.create().use { postgres ->
+                val db = Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
+                val seededAt = System.nanoTime()
+                val fixture = transaction(db = db) {
+                    val f = JournalProjectionSqlFixture(size, baselineValues = true)
+                    BatchJdbc().query(
+                        "INSERT INTO token_value_revisions(token_value_id,design_system_id,design_system_version_id," +
+                            "version_sequence_number,value) SELECT id,design_system_id,?::uuid,1,'[2]'::jsonb " +
+                            "FROM token_values WHERE design_system_id=?",
+                        f.draft,
+                        f.owner,
+                    )
+                    f.seedUnchanged(size)
+                    BatchJdbc().query("ANALYZE")
+                    f
+                }
+                report.appendText("$size fixture=${(System.nanoTime() - seededAt) / 1_000_000} ms\n")
+                integrationTestApplication {
+                    application {
+                        module(
+                            DsServiceConfiguration(
+                                0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
+                                null, false, false, null,
+                            ),
+                        )
+                    }
+                    val api = JournalHttpFixture(client, "project")
+                    api.get("/api/design-systems/${fixture.owner}")
+                    for ((label, tenant, count) in listOf(
+                        Triple("changed", fixture.existingTenant, size),
+                        Triple("creation-baseline", fixture.newTenant, 0),
+                    )) {
+                        val samples = List(25) {
+                            measureNanoTime {
+                                val response = api.get(
+                                    "/api/design-systems/${fixture.owner}/changes/token-ids" +
+                                        "?tenantId=$tenant",
+                                )
+                                assertEquals(count, response.jsonObject.getValue("tokenIds").jsonArray.size)
+                            } / 1_000_000.0
+                        }.sorted()
+                        report.appendText(
+                            "$size $label token-ids HTTP median=${samples[12]} p95=${samples[23]} ms (25 samples)\n",
+                        )
+                        if (samples[23] > 500) slow += "$size $label p95=${samples[23]} ms"
+                    }
+                }
+                transaction(db = db) {
+                    BatchJdbc().query(
+                        "SELECT set_config('work_mem','16MB',true), " +
+                            "set_config('plan_cache_mode','force_custom_plan',true)",
+                    )
+                    val query = requireNotNull(javaClass.getResource("/dsbuilder/ds/seeds/journal-token-ids.sql"))
+                        .readText()
+                    val plan = BatchJdbc().read(
+                        "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) $query",
+                        fixture.owner,
+                        fixture.draft,
+                        1L,
+                        0L,
+                        fixture.existingTenant,
+                    ) { it.getString(1) }.single()
+                    journalReport("dsb-journal-$size-token-ids.json").writeText(plan)
+                }
+            }
+        }
+        assertTrue(slow.isEmpty(), "token-ids p95 must be <=500ms: $slow")
+    }
+
     private fun capturePlans(fixture: JournalProjectionSqlFixture, size: Int, cursor: String) {
         val jdbc = BatchJdbc()
         fun save(label: String, query: String, args: List<Any?>) {

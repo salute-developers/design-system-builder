@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notifyEditorDataInvalidated } from '../../api/draftInvalidationStream';
@@ -23,14 +23,36 @@ import {
 } from '../../modules/sizeTokens';
 import type { ThemePalette } from '../../modules/palette';
 import { SizeTokensScreen } from './SizeTokensScreen';
+import { Shapes } from './Shapes';
 
 const describeToken = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../../modules/sizeTokens/data/tokenDescription', () => ({ saveSizeTokenDescription: describeToken }));
 const saveEnabled = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../../api/tokenEnabled', () => ({ saveTokenEnabled: saveEnabled }));
 
-const tokenReset = vi.hoisted(() => ({ reset: vi.fn(), busy: false, error: null }));
-vi.mock('../../features/versionJournal/tokenReset', () => ({ useTokenReset: () => tokenReset }));
+const tokenReset = vi.hoisted(() => ({
+    reset: vi.fn(), busy: false, error: null as string | null, refreshFailed: false, retryRefresh: vi.fn(),
+    onDone: undefined as ((...args: Parameters<NonNullable<MountOptions['refreshChanges']>>) => Promise<void>) | undefined,
+}));
+const undoRepository = vi.hoisted(() => ({ listTokenTargets: vi.fn(), revertAction: vi.fn() }));
+vi.mock('../../api/versionJournalRepository', () => ({ versionJournalRepository: undoRepository }));
+vi.mock('../../features/versionJournal/tokenReset', () => ({
+    useTokenReset: (_context: unknown, onDone: NonNullable<MountOptions['refreshChanges']>) => {
+        tokenReset.onDone = onDone;
+        return tokenReset;
+    },
+}));
+beforeEach(() => {
+    tokenReset.refreshFailed = false;
+    tokenReset.error = null;
+    undoRepository.listTokenTargets.mockReset().mockResolvedValue({
+        draftId: 'draft', targets: ['first', 'second'].map((id) => ({
+            entityType: 'token-value', entityId: id, operation: 'updated', expectedRevision: 1,
+            actionId: `g_${id}`, actionFingerprint: `${id}/1`,
+        })),
+    });
+    undoRepository.revertAction.mockReset().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('response lost'));
+});
 vi.mock('../../api/tokenRepository', () => ({
     tokenRepository: {
         async listDefinitions() {
@@ -292,6 +314,8 @@ const LocationProbe = () => <output data-testid="location">{useLocation().search
 let tenantSeq = 0;
 
 interface MountOptions {
+    viaOutlet?: boolean;
+    refreshChanges?: (changes: unknown[], options?: unknown) => Promise<void>;
     tenantId?: string;
     palette?: ThemePalette | null;
     role?: string;
@@ -309,6 +333,8 @@ const renderScreen = async ({
     route = '/',
     palette = null,
     changedTokenNames,
+    viaOutlet = false,
+    refreshChanges,
 }: MountOptions = {}) => {
     // Отдельная тема на каждый тест: сессии автосохранения хранятся по контексту темы.
     const context = { projectId: 'project-1', designSystemId: 'ds-1', tenantId, versionId };
@@ -317,15 +343,22 @@ const renderScreen = async ({
     const model = themeModel();
     const rerender = vi.fn();
     const view = (theme: Theme) => (
-        <MemoryRouter initialEntries={[route]}>
-            <SizeTokensScreen
+        <MemoryRouter initialEntries={[viaOutlet ? `/projects/project-1/design-systems/ds-1/themes/${tenantId}` : route]}>
+            {viaOutlet ? (
+                <Routes><Route path="/projects/:projectId/design-systems/:designSystemId/themes/:tenantId"
+                    element={<Outlet context={{ designSystem, theme, palette, rerender, changedTokenNames,
+                        refreshChanges, reload: vi.fn() }} />}>
+                    <Route index element={<Shapes />} />
+                </Route></Routes>
+            ) : <SizeTokensScreen
                 context={context}
                 designSystem={designSystem}
                 theme={theme}
                 palette={palette}
                 rerender={rerender}
                 changedTokenNames={changedTokenNames}
-            />
+                refreshChanges={refreshChanges}
+            />}
             <LocationProbe />
         </MemoryRouter>
     );
@@ -381,6 +414,58 @@ afterEach(() => {
 });
 
 describe('SizeTokensScreen', () => {
+    it('awaits the real outlet metadata refresh and retries it without another undo', async () => {
+        const refreshChanges = vi.fn().mockRejectedValueOnce(new Error('metadata offline')).mockResolvedValue(undefined);
+        const { context: readContext } = await renderScreen({ viaOutlet: true, refreshChanges,
+            changedTokenNames: new Set(['round.m']) });
+        const reads = repository.load.mock.calls.length;
+        const actual = await vi.importActual<typeof import('../../features/versionJournal/tokenReset')>('../../features/versionJournal/tokenReset');
+        const { result } = renderHook(() => actual.useTokenReset(readContext, async (...args) => tokenReset.onDone!(...args)));
+        await act(() => result.current.reset(new Set(['id-round.m'])));
+        expect(refreshChanges).toHaveBeenCalledWith(expect.any(Array), { outcome: 'unknown' });
+        expect(result.current.refreshFailed).toBe(true);
+        expect(result.current.error).toContain('частично');
+        await act(() => result.current.retryRefresh());
+        expect(result.current.refreshFailed).toBe(false);
+        expect(repository.load.mock.calls.length).toBeGreaterThan(reads);
+        expect(refreshChanges).toHaveBeenCalledTimes(2);
+        expect(undoRepository.revertAction).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('size-tokens-screen')).toBeInTheDocument();
+    });
+
+    it('keeps reset pending when the real size reload callback fails and retries only the read', async () => {
+        const { context: readContext } = await renderScreen({ changedTokenNames: new Set(['round.m']) });
+        repository.load.mockRejectedValueOnce(new Error('offline'));
+        const actual = await vi.importActual<typeof import('../../features/versionJournal/tokenReset')>('../../features/versionJournal/tokenReset');
+        expect(tokenReset.onDone).toBeTypeOf('function');
+        const { result } = renderHook(() => actual.useTokenReset(readContext, async (...args) => tokenReset.onDone!(...args)));
+        await act(() => result.current.reset(new Set(['id-round.m'])));
+        expect(result.current.refreshFailed).toBe(true);
+        expect(result.current.error).toContain('частично');
+        await act(() => result.current.retryRefresh());
+        expect(result.current.refreshFailed).toBe(false);
+        expect(result.current.error).toContain('частично');
+        expect(undoRepository.revertAction).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the explicit partial reset warning visible after successful reconciliation', async () => {
+        tokenReset.error = 'Изменения могли отмениться частично. Проверьте актуальные значения.';
+        tokenReset.refreshFailed = false;
+        await renderScreen({ changedTokenNames: new Set(['round.m']) });
+        expect(screen.getByRole('alert')).toHaveTextContent('Изменения могли отмениться частично');
+        expect(screen.queryByRole('button', { name: 'Повторить загрузку данных' })).not.toBeInTheDocument();
+        expect(within(inspector()).getByRole('button', { name: 'Сбросить изменения токена' })).not.toBeDisabled();
+    });
+
+    it('blocks another reset and offers a read retry while reconciliation is pending', async () => {
+        tokenReset.refreshFailed = true;
+        tokenReset.error = 'Изменения могли отмениться частично.';
+        await renderScreen({ changedTokenNames: new Set(['round.m']) });
+        expect(within(inspector()).getByRole('button', { name: 'Сбросить изменения токена' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку данных' }));
+        expect(tokenReset.retryRefresh).toHaveBeenCalledTimes(1);
+    });
+
     it('показывает дерево разделов, борд радиусов и инспектор round.m по умолчанию', async () => {
         await renderScreen();
         const headings = within(tree()).getAllByRole('button', { expanded: true });

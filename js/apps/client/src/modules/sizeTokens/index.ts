@@ -7,6 +7,7 @@ export { createHttpSizeTokenRepository } from './data/httpSizeTokenRepository';
 export { createLocalPendingSizeTokenCommands, pendingSizeTokenPrefix } from './data/localPendingSizeTokenCommands';
 export {
     reloadSizeTokens,
+    reloadSizeTokensChecked,
     restorePendingSizeTokenCommands,
     setSizeTokenRepository,
     sizeTokenSession,

@@ -1099,3 +1099,24 @@ describe('пакетные действия и страницы', () => {
         expect(await screen.findByRole('button', { name: /^Все изменения\s*1$/ })).toBeVisible();
     });
 });
+
+it.each([
+    { type: 'shape', name: 'round.xxxs', title: 'Радиус: XXXS' },
+    { type: 'fontFamily', name: 'font.family.test', title: 'Семейство шрифтов: XXXS' },
+])('shows a newly created $type without technical definition diffs', async ({ type, name, title }) => {
+    operations.listJournalTokens.mockResolvedValue([{ ...token, name, type, displayName: 'XXXS' }]);
+    operations.listChanges.mockResolvedValue([{
+        ...change, operation: 'created', previousValue: null,
+        changedPaths: ['/name', '/type', '/group_id', '/display_name', '/position'],
+        currentValue: { name, type, display_name: 'XXXS', group_id: null, position: 0 },
+    }]);
+    renderPage('changes');
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${title}`) }));
+    const inspector = screen.getByRole('complementary', { name: 'Подробности изменения' });
+    await waitFor(() => expect(inspector).toHaveTextContent('Код токена'));
+    expect(inspector).toHaveTextContent(name);
+    expect(inspector).toHaveTextContent('Создание токена');
+    expect(inspector).not.toHaveTextContent('Группа');
+    expect(inspector).not.toHaveTextContent('Позиция');
+    expect(inspector).not.toHaveTextContent('Не задано');
+});

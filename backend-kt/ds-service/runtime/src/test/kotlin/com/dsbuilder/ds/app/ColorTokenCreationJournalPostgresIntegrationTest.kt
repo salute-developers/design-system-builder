@@ -54,6 +54,26 @@ class ColorTokenCreationJournalPostgresIntegrationTest {
         assertActionPages(api, scenario, listOf(first, second))
     }
 
+    @Test
+    fun `gradient family deletion is represented as deletion on every page`() = withJournal { api, seeds, _ ->
+        val scenario = ColorCreationScenario(api, seeds.getValue("published").jsonObject)
+        val gradient = api.get("${scenario.root}/tokens").jsonArray.map { it.jsonObject }.first {
+            it.text("type") == "gradient" && it.text("name").startsWith("text.default.") &&
+                !it.text("name").endsWith("-hover") && !it.text("name").endsWith("-active")
+        }.text("id")
+        api.call("DELETE", "${scenario.colors}/$gradient", """{"editRevision":0}""")
+        val first = api.get("${scenario.root}/changes/actions?source=colors&limit=1").jsonObject
+        val item = first.getValue("items").jsonArray.single().jsonObject
+        assertEquals("token", item.text("entityType"))
+        assertEquals("deleted", item.text("operation"))
+        val details = scenario.details(first)
+        assertTrue(
+            details.getValue("items").jsonArray.any {
+                it.jsonObject.text("entityType") == "token" && it.jsonObject.text("operation") == "deleted"
+            },
+        )
+    }
+
     private suspend fun assertActionPages(
         api: JournalHttpFixture,
         scenario: ColorCreationScenario,

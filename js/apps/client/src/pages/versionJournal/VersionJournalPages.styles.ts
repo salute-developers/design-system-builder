@@ -865,3 +865,8 @@ export const RelatedChanges = styled.details`
         cursor: pointer;
     }
 `;
+
+/** Отделяет продолжение журнала от последней строки и нижнего края области прокрутки. */
+export const LoadMoreButton = styled(SecondaryButton)`
+    margin: 16px 12px 24px;
+`;

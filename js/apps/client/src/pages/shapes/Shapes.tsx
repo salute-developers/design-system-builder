@@ -5,7 +5,7 @@ import '../../styles/size-tokens.css';
 
 import type { DesignSystem, Theme } from '../../controllers';
 import type { ThemePalette } from '../../modules/palette';
-import { SizeTokensScreen } from './SizeTokensScreen';
+import { SizeTokensScreen, type SizeTokensScreenProps } from './SizeTokensScreen';
 import { SizeTokensPlaceholder } from './ui/SizeTokensPlaceholder';
 
 interface ShapesOutletContextProps {
@@ -16,6 +16,7 @@ interface ShapesOutletContextProps {
     /** Токены с неопубликованными изменениями: отметка в дереве, как у «Типографики». */
     changedTokenNames?: Set<string>;
     reload: () => void;
+    refreshChanges?: SizeTokensScreenProps['refreshChanges'];
     /** Ошибка и загрузка раздела: экран показывает свои заглушки вместо общих у `Main`. */
     sectionError?: unknown;
     sectionPending?: boolean;
@@ -45,6 +46,7 @@ export const Shapes = () => {
             palette={outlet.palette ?? null}
             rerender={outlet.rerender}
             reload={outlet.reload}
+            refreshChanges={outlet.refreshChanges}
             changedTokenNames={outlet.changedTokenNames}
         />
     );

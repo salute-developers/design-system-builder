@@ -27,7 +27,7 @@ import {
 } from '../../features/versionJournal/journalPresenter';
 import { useJournal, useReloadAfterAutosave, errorCode } from '../../features/versionJournal/useJournal';
 import { journalPlatformLabels } from '../../features/versionJournal/journalOrigins';
-import { journalColorGroups, journalCreatedColorDefinitions } from '../../features/versionJournal/journalColorGroups';
+import { journalColorGroups, journalCreatedTokenDefinitions } from '../../features/versionJournal/journalColorGroups';
 import {
     journalColor,
     journalValueText,
@@ -68,6 +68,7 @@ import {
     ReleaseNotes,
     ReleaseSection,
     SecondaryButton,
+    LoadMoreButton,
     Sidebar,
     SidebarBody,
     SidebarHeader,
@@ -214,13 +215,12 @@ const PaletteChanges = ({ steps }: { steps: JournalPaletteStep[] }) => {
     );
 };
 
-const isColorTokenCreation = (action: JournalActionViewModel) =>
-    action.source === 'colors' &&
+const isTokenCreation = (action: JournalActionViewModel) =>
     action.operation === 'created' &&
     (action.serverAction?.item.entityType ?? action.changes[0]?.entityType) === 'token';
 
 const ChangePreview = ({ action }: { action: JournalActionViewModel }) => {
-    if (isColorTokenCreation(action)) return <small>Создано</small>;
+    if (isTokenCreation(action)) return <small>Создано</small>;
     if (action.source === 'documentation') return <small>Изменён Markdown · DESIGN.md</small>;
     if (action.structural || action.paletteSteps) return null;
     const multiple = action.changedFields.length > 1;
@@ -301,11 +301,20 @@ const JournalColorFieldList = ({
     );
 };
 
-const CreatedColorTokenDetails = ({
+const CreatedTokenDetails = ({
     definitions,
 }: {
-    definitions: ReturnType<typeof journalCreatedColorDefinitions>;
+    definitions: ReturnType<typeof journalCreatedTokenDefinitions>;
 }) => {
+    if (definitions.every((token) => token.type !== 'color' && token.type !== 'gradient')) {
+        return <>{definitions.map((token) => (
+            <div key={token.id}>
+                <InspectorRow><span>Название</span><strong>{token.displayName ?? token.name}</strong></InspectorRow>
+                <InspectorRow><span>Код токена</span><strong>{token.name}</strong></InspectorRow>
+                {token.description && <InspectorRow><span>Описание</span><strong>{token.description}</strong></InspectorRow>}
+            </div>
+        ))}</>;
+    }
     const tree = journalColorGroups(
         definitions.map((token) => ({
             tokenId: token.id,
@@ -416,7 +425,7 @@ const JournalDetails = ({
     const direct = fields.filter((field) => field.role === 'direct');
     const derived = fields.filter((field) => field.role === 'derived');
     const other = fields.filter((field) => field.role !== 'direct' && field.role !== 'derived');
-    const createdDefinitions = journalCreatedColorDefinitions(action?.changes ?? []);
+    const createdDefinitions = journalCreatedTokenDefinitions(action?.changes ?? []);
     const createdIds = new Set(createdDefinitions.map((token) => token.id));
     const remainingFields = fields.filter((field) => field.platform || !createdIds.has(field.tokenId ?? ''));
     if (!action) {
@@ -504,7 +513,7 @@ const JournalDetails = ({
                         </Suspense>
                     ) : createdDefinitions.length > 0 ? (
                         <>
-                            <CreatedColorTokenDetails definitions={createdDefinitions} />
+                            <CreatedTokenDetails definitions={createdDefinitions} />
                             {remainingFields.length > 0 && (
                                 <JournalColorFieldList fields={remainingFields} tokens={presentation.tokens} />
                             )}
@@ -531,7 +540,7 @@ const JournalDetails = ({
                         </>
                     ) : (
                         <>
-                            {action.serverAction?.item.grouped && action.source === 'colors' && !isColorTokenCreation(action) && (
+                            {action.serverAction?.item.grouped && action.source === 'colors' && !isTokenCreation(action) && (
                                 <Status>
                                     Исходное поле для этого действия не сохранено. Показан его фактический состав.
                                 </Status>
@@ -790,7 +799,7 @@ export const DesignSystemChangesPage = () => {
                                                     <strong>{action.title}</strong>
                                                     <small>
                                                         {[
-                                                            isColorTokenCreation(action)
+                                                            isTokenCreation(action)
                                                                 ? 'Создание токена'
                                                                 : [...new Set(action.changedFields.map(({ label }) => label))].join(', '),
                                                             action.platformLabel,
@@ -823,13 +832,13 @@ export const DesignSystemChangesPage = () => {
                     {journal.stale && <JournalRefreshNotice onRefresh={journal.reload} />}
                     {journal.pageError && <Status role="alert">{journal.pageError}</Status>}
                     {!journal.stale && journal.actionPage?.nextCursor && (
-                        <SecondaryButton
+                        <LoadMoreButton
                             type="button"
                             disabled={journal.loadingMore}
                             onClick={() => void journal.loadMore()}
                         >
                             {journal.loadingMore ? 'Загрузка…' : 'Загрузить ещё'}
-                        </SecondaryButton>
+                        </LoadMoreButton>
                     )}
                 </CenterBody>
             </Center>
@@ -1238,13 +1247,13 @@ export const DesignSystemVersionsPage = () => {
                     {journal.stale && <JournalRefreshNotice onRefresh={journal.reload} />}
                     {journal.pageError && <Status role="alert">{journal.pageError}</Status>}
                     {!publicRead && !journal.stale && journal.actionPage?.nextCursor && (
-                        <SecondaryButton
+                        <LoadMoreButton
                             type="button"
                             disabled={journal.loadingMore}
                             onClick={() => void journal.loadMore()}
                         >
                             {journal.loadingMore ? 'Загрузка…' : 'Загрузить ещё'}
-                        </SecondaryButton>
+                        </LoadMoreButton>
                     )}
                 </CenterBody>
             </Center>
