@@ -27,6 +27,7 @@ process_path .agents/skills/dsbuilder-task-workflow
 process_path .claude/skills/dsbuilder-task-workflow
 process_command . "bash -n tools/task tools/verify tools/strictacode"
 process_command . "bash tools/tests/verify-order.sh"
+process_command . "python3 -m unittest discover -s tools/verification -p 'test_*.py'"
 
 protected_path \
   architecture-tests \
@@ -43,33 +44,33 @@ protected_path \
 protected_path \
   agent-process \
   agent-process \
-  "tools/task|tools/verify|.verification/config|.agents/workflows|.agents/skills/dsbuilder-task-workflow|.claude/skills/dsbuilder-task-workflow" \
-  "agent workflow|tools/task|tools/verify|.verification/config|dsbuilder-task-workflow"
+  "tools/task|tools/verify|tools/verification|.verification/module-graph.json|.verification/config|.agents/workflows|.agents/skills/dsbuilder-task-workflow|.claude/skills/dsbuilder-task-workflow" \
+  "agent workflow|tools/task|tools/verify|tools/verification|.verification/module-graph.json|.verification/config|dsbuilder-task-workflow"
 
 # The last command is a global preflight for FAST and FULL, before any contour build/test command.
 contour \
   backend-kotlin \
   backend-kt \
   backend-kt \
-  "./gradlew verifyFast" \
+  "python3 ../tools/verification/run.py --contour backend-kt" \
   "./gradlew verifyFull" \
   "../tools/strictacode audit backend ." \
-  "../tools/strictacode compare backend ."
+  "python3 ../tools/verification/kotlin_metrics.py backend"
 
 contour \
   frontend-kotlin \
   frontend-kt \
   frontend-kt \
-  "./gradlew verifyFast" \
+  "python3 ../tools/verification/run.py --contour frontend-kt" \
   "./gradlew verifyFull" \
   "../tools/strictacode audit frontend ." \
-  "../tools/strictacode compare frontend ."
+  "python3 ../tools/verification/kotlin_metrics.py frontend"
 
 contour \
   javascript \
   js \
   js \
-  "npm run verify:fast" \
+  "python3 ../tools/verification/run.py --contour js" \
   "npm run verify:full" \
   "../tools/strictacode audit-set javascript-client:apps/client javascript-cli:cli" \
   "../tools/strictacode compare-set javascript-client:apps/client javascript-cli:cli"

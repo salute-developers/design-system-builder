@@ -31,6 +31,7 @@ internal object ComponentSeedFixture {
             .bufferedReader().use { Json.parseToJsonElement(it.readText()).jsonObject }
         val componentIds = linkedMapOf<String, UUID>()
         DriverManager.getConnection(jdbcUrl, username, password).use { connection ->
+            connection.autoCommit = false
             root.getValue("components").jsonArray.forEach { element ->
                 val component = element.jsonObject
                 val componentName = component.getValue("name").jsonPrimitive.content
@@ -88,6 +89,7 @@ internal object ComponentSeedFixture {
                     }
                 }
             }
+            connection.commit()
         }
         importFixtureCore(jdbcUrl, username, password)
         return componentIds

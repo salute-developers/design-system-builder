@@ -19,7 +19,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.flywaydb.core.Flyway
-import org.testcontainers.containers.PostgreSQLContainer
 import java.sql.DriverManager
 import java.util.UUID
 import kotlin.test.Test
@@ -33,8 +32,7 @@ class WebGenerationPostgresIntegrationTest {
 
     @Test
     fun `web adapter and export offsets match the reference contract`() {
-        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+        IsolatedPostgresDatabase.empty(16).use { postgres ->
             Flyway.configure().dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
                 .locations("classpath:dsbuilder/ds/db/migration").target("6").load().migrate()
             val designSystemId = UUID.randomUUID().toString()
@@ -239,7 +237,7 @@ class WebGenerationPostgresIntegrationTest {
      * Три компонента с конфигурациями (`Tabs`, `TabItem`, `IconTabItem`) и `Orphan` без конфигурации.
      * У `Tabs` значения с шаблонами web-параметров и поправками, покрывающими правила выбора смещения.
      */
-    private fun seedFixture(postgres: PostgreSQLContainer<Nothing>, designSystemId: String) {
+    private fun seedFixture(postgres: IsolatedPostgresDatabase, designSystemId: String) {
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
             fun insert(sql: String, vararg arguments: Any?): UUID = connection.prepareStatement(
                 "$sql RETURNING id",
@@ -398,7 +396,7 @@ class WebGenerationPostgresIntegrationTest {
             jsonBody("""{}""")
         }
 
-    private fun configuration(postgres: PostgreSQLContainer<Nothing>) = DsServiceConfiguration(
+    private fun configuration(postgres: IsolatedPostgresDatabase) = DsServiceConfiguration(
         port = 0,
         databaseUrl = postgres.jdbcUrl,
         databaseUser = postgres.username,

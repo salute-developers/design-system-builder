@@ -23,11 +23,11 @@ Explore → Propose → human approval → implementation → FAST
                                       ↑              ↓
                                       └─ fix ← fresh review
                                                      ↓
-                                  FULL → external checks → archive
+                                  external checks → archive
                                                      ↓
                                              human review
                                                      ↓
-                                   fix/review/FULL или commit/PR
+                                   fix/review/FAST или commit/PR
 ```
 
 Explore и создание OpenSpec artifacts выполняются до реализации. Не начинайте
@@ -37,7 +37,7 @@ design и tasks.
 Каждый OpenSpec этап выполняется нативной процедурой текущей среды: Explore,
 Propose, Apply или Archive. Репозиторный skill выбирает процедуру, добавляет
 правила DS Builder и возвращает управление этому процессу между этапами. После
-Apply сначала выполняются FAST, review, FULL и внешние проверки, и только затем
+Apply сначала выполняются FAST со Strictacode, review и внешние проверки, и только затем
 запускается Archive.
 
 ## Ветка и worktree
@@ -65,7 +65,7 @@ Codex/Claude. Не запускайте двух изменяющих агент
 Change: <change-name>
 Branch: <branch>
 Base: <base-ref>
-Stage: implementation | review-fix | full | external | ready
+Stage: implementation | review-fix | external | ready
 
 ## Current feedback
 
@@ -79,7 +79,6 @@ Stage: implementation | review-fix | full | external | ready
 
 - FAST: not run | passed | failed: <причина>
 - Review: not run | passed | changes required
-- FULL: not run | passed | failed: <причина>
 - External: not required | pending | passed | failed: <причина>
 ```
 
@@ -182,20 +181,12 @@ JUnit4 Category(IntegrationTest::class), независимо от имени ф
 ошибкой, главный агент выполняет отдельный read-only review самостоятельно и
 указывает это в итоговом отчёте.
 
-## FULL и внешние проверки
+## Внешние и целевые проверки
 
-Когда blocking findings закрыты и FAST проходит, выполните:
-
-```bash
-tools/verify full --change <change-name>
-```
-
-FULL самодостаточен: сначала тот же предварительный Strictacode compare всех
-затронутых контуров, затем полные команды контуров. Gradle verifyFull зависит от
-verifyFast и сохраняет интеграционные, нативные, Node.js, установочные/упаковочные
-тесты и релизные сборки. check/build также включают JVM-интеграционные задачи.
-Уже выполненные модульные задачи Gradle использует из кеша при неизменных входах.
-Сравнение Strictacode после дорогих сборок повторно не запускается.
+Обязательный локальный набор — FAST с предварительным Strictacode. Не запускайте
+`tools/verify full` или `verifyFull` в обычном агентском цикле. Полные команды
+сохраняются для явного запроса разработчика. Изменения интеграционной инфраструктуры
+проверяйте целевыми тестами, указанными в Change, без общего FULL.
 
 Затем найдите checkbox с маркером `[внешняя проверка]`. Такие проверки выполняет
 главный агент через обычные разрешения текущего Codex/Claude либо передаёт
@@ -206,7 +197,7 @@ verifyFast и сохраняет интеграционные, нативные,
 
 ## Archive и human review
 
-Архивируйте Change нативной процедурой Archive только после review, FAST, FULL
+Архивируйте Change нативной процедурой Archive только после review, FAST
 и обязательных внешних проверок. Затем выполните:
 
 ```bash
@@ -220,7 +211,7 @@ openspec validate --specs --strict --no-interactive
 агент продолжает по текущему diff:
 
 ```text
-feedback → fix → FAST → fresh review → FULL → затронутые external checks
+feedback → fix → FAST со Strictacode → fresh review → затронутые external checks
 ```
 
 Повторно архивировать Change не нужно. Если feedback меняет продуктовый контракт
@@ -247,7 +238,7 @@ feedback → fix → FAST → fresh review → FULL → затронутые ext
 
 - checkout и branch;
 - OpenSpec Change;
-- состояние FAST, review, FULL и external checks;
+- состояние FAST со Strictacode, review и external checks;
 - что результат остаётся незакоммиченным.
 
 Commit, push, создание или обновление PR выполняются только по явному запросу.

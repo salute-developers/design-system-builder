@@ -1,0 +1,47 @@
+// Read declared dependencies without resolving SDKs or external configurations.
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.artifacts.ExternalModuleDependency
+import org.gradle.api.artifacts.FileCollectionDependency
+import org.gradle.api.tasks.testing.Test
+
+gradle.projectsEvaluated {
+    def output = System.getProperty('verification.graph.dir')
+    if (!output) throw new GradleException('Set -Dverification.graph.dir to an output directory')
+    def buildRoot = gradle.rootProject.projectDir
+    def repository = new File(System.getProperty('verification.repository')).canonicalFile.toPath()
+    def relative = { file -> repository.relativize(file.canonicalFile.toPath()).toString().replace('\\', '/') }
+    def projects = gradle.rootProject.allprojects.collect { project ->
+        def dependencies = project.configurations.findAll { it.name ==~ /(?i).*(api|implementation|compileOnly|runtimeOnly)/ }.collectMany { config ->
+            config.dependencies.collect { dependency ->
+                if (dependency instanceof ProjectDependency) {
+                    return [project: dependency.path]
+                }
+                if (dependency instanceof ExternalModuleDependency) {
+                    return [module: "${dependency.group}:${dependency.name}".toString()]
+                }
+                if (dependency instanceof FileCollectionDependency) {
+                    return [files: dependency.files.files.collect { relative(it) }.sort()]
+                }
+                throw new GradleException("Unsupported declared dependency in ${project.path}: ${dependency.class.name}")
+            }
+        }.unique()
+        [path: project.path, directory: relative(project.projectDir),
+         coordinate: "${project.group}:${project.name}".toString(), dependencies: dependencies,
+         unit_tasks: project.tasks.withType(Test).names.findAll { it in ['test', 'jvmTest'] }.sort(),
+         tasks: project.tasks.names.sort()]
+    }
+    def exportTask = gradle.rootProject.tasks.register('exportVerificationGraph') {
+        notCompatibleWithConfigurationCache('Exports the configured project model')
+        doLast {
+            def target = new File(output, relative(buildRoot).replace('/', '__') + '.json')
+            target.parentFile.mkdirs()
+            target.text = JsonOutput.prettyPrint(JsonOutput.toJson([directory: relative(buildRoot), projects: projects])) + '\n'
+        }
+    }
+    if (gradle.parent == null) {
+        exportTask.configure {
+            dependsOn(gradle.includedBuilds.findAll { it.name != 'build-system' }.collect { it.task(':exportVerificationGraph') })
+        }
+    }
+}

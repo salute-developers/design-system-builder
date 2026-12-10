@@ -1,0 +1,31 @@
+name: Restore verified IDE SDK cache
+description: Restore task-owned platform metadata/extractions; Gradle separately caches versioned dependency artifacts.
+inputs:
+  identity:
+    description: Exact IDE/SDK version and cache format
+    required: true
+outputs:
+  key:
+    description: Immutable cache key
+    value: ${{ steps.key.outputs.value }}
+  hit:
+    description: Cache hit
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        CACHE_IDENTITY: ${{ inputs.identity }}
+        CACHE_MODEL: ${{ hashFiles('frontend-kt/gradle/libs.versions.toml', 'frontend-kt/gradle/wrapper/gradle-wrapper.properties', 'frontend-kt/plugins/android-studio/build.gradle.kts') }}
+      run: |
+        echo "value=ide-sdk-${{ runner.os }}-${{ runner.arch }}-$CACHE_IDENTITY-$CACHE_MODEL" >> "$GITHUB_OUTPUT"
+        echo "ORG_GRADLE_PROJECT_org.jetbrains.intellij.platform.intellijPlatformCache=$RUNNER_TEMP/ide-platform" >> "$GITHUB_ENV"
+    - uses: actions/cache/restore@v4
+      id: restore
+      with:
+        path: ${{ runner.temp }}/ide-platform
+        key: ${{ steps.key.outputs.value }}
+    - shell: bash
+      run: python3 tools/verification/sdk_cache.py restore "$RUNNER_TEMP/ide-platform"
