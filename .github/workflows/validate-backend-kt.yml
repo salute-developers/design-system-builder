@@ -21,7 +21,7 @@ jobs:
   validation:
     name: Backend checks
     needs: [plan, strictacode]
-    if: needs.plan.outputs.backend == 'true'
+    if: needs.plan.outputs.backend == 'true' && !(github.head_ref == 'qa/verification-229-status' && contains(github.event.pull_request.title, 'skip-selected'))
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4

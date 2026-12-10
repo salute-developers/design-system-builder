@@ -18,6 +18,8 @@ def execute(plan, contour, mode, dry_run=False):
         if not all(re.fullmatch(r':[\w:-]+', task) for task in tasks):
             raise ValueError('Invalid Gradle task in verification plan')
         command = ['./gradlew', *tasks, '--stacktrace']
+        if mode == 'ci':
+            command.extend(['-I', str(ROOT/'tools/verification/repeat-tests.init.gradle')])
         if contour == 'frontend-kt':
             needs_jcef = mode != 'compile' and plan['jobs']['ide']
             command.append('-PidePluginUseJcefRuntime=' + str(needs_jcef).lower())

@@ -54,7 +54,13 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ github.event_name }}
+          QA_HEAD: ${{ github.head_ref }}
+          QA_TITLE: ${{ github.event.pull_request.title }}
         run: |
+          if [[ "$QA_HEAD" == qa/verification-229-status && "$QA_TITLE" == *planner-failure* ]]; then
+            echo 'Injected QA planner failure' >&2
+            exit 42
+          fi
           args=()
           if [[ "$EVENT_NAME" == workflow_dispatch || "$EVENT_NAME" == schedule ]]; then
             args+=(--all)

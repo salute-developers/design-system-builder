@@ -1,0 +1,27 @@
+name: QA verification push plan
+on:
+  push:
+    branches: ['qa/verification-229-status']
+permissions:
+  contents: read
+jobs:
+  plan:
+    uses: ./.github/workflows/verification-plan.yml
+  assert:
+    needs: plan
+    runs-on: ubuntu-22.04
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python3 - <<'PYCODE'
+          import json, os
+          plan = json.loads(os.environ['PLAN'])
+          before = os.environ['BEFORE']
+          if not before.strip('0'):
+              assert all(plan['jobs'][x] for x in ('backend','frontend','client','ide'))
+          else:
+              assert plan['jobs']['backend']
+          print(json.dumps({'before': before, 'jobs': plan['jobs']}, sort_keys=True))
+          PYCODE
