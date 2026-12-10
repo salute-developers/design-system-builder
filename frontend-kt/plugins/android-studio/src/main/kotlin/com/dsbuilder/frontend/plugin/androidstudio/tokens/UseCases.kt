@@ -65,3 +65,5 @@ public class GetDesignSystemTokensUseCase(
         return tokens.map { token -> TokenWithValue(token = token, value = values[token.id]) }
     }
 }
+
+// QA verification 229: ide selection probe.
