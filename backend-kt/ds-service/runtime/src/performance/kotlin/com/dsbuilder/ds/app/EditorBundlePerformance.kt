@@ -43,11 +43,8 @@ internal fun measureEditorBundles() = runBlocking {
                     sql.createStatement().use { it.execute("ANALYZE") }
                 }
                 check(metadata.string("scenario") == "editor-bundle-v1") { "Несовместимый снимок сценария" }
-                val export = System.getProperty("ds.performance.fixtureExport").orEmpty()
-                if (export.isNotEmpty()) {
-                    postgres.exportFixture(export)
-                    File("$export.json").writeText(metadata.toString())
-                }
+                val baseline = if (imported.isEmpty()) null else requireBundleFingerprints(metadata)
+                val fingerprints = linkedMapOf<String, JsonElement>()
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { sql ->
                     val statistics = EditorBundleSqlStatistics(sql)
                     val series = linkedMapOf<String, JsonElement>()
@@ -62,7 +59,16 @@ internal fun measureEditorBundles() = runBlocking {
                                 }
                                 val path = "/api/design-systems/${metadata.string("system")}/components/" +
                                     "$component/editor-bundle?platform=compose$version"
-                                val measured = measureBundleSeries(api, events, statistics, path, name)
+                                val key = "$name-$boundary"
+                                val measured = measureBundleSeries(
+                                    api,
+                                    events,
+                                    statistics,
+                                    path,
+                                    name,
+                                    baseline?.string(key),
+                                )
+                                fingerprints[key] = measured.getValue("sha256")
                                 val expectedSizes = metadata.getValue("sizes").jsonObject.getValue(name)
                                 check(measured.getValue("sizes") == expectedSizes) {
                                     "Размеры $name не совпали с метаданными снимка"
@@ -71,12 +77,18 @@ internal fun measureEditorBundles() = runBlocking {
                             }
                         }
                     }
+                    val verifiedMetadata = JsonObject(metadata + ("fingerprints" to JsonObject(fingerprints)))
+                    val export = System.getProperty("ds.performance.fixtureExport").orEmpty()
+                    if (export.isNotEmpty()) {
+                        postgres.exportFixture(export)
+                        File("$export.json").writeText(verifiedMetadata.toString())
+                    }
                     val output = File(requireNotNull(System.getProperty("ds.performance.output")))
                     output.absoluteFile.parentFile.mkdirs()
                     output.writeText(
                         editorPerformanceJson.encodeToString(
                             JsonObject.serializer(),
-                            editorPerformanceReport(metadata, series),
+                            editorPerformanceReport(verifiedMetadata, series),
                         ),
                     )
                 }
@@ -91,8 +103,10 @@ private suspend fun measureBundleSeries(
     statistics: EditorBundleSqlStatistics,
     path: String,
     name: String,
+    baseline: String?,
 ): JsonObject {
     val expected = canonicalBundle(api.json("GET", path))
+    val fingerprint = verifyBundleFingerprint(expected, baseline, path)
     val sizes = editorBundleSizes(expected.jsonObject, name)
     repeat(5) { check(canonicalBundle(api.json("GET", path)) == expected) }
     val before = statistics.snapshot()
@@ -122,6 +136,7 @@ private suspend fun measureBundleSeries(
     check(queries.isNotEmpty()) { "Не получена статистика SQL" }
     val times = samples.map { it.string("clientMs").toDouble() }.sorted()
     return buildJsonObject {
+        put("sha256", JsonPrimitive(fingerprint))
         put("sizes", sizes)
         put("medianMs", JsonPrimitive((times[9] + times[10]) / 2))
         put("p95Ms", JsonPrimitive(times[18]))

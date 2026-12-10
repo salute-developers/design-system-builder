@@ -170,7 +170,9 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
             val ds = designSystem("catalog-plan")
             val button = component("PlanButton", "compose")
             val noise = component("CatalogNoise", "compose")
+            val other = component("OtherPlanButton", "compose")
             property(button, "gap", "value")
+            property(other, "gap", "value")
             query(
                 "WITH added AS (INSERT INTO properties(component_id,name,type) " +
                     "SELECT '$noise','noise-'||n,'value' FROM generate_series(1,5000) n RETURNING id) " +
@@ -182,6 +184,9 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
             }
             val config = """{"invariants":{},"variations":[{"id":"size","name":"size","values":[$values]}]}"""
             imported(ds, importBody(ds, "compose", "planbutton", "default", config))
+            imported(ds, importBody(ds, "compose", "planbutton", "compact", config))
+            val otherConfig = config.replace("\"value\":54", "\"value\":99")
+            imported(ds, importBody(ds, "compose", "otherplanbutton", "default", otherConfig))
             val foreign = designSystem("foreign-plan-history")
             importFixtureCore(service.postgres)
             imported(foreign, importBody(foreign, "compose", "planbutton", "default", config))
@@ -197,11 +202,35 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
             }
             for (boundary in listOf(null, version)) {
                 val (body, statements) = QueryCounter.captureReads { bundle(ds, button, "compose", boundary) }
-                assertEquals(1, body.list("appearances").size)
-                val sql = statements.single {
+                assertEquals(2, body.list("appearances").size)
+                val sql = statements.first {
                     it.contains(" AS variation_property_values") && it.contains("ORDER BY properties.")
                 }
                 assertConfigCatalogPlan(service.postgres, ds, boundary, sql)
+                val suffix = boundary?.let { "?versionId=$it" }.orEmpty()
+                val (export, exportSql) = QueryCounter.captureReads {
+                    readPost("/api/design-systems/$ds/component-config/export$suffix", """{"platform":"compose"}""")
+                }
+                val configs = export.jsonObject.getValue("components").jsonArray.map { it.jsonObject }
+                assertEquals(3, configs.size)
+                assertEquals(
+                    setOf("default", "compact"),
+                    configs.filter {
+                        it.string("componentName") == "plan-button"
+                    }.map { it.string("styleName") }.toSet(),
+                )
+                for (entry in configs) {
+                    val values = entry.getValue("config").jsonObject.getValue("variations").jsonArray
+                        .single { it.jsonObject.string("name") == "size" }.jsonObject.getValue("values").jsonArray
+                    val last = values.last().jsonObject.getValue("properties").jsonObject
+                        .getValue("gap").jsonObject.string("value")
+                    assertEquals(if (entry.string("componentName") == "plan-button") "54" else "99", last)
+                }
+                val configQueries = exportSql.filter {
+                    it.contains(" AS variation_property_values") && it.contains("ORDER BY properties.")
+                }
+                assertEquals(3, configQueries.size)
+                configQueries.forEach { assertConfigCatalogPlan(service.postgres, ds, boundary, it) }
             }
         }
 

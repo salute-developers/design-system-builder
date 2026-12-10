@@ -1,5 +1,8 @@
 package com.dsbuilder.ds.app
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.slf4j.LoggerFactory
 import kotlin.test.Test
@@ -8,6 +11,27 @@ import kotlin.test.assertFailsWith
 
 /** Проверки измерений выполняются вместе с отдельным сценарием, не входят в обычный test. */
 class EditorBundlePerformanceSupportTest {
+    @Test
+    fun `persisted fingerprints reject stable value changes with identical counts`() {
+        val original = Json.parseToJsonElement("""{"export":{"value":12},"properties":[{"id":"a","name":"gap"}]}""")
+        val reordered = Json.parseToJsonElement("""{"properties":[{"name":"gap","id":"a"}],"export":{"value":12}}""")
+        val changed = Json.parseToJsonElement("""{"export":{"value":13},"properties":[{"id":"a","name":"gap"}]}""")
+        val hash = verifyBundleFingerprint(original, null, "baseline")
+        val keys = listOf("Divider-draft", "Divider-published", "AiAnswer-draft", "AiAnswer-published")
+        val saved = JsonObject(mapOf("fingerprints" to JsonObject(keys.associateWith { JsonPrimitive(hash) })))
+        val restored = requireBundleFingerprints(Json.parseToJsonElement(saved.toString()).jsonObject)
+        assertEquals(hash, verifyBundleFingerprint(reordered, restored.string("AiAnswer-published"), "restored"))
+        assertFailsWith<IllegalStateException> {
+            verifyBundleFingerprint(changed, restored.string("AiAnswer-published"), "restored")
+        }
+        assertFailsWith<IllegalArgumentException> { requireBundleFingerprints(JsonObject(emptyMap())) }
+        assertFailsWith<IllegalArgumentException> {
+            requireBundleFingerprints(
+                JsonObject(mapOf("fingerprints" to JsonObject(mapOf("AiAnswer-draft" to JsonPrimitive(hash))))),
+            )
+        }
+    }
+
     @Test
     fun `SQL differences retain new groups and isolate users and statement levels`() {
         val first = EditorBundleSqlStatistics.Key(1, 100, true)

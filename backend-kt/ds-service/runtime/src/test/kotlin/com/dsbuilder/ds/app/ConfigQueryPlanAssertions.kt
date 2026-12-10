@@ -31,6 +31,10 @@ internal fun assertConfigCatalogPlan(db: IsolatedPostgresDatabase, ds: String, v
                     val plan = Json.parseToJsonElement(rows.getString(1)).jsonArray.single()
                         .jsonObject.getValue("Plan").jsonObject
                     assertEquals("55", plan.getValue("Actual Rows").jsonPrimitive.content)
+                    val catalog = planNodes(plan).single {
+                        it["Subplan Name"]?.jsonPrimitive?.content == "CTE config_properties"
+                    }
+                    assertEquals("1", catalog.getValue("Actual Rows").jsonPrimitive.content, catalog.toString())
                     val scans = planNodes(plan).filter {
                         it["Relation Name"]?.jsonPrimitive?.content == "core_release_properties"
                     }

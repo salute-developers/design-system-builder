@@ -130,46 +130,50 @@ internal class ComponentConfigBuilder(
         invariant: Boolean,
         stateNames: Map<UUID, List<String>>,
         offsets: Map<UUID, String>,
-    ): List<ConfigValueRow> = if (invariant) {
-        InvariantPropertyValuesTable.innerJoin(ConfigPropertiesTable)
-            .join(
-                ComponentTokensTable,
-                JoinType.LEFT,
-                additionalConstraint = { InvariantPropertyValuesTable.tokenId eq ComponentTokensTable.id },
-            )
-            .selectAll().where {
-                (InvariantPropertyValuesTable.designSystemId eq appearance.designSystemId) and
-                    (InvariantPropertyValuesTable.componentId eq appearance.componentId) and
-                    (InvariantPropertyValuesTable.appearanceId eq appearance.id)
-            }.orderBy(
-                ConfigPropertiesTable.name to SortOrder.ASC,
-                InvariantPropertyValuesTable.position to SortOrder.ASC,
-            ).map { valueRow(it, true, stateNames, offsets) }
-    } else {
-        VariationPropertyValuesTable.innerJoin(ConfigPropertiesTable)
-            .join(
-                ComponentTokensTable,
-                JoinType.LEFT,
-                additionalConstraint = { VariationPropertyValuesTable.tokenId eq ComponentTokensTable.id },
-            )
-            .selectAll().where {
-                (VariationPropertyValuesTable.designSystemId eq appearance.designSystemId) and
-                    (VariationPropertyValuesTable.appearanceId eq appearance.id)
-            }
-            .orderBy(
-                ConfigPropertiesTable.name to SortOrder.ASC,
-                VariationPropertyValuesTable.styleId to SortOrder.ASC,
-                VariationPropertyValuesTable.position to SortOrder.ASC,
-            ).map { valueRow(it, false, stateNames, offsets) }
+    ): List<ConfigValueRow> {
+        val properties = ConfigPropertiesTable(appearance.componentId)
+        return if (invariant) {
+            InvariantPropertyValuesTable.innerJoin(properties)
+                .join(
+                    ComponentTokensTable,
+                    JoinType.LEFT,
+                    additionalConstraint = { InvariantPropertyValuesTable.tokenId eq ComponentTokensTable.id },
+                )
+                .selectAll().where {
+                    (InvariantPropertyValuesTable.designSystemId eq appearance.designSystemId) and
+                        (InvariantPropertyValuesTable.componentId eq appearance.componentId) and
+                        (InvariantPropertyValuesTable.appearanceId eq appearance.id)
+                }.orderBy(
+                    properties.name to SortOrder.ASC,
+                    InvariantPropertyValuesTable.position to SortOrder.ASC,
+                ).map { valueRow(it, properties, true, stateNames, offsets) }
+        } else {
+            VariationPropertyValuesTable.innerJoin(properties)
+                .join(
+                    ComponentTokensTable,
+                    JoinType.LEFT,
+                    additionalConstraint = { VariationPropertyValuesTable.tokenId eq ComponentTokensTable.id },
+                )
+                .selectAll().where {
+                    (VariationPropertyValuesTable.designSystemId eq appearance.designSystemId) and
+                        (VariationPropertyValuesTable.appearanceId eq appearance.id)
+                }
+                .orderBy(
+                    properties.name to SortOrder.ASC,
+                    VariationPropertyValuesTable.styleId to SortOrder.ASC,
+                    VariationPropertyValuesTable.position to SortOrder.ASC,
+                ).map { valueRow(it, properties, false, stateNames, offsets) }
+        }
     }
 
     private fun valueRow(
         row: ResultRow,
+        properties: PropertyCatalogTable,
         invariant: Boolean,
         states: Map<UUID, List<String>>,
         offsets: Map<UUID, String>,
     ): ConfigValueRow {
-        val propertyId = row[ConfigPropertiesTable.id]
+        val propertyId = row[properties.id]
         val rowId = if (invariant) row[InvariantPropertyValuesTable.id] else row[VariationPropertyValuesTable.id]
         val stateSetId = if (invariant) {
             row[InvariantPropertyValuesTable.stateSetId]
@@ -178,8 +182,8 @@ internal class ComponentConfigBuilder(
         }
         return ConfigValueRow(
             propertyId,
-            row[ConfigPropertiesTable.name],
-            row[ConfigPropertiesTable.type].wireValue,
+            row[properties.name],
+            row[properties.type].wireValue,
             if (invariant) null else row[VariationPropertyValuesTable.styleId],
             if (invariant) row[InvariantPropertyValuesTable.value] else row[VariationPropertyValuesTable.value],
             if (invariant) row[InvariantPropertyValuesTable.alpha] else row[VariationPropertyValuesTable.alpha],
@@ -201,7 +205,8 @@ internal class ComponentConfigBuilder(
         states: Map<UUID, List<String>>,
         exported: Boolean,
     ): List<ConfigCombination> {
-        val values = StyleCombinationsTable.innerJoin(ConfigPropertiesTable)
+        val properties = ConfigPropertiesTable(appearance.componentId)
+        val values = StyleCombinationsTable.innerJoin(properties)
             .join(
                 ComponentTokensTable,
                 JoinType.LEFT,
@@ -234,11 +239,11 @@ internal class ComponentConfigBuilder(
                 owner.styleId,
                 members,
                 byKey[key].orEmpty().sortedWith(
-                    compareBy({ it[ConfigPropertiesTable.name] }, { it[StyleCombinationsTable.position] }),
+                    compareBy({ it[properties.name] }, { it[StyleCombinationsTable.position] }),
                 ).map { row ->
                     ConfigValueRow(
-                        row[ConfigPropertiesTable.id], row[ConfigPropertiesTable.name],
-                        row[ConfigPropertiesTable.type].wireValue, null,
+                        row[properties.id], row[properties.name],
+                        row[properties.type].wireValue, null,
                         row.combinationValue(), row[StyleCombinationsTable.alpha],
                         row[StyleCombinationsTable.adjustment], row[StyleCombinationsTable.position],
                         row.referencedName(), row.getOrNull(ComponentTokensTable.type),

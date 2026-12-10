@@ -105,8 +105,10 @@ private val propertyCatalogSql = coreCatalogSql(
 internal object PropertiesTable : PropertyCatalogTable(propertyCatalogSql)
 
 /** Каталог конфигурации вычисляется однократно, даже если план соединяет его с каждой строкой значений. */
-internal object ConfigPropertiesTable : PropertyCatalogTable(
-    "WITH config_properties AS MATERIALIZED ($propertyCatalogSql) SELECT * FROM config_properties",
+internal class ConfigPropertiesTable(componentId: UUID) : PropertyCatalogTable(
+    "WITH config_properties AS MATERIALIZED (" +
+        "SELECT * FROM ($propertyCatalogSql) AS catalog WHERE component_id = '$componentId'::uuid" +
+        ") SELECT * FROM config_properties",
 )
 
 internal object StablePropertiesTable : PropertyCatalogTable()
