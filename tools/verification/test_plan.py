@@ -185,6 +185,14 @@ class ResourcesTest(unittest.TestCase):
             self.assertIn('org.gradle.workers.max=1', text)
             self.assertNotIn('org.gradle.workers.max=20', text)
 
+    def test_native_release_reserves_gradle_heap_and_serializes_workers(self):
+        import resources
+        for ram in (7168, 16384):
+            native = resources.profile(ram, 16, native=True)
+            self.assertIn('-Xmx3g', native['org.gradle.jvmargs'])
+            self.assertEqual(native['org.gradle.workers.max'], '1')
+            self.assertIn('-Xmx1g', resources.profile(ram, 16)['org.gradle.jvmargs'])
+
 
 class KotlinMetricsTest(unittest.TestCase):
     def test_projection_preserves_current_untracked_sources_but_not_ignored_builds(self):

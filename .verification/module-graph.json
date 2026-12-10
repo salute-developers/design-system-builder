@@ -162,7 +162,7 @@
       "frontend-kt/feature-status/build.gradle.kts": "fde15ddfe3ba934f3146538710abefd198e16b9d1111497b7ebb9e3c126cb640",
       "frontend-kt/feature-theme/build.gradle.kts": "37d15cedb94685635295d5d23bcaf2dd51e1f719a7491d7bb1c09e530fdf3de8",
       "frontend-kt/feature-toolchain/build.gradle.kts": "efa59b0afa95a4486cc4b6ecb89c4aec71728204ecb82f3beb2b7c796283cfee",
-      "frontend-kt/gradle.properties": "219a7f7ba8ff7a6284386c5ee2e91b4579ca63092956a1dc105fbe52b6552b6e",
+      "frontend-kt/gradle.properties": "71d8601418b31783673bb30aa2c70933fab2c4e662c33bb24ba814c59767b613",
       "frontend-kt/gradle/gradle-daemon-jvm.properties": "981942e8046b98d0a5dfc1a80a4ab62b870548ef1ab31cd9969f5ca89099cf9b",
       "frontend-kt/gradle/libs.versions.toml": "9055a461e6400d4ca71956e96e80df09d8ea68cd48695d5f8f2532084802ab03",
       "frontend-kt/gradle/wrapper/gradle-wrapper.jar": "76805e32c009c0cf0dd5d206bddc9fb22ea42e84db904b764f3047de095493f3",
