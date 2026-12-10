@@ -6,6 +6,9 @@ on:
       plugin-version:
         type: string
         default: '0.1.0-dev'
+      artifact-name:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -26,18 +29,33 @@ jobs:
           - '2026.1.4.8'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: ./.github/actions/setup-verification-gradle
         with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+          frontend: 'true'
+      - uses: ./.github/actions/cache-ide-sdk
+        id: sdk
+        with:
+          identity: android-${{ matrix.android-studio }}-gradle-plugin-2.17.0-v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: verified-plugin
+      - name: Check immutable plugin artifact
+        id: archive
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          archive=$(python3 tools/verification/ide_archive.py check --directory verified-plugin --source-sha "$SOURCE_SHA")
+          echo "path=$archive" >> "$GITHUB_OUTPUT"
       - name: Verify the plugin against Android Studio
         working-directory: frontend-kt
         env:
           IDE_PLUGIN_VERSION: ${{ inputs.plugin-version }}
           IDE_VERIFICATION_VERSION: ${{ matrix.android-studio }}
+          IDE_PLUGIN_ARCHIVE: ${{ steps.archive.outputs.path }}
         run: >-
           ./gradlew :plugins:android-studio:verifyPlugin
+          "-PidePluginArchive=$IDE_PLUGIN_ARCHIVE"
           "-PidePluginVersion=$IDE_PLUGIN_VERSION"
           "-PidePluginVerificationVersion=$IDE_VERIFICATION_VERSION"
       - uses: actions/upload-artifact@v4
@@ -45,4 +63,12 @@ jobs:
         with:
           name: ide-plugin-verification-${{ matrix.android-studio }}
           path: frontend-kt/plugins/android-studio/build/reports/pluginVerifier/
-          if-no-files-found: warn
+          if-no-files-found: error
+
+      - name: Record verified SDK cache
+        run: python3 tools/verification/sdk_cache.py record "$RUNNER_TEMP/ide-platform"
+      - uses: actions/cache/save@v4
+        if: steps.sdk.outputs.hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ide-platform
+          key: ${{ steps.sdk.outputs.key }}

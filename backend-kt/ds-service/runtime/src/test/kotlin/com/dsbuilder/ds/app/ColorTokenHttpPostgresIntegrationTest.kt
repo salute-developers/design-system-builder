@@ -20,7 +20,6 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.testcontainers.containers.PostgreSQLContainer
 import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,12 +32,11 @@ class ColorTokenHttpPostgresIntegrationTest {
 
     @Test
     fun `color token is created, edited and deleted as one family`() {
-        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+        IsolatedPostgresDatabase.create(16).use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
                 startApplication()
-                ComponentSeedFixture.seed(postgres)
+                ComponentSeedFixture.seed(postgres.jdbcUrl, postgres.username, postgres.password)
                 val api = Api(client)
                 val designSystem = """{"name":"alpha","projectName":"alpha"}"""
                 val designSystemId = api.create("/api/design-systems", OWNER, designSystem)
@@ -302,7 +300,7 @@ class ColorTokenHttpPostgresIntegrationTest {
     private fun tokenIdSql(designSystemId: String, type: String) =
         "SELECT id FROM tokens WHERE design_system_id = '$designSystemId' AND type = '$type' ORDER BY name LIMIT 1"
 
-    private fun text(postgres: PostgreSQLContainer<Nothing>, sql: String): String =
+    private fun text(postgres: IsolatedPostgresDatabase, sql: String): String =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
             connection.createStatement().use { statement ->
                 statement.executeQuery(activeRevisionTestSql(sql)).use { rows ->
@@ -312,7 +310,7 @@ class ColorTokenHttpPostgresIntegrationTest {
             }
         }
 
-    private fun count(postgres: PostgreSQLContainer<Nothing>, sql: String): Int =
+    private fun count(postgres: IsolatedPostgresDatabase, sql: String): Int =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
             connection.createStatement().use { statement ->
                 statement.executeQuery(activeRevisionTestSql(sql)).use { rows ->
@@ -322,7 +320,7 @@ class ColorTokenHttpPostgresIntegrationTest {
             }
         }
 
-    private fun configuration(postgres: PostgreSQLContainer<Nothing>) = DsServiceConfiguration(
+    private fun configuration(postgres: IsolatedPostgresDatabase) = DsServiceConfiguration(
         port = 0,
         databaseUrl = postgres.jdbcUrl,
         databaseUser = postgres.username,

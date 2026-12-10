@@ -1,54 +1,47 @@
 name: Validate IDE plugin
-
 on:
-  pull_request:
-    paths:
-      - 'frontend-kt/plugins/android-studio/**'
-      - 'frontend-kt/core-*/**'
-      - 'frontend-kt/feature-auth/**'
-      - 'frontend-kt/feature-ds/**'
-      - 'frontend-kt/feature-projects/**'
-      - 'frontend-kt/feature-theme/**'
-      - 'frontend-kt/build-system/**'
-      - 'frontend-kt/gradle/**'
-      - 'frontend-kt/build.gradle.kts'
-      - 'frontend-kt/settings.gradle.kts'
-      - 'frontend-kt/gradle.properties'
-      - 'frontend-kt/gradlew'
-      - 'frontend-kt/gradlew.bat'
-      - '.github/workflows/validate-ide-plugin.yml'
-      - '.github/workflows/verify-ide-plugin-compatibility.yml'
-      - '.github/workflows/publish-ide-plugin-release.yml'
-  push:
-    branches:
-      - dev
-      - master
-    paths:
-      - 'frontend-kt/plugins/android-studio/**'
-      - 'frontend-kt/core-*/**'
-      - 'frontend-kt/feature-auth/**'
-      - 'frontend-kt/feature-ds/**'
-      - 'frontend-kt/feature-projects/**'
-      - 'frontend-kt/feature-theme/**'
-      - 'frontend-kt/build-system/**'
-      - 'frontend-kt/gradle/**'
-      - 'frontend-kt/build.gradle.kts'
-      - 'frontend-kt/settings.gradle.kts'
-      - 'frontend-kt/gradle.properties'
-      - 'frontend-kt/gradlew'
-      - 'frontend-kt/gradlew.bat'
-      - '.github/workflows/validate-ide-plugin.yml'
-      - '.github/workflows/verify-ide-plugin-compatibility.yml'
-      - '.github/workflows/publish-ide-plugin-release.yml'
+  schedule:
+    - cron: '41 3 * * 1'
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
-  group: ide-plugin-${{ github.event.pull_request.number || github.ref }}
+  group: ide-plugin-compatibility-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  ide-plugin-compatibility:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-verification-gradle
+        with:
+          frontend: 'true'
+      - uses: ./.github/actions/cache-ide-sdk
+        id: sdk
+        with:
+          identity: android-2024.3.2.15-gradle-plugin-2.17.0-v1
+      - name: Build once for every target IDE
+        working-directory: frontend-kt
+        run: ./gradlew :plugins:android-studio:buildPlugin
+      - name: Record source and ZIP SHA256
+        run: python3 tools/verification/ide_archive.py record --directory frontend-kt/plugins/android-studio/build/distributions --source-sha "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ide-plugin-compatibility-input
+          path: |
+            frontend-kt/plugins/android-studio/build/distributions/*.zip
+            frontend-kt/plugins/android-studio/build/distributions/verification-manifest.json
+          if-no-files-found: error
+      - name: Record verified SDK cache
+        run: python3 tools/verification/sdk_cache.py record "$RUNNER_TEMP/ide-platform"
+      - uses: actions/cache/save@v4
+        if: steps.sdk.outputs.hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ide-platform
+          key: ${{ steps.sdk.outputs.key }}
+
+  compatibility:
+    needs: build
     uses: ./.github/workflows/verify-ide-plugin-compatibility.yml
+    with:
+      artifact-name: ide-plugin-compatibility-input

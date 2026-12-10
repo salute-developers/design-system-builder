@@ -3,7 +3,6 @@ package com.dsbuilder.ds.app
 import com.dsbuilder.testing.IntegrationTest
 import org.flywaydb.core.Flyway
 import org.junit.experimental.categories.Category
-import org.testcontainers.containers.PostgreSQLContainer
 import java.sql.DriverManager
 import java.sql.SQLException
 import kotlin.test.Test
@@ -16,8 +15,7 @@ import kotlin.test.assertFalse
 class CoreChannelMigrationPostgresIntegrationTest {
     @Test
     fun `legacy channel stays unknown while new channels are required and immutable`() {
-        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+        IsolatedPostgresDatabase.empty(16).use { postgres ->
             fun flyway(target: String? = null): Flyway {
                 val configuration = Flyway.configure()
                     .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)

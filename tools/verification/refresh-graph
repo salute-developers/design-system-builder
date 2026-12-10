@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+export_dir="$(mktemp -d "${TMPDIR:-/tmp}/dsbuilder-gradle-graph.XXXXXX")"
+trap 'rm -rf "$export_dir"' EXIT
+for contour in backend-kt frontend-kt; do
+  "$root/$contour/gradlew" -p "$root/$contour" \
+    -I "$root/tools/verification/export-graph.init.gradle" \
+    "-Dverification.repository=$root" "-Dverification.graph.dir=$export_dir" exportVerificationGraph
+done
+python3 "$root/tools/verification/graph.py" "$export_dir"

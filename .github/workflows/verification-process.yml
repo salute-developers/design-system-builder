@@ -1,0 +1,59 @@
+name: Validate verification process
+on:
+  pull_request:
+  push:
+    branches: [dev, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: verification-process-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    uses: ./.github/workflows/verification-plan.yml
+  process:
+    needs: plan
+    if: needs.plan.outputs.process == 'true' || needs.plan.outputs.openspec == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        if: needs.plan.outputs.openspec == 'true'
+        with:
+          node-version: '22.20.0'
+      - name: Validate verification tools
+        if: needs.plan.outputs.process == 'true'
+        run: |
+          bash -n tools/task tools/verify tools/strictacode
+          bash tools/tests/verify-order.sh
+          python3 -m unittest discover -s tools/verification -p 'test_*.py' -v
+      - name: Validate changed OpenSpec artifacts
+        if: needs.plan.outputs.openspec == 'true'
+        env:
+          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          npm install --global @fission-ai/openspec@1.6.0
+          python3 tools/verification/validate_specs.py
+  result:
+    name: Verification process validation
+    if: always()
+    needs: [plan, process]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
+          VERIFICATION_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ['VERIFICATION_NEEDS'])
+          plan = json.loads(os.environ.get('VERIFICATION_PLAN') or '{}')
+          selected = any(plan.get('jobs', {}).get(k) for k in ('process', 'openspec'))
+          good = needs['plan']['result'] == 'success' and needs['process']['result'] == ('success' if selected else 'skipped')
+          sys.exit(0 if good else 1)
+          PY

@@ -1,104 +1,47 @@
 name: Validate Kotlin frontend
-
 on:
   pull_request:
-    paths:
-      - 'frontend-kt/**'
-      - '.github/workflows/validate-frontend-kt.yml'
-      - '.github/workflows/validate-strictacode.yml'
-      - 'tools/strictacode'
-      - 'tools/strictacode-requirements.txt'
-      - '.verification/strictacode-baseline/frontend.json'
-      - '.github/workflows/publish-cli-release.yml'
-      - 'backend-kt/docker/minio/Dockerfile'
   push:
-    branches:
-      - dev
-      - master
-    paths:
-      - 'frontend-kt/**'
-      - '.github/workflows/validate-frontend-kt.yml'
-      - '.github/workflows/validate-strictacode.yml'
-      - 'tools/strictacode'
-      - 'tools/strictacode-requirements.txt'
-      - '.verification/strictacode-baseline/frontend.json'
-      - '.github/workflows/publish-cli-release.yml'
-      - 'backend-kt/docker/minio/Dockerfile'
+    branches: [dev, master]
   workflow_dispatch:
-
 permissions:
   contents: read
-
+concurrency:
+  group: validate-frontend-kt-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 env:
   DSBUILDER_API_URL: ${{ vars[(github.base_ref || github.ref_name) == 'master' && 'VITE_API_GATEWAY_URL_PROM' || 'VITE_API_GATEWAY_URL_DEV'] }}
-
 jobs:
+  plan:
+    uses: ./.github/workflows/verification-plan.yml
   strictacode:
+    needs: plan
+    if: needs.plan.outputs.frontend == 'true'
     uses: ./.github/workflows/validate-strictacode.yml
     with:
       contour: frontend
-
-  analysis:
-    needs: strictacode
-    name: Analysis
+  validation:
+    name: Frontend checks and builds
+    needs: [plan, strictacode]
+    if: needs.plan.outputs.frontend == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Ensure wget for installer HTTPS contract tests
-        run: brew list wget >/dev/null 2>&1 || brew install wget
-      - name: Require the selected backend URL
-        shell: bash
-        run: |
-          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
-            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
-            exit 1
-          fi
-      - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew detektAll spotlessCheckAll
-        working-directory: frontend-kt
-
-  tests:
-    needs: strictacode
-    name: Tests
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Ensure wget for installer HTTPS contract tests
-        run: brew list wget >/dev/null 2>&1 || brew install wget
-      - name: Require the selected backend URL
-        shell: bash
-        run: |
-          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
-            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
-            exit 1
-          fi
-      - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew test
-        working-directory: frontend-kt
-
-  build:
-    needs: strictacode
-    name: Build
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Ensure wget for installer HTTPS contract tests
-        run: brew list wget >/dev/null 2>&1 || brew install wget
       - uses: actions/setup-node@v4
         with:
           node-version: '22.20.0'
+      - uses: ./.github/actions/setup-verification-gradle
+        with:
+          frontend: 'true'
+          native: ${{ needs.plan.outputs.delivery }}
+      - uses: ./.github/actions/cache-ide-sdk
+        id: sdk
+        if: needs.plan.outputs.ide == 'true'
+        with:
+          identity: android-2024.3.2.15-gradle-plugin-2.17.0-v1
+      - name: Ensure wget for installer HTTPS contract tests
+        if: needs.plan.outputs.delivery == 'true'
+        run: brew list wget >/dev/null 2>&1 || brew install wget
       - name: Require the selected backend URL
         shell: bash
         run: |
@@ -106,26 +49,41 @@ jobs:
             echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
             exit 1
           fi
-      - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew build :plugins:android-studio:buildPlugin :cli:linkReleaseExecutableMingwX64 :cli:npmPackCliNodeSmoke
-        working-directory: frontend-kt
+      - name: Check and build selected modules in one Gradle invocation
+        env:
+          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
+        run: python3 tools/verification/run.py --contour frontend-kt --mode ci
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-test-reports-${{ github.run_attempt }}
+          path: frontend-kt/**/build/test-results/**/*.xml
+          if-no-files-found: warn
+      - name: Record verified SDK cache
+        if: needs.plan.outputs.ide == 'true'
+        run: python3 tools/verification/sdk_cache.py record "$RUNNER_TEMP/ide-platform"
+      - uses: actions/cache/save@v4
+        if: needs.plan.outputs.ide == 'true' && steps.sdk.outputs.hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ide-platform
+          key: ${{ steps.sdk.outputs.key }}
 
   cli-windows-installers:
-    needs: strictacode
     name: CLI delivery / Windows installers
+    needs: [plan, strictacode]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.delivery == 'true' && (needs.strictacode.result == 'success' || (needs.plan.outputs.frontend != 'true' && needs.strictacode.result == 'skipped'))
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test local and network installers
-        shell: powershell
+      - shell: powershell
         run: ./frontend-kt/cli/distribution/tests/install-windows.Tests.ps1
-
   cli-s3-integration:
-    needs: strictacode
     name: CLI delivery / MinIO
+    needs: [plan, strictacode]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.delivery == 'true' && (needs.strictacode.result == 'success' || (needs.plan.outputs.frontend != 'true' && needs.strictacode.result == 'skipped'))
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     steps:
@@ -133,5 +91,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test delivery with isolated MinIO
-        run: python3 frontend-kt/cli/distribution/tests/run_s3_integration.py
+      - run: python3 frontend-kt/cli/distribution/tests/run_s3_integration.py
+  result:
+    name: Frontend validation
+    if: always()
+    needs: [plan, strictacode, validation, cli-windows-installers, cli-s3-integration]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require every selected check
+        env:
+          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
+          VERIFICATION_NEEDS: ${{ toJSON(needs) }}
+        run: python3 tools/verification/status.py strictacode=frontend validation=frontend cli-windows-installers=delivery cli-s3-integration=delivery

@@ -35,12 +35,14 @@ jobs:
           fi
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
-      - uses: actions/setup-java@v4
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/setup-verification-gradle
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+          frontend: 'true'
+      - uses: ./.github/actions/cache-ide-sdk
+        id: sdk
+        with:
+          identity: android-2024.3.2.15-gradle-plugin-2.17.0-v1
       - name: Build and test the plugin from the exact tag
         id: package
         working-directory: frontend-kt
@@ -51,17 +53,28 @@ jobs:
           ./gradlew :plugins:android-studio:test :plugins:android-studio:releaseToolsTest :plugins:android-studio:buildPlugin -PidePluginVersion="$plugin_version"
           python3 plugins/android-studio/distribution/release.py package --tag "$IDE_PLUGIN_TAG" \
             --directory plugins/android-studio/build/distributions --output plugins/android-studio/build/release
+      - name: Record exact release ZIP for compatibility checks
+        run: python3 tools/verification/ide_archive.py record --directory frontend-kt/plugins/android-studio/build/release --source-sha "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with:
           name: ide-plugin-release
           path: frontend-kt/plugins/android-studio/build/release/
           if-no-files-found: error
 
+      - name: Record verified SDK cache
+        run: python3 tools/verification/sdk_cache.py record "$RUNNER_TEMP/ide-platform"
+      - uses: actions/cache/save@v4
+        if: steps.sdk.outputs.hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ide-platform
+          key: ${{ steps.sdk.outputs.key }}
+
   compatibility:
     needs: build
     uses: ./.github/workflows/verify-ide-plugin-compatibility.yml
     with:
       plugin-version: ${{ needs.build.outputs.plugin-version }}
+      artifact-name: ide-plugin-release
 
   publish:
     needs: [build, compatibility]
@@ -71,11 +84,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: ide-plugin-release
           path: release
+      - name: Verify that the exact tested ZIP is published
+        run: python3 tools/verification/ide_archive.py check --directory release --source-sha "$GITHUB_SHA"
       - name: Publish a new immutable release
         env:
           GH_TOKEN: ${{ github.token }}
