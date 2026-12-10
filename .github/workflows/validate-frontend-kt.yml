@@ -29,6 +29,9 @@ on:
 permissions:
   contents: read
 
+env:
+  DSBUILDER_API_URL: ${{ vars[(github.base_ref || github.ref_name) == 'master' && 'VITE_API_GATEWAY_URL_PROM' || 'VITE_API_GATEWAY_URL_DEV'] }}
+
 jobs:
   strictacode:
     uses: ./.github/workflows/validate-strictacode.yml
@@ -47,6 +50,13 @@ jobs:
           java-version: '17'
       - name: Ensure wget for installer HTTPS contract tests
         run: brew list wget >/dev/null 2>&1 || brew install wget
+      - name: Require the selected backend URL
+        shell: bash
+        run: |
+          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
+            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
+            exit 1
+          fi
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew detektAll spotlessCheckAll
         working-directory: frontend-kt
@@ -63,6 +73,13 @@ jobs:
           java-version: '17'
       - name: Ensure wget for installer HTTPS contract tests
         run: brew list wget >/dev/null 2>&1 || brew install wget
+      - name: Require the selected backend URL
+        shell: bash
+        run: |
+          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
+            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
+            exit 1
+          fi
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew test
         working-directory: frontend-kt
@@ -82,6 +99,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.20.0'
+      - name: Require the selected backend URL
+        shell: bash
+        run: |
+          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
+            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
+            exit 1
+          fi
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew build :plugins:android-studio:buildPlugin :cli:linkReleaseExecutableMingwX64 :cli:npmPackCliNodeSmoke
         working-directory: frontend-kt
