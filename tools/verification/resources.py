@@ -8,12 +8,16 @@ import subprocess
 import sys
 
 
-def profile(memory_mib, cpus):
+def profile(memory_mib, cpus, native=False):
     # Reserve 2 GiB for OS/agents, 1 GiB for Gradle, then ~3 GiB per active worker
     # (Kotlin daemon, test JVM and PostgreSQL). This is a conservative planning
     # estimate; measured runner peaks remain part of acceptance.
     workers = min(2, max(1, cpus), max(1, int((memory_mib-3072)//3072)))
-    return {'org.gradle.jvmargs': '-Xmx1g -Dfile.encoding=UTF-8',
+    # Kotlin/Native release optimization runs inside the Gradle daemon. Its IR
+    # exceeds the JVM-only 1 GiB heap; serialize native work to bound total RSS.
+    if native:
+        workers = 1
+    return {'org.gradle.jvmargs': ('-Xmx3g' if native else '-Xmx1g') + ' -Dfile.encoding=UTF-8',
             'kotlin.daemon.jvmargs': '-Xmx2g', 'org.gradle.workers.max': str(workers),
             'org.gradle.parallel': 'true', 'org.gradle.caching': 'true',
             'org.gradle.configuration-cache': 'false'}
@@ -42,9 +46,10 @@ def write_profile(home, settings):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--github', action='store_true')
+    parser.add_argument('--native', action='store_true')
     args = parser.parse_args()
     ram, cpus = memory_mib(), os.cpu_count() or 1
-    settings = profile(ram, cpus)
+    settings = profile(ram, cpus, args.native)
     if args.github:
         homes = sorted({value for key, value in os.environ.items()
                         if value and (key == 'JAVA_HOME' or key.startswith('JAVA_HOME_')) and Path(value).is_dir()})

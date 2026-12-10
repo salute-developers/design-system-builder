@@ -4,6 +4,9 @@ inputs:
   frontend:
     description: Include the frontend daemon JDK required by gradle-daemon-jvm.properties
     default: 'false'
+  native:
+    description: Reserve Gradle heap for Kotlin/Native release compilation and serialize workers
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -19,4 +22,9 @@ runs:
     - uses: gradle/actions/setup-gradle@v4
     - name: Bound JVM resources to the runner
       shell: bash
-      run: python3 tools/verification/resources.py --github
+      env:
+        NATIVE_BUILD: ${{ inputs.native }}
+      run: |
+        args=()
+        if [[ "$NATIVE_BUILD" == true ]]; then args+=(--native); fi
+        python3 tools/verification/resources.py --github "${args[@]}"
