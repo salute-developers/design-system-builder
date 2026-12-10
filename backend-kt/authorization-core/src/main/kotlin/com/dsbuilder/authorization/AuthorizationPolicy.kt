@@ -79,3 +79,5 @@ class LoadedAuthorizationPolicy internal constructor(
     val effectiveRoleGrants: Map<String, Set<String>>,
     val diagnostics: PolicyDiagnostics,
 )
+
+// QA verification 229: backend selection probe.
