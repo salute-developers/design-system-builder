@@ -379,7 +379,7 @@ class FlywayAdoptionIntegrationTest {
     private companion object {
         const val BASELINE_FINGERPRINT = "7770cff86df2e5b81da0e0461da2f2bec1f3bb7e2c1cfc1afc230b5a3368ea55"
 
-        /** Редакции значений фикстуры: V43 дописывает в её темы значения токенов подсветки `syntax.*`. */
+        /** Редакции значений фикстуры: V46 дописывает в её темы значения токенов подсветки `syntax.*`. */
         const val FIXTURE_VALUE_REVISIONS =
             "SELECT count(*) FROM token_value_revisions r JOIN token_values v ON v.id = r.token_value_id " +
                 "WHERE NOT EXISTS (SELECT 1 FROM token_revisions t " +

@@ -240,11 +240,11 @@ class FlywayPostgresIntegrationTest {
 internal const val MIGRATION_COUNT = 44
 
 /**
- * Последняя миграция перед разовыми переносами данных V43–V44: тесты старых миграций проверяют свои фикстуры без
+ * Последняя миграция перед разовыми переносами данных V46–V47: тесты старых миграций проверяют свои фикстуры без
  * дописанных токенов подсветки и исправлений сидов (их проверяют `SyntaxTokensMigrationPostgresIntegrationTest` и
  * `ComponentSeedUpgradesMigrationPostgresIntegrationTest`).
  */
-internal const val BEFORE_DATA_MIGRATIONS = "42"
+internal const val BEFORE_DATA_MIGRATIONS = "45"
 
-/** Число миграций после [BEFORE_DATA_MIGRATIONS]: переносы данных V43–V44 и V45. */
-internal const val LATER_MIGRATION_COUNT = 3
+/** Число миграций переноса данных после [BEFORE_DATA_MIGRATIONS]. */
+internal const val DATA_MIGRATION_COUNT = 2

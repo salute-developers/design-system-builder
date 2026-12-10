@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- Миграция `V44__component_seed_upgrades.sql` пишет в активный черновик каждой существующей дизайн-системы исправления компонентов Button, IconButton, Checkbox, Radiobox, Switch, Slider, Steps, LinkButton, Link, Breadcrumbs, Combobox, RatingInput:
+- Миграция `V47__component_seed_upgrades.sql` пишет в активный черновик каждой существующей дизайн-системы исправления компонентов Button, IconButton, Checkbox, Radiobox, Switch, Slider, Steps, LinkButton, Link, Breadcrumbs, Combobox, RatingInput:
   - меняет значение, только если оно ещё равно прежнему сиду;
   - удаляет значения чипов Combobox из вариации `view`, только если их не меняли и у свойства есть значения в `chipView`, а затем связь свойства с `view`, если значений в ней не осталось. Связи не версионируются, поэтому это видно и в опубликованных версиях; это принято, раздел компонентов ещё не используют;
   - добавляет пересечения RatingInput в конфигурации, где у свойства их ещё нет, вместе с их объявлениями в конфигурации.
@@ -29,7 +29,7 @@
 ## Impact
 
 - `backend-kt/ds-service`:
-  - `runtime`: миграция `V44__component_seed_upgrades.sql`, счётчик миграций и отпечаток схемы в тестах Flyway; удаление `ViewAxisBackfillStartup` и запуска задачи;
+  - `runtime`: миграция `V47__component_seed_upgrades.sql`, счётчик миграций и отпечаток схемы в тестах Flyway; удаление `ViewAxisBackfillStartup` и запуска задачи;
   - `feature-components`: удаление `ViewAxisBackfill`; `GeneratedDesignSystemComponentInitializer` объявляет пересечения сидов.
 - `backend-kt/app`: удаление запуска `ViewAxisBackfill` в монолите.
 - Стенды dev и prod: при выкатке черновики существующих дизайн-систем получают системные правки. До выкатки нужна проверка только на чтение: сколько значений совпадает с прежним сидом.

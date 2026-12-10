@@ -20,12 +20,12 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
             connection(postgres).use { connection ->
                 seedDev(connection)
                 assertEquals(
-                    MIGRATION_COUNT - 6 - LATER_MIGRATION_COUNT,
+                    MIGRATION_COUNT - 6 - DATA_MIGRATION_COUNT,
                     flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted,
                 )
                 assertEquals(0, flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted)
                 assertEquals(
-                    (MIGRATION_COUNT - LATER_MIGRATION_COUNT).toString(),
+                    (MIGRATION_COUNT - DATA_MIGRATION_COUNT).toString(),
                     scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"),
                 )
                 assertEquals(
@@ -88,7 +88,7 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
                 assertEquals("6", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
                 connection.createStatement().use { it.execute("DROP FUNCTION enforce_palette_revision_integrity()") }
                 assertEquals(
-                    MIGRATION_COUNT - 6 - LATER_MIGRATION_COUNT,
+                    MIGRATION_COUNT - 6 - DATA_MIGRATION_COUNT,
                     flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted,
                 )
                 assertEquals("#123456", scalar(connection, "SELECT value FROM tenant_palette_step_revisions"))

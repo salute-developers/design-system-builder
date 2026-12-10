@@ -20,7 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 
-/** Токены подсветки кода `syntax.*` у новых дизайн-систем из сидов и у прежних — миграцией V43. */
+/** Токены подсветки кода `syntax.*` у новых дизайн-систем из сидов и у прежних — миграцией V46. */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class SyntaxTokensMigrationPostgresIntegrationTest {
     @Test
@@ -150,7 +150,7 @@ class SyntaxTokensMigrationPostgresIntegrationTest {
 
     /** Выполняет SQL миграции одной транзакцией, как Flyway. */
     private fun migrate() {
-        val sql = requireNotNull(javaClass.getResource("/dsbuilder/ds/db/migration/V43__syntax_tokens_backfill.sql"))
+        val sql = requireNotNull(javaClass.getResource("/dsbuilder/ds/db/migration/V46__syntax_tokens_backfill.sql"))
             .readText()
         DriverManager.getConnection(database.jdbcUrl, database.username, database.password).use { connection ->
             connection.autoCommit = false

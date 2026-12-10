@@ -21,7 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 
-/** `V44__component_seed_upgrades.sql`: исправления сидов в дизайн-системах на прежних сидах (`upgrade-component-seeds`). */
+/** `V47__component_seed_upgrades.sql`: исправления сидов в дизайн-системах на прежних сидах (`upgrade-component-seeds`). */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComponentSeedUpgradesMigrationPostgresIntegrationTest {
     @Test
@@ -464,7 +464,7 @@ class ComponentSeedUpgradesMigrationPostgresIntegrationTest {
     }
 
     private companion object {
-        const val MIGRATION = "V44__component_seed_upgrades.sql"
+        const val MIGRATION = "V47__component_seed_upgrades.sql"
         const val EMPTY_STATES = "00000000-0000-4000-8000-0000000000ff"
     }
 }

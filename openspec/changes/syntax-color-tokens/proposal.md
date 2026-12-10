@@ -30,7 +30,7 @@ CodeArea подсвечивает код цветами `syntaxYellow`, `syntaxO
 
 ## Impact
 
-- `backend-kt/ds-service`: `component-seeds.json` (CodeArea) и контрольная сумма сидов; `DefaultPaletteGroups` (правило `syntax.`); миграция `V43__syntax_tokens_backfill.sql` с данными токенов, значений и литералов CodeArea из сидов; интеграционный тест миграции.
+- `backend-kt/ds-service`: `component-seeds.json` (CodeArea) и контрольная сумма сидов; `DefaultPaletteGroups` (правило `syntax.`); миграция `V46__syntax_tokens_backfill.sql` с данными токенов, значений и литералов CodeArea из сидов; интеграционный тест миграции.
 - `js/apps/client`: правило группы палитры `defaultGroupForToken`, формула состояний для группы `syntax` (`STATEFUL_GROUPS`, `sectionToFormulaMap`), эталон палитры `palette-golden.json`.
 - `js/cli`, `frontend-kt`: не затрагиваются.
 - Стенды dev и prod: при развёртывании миграция дописывает токены и ссылки CodeArea в черновики всех дизайн-систем; изменения видны в журнале черновика с автором `system` и уходят в следующую публикацию.

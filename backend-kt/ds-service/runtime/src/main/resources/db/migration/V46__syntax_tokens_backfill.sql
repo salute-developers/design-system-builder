@@ -11,13 +11,13 @@
 -- с `token-definitions.json`, `token-initial-values.json` и `component-seeds.json`.
 SET LOCAL lock_timeout = '5s';
 
-CREATE TEMP TABLE v43_definitions (
+CREATE TEMP TABLE v46_definitions (
     name text PRIMARY KEY,
     display_name text NOT NULL,
     description text NOT NULL,
     enabled boolean NOT NULL
 ) ON COMMIT DROP;
-CREATE TEMP TABLE v43_values (
+CREATE TEMP TABLE v46_values (
     name text NOT NULL,
     platform platform NOT NULL,
     mode mode,
@@ -26,15 +26,15 @@ CREATE TEMP TABLE v43_values (
     shade text,
     saturation integer
 ) ON COMMIT DROP;
-CREATE TEMP TABLE v43_palettes (
+CREATE TEMP TABLE v46_palettes (
     type palette_type NOT NULL,
     shade text NOT NULL,
     saturation integer NOT NULL,
     value text NOT NULL
 ) ON COMMIT DROP;
-CREATE TEMP TABLE v43_code_area (prop text PRIMARY KEY, literal text NOT NULL, token text NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE v46_code_area (prop text PRIMARY KEY, literal text NOT NULL, token text NOT NULL) ON COMMIT DROP;
 
-INSERT INTO v43_definitions (name, display_name, description, enabled) VALUES
+INSERT INTO v46_definitions (name, display_name, description, enabled) VALUES
     ('syntax.default.yellow', 'syntaxYellow', 'dark syntax default syntaxYellow', true),
     ('syntax.default.yellow-hover', 'syntaxYellowHover', 'dark syntax default syntaxYellowHover', true),
     ('syntax.default.yellow-active', 'syntaxYellowActive', 'dark syntax default syntaxYellowActive', true),
@@ -108,7 +108,7 @@ INSERT INTO v43_definitions (name, display_name, description, enabled) VALUES
     ('syntax.inverse.red-hover', 'inverseSyntaxRedHover', 'dark syntax inverse syntaxRedHover', true),
     ('syntax.inverse.red-active', 'inverseSyntaxRedActive', 'dark syntax inverse syntaxRedActive', true);
 
-INSERT INTO v43_values (name, platform, mode, value, palette_type, shade, saturation) VALUES
+INSERT INTO v46_values (name, platform, mode, value, palette_type, shade, saturation) VALUES
     ('syntax.default.yellow', 'web'::platform, 'dark'::mode, NULL, 'general'::palette_type, 'amber', 300),
     ('syntax.default.yellow-hover', 'web'::platform, 'dark'::mode, '["#F7C45FFF"]'::jsonb, NULL, NULL, NULL),
     ('syntax.default.yellow-active', 'web'::platform, 'dark'::mode, '["#DA950BFF"]'::jsonb, NULL, NULL, NULL),
@@ -542,7 +542,7 @@ INSERT INTO v43_values (name, platform, mode, value, palette_type, shade, satura
     ('syntax.inverse.sky-blue', 'ios'::platform, 'light'::mode, NULL, 'general'::palette_type, 'skyBlue', 200),
     ('syntax.inverse.red', 'ios'::platform, 'light'::mode, NULL, 'general'::palette_type, 'red', 300);
 
-INSERT INTO v43_palettes (type, shade, saturation, value) VALUES
+INSERT INTO v46_palettes (type, shade, saturation, value) VALUES
     ('general'::palette_type, 'amber', 300, '#F3A912'),
     ('general'::palette_type, 'orange', 250, '#FFB38A'),
     ('general'::palette_type, 'orange', 800, '#85380C'),
@@ -555,7 +555,7 @@ INSERT INTO v43_palettes (type, shade, saturation, value) VALUES
     ('general'::palette_type, 'spring', 150, '#C5FC5F'),
     ('general'::palette_type, 'spring', 500, '#629405');
 
-INSERT INTO v43_code_area (prop, literal, token) VALUES
+INSERT INTO v46_code_area (prop, literal, token) VALUES
     ('syntaxYellow', '#F3A912', 'syntax.default.yellow'),
     ('syntaxOrange', '#FFB38A', 'syntax.default.orange'),
     ('syntaxPink', '#FF4791', 'syntax.default.pink'),
@@ -565,23 +565,23 @@ INSERT INTO v43_code_area (prop, literal, token) VALUES
 
 -- Исключительная блокировка публикации каждой дизайн-системы с черновиком, в одном порядке, как у приложения. Черновики
 -- определяются уже под блокировкой: при поэтапной выкладке прежний экземпляр мог опубликовать черновик раньше.
-CREATE TEMP TABLE v43_locked ON COMMIT DROP AS
+CREATE TEMP TABLE v46_locked ON COMMIT DROP AS
 SELECT DISTINCT design_system_id AS ds FROM design_system_versions WHERE status = 'draft';
 DO $$
 DECLARE
     locked record;
 BEGIN
-    FOR locked IN SELECT ds FROM v43_locked ORDER BY ds LOOP
+    FOR locked IN SELECT ds FROM v46_locked ORDER BY ds LOOP
         PERFORM pg_advisory_xact_lock(hashtextextended(locked.ds::text, 684313));
     END LOOP;
 END
 $$;
 
-CREATE TEMP TABLE v43_drafts ON COMMIT DROP AS
+CREATE TEMP TABLE v46_drafts ON COMMIT DROP AS
 SELECT boundary.design_system_id AS ds, boundary.id AS ver, boundary.sequence_number AS seq
 FROM design_system_versions boundary
 WHERE boundary.status = 'draft'
-  AND boundary.design_system_id IN (SELECT ds FROM v43_locked)
+  AND boundary.design_system_id IN (SELECT ds FROM v46_locked)
   AND NOT COALESCE((
       SELECT revision.deleted FROM design_system_revisions revision
       WHERE revision.design_system_id = boundary.design_system_id
@@ -589,12 +589,12 @@ WHERE boundary.status = 'draft'
       ORDER BY revision.version_sequence_number DESC LIMIT 1
   ), true);
 
-CREATE TEMP TABLE v43_missing (token_id uuid, name text, family text) ON COMMIT DROP;
-CREATE TEMP TABLE v43_groups (group_id uuid, parent_id uuid, code text, label text, position integer) ON COMMIT DROP;
-CREATE TEMP TABLE v43_new_values (
+CREATE TEMP TABLE v46_missing (token_id uuid, name text, family text) ON COMMIT DROP;
+CREATE TEMP TABLE v46_groups (group_id uuid, parent_id uuid, code text, label text, position integer) ON COMMIT DROP;
+CREATE TEMP TABLE v46_new_values (
     id uuid, tenant_id uuid, token_id uuid, platform platform, mode mode, palette_id uuid, value jsonb
 ) ON COMMIT DROP;
-CREATE TEMP TABLE v43_bindings (
+CREATE TEMP TABLE v46_bindings (
     kind text, id uuid, token_id uuid, alpha text, adjustment text, position integer, state_set_id uuid
 ) ON COMMIT DROP;
 
@@ -607,31 +607,31 @@ DECLARE
 BEGIN
 
     -- Строки глобальной палитры, на которые ссылаются значения сида; на пустой базе ничего не пишется.
-    IF EXISTS (SELECT 1 FROM v43_drafts) THEN
+    IF EXISTS (SELECT 1 FROM v46_drafts) THEN
         INSERT INTO palette (type, shade, saturation, value)
-        SELECT p.type, p.shade, p.saturation, p.value FROM v43_palettes p
+        SELECT p.type, p.shade, p.saturation, p.value FROM v46_palettes p
         WHERE NOT EXISTS (
             SELECT 1 FROM palette existing
             WHERE existing.type = p.type AND existing.shade = p.shade AND existing.saturation = p.saturation
         );
     END IF;
 
-    FOR draft IN SELECT * FROM v43_drafts ORDER BY ds LOOP
+    FOR draft IN SELECT * FROM v46_drafts ORDER BY ds LOOP
         -- 1. Токены.
-        DELETE FROM v43_missing;
-        INSERT INTO v43_missing
+        DELETE FROM v46_missing;
+        INSERT INTO v46_missing
         SELECT gen_random_uuid(), definition.name,
                regexp_replace(regexp_replace(definition.name, '^.*\.', ''), '-(hover|active)$', '')
-        FROM v43_definitions definition
+        FROM v46_definitions definition
         WHERE NOT EXISTS (
             SELECT 1 FROM token_revisions revision
             WHERE revision.design_system_id = draft.ds AND revision.name = definition.name
         );
 
         child := NULL;
-        IF EXISTS (SELECT 1 FROM v43_missing) THEN
-            DELETE FROM v43_groups;
-            INSERT INTO v43_groups
+        IF EXISTS (SELECT 1 FROM v46_missing) THEN
+            DELETE FROM v46_groups;
+            INSERT INTO v46_groups
             SELECT latest.group_id, latest.parent_id, latest.code, latest.label, latest.position
             FROM token_groups grp
             JOIN LATERAL (
@@ -641,8 +641,8 @@ BEGIN
             ) latest ON NOT latest.deleted
             WHERE grp.design_system_id = draft.ds AND grp.kind = 'color';
 
-            IF EXISTS (SELECT 1 FROM v43_groups) THEN
-                SELECT group_id INTO section FROM v43_groups
+            IF EXISTS (SELECT 1 FROM v46_groups) THEN
+                SELECT group_id INTO section FROM v46_groups
                 WHERE parent_id IS NULL AND (code = 'syntax' OR lower(label) = 'syntax')
                 ORDER BY (code = 'syntax') DESC NULLS LAST LIMIT 1;
                 IF section IS NULL THEN
@@ -654,10 +654,10 @@ BEGIN
                         parent_id, code, label, position
                     ) VALUES (
                         section, draft.ds, draft.ver, draft.seq, NULL, 'syntax', 'Syntax',
-                        COALESCE((SELECT max(position) FROM v43_groups WHERE parent_id IS NULL), -1) + 1
+                        COALESCE((SELECT max(position) FROM v46_groups WHERE parent_id IS NULL), -1) + 1
                     );
                 END IF;
-                SELECT group_id INTO child FROM v43_groups WHERE parent_id = section
+                SELECT group_id INTO child FROM v46_groups WHERE parent_id = section
                 ORDER BY (lower(label) = 'default') DESC NULLS LAST, position LIMIT 1;
                 IF child IS NULL THEN
                     child := gen_random_uuid();
@@ -670,7 +670,7 @@ BEGIN
                 END IF;
             END IF;
 
-            INSERT INTO tokens (id, design_system_id) SELECT token_id, draft.ds FROM v43_missing;
+            INSERT INTO tokens (id, design_system_id) SELECT token_id, draft.ds FROM v46_missing;
             PERFORM set_config('ds.changed_paths', '/', true);
             -- Семейства, которые в подгруппе уже есть, сохраняют позицию; новые идут после них по имени.
             WITH placed AS (
@@ -688,7 +688,7 @@ BEGIN
                 SELECT family,
                        (SELECT COALESCE(max(position), -1) FROM placed)
                            + row_number() OVER (ORDER BY family COLLATE "C") AS position
-                FROM (SELECT DISTINCT family FROM v43_missing WHERE family NOT IN (SELECT family FROM placed)) fresh
+                FROM (SELECT DISTINCT family FROM v46_missing WHERE family NOT IN (SELECT family FROM placed)) fresh
             ), positions AS (
                 SELECT family, position FROM placed UNION ALL SELECT family, position FROM added
             )
@@ -699,13 +699,13 @@ BEGIN
             SELECT missing.token_id, draft.ds, draft.ver, draft.seq, missing.name, 'color',
                    definition.display_name, definition.description, definition.enabled, child,
                    CASE WHEN child IS NULL THEN 0 ELSE COALESCE(positions.position, 0) END, false
-            FROM v43_missing missing
-            JOIN v43_definitions definition ON definition.name = missing.name
+            FROM v46_missing missing
+            JOIN v46_definitions definition ON definition.name = missing.name
             LEFT JOIN positions ON positions.family = missing.family;
         END IF;
 
         -- 2. Значения тем.
-        DELETE FROM v43_new_values;
+        DELETE FROM v46_new_values;
         WITH tokens_by_name AS (
             SELECT latest.name, token.id
             FROM tokens token
@@ -725,11 +725,11 @@ BEGIN
             ) latest ON NOT latest.deleted
             WHERE tenant.design_system_id = draft.ds
         )
-        INSERT INTO v43_new_values
+        INSERT INTO v46_new_values
         SELECT gen_random_uuid(), theme.id, token.id, seed.platform, seed.mode, palette.id,
                CASE WHEN seed.palette_type IS NULL THEN seed.value ELSE 'null'::jsonb END
         FROM themes theme
-        CROSS JOIN v43_values seed
+        CROSS JOIN v46_values seed
         JOIN tokens_by_name token ON token.name = seed.name
         LEFT JOIN palette ON palette.type = seed.palette_type AND palette.shade = seed.shade
                          AND palette.saturation = seed.saturation
@@ -740,22 +740,22 @@ BEGIN
               AND existing.mode IS NOT DISTINCT FROM seed.mode
         );
 
-        IF EXISTS (SELECT 1 FROM v43_new_values) THEN
+        IF EXISTS (SELECT 1 FROM v46_new_values) THEN
             INSERT INTO token_values (id, token_id, tenant_id, platform, mode, design_system_id)
-            SELECT id, token_id, tenant_id, platform, mode, draft.ds FROM v43_new_values;
+            SELECT id, token_id, tenant_id, platform, mode, draft.ds FROM v46_new_values;
             PERFORM set_config('ds.changed_paths', '/', true);
             INSERT INTO token_value_revisions (
                 token_value_id, design_system_id, design_system_version_id, version_sequence_number,
                 palette_id, value, overridden, detached, deleted
             )
-            SELECT id, draft.ds, draft.ver, draft.seq, palette_id, value, false, false, false FROM v43_new_values;
+            SELECT id, draft.ds, draft.ver, draft.seq, palette_id, value, false, false, false FROM v46_new_values;
             -- Тема создана в этом черновике (редакций до него нет): журнал сравнивает её значения с основами
             -- создания, а не с публикацией.
             INSERT INTO token_value_creation_baselines (
                 design_system_version_id, token_value_id, design_system_id, palette_id, value, overridden, detached
             )
             SELECT draft.ver, fresh.id, draft.ds, fresh.palette_id, fresh.value, false, false
-            FROM v43_new_values fresh
+            FROM v46_new_values fresh
             WHERE NOT EXISTS (
                 SELECT 1 FROM tenant_revisions revision
                 WHERE revision.tenant_id = fresh.tenant_id AND revision.version_sequence_number < draft.seq
@@ -764,7 +764,7 @@ BEGIN
         END IF;
 
         -- 3. Ссылки CodeArea на токены вместо нетронутых литералов прежнего сида.
-        DELETE FROM v43_bindings;
+        DELETE FROM v46_bindings;
         WITH syntax_tokens AS (
             SELECT latest.name, token.id
             FROM tokens token
@@ -778,7 +778,7 @@ BEGIN
             SELECT property.id, seed.literal, seed.token
             FROM properties property
             JOIN components component ON component.id = property.component_id
-            JOIN v43_code_area seed ON seed.prop = property.name
+            JOIN v46_code_area seed ON seed.prop = property.name
             WHERE component.name = 'CodeArea' AND component.platform = 'web'
               -- CodeArea не удалён из дизайн-системы: его конфигурации остаются, но связь помечена удалённой.
               AND EXISTS (
@@ -816,7 +816,7 @@ BEGIN
             ) latest ON NOT latest.deleted
             WHERE entity.design_system_id = draft.ds AND entity.property_id IN (SELECT id FROM props)
         )
-        INSERT INTO v43_bindings
+        INSERT INTO v46_bindings
         SELECT 'variation', cur.id, token.id, cur.alpha, cur.adjustment, cur.position, cur.state_set_id
         FROM variation_rows cur
         JOIN props ON props.id = cur.property_id
@@ -863,26 +863,26 @@ BEGIN
               WHERE adjustment.ipv_id = cur.id
           );
 
-        IF EXISTS (SELECT 1 FROM v43_bindings) THEN
+        IF EXISTS (SELECT 1 FROM v46_bindings) THEN
             DELETE FROM variation_property_value_revisions
             WHERE design_system_version_id = draft.ver
-              AND variation_property_value_id IN (SELECT id FROM v43_bindings WHERE kind = 'variation');
+              AND variation_property_value_id IN (SELECT id FROM v46_bindings WHERE kind = 'variation');
             DELETE FROM invariant_property_value_revisions
             WHERE design_system_version_id = draft.ver
-              AND invariant_property_value_id IN (SELECT id FROM v43_bindings WHERE kind = 'invariant');
+              AND invariant_property_value_id IN (SELECT id FROM v46_bindings WHERE kind = 'invariant');
             PERFORM set_config('ds.changed_paths', '/token_id,/value', true);
             INSERT INTO variation_property_value_revisions (
                 variation_property_value_id, design_system_id, design_system_version_id, version_sequence_number,
                 token_id, value, alpha, adjustment, position, state_set_id, deleted
             )
             SELECT id, draft.ds, draft.ver, draft.seq, token_id, NULL, alpha, adjustment, position, state_set_id, false
-            FROM v43_bindings WHERE kind = 'variation';
+            FROM v46_bindings WHERE kind = 'variation';
             INSERT INTO invariant_property_value_revisions (
                 invariant_property_value_id, design_system_id, design_system_version_id, version_sequence_number,
                 token_id, value, alpha, adjustment, position, state_set_id, deleted
             )
             SELECT id, draft.ds, draft.ver, draft.seq, token_id, NULL, alpha, adjustment, position, state_set_id, false
-            FROM v43_bindings WHERE kind = 'invariant';
+            FROM v46_bindings WHERE kind = 'invariant';
         END IF;
         PERFORM set_config('ds.changed_paths', '', true);
     END LOOP;
