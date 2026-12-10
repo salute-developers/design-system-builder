@@ -18,12 +18,23 @@ fun draftChangeDisplayCount(changes: List<DraftChange>, tokenTypes: Map<UUID, St
 /** Пути самостоятельных строк параметров; null означает одну неделимую предметную запись. */
 fun draftChangeDisplayPaths(change: DraftChange, tokenTypes: Map<UUID, String?>): List<String>? {
     val type = splitTokenType(change, tokenTypes) ?: return null
-    val before = canonical(editorValue(change.previousValue?.get("value"), type))
-    val after = canonical(editorValue(change.currentValue?.get("value"), type))
+    return draftValueDisplayPaths(change.previousValue, change.currentValue, type, change.changedPaths)
+}
+
+/** Пути значений без служебных адресов: одинаковы для списка и свёрнутого подсчёта. */
+internal fun draftValueDisplayPaths(
+    previousValue: JsonObject?,
+    currentValue: JsonObject?,
+    type: String?,
+    changedPaths: Set<String> = emptySet(),
+): List<String>? {
+    if (previousValue == null || currentValue == null || type == null) return null
+    val before = canonical(editorValue(previousValue["value"], type))
+    val after = canonical(editorValue(currentValue["value"], type))
     if (structureChanged(before, after)) return null
-    val previous = change.previousValue?.let { JsonObject(it + ("value" to (before ?: JsonNull))) }
-    val current = change.currentValue?.let { JsonObject(it + ("value" to (after ?: JsonNull))) }
-    val paths = changedFieldPaths(change.changedPaths, previous, current)
+    val previous = JsonObject(previousValue + ("value" to (before ?: JsonNull)))
+    val current = JsonObject(currentValue + ("value" to (after ?: JsonNull)))
+    val paths = changedFieldPaths(changedPaths, previous, current)
     return paths.takeUnless { it.isEmpty() || it.any { path -> path.firstOrNull() != "value" } }
         ?.map { segments ->
             segments.joinToString("/", prefix = "/") { it.replace("~", "~0").replace("/", "~1") }

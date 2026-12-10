@@ -96,6 +96,24 @@ it('после сбоя сверки повторяет только чтени�
     expect(result.current.operationError).toContain('Не удалось полностью отменить');
 });
 
+it('после offline до подтверждения позволяет повторить чтение группы без отправки отмены', async () => {
+    operations.actionDetails.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+        items: changes, context: { draftId: 'draft' }, fingerprint: 'combined/1',
+    });
+    const reload = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    const selected = { ...action, serverAction: { ...action.serverAction!, fingerprint: undefined } };
+    const { result } = renderHook(() => useJournalRevert(context, reload));
+    await act(() => result.current.revert(selected));
+    expect(result.current.operationError).toContain('Изменение не отменено');
+    expect(result.current.refreshFailed).toBe(false);
+    expect(result.current.reverting).toBeUndefined();
+    await act(() => result.current.revert(selected));
+    expect(result.current.confirmation?.kind).toBe('group');
+    expect(result.current.operationError).toBeUndefined();
+    expect(operations.revertAction).not.toHaveBeenCalled();
+    expect(operations.revertChanges).not.toHaveBeenCalled();
+});
+
 it('не снимает блокировку при раннем отказе одного чтения, пока второе ещё выполняется', async () => {
     let complete!: () => void;
     const reload = vi.fn().mockImplementation(() => new Promise<void>((resolve) => { complete = resolve; }));

@@ -11,6 +11,7 @@ import com.dsbuilder.ds.core.application.DraftValueBatchReverter
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.JournalCandidateProjection
+import com.dsbuilder.ds.core.application.JournalProjectionHandler
 import com.dsbuilder.ds.core.application.JournalProjectionScope
 import com.dsbuilder.ds.core.application.JournalValuePresenter
 import com.dsbuilder.ds.core.application.LiteralValueBatchParticipant
@@ -40,8 +41,11 @@ import com.dsbuilder.ds.designsystems.application.JournalActionCursor
 import com.dsbuilder.ds.designsystems.application.JournalActionDetails
 import com.dsbuilder.ds.designsystems.application.JournalActionPage
 import com.dsbuilder.ds.designsystems.application.JournalActionSnapshot
+import com.dsbuilder.ds.designsystems.application.countFor
+import com.dsbuilder.ds.designsystems.application.counts
 import com.dsbuilder.ds.designsystems.application.page
 import com.dsbuilder.ds.designsystems.application.toFailure
+import com.dsbuilder.ds.designsystems.application.withSummary
 import com.dsbuilder.ds.designsystems.data.DraftJournalQueries.BoundaryRow
 import com.dsbuilder.ds.designsystems.data.DraftJournalQueries.EditRow
 import com.dsbuilder.ds.designsystems.data.DraftJournalQueries.boundary
@@ -88,12 +92,18 @@ class ExposedDraftChangeRepository(
         read: ModelReadQuery,
         source: String?,
     ): DsResult<JournalActionPage> {
+        val size = com.dsbuilder.ds.designsystems.application.journalPageSize(read, source)
+            ?: return DsResult.Failure(DsFailure.InvalidRequest("INVALID_QUERY"))
         val target = boundary(projectId, systemAdmin, designSystemId, versionId)
             ?: return DsResult.Failure(DsFailure.NotFound)
         val revision = if (versionId == null) resolvedDraftRevision(target.id) else null
         val snapshot = "${target.id}/${revision ?: "published"}"
         val cursor = JournalActionCursor.decode(read.cursor, read.scope, snapshot, source).valueOr { return it }
-        if (cursor?.indexed != true) {
+        val summary = if (cursor == null) foldedSummary(designSystemId, versionId, target, source) else null
+        if (summary != null && summary.countFor(source) == 0) {
+            return DsResult.Success(summary)
+        }
+        if (cursor?.indexed != true && summary == null) {
             return withActionOrigins(
                 actions(projectId, systemAdmin, designSystemId, versionId)?.page(read, source)
                     ?: DsResult.Failure(DsFailure.NotFound),
@@ -114,11 +124,12 @@ class ExposedDraftChangeRepository(
         return withActionOrigins(
             JournalActionContinuationReader(
                 scope,
+                handlers.map { it.entityType }.toSet(),
                 { addresses -> addressedChanges(target, designSystemId, previous, addresses) },
                 reader::tokenTypes,
                 ::valuePresentation,
                 { group, type, after, limit -> projection?.page(projectionScope, group, type, after, limit) },
-            ).read(read, source),
+            ).read(read, source, cursor, size).withSummary(summary),
             target.id,
         )
     }
@@ -429,11 +440,20 @@ class ExposedDraftChangeRepository(
         versionId: DesignSystemVersionId?,
     ): JournalActionSnapshot? {
         val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
+        return actionSnapshot(designSystemId, versionId, target)
+    }
+
+    private fun actionSnapshot(
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        target: BoundaryRow,
+        selectedTypes: Set<String>? = null,
+    ): JournalActionSnapshot {
         val reader = compactReader(designSystemId, target)
         val collector = JournalActionCollector()
         val groupTimes = mutableMapOf<String, Instant>()
         var indexed = handlers.all { it.supportsAddressedRevert }
-        reader.visitVisible { handler, batch ->
+        reader.visitVisible(selectedTypes) { handler, batch ->
             val edits = editStates(target.id, batch.map { it.entityId }.distinct())
             val types = reader.tokenTypes(actionTokenIds(handler.entityType, batch).distinct())
             for (difference in batch) {
@@ -462,6 +482,54 @@ class ExposedDraftChangeRepository(
                 ?.let(UUID::fromString)
         }
         else -> emptyList()
+    }
+
+    override suspend fun actionSummary(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+    ): JournalActionPage? {
+        val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
+        return foldedSummary(designSystemId, versionId, target, null)
+            ?: actionSnapshot(designSystemId, versionId, target).let {
+                JournalActionPage(emptyList(), it.snapshot, null, it.actions.size, it.counts())
+            }
+    }
+
+    private fun foldedSummary(
+        owner: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        target: BoundaryRow,
+        source: String?,
+    ): JournalActionPage? {
+        val projection = journalProjections.singleOrNull {
+            it.entityType == "token-value" && it.supportsSummary(policies)
+        } ?: return null
+        val types = handlers.map { it.entityType }.toSet()
+        if (!canFoldSummary(projection)) return null
+        val other = actionSnapshot(owner, versionId, target, types - projection.entityType)
+        return if (other.indexed) {
+            val summary = FoldedJournalSummary(other, valuePresenters)
+            val scope = JournalProjectionScope(
+                owner.value,
+                target.id,
+                target.sequenceNumber,
+                previousSequence(owner, target.sequenceNumber),
+                null,
+            )
+            if (projection.visitSummary(scope, summary::add)) summary.page(source) else null
+        } else {
+            null
+        }
+    }
+
+    private fun canFoldSummary(projection: JournalCandidateProjection): Boolean {
+        val required = projection.requiredChangedTypes + projection.entityType
+        return required.all { type ->
+            val handler = handlers.singleOrNull { it.entityType == type } as? JournalProjectionHandler
+            handler?.supportsValueSummary == true
+        } && valuePresenters.all { it.supportsCompactSummary }
     }
 
     private fun actionsWithGroupTimes(
@@ -562,20 +630,7 @@ class ExposedDraftChangeRepository(
             addressedChanges(target, designSystemId, previous, addresses)
         }.read(cursor)
         if (result !is DsResult.Success || result.value.targets.isEmpty()) return result
-        val jdbc = BatchJdbc()
-        val groups = jdbc.read(
-            "SELECT entity_type, entity_id, journal_action_id FROM entity_edit_states " +
-                "WHERE design_system_version_id=? AND journal_action_id IS NOT NULL AND entity_id=ANY(?)",
-            draftId,
-            jdbc.uuids(result.value.targets.map { it.target.entityId }),
-        ) { (it.getString(1) to it.getObject(2, UUID::class.java)) to "g_${it.getObject(3, UUID::class.java)}" }.toMap()
-        return result.copy(
-            value = result.value.copy(
-                targets = result.value.targets.map {
-                    it.copy(actionId = groups[it.target.entityType to it.target.entityId])
-                },
-            ),
-        )
+        return result.copy(value = TokenTargetGroupReader(scope).enrich(result.value))
     }
 
     private fun addressedChanges(

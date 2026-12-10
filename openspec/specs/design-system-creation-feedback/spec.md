@@ -1,7 +1,8 @@
 # design-system-creation-feedback Specification
 
 ## Purpose
-TBD - created by archiving change remove-redundant-creation-status. Update Purpose after archive.
+Состояния создания дизайн-системы показывают ход операции без дублирующих сообщений
+и сохраняют понятные подсказки проверки результата, восстановления и ошибок.
 ## Requirements
 ### Requirement: Компактное состояние создания
 

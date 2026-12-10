@@ -47,7 +47,7 @@ class OpenApiDocumentResourceTest {
                 .map { it.jsonPrimitive.content }.toSet(),
         )
         val source = request.getValue("properties").jsonObject.getValue("source").jsonObject
-        val expected = setOf("themes", "palette", "colors", "typography", "sizes", "components")
+        val expected = setOf("themes", "palette", "colors", "typography", "sizes", "components", "documentation")
         assertEquals(expected, source.getValue("enum").jsonArray.map { it.jsonPrimitive.content }.toSet())
         val affected = schemas.getValue("JournalActionSummary").jsonObject
             .getValue("properties").jsonObject.getValue("affectedSources").jsonObject

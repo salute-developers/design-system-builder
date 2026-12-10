@@ -153,8 +153,20 @@ same source and version. Any draft edit invalidates that journal snapshot; resta
 first page after a conflict. Publications remain stable. Journal access requires project
 access, including when the design system itself is public.
 
-The released MCP `cli-v0.1.0` continues using the original `/changes` array contract and its
-existing safety limits. The new action contract has a separate route.
+The released CLI MCP versions `cli-v0.1.0` and `cli-v0.2.0` use the original `/changes`
+array contract. This compatibility route retains its 10,000-record safety limit; large journals
+must use `/changes/actions`. It is deprecated for new integrations but remains available in
+this backend release so installed MCP clients continue working.
+
+Remove `/changes` only in a separate breaking backend release after all of these conditions:
+- publish both CLI and Node MCP artifacts built from a commit using `/changes/actions`;
+- verify `design_system_changes_list` paging against that backend for both released artifacts;
+- update installation instructions to those releases and announce the end of support for MCP
+  versions still using `/changes`, including an upgrade instruction in the backend release notes.
+
+Record the actual artifact versions and commit in that removal PR. A version number alone
+is not proof of migration: the already published `cli-v0.2.0` still calls `/changes`.
+No automatic fallback to the limited array route is added to the new MCP.
 
 This changes the previous MCP list shape and appearance argument. HTTP clients omitting `limit/cursor` retain
 full arrays, and CLI `theme fetch` and `components fetch` retain their full download formats.

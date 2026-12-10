@@ -378,6 +378,7 @@ const JournalDetails = ({
     action: listedAction,
     context,
     onReload,
+    snapshotState,
     allowSourceNavigation = true,
     onClose,
     revertState,
@@ -386,6 +387,7 @@ const JournalDetails = ({
     action?: JournalActionViewModel;
     context?: EditorContextKey;
     onReload: () => Promise<void>;
+    snapshotState: { stale: boolean; onStale: () => Promise<void>; version: () => number };
     allowSourceNavigation?: boolean;
     onClose?: () => void;
     revertState?: ReturnType<typeof useJournalRevert>;
@@ -395,7 +397,7 @@ const JournalDetails = ({
     const ownRevertState = useJournalRevert(context, onReload);
     const { revert, reverting, operationError, refreshFailed } = revertState ?? ownRevertState;
     const revertDisabled = Boolean(reverting) || refreshFailed;
-    const details = useJournalDetails(context, listedAction, presentation, onReload);
+    const details = useJournalDetails(context, listedAction, presentation, onReload, snapshotState);
     const action = details.action;
     const tabId = useId();
     const [platformSelection, setPlatformSelection] = useState<{ action: string; platform: string }>();
@@ -427,6 +429,7 @@ const JournalDetails = ({
                                 ? 'Загрузка подробностей…'
                                 : 'Выберите изменение, чтобы увидеть подробности.')}
                     </Status>
+                    {details.error && <SecondaryButton type="button" onClick={() => void details.refresh().catch(() => undefined)}>Обновить журнал</SecondaryButton>}
                 </InspectorBody>
             </Inspector>
         );
@@ -536,7 +539,7 @@ const JournalDetails = ({
                             <JournalColorFieldList fields={fields} tokens={presentation.tokens} />
                         </>
                     )}
-                    {details.error && <Status role="alert">{details.error}</Status>}
+                    {details.error && <JournalRefreshNotice message={details.error} onRefresh={details.refresh} />}
                     {details.hasMore && (
                         <SecondaryButton
                             type="button"
@@ -613,6 +616,13 @@ const JournalDetails = ({
     );
 };
 
+const JournalRefreshNotice = ({ message, onRefresh }: { message?: string; onRefresh: () => Promise<void> }) => (
+    <Status role={message ? 'alert' : 'status'}>
+        <p>{message ?? 'Журнал изменился. Загруженные записи сохранены. Обновите журнал для продолжения.'}</p>
+        <SecondaryButton type="button" onClick={() => void onRefresh().catch(() => undefined)}>Обновить журнал</SecondaryButton>
+    </Status>
+);
+
 export const DesignSystemChangesPage = () => {
     const { designSystem, editorContext, autosaveStatus, editorJournal, refreshChanges } =
         useOutletContext<VersionJournalOutletContext>();
@@ -641,7 +651,7 @@ export const DesignSystemChangesPage = () => {
         setFilter('all');
         setSelectedKey(undefined);
     }, [editorContext?.designSystemId]);
-    useReloadAfterAutosave(editorJournal ? undefined : autosaveStatus, journal.reload);
+    useReloadAfterAutosave(editorJournal ? undefined : autosaveStatus, journal.notifyChanged);
     const groups = [
         { source: filter, label: filter === 'all' ? 'Все изменения' : sourceLabels[filter], actions: filtered },
     ];
@@ -810,8 +820,9 @@ export const DesignSystemChangesPage = () => {
                                 </VirtualJournalRows>
                             </ChangeGroup>
                         ))}
+                    {journal.stale && <JournalRefreshNotice onRefresh={journal.reload} />}
                     {journal.pageError && <Status role="alert">{journal.pageError}</Status>}
-                    {journal.actionPage?.nextCursor && (
+                    {!journal.stale && journal.actionPage?.nextCursor && (
                         <SecondaryButton
                             type="button"
                             disabled={journal.loadingMore}
@@ -827,6 +838,7 @@ export const DesignSystemChangesPage = () => {
                 presentation={{ ...journal, components, readOnly: !selected?.canRevert }}
                 context={editorContext}
                 onReload={journal.reloadChecked}
+                snapshotState={{ stale: journal.stale, onStale: journal.notifyChanged, version: journal.changeVersion }}
                 revertState={revertState}
             />
             {revertState.confirmation && (
@@ -947,7 +959,7 @@ export const DesignSystemVersionsPage = () => {
         if (!versionsLoading && !versionsError)
             setVersion((current) => (current === '0.1.0' ? nextVersion(versions) : current));
     }, [versions, versionsLoading, versionsError]);
-    useReloadAfterAutosave(editorJournal ? undefined : autosaveStatus, journal.reload);
+    useReloadAfterAutosave(editorJournal ? undefined : autosaveStatus, journal.notifyChanged);
 
     const selectVersion = (id?: string) => {
         const next = new URLSearchParams(searchParams);
@@ -1223,8 +1235,9 @@ export const DesignSystemVersionsPage = () => {
                             )}
                         </Form>
                     )}
+                    {journal.stale && <JournalRefreshNotice onRefresh={journal.reload} />}
                     {journal.pageError && <Status role="alert">{journal.pageError}</Status>}
-                    {!publicRead && journal.actionPage?.nextCursor && (
+                    {!publicRead && !journal.stale && journal.actionPage?.nextCursor && (
                         <SecondaryButton
                             type="button"
                             disabled={journal.loadingMore}
@@ -1241,6 +1254,7 @@ export const DesignSystemVersionsPage = () => {
                     presentation={{ ...journal, components, readOnly: true }}
                     context={historicalContext}
                     onReload={journal.reloadChecked}
+                    snapshotState={{ stale: journal.stale, onStale: journal.notifyChanged, version: journal.changeVersion }}
                     allowSourceNavigation={false}
                     onClose={() => setSelectedHistoryActionKey(undefined)}
                 />

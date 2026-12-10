@@ -25,6 +25,8 @@ import java.util.UUID
 
 /** Представляет цвет и параметры градиента в тех же единицах и полях, что и редактор. */
 class ColorJournalValuePresenter : JournalValuePresenter {
+    override val supportsCompactSummary = true
+
     override fun present(
         tokenType: String?,
         previous: JsonObject?,

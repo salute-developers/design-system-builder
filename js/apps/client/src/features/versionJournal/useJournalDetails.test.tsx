@@ -50,17 +50,20 @@ const stale = () =>
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 
-it('restarts the list when opening details of an expired snapshot', async () => {
+it('offers explicit refresh when opening details of an expired snapshot', async () => {
     mocks.actionDetails.mockRejectedValue(stale());
     const reload = vi.fn().mockResolvedValue(undefined);
     const { result } = renderHook(() => useJournalDetails(context, action, presentation, reload));
-    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    await waitFor(() => expect(result.current.error).toContain('Журнал изменился'));
+    expect(reload).not.toHaveBeenCalled();
+    await act(() => result.current.refresh());
+    expect(reload).toHaveBeenCalledOnce();
     expect(result.current.action).toBeUndefined();
     expect(result.current.hasMore).toBe(false);
     expect(mocks.actionDetails).toHaveBeenCalledOnce();
 });
 
-it('clears loaded details and restarts the current list when a continuation expires', async () => {
+it('preserves loaded details when a continuation expires and uses the latest explicit reload', async () => {
     mocks.actionDetails.mockResolvedValueOnce(page).mockRejectedValueOnce(stale());
     const firstReload = vi.fn();
     const currentReload = vi.fn().mockResolvedValue(undefined);
@@ -70,9 +73,11 @@ it('clears loaded details and restarts the current list when a continuation expi
     await waitFor(() => expect(result.current.action).toBeDefined());
     rerender({ reload: currentReload });
     await act(() => result.current.loadMore());
-    expect(currentReload).toHaveBeenCalledOnce();
+    expect(currentReload).not.toHaveBeenCalled();
     expect(firstReload).not.toHaveBeenCalled();
-    expect(result.current.action).toBeUndefined();
+    expect(result.current.action?.changes).toEqual(page.items);
+    await act(() => result.current.refresh());
+    expect(currentReload).toHaveBeenCalledOnce();
     expect(result.current.hasMore).toBe(false);
     expect(mocks.actionDetails).toHaveBeenLastCalledWith(
         context,
@@ -110,4 +115,59 @@ it('keeps the family heading while naming the exact changed member in batch deta
     expect(result.current.action?.title).toBe('Цвет: textAccent');
     expect(result.current.action?.changedFields.some((field) => field.tokenId === token.id)).toBe(true);
     expect(result.current.action?.changes[0].entityId).toBe('value');
+});
+
+it('retries failed details on the same published snapshot without reloading the list', async () => {
+    mocks.actionDetails.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(page);
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const published = { ...context, versionId: 'published' };
+    const { result } = renderHook(() => useJournalDetails(published, action, presentation, reload));
+    await waitFor(() => expect(result.current.error).toContain('Не удалось'));
+    await act(() => result.current.refresh());
+    expect(result.current.action?.changes).toEqual(page.items);
+    expect(result.current.error).toBeUndefined();
+    expect(reload).not.toHaveBeenCalled();
+    expect(mocks.actionDetails).toHaveBeenCalledTimes(2);
+});
+
+it('blocks direct continuation calls when the shared snapshot becomes stale', async () => {
+    mocks.actionDetails.mockResolvedValue(page);
+    const reload = vi.fn();
+    const onStale = vi.fn();
+    const { result, rerender } = renderHook(({ stale }) =>
+        useJournalDetails(context, action, presentation, reload, { stale, onStale }),
+        { initialProps: { stale: false } },
+    );
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    rerender({ stale: true });
+    await act(() => result.current.loadMore());
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.action?.changes).toEqual(page.items);
+    expect(mocks.actionDetails).toHaveBeenCalledOnce();
+});
+
+it('discards an in-flight continuation after the shared snapshot changes', async () => {
+    let finish!: (value: JournalActionDetailsDto) => void;
+    let version = 0;
+    mocks.actionDetails.mockResolvedValueOnce(page).mockImplementationOnce(() =>
+        new Promise((resolve) => { finish = resolve; }),
+    );
+    const shared = { stale: false, onStale: vi.fn(), version: () => version };
+    const { result } = renderHook(() => useJournalDetails(context, action, presentation, vi.fn(), shared));
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    let continuation!: Promise<void>;
+    act(() => { continuation = result.current.loadMore(); });
+    // Уведомление уже пришло, даже если React ещё не перерисовал общий stale-флаг.
+    version++;
+    await act(async () => {
+        finish({ ...page, nextCursor: 'later', items: [{ ...page.items[0], entityId: 'second' }] });
+        await continuation;
+    });
+    expect(result.current.action?.changes).toEqual(page.items);
+    expect(result.current.loading).toBe(false);
+    // При повторном запросе используется прежний курсор, не later из отброшенного ответа.
+    mocks.actionDetails.mockResolvedValue({ ...page, items: [], nextCursor: null });
+    await act(() => result.current.loadMore());
+    expect(mocks.actionDetails).toHaveBeenLastCalledWith(context, action.key, 'draft/1',
+        expect.objectContaining({ cursor: 'next' }));
 });

@@ -51,3 +51,15 @@ internal fun journalPageSize(read: ModelReadQuery, source: String?): Int? =
 internal fun JournalActionSnapshot.counts(): Map<String, Int> = JOURNAL_SOURCES.associateWith { key ->
     actions.count { key in it.sources }
 }
+
+/** Точный итог выбранного раздела; отсутствие сводки не означает пустой список. */
+internal fun JournalActionPage.countFor(source: String?): Int? = if (source == null) total else sources?.get(source)
+
+/** Добавляет итоги только того же снимка, сохраняя строки и курсор выбранной страницы. */
+internal fun DsResult<JournalActionPage>.withSummary(summary: JournalActionPage?): DsResult<JournalActionPage> = when {
+    this !is DsResult.Success || summary == null -> this
+    value.snapshot != summary.snapshot -> DsResult.Failure(DsFailure.Conflict("JOURNAL_SNAPSHOT_STALE"))
+    else -> copy(
+        value = value.copy(total = summary.total, sources = summary.sources, affectedSources = summary.affectedSources),
+    )
+}

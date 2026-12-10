@@ -16,6 +16,12 @@ interface JournalCandidateProjection {
     /** Передаёт ограниченные порции кандидатов в текущей транзакции без изменения данных. */
     fun visit(scope: JournalProjectionScope, consume: (List<UUID>) -> Unit)
 
+    /** Подтверждает полную эквивалентность сводки политикам, отдельно от раннего исключения кандидатов. */
+    fun supportsSummary(policies: List<DraftChangePolicy>): Boolean = false
+
+    /** Сворачивает точные одинаковые отличия; false сохраняет общий путь без частичного результата. */
+    fun visitSummary(scope: JournalProjectionScope, consume: (List<JournalSummaryChange>) -> Unit): Boolean = false
+
     /** Адресная порция участников одного пакета; null сохраняет общий предметный путь. */
     fun page(
         scope: JournalProjectionScope,

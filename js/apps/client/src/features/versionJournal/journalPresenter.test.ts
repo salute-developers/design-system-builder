@@ -31,6 +31,17 @@ const change = (overrides: Partial<DraftChangeDto> = {}): DraftChangeDto => ({
 });
 
 describe('presentJournal', () => {
+    it.each(['design-system', 'design-system-component'])(
+        'не относит %s к документации по общему префиксу', (entityType) => {
+            const actions = presentJournal({
+                changes: [change({ entityType })],
+                tokens: [], components: [], actorLabels: {}, context,
+            });
+            expect(actions.length).toBeGreaterThan(0);
+            expect(actions.every((action) => action.source === 'components' && action.section === 'components')).toBe(true);
+        },
+    );
+
     it('подписывает удаление вложенной ссылки и показывает её прежнее значение', () => {
         const [action] = presentJournal({
             changes: [change({

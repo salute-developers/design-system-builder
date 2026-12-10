@@ -150,14 +150,12 @@ class ListDraftChangesUseCase(
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
     ): DsResult<JournalActionPage> = projection(context, designSystemId, versionId) { selected ->
-        repository.actions(
+        repository.actionSummary(
             selected.projectId,
             selected.globalAdmin,
             designSystemId,
             selected.versionId?.let(::DesignSystemVersionId),
-        )?.let { snapshot ->
-            JournalActionPage(emptyList(), snapshot.snapshot, null, snapshot.actions.size, snapshot.counts())
-        }
+        )
     }
 
     /** Возвращает компактные отметки выбранной темы на той же границе чтения. */

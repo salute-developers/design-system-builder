@@ -1,6 +1,6 @@
 import type { DraftChangeDto } from './editorContracts';
 
-export type JournalSource = 'themes' | 'palette' | 'colors' | 'typography' | 'sizes' | 'components';
+export type JournalSource = 'themes' | 'palette' | 'colors' | 'typography' | 'sizes' | 'components' | 'documentation';
 
 export interface JournalMutationOriginDto {
     tokenId: string;

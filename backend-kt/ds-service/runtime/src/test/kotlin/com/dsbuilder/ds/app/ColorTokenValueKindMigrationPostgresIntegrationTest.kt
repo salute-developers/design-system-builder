@@ -105,6 +105,7 @@ class ColorTokenValueKindMigrationPostgresIntegrationTest {
             }
             // Журнал читает текущую схему значений, в том числе признак `detached` из V24.
             flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate()
+            connection(postgres).use(JournalSchemaFixture::applyTo)
             assertJournalOnlyShowsCreatedTheme(postgres, fixture)
         }
     }

@@ -8,7 +8,7 @@ import com.dsbuilder.ds.core.presentation.OkResponse
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.designsystems.application.RevertDraftChangesUseCase
@@ -25,7 +25,7 @@ import java.util.UUID
 internal fun Route.journalRevertRoutes(evaluator: PolicyEvaluator, revert: RevertDraftChangesUseCase, json: Json) {
     val strict = Json(json) { ignoreUnknownKeys = false }
     post(dsRoutePath("/api/design-systems/{designSystemId}/changes/actions/{actionId}/revert")) {
-        val context = call.modelReadContext(evaluator) ?: return@post
+        val context = call.modelRequestContext(evaluator) ?: return@post
         val owner = call.dsPathDesignSystemId()?.uuid()
             ?: return@post call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
         val rawId = call.parameters["actionId"].orEmpty()
@@ -54,7 +54,7 @@ internal fun Route.journalRevertRoutes(evaluator: PolicyEvaluator, revert: Rever
         }
     }
     post(dsRoutePath("/api/design-systems/{designSystemId}/changes/revert-draft")) {
-        val context = call.modelReadContext(evaluator) ?: return@post
+        val context = call.modelRequestContext(evaluator) ?: return@post
         val owner = call.dsPathDesignSystemId()?.uuid()
             ?: return@post call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
         val body = call.receiveText()

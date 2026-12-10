@@ -4,7 +4,10 @@ import com.dsbuilder.ds.core.application.DraftChangePolicy
 import com.dsbuilder.ds.core.application.JournalCandidateExclusionPolicy
 import com.dsbuilder.ds.core.application.JournalCandidateProjection
 import com.dsbuilder.ds.core.application.JournalProjectionScope
+import com.dsbuilder.ds.core.application.JournalSummaryChange
 import com.dsbuilder.ds.core.data.BatchJdbc
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.util.UUID
 
 /** Отбрасывает только доказанно неизменённые технические создания новой темы, без сборки JSON-снимков. */
@@ -16,6 +19,9 @@ class ThemeJournalCandidateProjection : JournalCandidateProjection {
         policies.isNotEmpty() && policies.all {
             it is JournalCandidateExclusionPolicy && it.permits(THEME_CREATION_EXCLUSION)
         }
+
+    override fun supportsSummary(policies: List<DraftChangePolicy>): Boolean =
+        policies.isNotEmpty() && policies.all { it is ThemeDraftChangePolicy }
 
     override fun visit(scope: JournalProjectionScope, consume: (List<UUID>) -> Unit) {
         BatchJdbc().visit(
@@ -31,6 +37,34 @@ class ThemeJournalCandidateProjection : JournalCandidateProjection {
             decode = { it.getObject("id", UUID::class.java) },
             consume = consume,
         )
+    }
+
+    override fun visitSummary(scope: JournalProjectionScope, consume: (List<JournalSummaryChange>) -> Unit): Boolean {
+        val jdbc = BatchJdbc()
+        // Settings are transaction-local: PostgreSQL restores them on COMMIT or ROLLBACK.
+        // A generic cached plan loses selectivity for owner and revision bounds of large journals.
+        jdbc.query(
+            "SELECT set_config('work_mem', CASE WHEN pg_size_bytes(current_setting('work_mem'))<16777216 " +
+                "THEN '16MB' ELSE current_setting('work_mem') END,true), " +
+                "set_config('plan_cache_mode','force_custom_plan',true)",
+        )
+        jdbc.visit(
+            summarySql,
+            listOf(scope.designSystemId, scope.boundaryId, scope.sequenceNumber, scope.previousSequenceNumber),
+            decode = {
+                fun snapshot(column: String) = it.getString(column)?.let { Json.parseToJsonElement(it) as JsonObject }
+                JournalSummaryChange(
+                    it.getString("token_type"),
+                    it.getObject("action_id", UUID::class.java),
+                    snapshot("before_value"),
+                    snapshot("after_value"),
+                    Math.toIntExact(it.getLong("amount")),
+                    it.getBoolean("tracked"),
+                )
+            },
+            consume = consume,
+        )
+        return true
     }
 
     override fun page(
@@ -49,6 +83,9 @@ class ThemeJournalCandidateProjection : JournalCandidateProjection {
     }
 
     private val sql = requireNotNull(javaClass.getResource("/dsbuilder/ds/seeds/journal-candidates.sql")).readText()
+    private val summarySql = requireNotNull(
+        javaClass.getResource("/dsbuilder/ds/seeds/journal-summary.sql"),
+    ).readText()
     private val groupSql = requireNotNull(
         javaClass.getResource("/dsbuilder/ds/seeds/journal-group-candidates.sql"),
     ).readText()

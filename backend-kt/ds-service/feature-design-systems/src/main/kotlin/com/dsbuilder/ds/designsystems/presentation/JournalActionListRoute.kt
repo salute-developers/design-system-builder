@@ -6,7 +6,7 @@ import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.presentation.coreReadContextJson
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.designsystems.application.ListDraftChangesUseCase
@@ -23,7 +23,7 @@ import java.util.UUID
 internal fun Route.journalActionListRoute(evaluator: PolicyEvaluator, list: ListDraftChangesUseCase) {
     journalActionDetailRoute(evaluator, list)
     get(dsRoutePath("/api/design-systems/{designSystemId}/changes/actions")) {
-        val context = call.modelReadContext(evaluator) ?: return@get
+        val context = call.modelRequestContext(evaluator) ?: return@get
         val owner = call.dsPathDesignSystemId()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
         val sources = call.request.queryParameters.getAll("source").orEmpty()
@@ -53,7 +53,7 @@ internal fun Route.journalActionListRoute(evaluator: PolicyEvaluator, list: List
 
 private fun Route.journalActionDetailRoute(evaluator: PolicyEvaluator, list: ListDraftChangesUseCase) {
     get(dsRoutePath("/api/design-systems/{designSystemId}/changes/actions/{actionId}")) {
-        val context = call.modelReadContext(evaluator) ?: return@get
+        val context = call.modelRequestContext(evaluator) ?: return@get
         val owner = call.dsPathDesignSystemId()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
         val id = call.parameters["actionId"] ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))

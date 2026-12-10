@@ -5,7 +5,12 @@
 
 ## Requirements
 ### Requirement: Форма значения типографики проверяется при общей записи
-`ds-service` SHALL проверять форму значения токена типа `typography` при записи маршрутами `POST` и `PATCH /api/design-systems/{designSystemId}/token-values`, включая вызовы тех же use case инструментами ИИ-ассистента. Проверка MUST применяться, только когда запрос передаёт поле `value` с не-`null` значением.
+`ds-service` SHALL проверять форму значения токена типа `typography` при записи маршрутами `POST` и `PATCH /api/design-systems/{designSystemId}/token-values`, включая вызовы тех же use case инструментами ИИ-ассистента.
+
+#### Scenario: Общий API записывает значение токена типографики
+
+- **WHEN** общий API записывает значение токена типографики
+- **THEN** `ds-service` SHALL проверять форму значения токена типа `typography` при записи маршрутами `POST` и `PATCH /api/design-systems/{designSystemId}/token-values`, включая вызовы тех же use case инструментами ИИ-ассистента. Проверка MUST применяться, только когда запрос передаёт поле `value` с не-`null` значением.
 
 Допустимы:
 - JSON-объект;

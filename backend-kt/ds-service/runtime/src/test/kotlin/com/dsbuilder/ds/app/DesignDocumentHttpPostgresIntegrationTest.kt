@@ -137,6 +137,19 @@ class DesignDocumentHttpPostgresIntegrationTest {
         val responses = coroutineScope { List(2) { async { client.api("POST", path, command) } }.awaitAll() }
         assertEquals(listOf(200, 201), responses.map { it.status.value }.sorted())
         val initial = responses.single { it.status.value == 201 }.obj()
+        val page = client.api("GET", "$root/changes/actions?source=documentation").obj()
+        val action = page.getValue("items").jsonArray.single().jsonObject
+        assertEquals("design-document", action.field("entityType"))
+        val summary = page.getValue("summary").jsonObject
+        assertEquals("1", summary.getValue("sources").jsonObject.field("documentation"))
+        assertEquals("0", summary.getValue("sources").jsonObject.field("components"))
+        val snapshot = java.net.URLEncoder.encode(page.field("snapshot"), "UTF-8")
+        val details = client.api(
+            "GET",
+            "$root/changes/actions/${action.field("actionId")}?snapshot=$snapshot",
+        ).obj()
+        val document = details.getValue("items").jsonArray.single().jsonObject
+        assertEquals(initial.field("content"), document.getValue("currentValue").jsonObject.field("content"))
         val changes = Json.parseToJsonElement(client.api("GET", "$root/changes").bodyAsText()).jsonArray
         val change = changes.single { it.jsonObject.field("entityType") == "design-document" }.jsonObject
         assertEquals("created", change.field("operation"))
@@ -152,6 +165,27 @@ class DesignDocumentHttpPostgresIntegrationTest {
         assertTrue(initial.field("documentId") != replacement.field("documentId"))
         val stale = client.api("PUT", path, body("content" to "Old", "editToken" to initial.field("editToken")))
         assertEquals("DOCUMENT_EDIT_CONFLICT", stale.obj().field("code"))
+        assertEquals(HttpStatusCode.OK, client.api("PATCH", root, body("description" to "Keep this change")).status)
+        val selected = client.api("GET", "$root/changes/actions?source=documentation").obj()
+        assertEquals(1, selected.getValue("items").jsonArray.size)
+        val selectedSources = selected.getValue("summary").jsonObject.getValue("sources").jsonObject
+        assertEquals("1", selectedSources.field("documentation"))
+        assertEquals("1", selectedSources.field("components"))
+        val cursor = client.api("GET", root).obj()
+        val reset = client.api(
+            "POST",
+            "$root/changes/revert-draft",
+            buildJsonObject {
+                put("draftId", cursor.field("draftId"))
+                put("draftRevision", cursor.getValue("draftRevision"))
+                put("source", "documentation")
+            }.toString(),
+        )
+        assertEquals(HttpStatusCode.OK, reset.status, reset.bodyAsText())
+        assertEquals(HttpStatusCode.NotFound, client.api("GET", path).status)
+        assertEquals("Keep this change", client.api("GET", root).obj().field("description"))
+        val remaining = client.api("GET", "$root/changes/actions?source=components").obj()
+        assertEquals("design-system", remaining.getValue("items").jsonArray.single().jsonObject.field("entityType"))
     }
 
     @Test

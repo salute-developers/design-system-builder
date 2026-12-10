@@ -15,8 +15,8 @@ internal fun measureJournalWrites(db: Database, fixture: JournalProjectionSqlFix
             it.getObject(1, UUID::class.java)
         }
     }
-    for (variant in listOf("current", "baseline-v33")) {
-        if (variant == "baseline-v33") transaction(db = db) { removeJournalMembership() }
+    for (variant in listOf("current", "without-journal-membership")) {
+        if (variant == "without-journal-membership") transaction(db = db) { removeJournalMembership() }
         for (count in listOf(1, 10)) {
             val samples = List(25) { index ->
                 measureNanoTime {
@@ -59,5 +59,6 @@ private fun removeJournalMembership() {
     jdbc.query("DROP FUNCTION track_journal_action_membership()")
     jdbc.query("ALTER TABLE entity_edit_states DROP COLUMN journal_action_id CASCADE")
     jdbc.query("ALTER TABLE entity_edit_states DROP COLUMN journal_subject_key CASCADE")
+    jdbc.query("ALTER TABLE entity_edit_states DROP COLUMN creation_action_id CASCADE")
     jdbc.query("DROP TABLE journal_actions")
 }

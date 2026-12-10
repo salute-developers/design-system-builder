@@ -28,7 +28,7 @@ import com.dsbuilder.ds.core.presentation.OkResponse
 import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.repeatableMutation
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondResult
@@ -76,7 +76,7 @@ fun Route.appearanceEditorRoutes(
             call.respondResult(model.execute(context, id), transform = AppearanceEditorModelResponse::from)
         }
         get("/{id}/resolved-properties") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = pathUuid("id") ?: return@get
             val valueIds = call.request.queryParameters.getAll("selectedValueId").orEmpty().map { it.toUuidOrNull() }
             if (valueIds.any { it == null }) {
@@ -91,7 +91,7 @@ fun Route.appearanceEditorRoutes(
             }
         }
         get("/{id}/token-references") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = pathUuid("id") ?: return@get
             val valueIds = call.request.queryParameters.getAll("selectedValueId").orEmpty().map { it.toUuidOrNull() }
             if (valueIds.any { it == null }) {

@@ -389,18 +389,19 @@ class TenantPaletteHttpPostgresIntegrationTest {
     @Test
     fun `published ramp deletion is one reversible action for solid colors and gradient stops`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
-                application { partialCatalogModule(configuration(postgres)) }
-                val api = PaletteApi(client)
-                val journal = JournalHttpFixture(client, OWNER.projectId)
-                for (scenario in listOf(
-                    "replace",
-                    "detach",
-                    "implicit-replace",
-                    "implicit-detach",
-                    "source-colors-replace",
-                    "source-palette-replace",
-                )) {
+            // Лимит интеграционного сценария применяется к каждому варианту матрицы отдельно.
+            for (scenario in listOf(
+                "replace",
+                "detach",
+                "implicit-replace",
+                "implicit-detach",
+                "source-colors-replace",
+                "source-palette-replace",
+            )) {
+                integrationTestApplication {
+                    application { partialCatalogModule(configuration(postgres)) }
+                    val api = PaletteApi(client)
+                    val journal = JournalHttpFixture(client, OWNER.projectId)
                     val source = when {
                         scenario.startsWith("source-colors-") -> "colors"
                         scenario.startsWith("source-palette-") -> "palette"

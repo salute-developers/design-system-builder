@@ -70,6 +70,7 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 assertEquals(triggers, fixture.rows("pg_trigger"))
                 assertTrue(sql.unwrap(PGConnection::class.java).getNotifications(100).isNullOrEmpty())
                 flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate()
+                JournalSchemaFixture.applyTo(sql)
                 assertMigratedReads(postgres, fixture)
                 val after = changes(database, journal, fixture)
                 assertEquals(

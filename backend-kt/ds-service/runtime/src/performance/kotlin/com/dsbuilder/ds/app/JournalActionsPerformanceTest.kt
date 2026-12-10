@@ -17,6 +17,7 @@ class JournalActionsPerformanceTest {
     fun measureTenAndHundredThousandActions() {
         val report = journalReport("dsb-journal-actions-performance.txt")
         report.writeText("")
+        val slow = mutableListOf<String>()
         for (size in listOf(10_000, 100_000)) {
             IsolatedPostgresDatabase.create().use { postgres ->
                 val db = Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
@@ -45,8 +46,10 @@ class JournalActionsPerformanceTest {
                     }
                     val api = JournalHttpFixture(client, "project")
                     val root = "/api/design-systems/${fixture.owner}/changes"
+                    // Редактор открывает ДС до журнала: startup Ktor и пула не является временем запроса журнала.
+                    api.get("/api/design-systems/${fixture.owner}")
                     suspend fun measure(name: String, path: String) {
-                        val samples = List(7) {
+                        val samples = List(25) {
                             measureNanoTime {
                                 val response = api.get(path)
                                 if (name == "deep") {
@@ -54,10 +57,14 @@ class JournalActionsPerformanceTest {
                                 }
                             } / 1_000_000.0
                         }.sorted()
-                        report.appendText("$size $name median=${samples[3]} p95=${samples.last()} ms\n")
+                        val p95 = samples[23]
+                        report.appendText("$size $name median=${samples[12]} p95=$p95 ms (25 samples)\n")
+                        if (name != "deep" && p95 > 500) slow += "$size $name p95=$p95 ms"
                     }
                     measure("first-with-summary", "$root/actions?limit=10")
                     measure("summary", "$root/summary")
+                    measure("themes-with-summary", "$root/actions?limit=10&source=themes")
+                    measure("empty-colors-with-summary", "$root/actions?limit=10&source=colors")
                     val ids = hashSetOf<String>()
                     val sourceCounts = linkedMapOf<String, Int>()
                     var expectedSources: Map<String, Int> = emptyMap()
@@ -100,6 +107,7 @@ class JournalActionsPerformanceTest {
                 measureJournalWrites(db, fixture, size, report)
             }
         }
+        assertTrue(slow.isEmpty(), "Journal p95 must be <=500ms: $slow")
     }
     private fun capturePlans(fixture: JournalProjectionSqlFixture, size: Int, cursor: String) {
         val jdbc = BatchJdbc()
@@ -113,40 +121,35 @@ class JournalActionsPerformanceTest {
             String(java.util.Base64.getUrlDecoder().decode(cursor), Charsets.UTF_8),
         ).jsonArray.map { it.jsonPrimitive.content }
         val time = java.sql.Timestamp.from(java.time.Instant.parse(fields[3]))
-        val key = fields[4].split('_', limit = 4).take(3).joinToString("_") + "_"
-        val metadata = "SELECT journal_subject_key,updated_at FROM entity_edit_states " +
-            "WHERE design_system_version_id=? AND journal_action_id IS NULL AND revision>0 "
-        save(
-            "metadata-first-range",
-            metadata + "ORDER BY updated_at DESC,journal_subject_key DESC LIMIT 11",
-            listOf(fixture.draft),
-        )
-        val comparison = if (fields[4].startsWith("s_")) "<=" else "<"
-        save(
-            "list-deep",
-            """
-            WITH grouped AS (
-                SELECT journal_action_key AS key, created_at AS changed_at FROM journal_actions actions
-                WHERE design_system_version_id=? AND (created_at,journal_action_key) $comparison (?,?)
-                  AND EXISTS (SELECT 1 FROM entity_edit_states edits
-                    WHERE edits.design_system_version_id=actions.design_system_version_id
-                      AND edits.journal_action_id=actions.action_id)
-                ORDER BY created_at DESC,journal_action_key DESC LIMIT 11
-            ), singles AS (
-                SELECT journal_subject_key AS key,updated_at AS changed_at FROM entity_edit_states
-                WHERE design_system_version_id=? AND journal_action_id IS NULL AND revision>0
-                  AND (updated_at,journal_subject_key) $comparison (?,?)
-                ORDER BY updated_at DESC,journal_subject_key DESC LIMIT 11
+        val standalone = fields[4].startsWith("s_")
+        val key = if (standalone) fields[4].split('_', limit = 4).take(3).joinToString("_") + "_" else fields[4]
+        val comparison = if (standalone) "<=" else "<"
+        val candidates = requireNotNull(
+            javaClass.getResource("/dsbuilder/ds/journal/action-candidates.sql"),
+        ).readText()
+        for (deep in listOf(false, true)) {
+            val groupPosition = if (deep) "AND (changed_at, journal_action_key) $comparison (?, ?)" else ""
+            val singlePosition = if (deep) "AND (updated_at, journal_subject_key) $comparison (?, ?)" else ""
+            val position = if (deep) listOf(time, key) else emptyList()
+            // source=null: same production template, no token joins and predicate=true.
+            save(
+                if (deep) "list-deep" else "list-first",
+                candidates.replace("@groupPosition@", groupPosition)
+                    .replace("@singlePosition@", singlePosition)
+                    .replace("@join@", "")
+                    .replace("@predicate@", "true")
+                    .replace("@limit@", "11"),
+                listOf(fixture.draft) + position + listOf(fixture.draft) + position,
             )
-            SELECT key,changed_at FROM (SELECT * FROM grouped UNION ALL SELECT * FROM singles) candidates
-            ORDER BY changed_at DESC,key DESC LIMIT 11
-            """.trimIndent(),
-            listOf(fixture.draft, time, key, fixture.draft, time, key),
-        )
-        val summary = requireNotNull(javaClass.getResource("/dsbuilder/ds/seeds/journal-candidates.sql")).readText()
-        // Первая страница со сводкой и отдельная сводка выполняют один и тот же обход проекции.
-        save("list-first", summary, listOf(fixture.owner, fixture.draft, 1L, 0L, null, null))
-        save("summary-candidates", summary, listOf(fixture.owner, fixture.draft, 1L, 0L, null, null))
+        }
+        val summary = requireNotNull(javaClass.getResource("/dsbuilder/ds/seeds/journal-summary.sql")).readText()
+        val memory = jdbc.read("SHOW work_mem") { it.getString(1) }.single()
+        jdbc.query("SELECT set_config('work_mem','16MB',true), set_config('plan_cache_mode','force_custom_plan',true)")
+        try {
+            save("summary-folded", summary, listOf(fixture.owner, fixture.draft, 1L, 0L))
+        } finally {
+            jdbc.query("SELECT set_config('work_mem',?,true)", memory)
+        }
         val group = java.util.UUID.randomUUID()
         jdbc.query("INSERT INTO journal_actions(design_system_version_id,action_id) VALUES (?,?)", fixture.draft, group)
         jdbc.query(

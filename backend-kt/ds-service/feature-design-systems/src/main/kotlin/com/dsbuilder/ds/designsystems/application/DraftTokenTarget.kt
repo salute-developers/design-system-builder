@@ -8,4 +8,6 @@ data class DraftTokenTarget(
     val operation: String,
     /** Пакетное действие, которое требуется отменить целиком. */
     val actionId: String? = null,
+    /** Отпечаток полной группы, только если все её адреса входят в выбранную область токенов. */
+    val actionFingerprint: String? = null,
 )

@@ -15,6 +15,7 @@ export function useJournalDetails(
     action: JournalActionViewModel | undefined,
     presentation: Omit<JournalPresenterInput, 'changes' | 'context'>,
     onReload: () => Promise<void>,
+    snapshotState?: { stale: boolean; onStale: () => Promise<void>; version?: () => number },
 ) {
     const [state, setState] = useState<{
         key: string;
@@ -22,10 +23,13 @@ export function useJournalDetails(
         palette?: JournalPresenterInput['palette'];
         loading: boolean;
         error?: string;
+        stale?: boolean;
     }>();
     const pending = useRef<AbortController>();
     const reload = useRef(onReload);
     reload.current = onReload;
+    const sharedSnapshot = useRef(snapshotState);
+    sharedSnapshot.current = snapshotState;
     const server = action?.serverAction;
     const key = server ? JSON.stringify([context, action.key, server.snapshot]) : '';
     const { tokens, components, actorLabels, componentMetadata, palette, readOnly } = presentation;
@@ -35,6 +39,7 @@ export function useJournalDetails(
             pending.current?.abort();
             const controller = new AbortController();
             pending.current = controller;
+            const notification = sharedSnapshot.current?.version?.();
             setState((current) =>
                 current?.key === key ? { ...current, loading: true, error: undefined } : { key, loading: true },
             );
@@ -53,17 +58,19 @@ export function useJournalDetails(
                         ? await tokenRepository.listPalette(context, controller.signal)
                         : palette;
                 if (controller.signal.aborted) return;
+                if (cursor && (sharedSnapshot.current?.stale || notification !== sharedSnapshot.current?.version?.())) {
+                    setState((current) => current?.key === key ? { ...current, loading: false } : current);
+                    return;
+                }
                 setState({ key, details, palette: detailPalette, loading: false });
             } catch (cause) {
                 if (controller.signal.aborted) return;
                 if (errorCode(cause) === 'JOURNAL_SNAPSHOT_STALE') {
-                    setState({ key, loading: false, error: 'Журнал изменился. Загружаем актуальные данные.' });
-                    try {
-                        await reload.current();
-                    } catch {
-                        if (!controller.signal.aborted)
-                            setState({ key, loading: false, error: 'Не удалось обновить журнал.' });
-                    }
+                    void sharedSnapshot.current?.onStale();
+                    setState((current) => ({
+                        ...current, key, loading: false, stale: true,
+                        error: 'Журнал изменился. Загруженные подробности сохранены. Обновите журнал для продолжения.',
+                    }));
                 } else
                     setState((current) => ({
                         ...current,
@@ -81,6 +88,7 @@ export function useJournalDetails(
         return () => pending.current?.abort();
     }, [load]);
     const current = state?.key === key ? state : undefined;
+    const stale = Boolean(current?.stale || snapshotState?.stale);
     const value = useMemo(() => {
         const details = current?.details;
         if (!context || !action || !server || !details) return undefined;
@@ -156,7 +164,10 @@ export function useJournalDetails(
         action: server ? value : action,
         loading: Boolean(server && (!current || current.loading)),
         error: current?.error,
-        hasMore: Boolean(current?.details?.nextCursor),
-        loadMore: () => load(current?.details?.nextCursor ?? undefined, current?.details),
+        hasMore: Boolean(current?.details?.nextCursor && !stale),
+        refresh: () => stale ? reload.current() : load(current?.details?.nextCursor ?? undefined, current?.details),
+        loadMore: () => stale || current?.loading || !current?.details?.nextCursor
+            ? Promise.resolve()
+            : load(current.details.nextCursor, current.details),
     };
 }

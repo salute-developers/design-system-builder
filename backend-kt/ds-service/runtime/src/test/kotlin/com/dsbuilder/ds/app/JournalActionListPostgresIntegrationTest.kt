@@ -292,7 +292,8 @@ class JournalActionListPostgresIntegrationTest {
                 val tenant = fixture.getValue("tenant").jsonPrimitive.content
                 val root = "/api/design-systems/$owner"
                 val values = api.get("$root/tenants/$tenant/token-values?types=color").jsonArray
-                    .filterNot { "paletteRef" in it.jsonObject || "sourceValue" in it.jsonObject }.take(2)
+                    .filterNot { "paletteRef" in it.jsonObject || "sourceValue" in it.jsonObject }
+                    .distinctBy { it.jsonObject.getValue("tokenId") }.take(2)
                 val revision = api.get("$root/tenants/$tenant").jsonObject.getValue("editRevision")
                 val body = JsonObject(
                     mapOf(
@@ -317,6 +318,33 @@ class JournalActionListPostgresIntegrationTest {
                 val member = details.getValue("items").jsonArray.first().jsonObject
                 val context = page.getValue("context").jsonObject
                 val draft = context.getValue("draftId").jsonPrimitive.content
+                val tokenIds = values.map { it.jsonObject.getValue("tokenId") }.distinct()
+                suspend fun scopedTargets(ids: List<kotlinx.serialization.json.JsonElement>): JsonArray = api.call(
+                    "POST",
+                    "$root/changes/token-targets",
+                    JsonObject(
+                        mapOf(
+                            "draftId" to JsonPrimitive(draft),
+                            "tenantId" to JsonPrimitive(tenant),
+                            "tokenIds" to JsonArray(ids),
+                        ),
+                    ).toString(),
+                ).jsonObject.getValue("targets").jsonArray
+                val scoped = scopedTargets(tokenIds)
+                assertTrue(scoped.isNotEmpty())
+                assertTrue(scoped.all { it.jsonObject["actionId"]?.jsonPrimitive?.content == id })
+                assertTrue(scoped.all { it.jsonObject["actionFingerprint"] == details["fingerprint"] })
+                assertEquals(2, tokenIds.size)
+                run {
+                    val partialScope = scopedTargets(tokenIds.take(1))
+                    assertTrue(partialScope.isNotEmpty())
+                    assertTrue(
+                        partialScope.all {
+                            val fingerprint = it.jsonObject["actionFingerprint"]
+                            fingerprint == null || fingerprint.toString() == "null"
+                        },
+                    )
+                }
                 val address = JsonObject(
                     mapOf(
                         "draftId" to JsonPrimitive(draft),

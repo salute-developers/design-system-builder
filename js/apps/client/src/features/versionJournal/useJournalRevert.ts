@@ -129,6 +129,7 @@ export const useJournalRevert = (
             }
             running.current = true;
             setReverting(action.key);
+            setOperationError(undefined);
             try {
                 await waitForDraftAutosaveIdle(context, 10_000);
                 const details = await repository.actionDetails(context, action.key, action.serverAction.snapshot);
@@ -145,12 +146,11 @@ export const useJournalRevert = (
                     },
                 });
             } catch (cause) {
-                setOperationError(revertError(cause));
+                setOperationError(revertErrors[errorCode(cause) ?? ''] ??
+                    'Не удалось загрузить группу. Изменение не отменено. Повторите попытку.');
                 try {
                     await reload.current();
-                } catch {
-                    refreshError();
-                }
+                } catch { /* Команда ещё не отправлялась: повтор чтения группы остаётся доступен. */ }
             } finally {
                 running.current = false;
                 setReverting(undefined);

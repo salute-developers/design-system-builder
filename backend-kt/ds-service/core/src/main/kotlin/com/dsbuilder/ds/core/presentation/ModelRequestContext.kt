@@ -8,8 +8,8 @@ import com.dsbuilder.ds.core.application.ModelReadQuery
 import com.dsbuilder.ds.core.application.ModelReadSelection
 import io.ktor.server.application.ApplicationCall
 
-/** Проверяет селекторы чтения отдельно от проверки доверенного actor. */
-suspend fun ApplicationCall.modelReadContext(evaluator: PolicyEvaluator): DsRequestContext? {
+/** Разбирает контекст запроса и селекторы модели отдельно от проверки прав use case. */
+suspend fun ApplicationCall.modelRequestContext(evaluator: PolicyEvaluator): DsRequestContext? {
     val context = TrustedDsRequestContextMapper.map(dsTrustedHeaders(), evaluator)
     if (context == null) {
         respondFailure(DsFailure.Forbidden)

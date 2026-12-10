@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState } from 'react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AxiosError, type AxiosResponse } from 'axios';
 
 const operations = vi.hoisted(() => ({
     compatibility: vi.fn(),
@@ -182,6 +183,32 @@ afterEach(() => {
 });
 
 describe('DesignSystemChangesPage', () => {
+    it('показывает Markdown из адресных подробностей нового источника документации', async () => {
+        operations.listActions.mockResolvedValue({
+            snapshot: 'draft-1/7', context: { designSystemId: 'ds-1', draftId: 'draft-1', draftRevision: 7 },
+            items: [{
+                actionId: 's_document', grouped: false, entityType: 'design-document', entityId: 'document',
+                path: null, sources: ['documentation'], changedAt: change.changedAt, operation: 'updated',
+                subject: { name: 'design.md' },
+            }],
+            summary: { total: 1, sources: { documentation: 1 } },
+        });
+        operations.actionDetails.mockResolvedValue({
+            actionId: 's_document', snapshot: 'draft-1/7', context: {},
+            items: [{
+                ...change, entityType: 'design-document', entityId: 'document', changedPaths: ['/content'],
+                previousValue: { content: 'Old document' }, currentValue: { content: 'New document' },
+            }],
+        });
+        renderPage('changes');
+        const comparison = await screen.findByLabelText('Сравнение исходного Markdown');
+        expect(within(comparison).getByText('Old document')).toBeVisible();
+        expect(within(comparison).getByText('New document')).toBeVisible();
+        expect(operations.actionDetails).toHaveBeenCalledWith(
+            context, 's_document', 'draft-1/7', expect.anything(),
+        );
+    });
+
     it('при отказе журнала после неизвестного результата блокирует отмену и повторяет только чтения', async () => {
         operations.revertChanges.mockRejectedValueOnce(new Error('response lost after commit'));
         operations.listChanges
@@ -929,6 +956,29 @@ describe('пакетные действия и страницы', () => {
             previousValue: { token_id: token.id, platform: 'web', value: { fontSize: 16 } },
             currentValue: { token_id: token.id, platform: 'web', value: { fontSize: 18 } },
         }],
+    });
+
+    it.each(['list', 'details'])('останавливает обе пагинации при устаревании %s', async (part) => {
+        operations.listActions.mockResolvedValue({ ...groupPage(), nextCursor: 'list-next' });
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        renderPage('changes');
+        const row = await screen.findByRole('article');
+        fireEvent.click(within(row).getAllByRole('button')[0]);
+        await screen.findByRole('button', { name: 'Загрузить ещё изменения группы' });
+        const stale = new AxiosError('stale', undefined, undefined, undefined, {
+            status: 409, data: { code: 'JOURNAL_SNAPSHOT_STALE' },
+        } as AxiosResponse);
+        if (part === 'list') operations.listActions.mockRejectedValueOnce(stale);
+        else operations.actionDetails.mockRejectedValueOnce(stale);
+        fireEvent.click(screen.getByRole('button', {
+            name: part === 'list' ? 'Загрузить ещё' : 'Загрузить ещё изменения группы',
+        }));
+        await waitFor(() => {
+            expect(screen.queryByRole('button', { name: 'Загрузить ещё' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'Загрузить ещё изменения группы' })).not.toBeInTheDocument();
+        });
+        expect(row).toBeVisible();
+        expect(screen.getByLabelText('Подробности изменения')).toHaveTextContent('18');
     });
 
     it('предупреждает о другом разделе общего пакета до единой отмены выбранного источника', async () => {

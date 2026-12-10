@@ -5,6 +5,9 @@ import kotlinx.serialization.json.JsonObject
 
 /** Предметная фича определяет параметры своих значений без зависимости журнала от её моделей. */
 fun interface JournalValuePresenter {
+    /** Достаточно value/palette_id/overridden/detached и platform/mode, без идентификаторов токена и темы. */
+    val supportsCompactSummary: Boolean get() = false
+
     /** null сохраняет общее представление значений. */
     fun present(
         tokenType: String?,

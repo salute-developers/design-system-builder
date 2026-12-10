@@ -1180,7 +1180,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [themes, palette, colors, typography, sizes, components]
+            enum: [themes, palette, colors, typography, sizes, components, documentation]
       responses:
         '200':
           description: Страница компактных действий и сводка первой страницы
@@ -1327,7 +1327,9 @@ paths:
     get:
       tags:
         - Design Systems
-      summary: Get changes for design system
+      deprecated: true
+      summary: Get legacy changes for design system
+      description: Compatibility array for released CLI MCP cli-v0.1.0 and cli-v0.2.0, limited to 10000 records. New integrations use /changes/actions. Retained until successor CLI and Node MCP artifacts are released, verified and old MCP support is explicitly ended in a separate breaking backend release.
       parameters:
         - $ref: '#/components/parameters/ModelVersion'
         - $ref: '#/components/parameters/PageLimit'
@@ -17529,7 +17531,7 @@ components:
         sources:
           type: array
           uniqueItems: true
-          items: {type: string, enum: [themes, palette, colors, typography, sizes, components]}
+          items: {type: string, enum: [themes, palette, colors, typography, sizes, components, documentation]}
     RevertJournalActionRequest:
       type: object
       additionalProperties: false
@@ -17547,7 +17549,7 @@ components:
         source:
           type: string
           nullable: true
-          enum: [themes, palette, colors, typography, sizes, components]
+          enum: [themes, palette, colors, typography, sizes, components, documentation]
           description: Отсутствие или null означает полный сброс; значение ограничивает выбор действий разделом.
     JournalActionPage:
       type: object
@@ -17572,7 +17574,7 @@ components:
           type: array
           nullable: true
           uniqueItems: true
-          items: {type: string, enum: [themes, palette, colors, typography, sizes, components]}
+          items: {type: string, enum: [themes, palette, colors, typography, sizes, components, documentation]}
           description: >-
             На первой странице GET /changes/actions с фильтром source перечисляет все разделы видимых
             участников выбранных действий по всему снимку, включая общие пакеты на незагруженных страницах.
@@ -17580,7 +17582,7 @@ components:
         sources:
           type: object
           description: Группа учитывается в каждом источнике её видимых участников; сумма может превышать total.
-          required: [themes, palette, colors, typography, sizes, components]
+          required: [themes, palette, colors, typography, sizes, components, documentation]
           properties:
             themes: {type: integer, minimum: 0}
             palette: {type: integer, minimum: 0}
@@ -17588,6 +17590,7 @@ components:
             typography: {type: integer, minimum: 0}
             sizes: {type: integer, minimum: 0}
             components: {type: integer, minimum: 0}
+            documentation: {type: integer, minimum: 0}
     JournalActionDetails:
       type: object
       required: [actionId, items, context, snapshot]
@@ -17727,6 +17730,7 @@ components:
       required: [entityType, entityId, expectedRevision, operation]
       properties:
         actionId: {type: string, nullable: true, description: Группа, которую следует отменять целиком.}
+        actionFingerprint: {type: string, nullable: true, description: Отпечаток полной группы только если все её адреса входят в выбранные tokenIds и tenantId. Отменяется существующей командой группы.}
         entityType: {type: string}
         entityId: {type: string, format: uuid}
         expectedRevision: {type: integer, format: int64, minimum: 0}

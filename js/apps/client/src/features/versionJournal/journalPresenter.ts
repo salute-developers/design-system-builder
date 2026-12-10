@@ -1,3 +1,4 @@
+import type { JournalSource } from '../../api/journalActionContracts';
 import type { Meta } from '../../controllers/componentBuilder/type';
 import type { VariationType } from '../../controllers/themeBuilder/types/token';
 import type { DraftChangeDto, EditorContextKey, PaletteDto, TokenDefinitionDto } from '../../api/editorContracts';
@@ -7,7 +8,7 @@ import { humanizeName } from '../../utils/text';
 import { familySubgroups, memberName, parseMemberName } from '../../modules/colorTokens/domain/family';
 import type { JournalComponentMetadata } from '../../api/journalComponentMetadata';
 export type JournalSection = 'themes' | 'tokens' | 'components' | 'documentation';
-export type JournalSource = 'themes' | 'palette' | 'colors' | 'typography' | 'sizes' | 'components' | 'documentation';
+export type { JournalSource } from '../../api/journalActionContracts';
 export const journalSources: Array<{
     id: JournalSource;
     label: string;
@@ -177,23 +178,23 @@ const componentReferences = (components: Meta[]) => {
 export const buildComponentEntityIndex = (components: Meta[]) => componentReferences(components).entities;
 const entityFamily = (entityType: string) => entityType.split('-')[0] ?? entityType;
 const entitySections: Record<string, JournalSection> = {
-    design: 'documentation',
+    'design-document': 'documentation',
     tenant: 'themes',
     token: 'tokens',
     palette: 'tokens',
 };
 const entitySources: Record<string, JournalSource> = {
-    design: 'documentation',
+    'design-document': 'documentation',
     tenant: 'themes',
     token: 'colors',
     palette: 'palette',
 };
 const tokenEntities = new Set(['token', 'token-value']);
-const sectionFor = (entityType: string): JournalSection => entitySections[entityFamily(entityType)] ?? 'components';
+const sectionFor = (entityType: string): JournalSection => entitySections[entityType] ?? entitySections[entityFamily(entityType)] ?? 'components';
 const sourceFor = (change: DraftChangeDto, tokenType?: VariationType): JournalSource =>
     tokenEntities.has(change.entityType)
         ? (tokenPresentation.get(tokenType ?? '')?.source ?? 'sizes')
-        : (entitySources[entityFamily(change.entityType)] ?? 'components');
+        : (entitySources[change.entityType] ?? entitySources[entityFamily(change.entityType)] ?? 'components');
 const componentNameFor = (change: DraftChangeDto, componentIndex: Map<string, string>) => {
     const directName = field(change, 'component_name', 'componentName');
     const candidateIds = [

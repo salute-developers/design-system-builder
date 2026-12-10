@@ -141,6 +141,7 @@ export const useJournal = (
     const [source, setSource] = useState<JournalSource>();
     const [loadingMore, setLoadingMore] = useState(false);
     const [pageError, setPageError] = useState<string>();
+    const [staleKey, setStaleKey] = useState<string>();
     const resourceKey = context
         ? [
               context.projectId,
@@ -154,6 +155,8 @@ export const useJournal = (
     const [status, setStatus] = useState<{ key: string; pending: boolean; error?: string }>();
     const request = useRef<{ generation: number; controller: AbortController }>();
     const generation = useRef(0);
+    const notifications = useRef(new Map<string, number>());
+    const changeVersion = useCallback(() => notifications.current.get(resourceKey) ?? 0, [resourceKey]);
     const confirmed = useRef<{ key: string; data: JournalData }>();
     const activeReload = useRef<{ key: string; resourceKey: string; generation: number; promise: Promise<void> }>();
     const reloadData = useCallback(
@@ -165,6 +168,7 @@ export const useJournal = (
                 return pending.promise.catch(() => undefined);
             }
             const currentGeneration = ++generation.current;
+            const notification = notifications.current.get(resourceKey);
             const promise: Promise<void> = (async () => {
                 request.current?.controller.abort();
                 const controller = new AbortController();
@@ -187,6 +191,7 @@ export const useJournal = (
                     if (!controller.signal.aborted && request.current?.generation === currentGeneration) {
                         confirmed.current = { key: contextKey, data: loaded };
                         setSnapshot(confirmed.current);
+                        setStaleKey(notifications.current.get(resourceKey) === notification ? undefined : contextKey);
                         setStatus({ key: contextKey, pending: false });
                     }
                 } catch (cause) {
@@ -224,10 +229,22 @@ export const useJournal = (
     );
     const reload = useCallback(() => reloadData(false), [reloadData]);
     const reloadChecked = useCallback(() => reloadData(true), [reloadData]);
+    const notifyChanged = useCallback(async () => {
+        if (enabled) notifications.current.set(resourceKey, (notifications.current.get(resourceKey) ?? 0) + 1);
+        if (enabled && confirmed.current?.key === contextKey) setStaleKey(contextKey);
+        else await reloadData(false);
+    }, [contextKey, resourceKey, enabled, reloadData]);
     useEffect(() => () => request.current?.controller.abort(), [contextKey, enabled]);
     useEffect(() => {
         void reload();
-    }, [reload, refreshKey]);
+    }, [reload]);
+    const previousRefresh = useRef({ contextKey, refreshKey });
+    useEffect(() => {
+        const previous = previousRefresh.current;
+        previousRefresh.current = { contextKey, refreshKey };
+        if (previous.contextKey === contextKey && previous.refreshKey !== refreshKey &&
+            enabled) void notifyChanged();
+    }, [contextKey, refreshKey, enabled, notifyChanged]);
     const hasSnapshot = snapshot?.key === contextKey;
     const data = hasSnapshot && snapshot ? snapshot.data : emptyJournal;
     const currentStatus = status?.key === contextKey ? status : undefined;
@@ -277,6 +294,7 @@ export const useJournal = (
         if (
             !context ||
             loadingMore ||
+            staleKey === contextKey ||
             activeReload.current?.key === contextKey ||
             previous?.key !== contextKey ||
             !previous.data.actionPage?.nextCursor
@@ -286,6 +304,7 @@ export const useJournal = (
         request.current?.controller.abort();
         const currentGeneration = ++generation.current;
         request.current = { generation: currentGeneration, controller };
+        const notification = changeVersion();
         setLoadingMore(true);
         setPageError(undefined);
         try {
@@ -296,7 +315,8 @@ export const useJournal = (
                 source,
                 previous.data.actionPage.nextCursor,
             );
-            if (controller.signal.aborted || generation.current !== currentGeneration || !loaded.actionPage) return;
+            if (controller.signal.aborted || generation.current !== currentGeneration ||
+                notification !== changeVersion() || !loaded.actionPage) return;
             const merged: JournalData = {
                 ...loaded,
                 componentMetadata: loaded.componentMetadata ?? previous.data.componentMetadata,
@@ -312,12 +332,12 @@ export const useJournal = (
             setSnapshot(confirmed.current);
         } catch (cause) {
             if (controller.signal.aborted || generation.current !== currentGeneration) return;
-            if (errorCode(cause) === 'JOURNAL_SNAPSHOT_STALE') await reloadData(false);
+            if (errorCode(cause) === 'JOURNAL_SNAPSHOT_STALE') void notifyChanged();
             else setPageError('Не удалось загрузить следующую страницу');
         } finally {
             if (generation.current === currentGeneration) setLoadingMore(false);
         }
-    }, [contextKey, loadingMore, source, reloadData]);
+    }, [contextKey, loadingMore, source, staleKey, changeVersion, notifyChanged]);
     return {
         ...data,
         actions,
@@ -325,11 +345,14 @@ export const useJournal = (
         error,
         reload,
         reloadChecked,
+        notifyChanged,
+        changeVersion,
         source,
         setSource,
         loadMore,
         loadingMore,
         pageError,
+        stale: staleKey === contextKey,
     };
 };
 

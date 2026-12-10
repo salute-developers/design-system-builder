@@ -22,6 +22,21 @@ import kotlin.test.assertTrue
 
 class JournalActionCollectorTest {
     @Test
+    fun `documentation excludes other design prefixed entities from its source`() {
+        for ((type, source) in mapOf(
+            "design-document" to "documentation",
+            "design-system" to "components",
+            "design-system-component" to "components",
+        )) {
+            val collector = JournalActionCollector().apply {
+                add(value().copy(entityType = type), null, emptyMap())
+            }
+            assertTrue(collector.result().isNotEmpty())
+            assertTrue(collector.result().all { it.sources == setOf(source) }, type)
+        }
+    }
+
+    @Test
     fun `source confirmation includes mixed batches beyond the first page but excludes unrelated actions`() {
         val collector = JournalActionCollector()
         collector.add(

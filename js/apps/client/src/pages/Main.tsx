@@ -186,7 +186,7 @@ export const Main = () => {
         editorParameters?.readOnly !== false,
         journalOpen,
     );
-    useReloadAfterAutosave(autosaveStatus, editorJournal.reload);
+    useReloadAfterAutosave(autosaveStatus, editorJournal.notifyChanged);
     const summaryCursor = `${editorParameters?.draftId}:${editorParameters?.draftRevision}:${lastSavedAt}:${refreshRevision}`;
     const changedTokenNames = useChangedTokenNames(
         projectReadContext,

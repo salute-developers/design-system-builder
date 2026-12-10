@@ -25,6 +25,16 @@ interface DraftChangeRepository {
         actions(projectId, systemAdmin, designSystemId, versionId)?.page(read, source)
             ?: DsResult.Failure(DsFailure.NotFound)
 
+    /** Читает точную сводку без построения строк списка на весь журнал. */
+    suspend fun actionSummary(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+    ): JournalActionPage? = actions(projectId, systemAdmin, designSystemId, versionId)?.let {
+        JournalActionPage(emptyList(), it.snapshot, null, it.actions.size, it.counts())
+    }
+
     /** Читает короткие сравнения только выбранной страницы самостоятельных действий. */
     suspend fun actionPreviews(
         projectId: ProjectId,

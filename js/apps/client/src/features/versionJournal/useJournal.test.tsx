@@ -219,7 +219,7 @@ describe('journal action pages', () => {
         expect(mocks.loadJournalComponentMetadata).toHaveBeenCalledOnce();
     });
 
-    it('restarts from the first page when a draft cursor becomes stale', async () => {
+    it('keeps loaded rows and snapshot on stale continuation until explicit refresh', async () => {
         mocks.listActions.mockResolvedValueOnce(page([item('old')], 'next', 17));
         const { result } = renderHook(() => useJournal(context, components, 'draft:1'));
         await waitFor(() => expect(result.current.total).toBe(17));
@@ -231,8 +231,30 @@ describe('journal action pages', () => {
         );
         mocks.listActions.mockResolvedValueOnce({ ...page([item('new')]), snapshot: 'draft/2' });
         await act(() => result.current.loadMore());
+        expect(result.current.actions.map((action) => action.key)).toEqual(['old']);
+        expect(result.current.actionPage?.snapshot).not.toBe('draft/2');
+        expect(result.current.stale).toBe(true);
+        expect(mocks.listActions).toHaveBeenCalledTimes(2);
+        await act(() => result.current.loadMore());
+        expect(mocks.listActions).toHaveBeenCalledTimes(2);
+        await act(() => result.current.reload());
         expect(result.current.actions.map((action) => action.key)).toEqual(['new']);
+        expect(result.current.stale).toBe(false);
         expect(result.current.actionPage?.snapshot).toBe('draft/2');
+    });
+
+    it('keeps all loaded pages on background editor refresh and refreshes only on request', async () => {
+        mocks.listActions.mockResolvedValueOnce(page([item('first')], 'next', 17));
+        const { result, rerender } = renderHook(({ refresh }) => useJournal(context, components, refresh), {
+            initialProps: { refresh: 'draft:1' },
+        });
+        await waitFor(() => expect(result.current.total).toBe(17));
+        mocks.listActions.mockResolvedValueOnce(page([item('second')], null, 17));
+        await act(() => result.current.loadMore());
+        rerender({ refresh: 'draft:2' });
+        await waitFor(() => expect(result.current.stale).toBe(true));
+        expect(result.current.actions.map((action) => action.key)).toEqual(['first', 'second']);
+        expect(mocks.listActions).toHaveBeenCalledTimes(2);
     });
 
     it('recognizes safe backend error envelopes', () => {
@@ -243,5 +265,50 @@ describe('journal action pages', () => {
             } as AxiosResponse);
             expect(errorCode(failure)).toBe('JOURNAL_SNAPSHOT_STALE');
         }
+    });
+
+    it('discards a list continuation completed after a notification and preserves its cursor', async () => {
+        mocks.listActions.mockResolvedValueOnce(page([item('first')], 'next', 17));
+        const { result } = renderHook(() => useJournal(context, components, 'draft:1'));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        let finish!: (value: JournalActionPageDto) => void;
+        mocks.listActions.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+        let continuation!: Promise<void>;
+        act(() => { continuation = result.current.loadMore(); });
+        await act(() => result.current.notifyChanged());
+        await act(async () => {
+            finish(page([item('second')], 'later', 17));
+            await continuation;
+        });
+        expect(result.current.actions.map((action) => action.key)).toEqual(['first']);
+        expect(result.current.actionPage?.nextCursor).toBe('next');
+        expect(result.current.loadingMore).toBe(false);
+        expect(result.current.stale).toBe(true);
+    });
+
+    it.each([false, true])('keeps a newer notification stale when an older read finishes (initial=%s)', async (initial) => {
+        let finish!: (tokens: unknown[]) => void;
+        const delayDefinitions = () => {
+            mocks.listDefinitions.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+            mocks.listActions.mockResolvedValueOnce(page([item('new-definition', 'token')], 'next'));
+        };
+        if (initial) delayDefinitions();
+        const { result } = renderHook(() => useJournal(context, components, 'draft:1'));
+        let read: Promise<void> | undefined;
+        if (!initial) {
+            await waitFor(() => expect(result.current.loading).toBe(false));
+            delayDefinitions();
+            act(() => { read = result.current.reloadChecked(); });
+        }
+        await waitFor(() => expect(finish).toBeDefined());
+        let notice!: Promise<void>;
+        act(() => { notice = result.current.notifyChanged(); });
+        await act(async () => { finish([]); await read; await notice; });
+        expect(result.current.stale).toBe(true);
+        const calls = mocks.listActions.mock.calls.length;
+        await act(() => result.current.loadMore());
+        expect(mocks.listActions).toHaveBeenCalledTimes(calls);
+        await act(() => result.current.reloadChecked());
+        expect(result.current.stale).toBe(false);
     });
 });

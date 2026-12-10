@@ -3,12 +3,10 @@ package com.dsbuilder.ds.designsystems.data
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadQuery
-import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.core.data.BatchJdbc
 import com.dsbuilder.ds.core.domain.JournalValuePresentation
 import com.dsbuilder.ds.designsystems.application.JournalActionCursor
 import com.dsbuilder.ds.designsystems.application.JournalActionPage
-import com.dsbuilder.ds.designsystems.application.journalPageSize
 import com.dsbuilder.ds.designsystems.domain.DraftChange
 import com.dsbuilder.ds.designsystems.domain.JournalAction
 import com.dsbuilder.ds.designsystems.domain.JournalActionCollector
@@ -21,18 +19,19 @@ import java.util.UUID
 /** Продолжение списка читает предметные значения только для кандидатов после позиции курсора. */
 internal class JournalActionContinuationReader(
     private val scope: JournalActionReadScope,
+    private val entityTypes: Set<String>,
     private val describe: (List<Pair<String, UUID>>) -> List<DraftChange>,
     private val tokenTypes: (List<UUID>) -> Map<UUID, String?>,
     private val present: (DraftChange, Map<UUID, String?>) -> JournalValuePresentation?,
     private val projected: (UUID, String?, UUID?, Int) -> List<UUID>?,
 ) {
-    @Suppress("ReturnCount") // Неверные лимит и курсор отклоняются до индексного чтения.
-    fun read(read: ModelReadQuery, source: String?): DsResult<JournalActionPage> {
-        val size = journalPageSize(read, source) ?: return invalid()
-        val cursor = JournalActionCursor.decode(read.cursor, read.scope, scope.snapshot, source).valueOr {
-            return it
-        } ?: return invalid()
-        return if (!validPosition(cursor, source)) {
+    fun read(
+        read: ModelReadQuery,
+        source: String?,
+        cursor: JournalActionCursor?,
+        size: Int,
+    ): DsResult<JournalActionPage> {
+        return if (cursor != null && !validPosition(cursor, source)) {
             invalid()
         } else {
             val selected = following(cursor, source, size)
@@ -50,12 +49,12 @@ internal class JournalActionContinuationReader(
                 (source == null || source in it.sources)
         }
 
-    private fun following(cursor: JournalActionCursor, source: String?, size: Int): List<JournalAction> {
+    private fun following(cursor: JournalActionCursor?, source: String?, size: Int): List<JournalAction> {
         val selected = mutableListOf<JournalAction>()
-        var after = Candidate(cursor.candidateKey, cursor.changedAt)
-        var inclusive = JournalSubjectAddress.parse(cursor.actionId) != null
+        var after = cursor?.let { Candidate(it.candidateKey, it.changedAt) }
+        var inclusive = cursor?.let { JournalSubjectAddress.parse(it.actionId) } != null
         while (selected.size <= size) {
-            val candidates = candidates(after, inclusive, minOf(50, size + 1 - selected.size))
+            val candidates = candidates(after, inclusive, minOf(50, size + 1 - selected.size), source)
             if (candidates.isEmpty()) break
             val addresses = candidates.mapNotNull { JournalSubjectAddress.parse(it.key) }
             val singles = singleActions(addresses).groupBy {
@@ -68,7 +67,7 @@ internal class JournalActionContinuationReader(
                     emptyList()
                 }
                 selected += actions.filter {
-                    follows(it, cursor) && (source == null || source in it.sources)
+                    (cursor == null || follows(it, cursor)) && (source == null || source in it.sources)
                 }
                 after = candidate
                 inclusive = false
@@ -162,38 +161,21 @@ internal class JournalActionContinuationReader(
         ) { it.getObject(1, UUID::class.java) }
     }
 
-    private fun candidates(after: Candidate, inclusive: Boolean, limit: Int): List<Candidate> {
+    private fun candidates(after: Candidate?, inclusive: Boolean, limit: Int, source: String?): List<Candidate> {
         val comparison = if (inclusive) "<=" else "<"
-        val arguments = listOf(
-            scope.boundary,
-            Timestamp.from(after.time),
-            after.key,
-            scope.boundary,
-            Timestamp.from(after.time),
-            after.key,
-        )
+        val filter = JournalSourceFilter(source, entityTypes)
+        val join = if (filter.needsTokenTypes) TOKEN_JOIN else ""
+        val position = after?.let { listOf(Timestamp.from(it.time), it.key) }.orEmpty()
+        val joins = if (filter.needsTokenTypes) listOf(scope.sequence, scope.sequence) else emptyList()
+        val arguments = listOf(scope.boundary) + position + joins + listOf(scope.boundary) + position
+        val groupPosition = if (after == null) "" else "AND (changed_at, journal_action_key) $comparison (?, ?)"
+        val singlePosition = if (after == null) "" else "AND (updated_at, journal_subject_key) $comparison (?, ?)"
         return BatchJdbc().readArguments(
-            """
-                WITH grouped AS (
-                    SELECT journal_action_key AS key, changed_at FROM journal_actions actions
-                    WHERE design_system_version_id=?
-                      AND (changed_at, journal_action_key) $comparison (?, ?)
-                      AND EXISTS (
-                          SELECT 1 FROM entity_edit_states edits
-                          WHERE edits.design_system_version_id=actions.design_system_version_id
-                            AND edits.journal_action_id=actions.action_id
-                      )
-                    ORDER BY changed_at DESC, journal_action_key DESC LIMIT $limit
-                ), singles AS (
-                    SELECT journal_subject_key AS key, updated_at AS changed_at FROM entity_edit_states
-                    WHERE design_system_version_id=? AND journal_action_id IS NULL AND revision>0
-                      AND (updated_at, journal_subject_key) $comparison (?, ?)
-                    ORDER BY updated_at DESC, journal_subject_key DESC LIMIT $limit
-                )
-                SELECT key, changed_at FROM (
-                    SELECT * FROM grouped UNION ALL SELECT * FROM singles
-                ) candidates ORDER BY changed_at DESC, key DESC LIMIT $limit
-            """.trimIndent(),
+            CANDIDATE_SQL.replace("@groupPosition@", groupPosition)
+                .replace("@singlePosition@", singlePosition)
+                .replace("@join@", join)
+                .replace("@predicate@", filter.predicate)
+                .replace("@limit@", limit.toString()),
             arguments,
         ) { Candidate(it.getString(1), it.getTimestamp(2).toInstant()) }
     }
@@ -204,6 +186,10 @@ internal class JournalActionContinuationReader(
     private data class Kind(val entityType: String, val tokenType: String?, val changedAt: Instant)
 
     private companion object {
+        val CANDIDATE_SQL = requireNotNull(
+            JournalActionContinuationReader::class.java.getResource("/dsbuilder/ds/journal/action-candidates.sql"),
+        ).readText()
+
         val TOKEN_JOIN = """
             LEFT JOIN token_values value ON edits.entity_type='token-value' AND value.id=edits.entity_id
             LEFT JOIN LATERAL (

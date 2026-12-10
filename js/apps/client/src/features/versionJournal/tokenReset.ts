@@ -21,7 +21,7 @@ const REVERT_BATCH_LIMIT = 200;
 
 /**
  * Откатывает изменения токенов [tokenIds] в черновике темы пакетным откатом журнала: от новой записи к старой, одним
- * запросом и одной транзакцией — либо все записи, либо ни одной. Возвращает число отменённых записей. Больше
+ * запросом и одной транзакцией для каждой группы. Возвращает число отменённых записей. Больше
  * [REVERT_BATCH_LIMIT] записей уходит несколькими пакетами, атомарен каждый пакет. Токен, созданный в черновике,
  * не откатывается: откат его записи удалил бы токен во всех темах.
  */
@@ -35,14 +35,30 @@ export const resetTokenChanges = async (
     await waitForDraftAutosaveIdle(context, 10_000);
     const selected = await repository.listTokenTargets(context, tokenIds, draftId);
     const changes = selected.targets;
-    const grouped = changes.find((change) => change.actionId);
+    const grouped = changes.find((change) => change.actionId && !change.actionFingerprint);
     if (grouped?.actionId) throw new TokenResetError(
         'Изменение входит в пакет. Откройте журнал, чтобы отменить всю группу.', grouped.actionId,
     );
     if (changes.some((change) => change.entityType === 'token' && change.operation === 'created'))
         throw new TokenResetError(CREATED_IN_DRAFT);
-    for (let start = 0; start < changes.length; start += REVERT_BATCH_LIMIT) {
-        const batch = changes.slice(start, start + REVERT_BATCH_LIMIT);
+    const groups = new Map<string, DraftTokenTarget[]>();
+    for (const change of changes) {
+        if (!change.actionId) continue;
+        const members = groups.get(change.actionId) ?? [];
+        members.push(change);
+        groups.set(change.actionId, members);
+    }
+    for (const [actionId, members] of groups) {
+        if (new Set(members.map((member) => member.actionFingerprint)).size !== 1)
+            throw new TokenResetError('Состав группы изменился. Обновите журнал.', actionId);
+    }
+    for (const [actionId, members] of groups) {
+        onAttempt?.(members);
+        await repository.revertAction(context, actionId, selected.draftId, members[0].actionFingerprint!);
+    }
+    const singles = changes.filter((change) => !change.actionId);
+    for (let start = 0; start < singles.length; start += REVERT_BATCH_LIMIT) {
+        const batch = singles.slice(start, start + REVERT_BATCH_LIMIT);
         // Потерянный ответ не доказывает отсутствие COMMIT: обновляем и неизвестный результат попытки.
         onAttempt?.(batch);
         await repository.revertAddressed(context, selected.draftId, batch);

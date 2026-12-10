@@ -39,12 +39,12 @@ class JournalActionMembershipPostgresIntegrationTest {
                         )""",
                     )
                     val sql = requireNotNull(
-                        javaClass.getResource("/dsbuilder/ds/db/migration/V43__journal_action_membership.sql"),
+                        javaClass.getResource("/dsbuilder/ds/db/migration/V48__journal_action_membership.sql"),
                     ).readText()
                     statement.execute(sql)
                     statement.execute(
                         requireNotNull(
-                            javaClass.getResource("/dsbuilder/ds/db/migration/V44__journal_action_origins.sql"),
+                            javaClass.getResource("/dsbuilder/ds/db/migration/V49__journal_action_origins.sql"),
                         ).readText(),
                     )
                 }
@@ -73,7 +73,7 @@ class JournalActionMembershipPostgresIntegrationTest {
                 connection.createStatement().use { statement ->
                     statement.execute(
                         requireNotNull(
-                            javaClass.getResource("/dsbuilder/ds/db/migration/V45__color_token_creation_action.sql"),
+                            javaClass.getResource("/dsbuilder/ds/db/migration/V50__color_token_creation_action.sql"),
                         ).readText(),
                     )
                     statement.executeQuery(
