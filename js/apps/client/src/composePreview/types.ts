@@ -241,3 +241,5 @@ export interface PreviewExampleChange {
     requestId: string;
     props: Record<string, string | number | boolean>;
 }
+
+// QA verification 229: js selection probe.
