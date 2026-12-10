@@ -21,7 +21,10 @@
         "test:e2e:external": "node scripts/e2e.mjs --external-ui",
         "test:e2e:headed": "node scripts/e2e.mjs --headed",
         "test:e2e:debug": "node scripts/e2e.mjs --debug",
-        "test:e2e:install-browser": "playwright install chromium"
+        "test:e2e:install-browser": "playwright install chromium",
+        "parity": "node scripts/parity.mjs",
+        "parity:types": "tsc --project tsconfig.parity.json",
+        "parity:unit": "node --experimental-strip-types --test tests/parity/parity.test.ts"
     },
     "dependencies": {
         "@codemirror/commands": "6.11.2",
@@ -51,6 +54,7 @@
         "@testing-library/jest-dom": "^6.9.1",
         "@testing-library/react": "^16.3.0",
         "@types/node": "^24.10.1",
+        "@types/pngjs": "^6.0.5",
         "@types/react": "^18.2.0",
         "@types/react-dom": "^18.2.0",
         "@types/styled-components": "^5.1.0",
@@ -61,6 +65,8 @@
         "jsdom": "^27.0.0",
         "jszip": "^3.10.1",
         "octokit": "^4.1.3",
+        "pixelmatch": "^8.0.0",
+        "pngjs": "^7.0.0",
         "typescript": "~5.8.3",
         "vite": "^6.3.5",
         "vitest": "^4.1.11"

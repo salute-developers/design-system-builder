@@ -372,6 +372,8 @@ const assemble = (draft: ComponentPreviewDraft): AssemblyResult => {
             theme,
             component: {
                 id: draft.componentId,
+                // Имя конфигурации только для `WEB`: Compose-плагину оно не нужно, эталон Kotlin-ассемблера его не знает.
+                ...(web && draft.configurationName ? { configuration: draft.configurationName } : {}),
                 variations: { ...(draft.componentVariations ?? draft.variationSelections) },
                 properties,
             },

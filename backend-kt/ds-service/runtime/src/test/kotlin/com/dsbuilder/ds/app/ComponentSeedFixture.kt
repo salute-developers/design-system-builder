@@ -125,7 +125,7 @@ internal object ComponentSeedFixture {
                 }
                 if (property != null && token != null) {
                     target[property] = when (token.substringBefore('.')) {
-                        "text", "surface", "overlay", "outline", "data" -> "color"
+                        "text", "surface", "overlay", "outline", "data", "syntax" -> "color"
                         "round" -> "shape"
                         "body", "header" -> "typography"
                         "down" -> "shadow"

@@ -1,7 +1,19 @@
 import { compareCombinations } from '../../web-mapping/index.ts';
-import { Config, type Props } from '../componentBuilder/index.ts';
+import { Config, type Prop, type Props } from '../componentBuilder/index.ts';
 import type { ComponentManifest } from '../types/index.ts';
 import { getPlasmaTokensName, indentedLine } from '../utils/index.ts';
+
+type WebValueSource = Pick<Prop, 'setTemplateSelection'> & { getWebTokenValue: () => Record<string, string> | null | undefined };
+
+/** CSS-значения свойства с шаблонами, выбранными по значениям вариаций места вывода. */
+const webValueOf = (prop: WebValueSource, selection: Readonly<Record<string, string>>, configuration: string | undefined) => {
+    prop.setTemplateSelection(selection, configuration);
+    try {
+        return prop.getWebTokenValue();
+    } finally {
+        prop.setTemplateSelection({});
+    }
+};
 
 // Ключ значения — ключ объекта токенов ядра, в конфиге он становится `${buttonTokens.buttonHeight}`.
 const keyFormat = (key: string, tokensName: string) => `$\{${tokensName}.${key}}`;
@@ -22,11 +34,12 @@ const getDefaults = (config: Config): Record<string, string | boolean> => {
 const getVariations = (config: Config): Record<string, any> => {
     return config.getVariations().reduce((variationsAcc, variation) => {
         const styles = variation.getStyles()?.reduce((stylesAcc, style) => {
+            const selection = { [variation.getName()]: style.getName() };
             const props = style
                 .getProps()
                 .getList()
                 .reduce((propsAcc, prop) => {
-                    const result = prop.getWebTokenValue();
+                    const result = webValueOf(prop as WebValueSource, selection, config.getConfigurationName());
 
                     return {
                         ...propsAcc,
@@ -52,8 +65,12 @@ const getVariations = (config: Config): Record<string, any> => {
 };
 
 /** CSS-значения набора свойств: рантайм-пропсы (`enum`) значения не дают и в конфиг не попадают. */
-const cssValuesOf = (props: Props): Record<string, string> =>
-    props.getList().reduce((acc, prop) => ({ ...acc, ...prop.getWebTokenValue() }), {});
+const cssValuesOf = (
+    props: Props,
+    selection: Readonly<Record<string, string>>,
+    configuration: string | undefined,
+): Record<string, string> =>
+    props.getList().reduce((acc, prop) => ({ ...acc, ...webValueOf(prop as WebValueSource, selection, configuration) }), {});
 
 /**
  * Пересечения с CSS-значениями в порядке движка: по числу членов, затем по ключу членов. Пересечение только с
@@ -62,7 +79,11 @@ const cssValuesOf = (props: Props): Record<string, string> =>
 const getIntersections = (config: Config) =>
     config
         .getCombinations()
-        .map((combination) => ({ when: combination.getWhen(), values: cssValuesOf(combination.getProps()) }))
+        .map((combination) => {
+            const when = combination.getWhen();
+            const selection = Object.fromEntries(Object.entries(when).map(([variation, style]) => [variation, String(style)]));
+            return { when, values: cssValuesOf(combination.getProps(), selection, config.getConfigurationName()) };
+        })
         .filter(({ values }) => Object.keys(values).length > 0)
         .sort((left, right) => compareCombinations(left.when, right.when));
 
@@ -89,7 +110,7 @@ const getInvariants = (config: Config): Record<string, string> => {
         .getInvariants()
         .getList()
         ?.reduce((propsAcc, prop) => {
-            const result = prop.getWebTokenValue();
+            const result = webValueOf(prop as WebValueSource, {}, config.getConfigurationName());
 
             return {
                 ...propsAcc,

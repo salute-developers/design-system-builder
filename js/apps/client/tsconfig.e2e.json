@@ -23,5 +23,8 @@
     "include": [
         "playwright.config.ts",
         "tests/**/*.ts"
+    ],
+    "exclude": [
+        "tests/parity"
     ]
 }

@@ -11,6 +11,9 @@ import {
     variationCoreProblem,
     adjustedRadius,
     applyTemplate,
+    configurationPairTemplates,
+    pairTemplates,
+    selectTemplate,
     basePropertyParams,
     buildRuntimeRules,
     colorSchemeVariationName,
@@ -79,8 +82,126 @@ const keysOf = (sources: RuntimeSource[]) => {
 };
 
 describe('web-mapping', () => {
+    it('шаблоны отступов содержимого Button дают четыре значения в порядке ядра', () => {
+        const button = webAdapter.find((entry) => entry.componentName === 'button');
+        const styles = Object.values(button?.styles ?? {});
+        assert.ok(styles.length > 0);
+        const expected: Record<string, string> = {
+            buttonLeftContentMargin: '0 0.375rem 0 -0.125rem',
+            buttonRightContentMargin: '0 -0.125rem 0 0.375rem',
+        };
+        let checked = 0;
+        for (const { templates } of styles) {
+            for (const params of Object.values(templates ?? {})) {
+                for (const [param, template] of Object.entries(params)) {
+                    if (!(param in expected)) continue;
+                    assert.equal(applyTemplate(template, ['0.375rem']), expected[param], param);
+                    checked += 1;
+                }
+            }
+        }
+        assert.equal(checked, 2);
+    });
+
+    it('составные отступы Badge, Chip, Counter, EmptyState, LinkButton и Slider дают форму значения sdds-serv', () => {
+        const apply = (component: string, property: string, value: string, selection: Record<string, string> = {}) => {
+            const style = webAdapter.find((entry) => entry.name === component)?.styles?.default;
+            assert.ok(style, component);
+            const { base, byVariation } = pairTemplates(style, property, property);
+            return applyTemplate(selectTemplate(base, byVariation, selection)!, [value]);
+        };
+        assert.equal(apply('Badge', 'padding', '0.5625rem'), '0 0.5625rem');
+        assert.equal(apply('Badge', 'paddingIconOnly', '0.375rem'), '0 0.375rem');
+        assert.equal(apply('Chip', 'padding', '0.875rem'), '0 0.875rem');
+        assert.equal(apply('Counter', 'padding', '0.5rem'), '0 0.5rem');
+        assert.equal(apply('EmptyState', 'padding', '2rem', { size: 'l' }), '2rem 1rem 1rem 1rem');
+        assert.equal(apply('EmptyState', 'padding', '1rem', { size: 'xs' }), '1rem 0.625rem 0.5rem 0.625rem');
+        assert.equal(apply('EmptyState', 'buttonMargin', '-1rem'), '-1rem 0 0 0');
+        assert.equal(apply('LinkButton', 'linkButtonPadding', '0.75rem'), '0.75rem 0');
+        assert.equal(apply('LinkButton', 'linkButtonLeftContentMargin', '0.375rem', { size: 'm' }), '0 0.375rem 0 0');
+        assert.equal(apply('LinkButton', 'linkButtonLeftContentMargin', '0.25rem', { size: 'xxs' }), '0.063rem 0.25rem 0.063rem 0');
+        assert.equal(apply('Slider', 'textFieldPadding', '0.875rem'), '0.875rem 1rem 0.875rem 1rem');
+    });
+
+    it('selectTemplate берёт шаблон выбранного значения вариации, иначе базовый', () => {
+        const byVariation = { size: { xl: '$1 0 0.813rem 0' } };
+        assert.equal(selectTemplate('$1 0 0.375rem 0', byVariation, { size: 'xl', view: 'default' }), '$1 0 0.813rem 0');
+        assert.equal(selectTemplate('$1 0 0.375rem 0', byVariation, { size: 'm' }), '$1 0 0.375rem 0');
+        assert.equal(selectTemplate('$1 0 0.375rem 0', byVariation, {}), '$1 0 0.375rem 0');
+        assert.equal(selectTemplate('$1 0 0.375rem 0', byVariation, { view: 'xl' }), '$1 0 0.375rem 0');
+        assert.equal(selectTemplate(undefined, undefined, { size: 'xl' }), undefined);
+    });
+
+    it('configurationPairTemplates: запись конфигурации, затем default, затем первая запись с шаблоном', () => {
+        const styles = {
+            default: { templates: { gap: { gap: 'auto 0 $1 auto' }, padding: { padding: '$1 1rem' } } },
+            clear: {
+                templates: { gap: { gap: '$1 -1.25rem auto auto' } },
+                variationTemplates: { size: { s: { gap: { gap: '$1 -1.125rem auto auto' } } } },
+            },
+        };
+        assert.deepEqual(configurationPairTemplates(styles, 'clear', 'gap', 'gap'), {
+            base: '$1 -1.25rem auto auto',
+            byVariation: { size: { s: '$1 -1.125rem auto auto' } },
+        });
+        // Пара без шаблона в записи конфигурации и конфигурация без записи берут default.
+        assert.deepEqual(configurationPairTemplates(styles, 'clear', 'padding', 'padding'), { base: '$1 1rem' });
+        assert.deepEqual(configurationPairTemplates(styles, 'transparent', 'gap', 'gap'), { base: 'auto 0 $1 auto' });
+        assert.deepEqual(configurationPairTemplates(styles, undefined, 'gap', 'gap'), { base: 'auto 0 $1 auto' });
+        // Без default (TabItem): своя запись, иначе первая запись с шаблоном пары.
+        const tabs = { horizontal: { templates: { padding: { padding: '$1 0' } } }, vertical: { templates: { gap: { gap: '0 $1' } } } };
+        assert.deepEqual(configurationPairTemplates(tabs, 'vertical', 'padding', 'padding'), { base: '$1 0' });
+        assert.deepEqual(configurationPairTemplates(tabs, 'vertical', 'gap', 'gap'), { base: '0 $1' });
+        assert.deepEqual(configurationPairTemplates(tabs, undefined, 'padding', 'padding'), { base: '$1 0' });
+        assert.deepEqual(configurationPairTemplates(undefined, 'clear', 'gap', 'gap'), {});
+        // Пара, шаблон которой есть только у clear, конфигурации default и выбору без имени шаблона не даёт.
+        const onlyClear = { default: { templates: {} }, clear: { templates: { embed: { embed: '0 0 $1' } } } };
+        assert.deepEqual(configurationPairTemplates(onlyClear, 'default', 'embed', 'embed'), {});
+        assert.deepEqual(configurationPairTemplates(onlyClear, undefined, 'embed', 'embed'), {});
+        assert.deepEqual(configurationPairTemplates(onlyClear, 'clear', 'embed', 'embed'), { base: '0 0 $1' });
+    });
+
+    it('pairTemplates извлекает базовый шаблон и шаблоны пары по значению вариации', () => {
+        const style = {
+            templates: { padding: { padding: '$1 1rem' }, gap: { gap: '0 $1' } },
+            variationTemplates: { size: { l: { padding: { padding: '$1 1.125rem' } }, s: { gap: { gap: '1px $1' } } } },
+        };
+        assert.deepEqual(pairTemplates(style, 'padding', 'padding'), {
+            base: '$1 1rem',
+            byVariation: { size: { l: '$1 1.125rem' } },
+        });
+        assert.deepEqual(pairTemplates(style, 'width', 'width'), { base: undefined });
+        assert.deepEqual(pairTemplates(undefined, 'padding', 'padding'), { base: undefined });
+    });
+
+    it('шаблоны по значению web-adapter.json однозначны и имеют базовый шаблон', () => {
+        for (const entry of webAdapter) {
+            for (const [styleName, style] of Object.entries(entry.styles ?? {})) {
+                const owner = new Map<string, string>();
+                for (const [variation, values] of Object.entries(style.variationTemplates ?? {})) {
+                    for (const [value, templates] of Object.entries(values)) {
+                        for (const [property, params] of Object.entries(templates)) {
+                            for (const param of Object.keys(params)) {
+                                const where = `${entry.componentName}.${styleName}.${variation}.${value}.${property}.${param}`;
+                                const base = style.templates?.[property]?.[param];
+                                assert.ok(base, `${where}: нет базового шаблона`);
+                                const slots = (template: string) =>
+                                    template.split(/\s+/).map((part, index) => (/^\$\d+$/.test(part) ? `${index}${part}` : '')).join(',');
+                                assert.equal(slots(params[param]), slots(base), `${where}: позиции $n не совпадают с базовым шаблоном`);
+                                const key = `${property}\u0000${param}`;
+                                const first = owner.get(key);
+                                assert.ok(first === undefined || first === variation, `${where}: шаблоны пары в вариациях ${first} и ${variation}`);
+                                owner.set(key, variation);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+
     it('applyTemplate подставляет значения и оставляет номер без значения', () => {
-        assert.equal(applyTemplate('0 $1 -0.125rem', ['1rem']), '0 1rem -0.125rem');
+        assert.equal(applyTemplate('$1 0.5rem', ['1rem']), '1rem 0.5rem');
         assert.equal(applyTemplate('$1 $2', ['a']), 'a $2');
         assert.equal(applyTemplate('$0 $01', ['a']), '$0 a');
     });

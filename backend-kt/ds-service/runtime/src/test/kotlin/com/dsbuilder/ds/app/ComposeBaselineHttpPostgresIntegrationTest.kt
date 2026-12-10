@@ -613,8 +613,8 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         )
         val key = UUID.randomUUID().toString()
         val body = """{"name":"compose","projectName":"compose"}"""
-        // Одно пакетное чтение проверяет совместимость записанных сочетаний Compose.
-        val response = QueryCounter.withMemberReads(1) {
+        // По одному пакетному чтению проверяют совместимость записанных сочетаний Compose и Web (RatingInput).
+        val response = QueryCounter.withMemberReads(2) {
             api("POST", "/api/design-systems", body, key, administrator = false)
         }
         assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())

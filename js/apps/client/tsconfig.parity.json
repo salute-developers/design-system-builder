@@ -1,0 +1,7 @@
+{
+    "extends": "./tsconfig.e2e.json",
+    "compilerOptions": {
+        "lib": ["ES2023", "DOM", "DOM.Iterable"]
+    },
+    "include": ["playwright.parity.config.ts", "tests/parity/**/*.ts"]
+}

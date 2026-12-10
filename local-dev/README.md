@@ -27,8 +27,9 @@
 <!-- provenance:end -->
 
 <!-- web-provenance:start -->
-- Web plugin archive: build `fe0a61dd7f22` (plasma commit `efb4940c789e682fff73380fd8edf6840801da37`), plasma-new-hope `0.393.0-dev.0`, protocol 1, sha256 `09e75513485973ccfe392b75c41a1dbc09b1c653cb005aa1b16467fefed123fa`.
-- Web API meta: sha256 `4f2faba73ff9cbd9a25a70dc2a1091cd45452f5f52ba2acf7f904d0fef5873ae`; built by `npm run package` in plasma `packages/sdds-preview-web-plugin`.
+- Web plugin archive: build `dbee696b8721` (plasma commit `c09898f7b1ac67e10a3bdd536d58494c217ab31c`), plasma-new-hope `0.393.0-dev.0`, protocol 1, sha256 `ca562bbedfb9acd6d3d654bbbaa69509a866d52689a3a28c79b41df18211bf54`.
+- Web API meta: sha256 `8cd28f02e4b92e490ab24277c8fef780e9e3ba355d5738144cd0f2a51ed91e65`; built by `npm run package` in plasma `packages/sdds-preview-web-plugin`.
+- Built with uncommitted changes in plasma: do not publish this archive.
 <!-- web-provenance:end -->
 
 

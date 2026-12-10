@@ -8,6 +8,8 @@ import type {
     PropConfig,
     PropType,
     StyleConfig,
+    ConfigurationAdjustment,
+    WebToken,
 } from './generator/componentBuilder/type.ts';
 import {
     basePropertyParams,
@@ -17,9 +19,10 @@ import {
     runtimeKeysOf,
     variationCoreProblem,
     describeVariationProblem,
+    configurationPairTemplates,
     toComponentName,
     type ApiMetaComponent,
-    type StyleTemplates,
+    type WebAdapterStyle,
     type WebAdapter,
 } from './web-mapping/index.ts';
 
@@ -318,7 +321,7 @@ const valuesOf = (native: NativeConfig): Array<[string, NativeValue]> => [
 const toApi = (
     natives: Array<{ styleName: string; native: NativeConfig }>,
     apiMeta: ApiMetaComponent | undefined,
-    templates: Map<string, StyleTemplates>,
+    templates: Map<string, WebAdapterStyle>,
 ): ComponentAPI[] => {
     const typeByProperty = new Map<string, string>();
     for (const { native } of natives) {
@@ -326,20 +329,33 @@ const toApi = (
             if (!typeByProperty.has(name)) typeByProperty.set(name, value.type);
         }
     }
-    // Шаблон параметра в выгрузке принадлежит конфигурации, а API в модели генератора один на
-    // компонент; внутри компонента шаблоны appearance совпадают, поэтому берётся первый.
-    const templateOf = (property: string, param: string) => {
+    // Шаблон параметра принадлежит конфигурации, а API в модели генератора один на компонент: в API лежат шаблоны,
+    // выбранные без имени конфигурации, и шаблоны конфигураций, которые от них отличаются (`clear` у Range).
+    // Выбор записи адаптера — общее правило `configurationPairTemplates` модуля `web-mapping`.
+    const styles = Object.fromEntries(templates);
+    const adjustmentOf = ({ base, byVariation }: ReturnType<typeof configurationPairTemplates>): ConfigurationAdjustment => ({
+        adjustment: base ?? null,
+        ...(byVariation ? { variationAdjustments: byVariation } : {}),
+    });
+    const templateOf = (
+        property: string,
+        param: string,
+    ): Pick<WebToken, 'adjustment' | 'variationAdjustments' | 'configurationAdjustments'> => {
+        const common = configurationPairTemplates(styles, undefined, property, param);
+        const own: Record<string, ConfigurationAdjustment> = {};
         for (const { styleName } of natives) {
-            const template = templates.get(styleName)?.[property]?.[param];
-            if (template) return template;
+            const pair = configurationPairTemplates(styles, styleName, property, param);
+            if (pair.base !== common.base || JSON.stringify(pair.byVariation) !== JSON.stringify(common.byVariation)) {
+                own[styleName] = adjustmentOf(pair);
+            }
         }
-        return null;
+        return { ...adjustmentOf(common), ...(Object.keys(own).length > 0 ? { configurationAdjustments: own } : {}) };
     };
 
     return [...typeByProperty]
         .map(([name, type]): ComponentAPI | null => {
             const params = basePropertyParams(apiMeta, name);
-            const web = params.map((param) => ({ name: param.paramName, adjustment: templateOf(name, param.paramName) }));
+            const web = params.map((param) => ({ name: param.paramName, ...templateOf(name, param.paramName) }));
             if (web.length === 0) {
                 return null;
             }
@@ -390,7 +406,7 @@ export async function readComponentsMeta({
         const name = nameOf(kebab);
         const entry = adapter.get(kebab);
         const natives = configsByComponent.get(kebab)!;
-        const templates = new Map(Object.entries(entry?.styles ?? {}).map(([style, { templates }]) => [style, templates ?? {}]));
+        const templates = new Map(Object.entries(entry?.styles ?? {}));
         assertVariationsFitCore(
             name,
             natives.map(({ native }) => native),

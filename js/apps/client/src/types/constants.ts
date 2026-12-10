@@ -10,6 +10,8 @@ export const sectionToFormulaMap: Record<string, FormulaMode> = {
     outline: 'stroke',
     surface: 'fill',
     data: 'fill',
+    // Подсветка кода: формула контура даёт `-hover`/`-active` темы sdds_serv.
+    syntax: 'stroke',
 };
 
 export const grayTones = [
