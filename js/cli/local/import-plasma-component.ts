@@ -49,6 +49,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type NativeConfig, componentKebab, removeComponentEntries, toNativeConfig, writeComponentEntries } from './component-package.ts';
 import { assertVariationsFitCore } from '../src/component-source.ts';
+import { isEntrypoint } from '../src/entrypoint.ts';
 import { colorVariableName, typographyVariableBase, type ApiMetaComponent } from '../src/web-mapping/index.ts';
 
 const cliDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -218,7 +219,7 @@ function readShapeTokenPx(themeDir: string): Map<string, number> {
     return byName;
 }
 
-type Parsed = {
+export type Parsed = {
     defaults: Record<string, string>;
     order: string[];
     variations: Record<string, Record<string, [string, string][]>>;
@@ -231,7 +232,7 @@ function parseDefaultsBlock(src: string): Record<string, string> {
     return defaults;
 }
 
-function parseConfig(file: string): Parsed {
+export function parseConfig(file: string): Parsed {
     const cfg = fs.readFileSync(file, 'utf-8');
     const defaults = parseDefaultsBlock(cfg);
     // Локальный алиас объекта токенов (`avatarTokens as tokens`): ссылки на него внутри значений
@@ -1477,4 +1478,5 @@ function main() {
     }
 }
 
-main();
+// Модуль импортирует команда шаблонов по значению ради разбора конфига; импорт запускается только напрямую.
+if (isEntrypoint(import.meta.url)) main();

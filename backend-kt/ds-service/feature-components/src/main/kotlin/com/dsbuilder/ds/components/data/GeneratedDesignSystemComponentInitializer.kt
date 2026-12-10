@@ -537,6 +537,73 @@ class GeneratedDesignSystemComponentInitializer(
                 ) { statement -> statement[StyleCombinationMemberRevisionsTable.styleId] = styleId }
             }
         }
+        declareCombinations(designSystemId, seed, appearance, declared, appearanceId, styles, context, writer)
+    }
+
+    /**
+     * Объявленные пересечения конфигурации, как их записывает импорт конфига: одно на набор стилей, по порядку
+     * вариаций конфигурации и значений в них. Без объявлений выгрузка и повторная загрузка той же конфигурации
+     * досоздавали бы их и меняли данные.
+     */
+    @Suppress("LongParameterList")
+    private fun declareCombinations(
+        designSystemId: UUID,
+        seed: ComponentSeed,
+        appearance: AppearanceSeed,
+        declared: List<String>,
+        appearanceId: UUID,
+        styles: Map<StyleKey, UUID>,
+        context: SeedContext,
+        writer: ComponentSeedBatchWriter,
+    ) {
+        fun rank(axis: String, style: String): Pair<Int, Int> =
+            declared.indexOf(axis) to seed.variations.first { it.name == axis }.styles.indexOfFirst { it.name == style }
+        val ranks = compareBy<Pair<Int, Int>>({ it.first }, { it.second })
+        val sets = appearance.combinations
+            .filter { context.skipReason(seed.name, it) == null }
+            .map { combination -> combination.styles.map { (axis, style) -> rank(axis, style) }.sortedWith(ranks) }
+            .distinct()
+            .sortedWith { left, right ->
+                left.zip(right).firstNotNullOfOrNull { (l, r) -> ranks.compare(l, r).takeIf { it != 0 } }
+                    ?: left.size.compareTo(right.size)
+            }
+        val byRank = appearance.combinations.flatMap { it.styles.entries }.associate { (axis, style) ->
+            rank(axis, style) to styles.getValue(StyleKey(axis, style))
+        }
+        sets.forEachIndexed { position, set ->
+            val members = set.map(byRank::getValue).sorted()
+            val id = writer.stable(
+                StableAppearanceCombinationsTable,
+                StableAppearanceCombinationsTable.id,
+                StableAppearanceCombinationsTable.createdAt,
+            ) {
+                it[StableAppearanceCombinationsTable.appearanceId] = appearanceId
+                it[StableAppearanceCombinationsTable.designSystemId] = designSystemId
+            }
+            writer.revision(AppearanceCombinationRevisionsTable, AppearanceCombinationRevisionsTable.entityId, id) {
+                it[AppearanceCombinationRevisionsTable.combinationKey] = members.joinToString(",")
+                it[AppearanceCombinationRevisionsTable.position] = position
+                it[AppearanceCombinationRevisionsTable.authoredId] = null
+            }
+            members.forEachIndexed { index, styleId ->
+                val memberId = writer.stable(
+                    StableAppearanceCombinationMembersTable,
+                    StableAppearanceCombinationMembersTable.id,
+                    StableAppearanceCombinationMembersTable.createdAt,
+                ) {
+                    it[StableAppearanceCombinationMembersTable.appearanceCombinationId] = id
+                    it[StableAppearanceCombinationMembersTable.designSystemId] = designSystemId
+                }
+                writer.revision(
+                    AppearanceCombinationMemberRevisionsTable,
+                    AppearanceCombinationMemberRevisionsTable.entityId,
+                    memberId,
+                ) {
+                    it[AppearanceCombinationMemberRevisionsTable.styleId] = styleId
+                    it[AppearanceCombinationMemberRevisionsTable.position] = index
+                }
+            }
+        }
     }
 
     private fun insertVariationAdjustments(

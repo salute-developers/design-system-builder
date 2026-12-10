@@ -1,3 +1,4 @@
+import type { TemplatesByVariation } from '../../web-mapping/index.ts';
 import type { RuntimeKey } from '../../web-mapping/index.ts';
 import type {
     ColorProp,
@@ -48,9 +49,20 @@ export type PropUnion =
     | TypographyProp
     | ValueProp;
 
-export interface WebToken {
-    name: string;
+/** Шаблоны web-параметра одной конфигурации: базовый и по значению вариации. */
+export interface ConfigurationAdjustment {
     adjustment: string | null;
+    /** Шаблоны по значению вариации из `variationTemplates` web-адаптера: вариация → значение → шаблон. */
+    variationAdjustments?: TemplatesByVariation;
+}
+
+export interface WebToken extends ConfigurationAdjustment {
+    name: string;
+    /**
+     * Шаблоны конфигураций, отличные от выбранных без имени конфигурации: имя конфигурации → шаблоны
+     * (`styles.clear` web-адаптера у Range). Конфигурация без записи берёт `adjustment` и `variationAdjustments`.
+     */
+    configurationAdjustments?: Record<string, ConfigurationAdjustment>;
 }
 
 export interface PlatformTokens {

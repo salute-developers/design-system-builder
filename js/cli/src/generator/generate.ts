@@ -8,6 +8,8 @@ import {
     createGenericComponent,
     createComponentConfig,
     createComponentIndex,
+    assertWrapperExports,
+    assertExportsWrapperConfig,
     createCompositeIndex,
     createAppearanceWrapper,
     getAppearanceConfigFile,
@@ -117,6 +119,13 @@ const runtimeSpecOf = (componentName: string, config: Config, appearance?: strin
 const writeComponentFiles = async (pathToComponent: string, componentMeta: Meta) => {
     const componentName = componentMeta.name;
     const manifest = await readComponentManifest(componentName);
+    assertWrapperExports(componentName, manifest, await hasWrapperTemplate(componentName));
+    assertExportsWrapperConfig(
+        componentName,
+        manifest,
+        componentMeta.sources.configs.map(({ name }) => name),
+        isEmptyComponent(componentMeta),
+    );
     const componentDescription = componentMeta.description;
     // Модель конфигурации строится один раз на appearance и только при обращении: у пустого компонента её нет,
     // а правила рантайм-пропсов и конфиг темы берут одну и ту же модель.
@@ -302,7 +311,13 @@ export const generateComponentsFiles = async ({ pathToDir, componentsMeta: allMe
         const extras = await copyComponentTemplates(pathToComponent, componentName);
         await fs.writeFile(
             `${pathToComponent}/index.ts`,
-            createCompositeIndex(componentName, children, extras, await readComponentManifest(componentName)),
+            createCompositeIndex(
+                componentName,
+                children,
+                extras,
+                await readComponentManifest(componentName),
+                Object.fromEntries(await Promise.all(children.map(async (name) => [name, await readComponentManifest(name)]))),
+            ),
         );
     }
 };

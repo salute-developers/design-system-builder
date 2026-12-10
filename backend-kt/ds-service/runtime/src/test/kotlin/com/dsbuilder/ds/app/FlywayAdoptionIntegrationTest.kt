@@ -238,7 +238,7 @@ class FlywayAdoptionIntegrationTest {
             }
             assertEquals(MIGRATION_COUNT - 6, adoptAndMigrate(connection, flyway))
             assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
-            assertEquals("2", scalar(connection, "SELECT count(*) FROM token_value_revisions"))
+            assertEquals("2", scalar(connection, FIXTURE_VALUE_REVISIONS))
         }
     }
 
@@ -253,7 +253,7 @@ class FlywayAdoptionIntegrationTest {
                 scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"),
             )
             assertEquals("2", scalar(connection, "SELECT count(*) FROM tenant_revisions"))
-            assertEquals("2", scalar(connection, "SELECT count(*) FROM token_value_revisions"))
+            assertEquals("2", scalar(connection, FIXTURE_VALUE_REVISIONS))
             assertEquals(
                 "1",
                 scalar(connection, "SELECT count(*) FROM design_system_versions WHERE status = 'baseline'"),
@@ -378,6 +378,12 @@ class FlywayAdoptionIntegrationTest {
 
     private companion object {
         const val BASELINE_FINGERPRINT = "7770cff86df2e5b81da0e0461da2f2bec1f3bb7e2c1cfc1afc230b5a3368ea55"
+
+        /** Редакции значений фикстуры: V46 дописывает в её темы значения токенов подсветки `syntax.*`. */
+        const val FIXTURE_VALUE_REVISIONS =
+            "SELECT count(*) FROM token_value_revisions r JOIN token_values v ON v.id = r.token_value_id " +
+                "WHERE NOT EXISTS (SELECT 1 FROM token_revisions t " +
+                "WHERE t.token_id = v.token_id AND t.name LIKE 'syntax.%')"
         const val FINAL_FINGERPRINT = "83f0bc3f4220bad26172961c8643db9e978dc45018b8db00efb969f835c94b04"
         const val DESIGN_SYSTEM = "11111111-1111-4111-8111-111111111111"
         const val FIRST_THEME = "22222222-2222-4222-8222-222222222222"

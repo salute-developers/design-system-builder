@@ -22,7 +22,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
@@ -370,42 +369,11 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
     }
 
     private fun ensurePaletteRows() {
-        val existing = ThemePaletteTable.selectAll().associateBy { row ->
-            PaletteKey(row[ThemePaletteTable.type], row[ThemePaletteTable.shade], row[ThemePaletteTable.saturation])
-        }
-        paletteDefinitions.filter { definition -> definition.key !in existing }.chunked(250).forEach { batch ->
-            ThemePaletteTable.batchInsert(batch, shouldReturnGeneratedValues = false) { definition ->
-                this[ThemePaletteTable.id] = UUID.randomUUID()
-                this[ThemePaletteTable.type] = definition.key.type
-                this[ThemePaletteTable.shade] = definition.key.shade
-                this[ThemePaletteTable.saturation] = definition.key.saturation
-                this[ThemePaletteTable.value] = definition.value
-            }
-        }
-    }
-
-    private val paletteDefinitions: List<PaletteDefinition> by lazy {
-        val text = requireNotNull(
-            javaClass.classLoader.getResourceAsStream("dsbuilder/ds/seeds/token-initial-values.json"),
-        ) {
-            "Generated initial token values resource is missing"
-        }.bufferedReader().use { it.readText() }
-        Json.parseToJsonElement(text).jsonObject.getValue("palettes").jsonArray.map { element ->
-            val value = element.jsonObject
-            PaletteDefinition(
-                PaletteKey(
-                    requireNotNull(ThemePaletteType.fromWire(value.getValue("type").jsonPrimitive.content)),
-                    value.getValue("shade").jsonPrimitive.content,
-                    value.getValue("saturation").jsonPrimitive.int,
-                ),
-                value.getValue("value").jsonPrimitive.content,
-            )
-        }
+        ensureSeedPaletteRows()
     }
 
     private data class Token(val id: UUID, val type: ThemeTokenType?)
     private data class PaletteKey(val type: ThemePaletteType, val shade: String, val saturation: Int)
-    private data class PaletteDefinition(val key: PaletteKey, val value: String)
     private data class Definition(
         val name: String,
         val platform: ThemeTokenPlatform,

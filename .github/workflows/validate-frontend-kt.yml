@@ -9,6 +9,8 @@ permissions:
 concurrency:
   group: validate-frontend-kt-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+env:
+  DSBUILDER_API_URL: ${{ vars[(github.base_ref || github.ref_name) == 'master' && 'VITE_API_GATEWAY_URL_PROM' || 'VITE_API_GATEWAY_URL_DEV'] }}
 jobs:
   plan:
     uses: ./.github/workflows/verification-plan.yml
@@ -39,6 +41,13 @@ jobs:
       - name: Ensure wget for installer HTTPS contract tests
         if: needs.plan.outputs.delivery == 'true'
         run: brew list wget >/dev/null 2>&1 || brew install wget
+      - name: Require the selected backend URL
+        shell: bash
+        run: |
+          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
+            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
+            exit 1
+          fi
       - name: Check and build selected modules in one Gradle invocation
         env:
           VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}

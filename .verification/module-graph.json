@@ -149,7 +149,7 @@
       "frontend-kt/core-application/build.gradle.kts": "654a35476a5aef69883e80c2cd49590a271c367f70889c1e30d7ad4232f43bbb",
       "frontend-kt/core-auth/build.gradle.kts": "030277888ef44a2fc5daebb737c3f3d9e3655aec05226d48fa64d3bd3022fcf6",
       "frontend-kt/core-domain/build.gradle.kts": "31ecd475f9b8c4f184511935c0e460b1b08cadc0f436beed85c57840349a8246",
-      "frontend-kt/core-network/build.gradle.kts": "9cf3f072429a81355f557dc67b15635fac88337432f1a86d9cdb975204759ec5",
+      "frontend-kt/core-network/build.gradle.kts": "c9f26b4693d95c4cd47f7b19e8a725a511847a89cebcef2e18249e062137ab53",
       "frontend-kt/core-platform/build.gradle.kts": "59b7e23a1dbc2b6c07016635a954e371648cab7a4d337106bd08d874a3b5c582",
       "frontend-kt/core-process/build.gradle.kts": "400126df6e6cce8d646396b892790c1066be5fec2edac3d321a0611992f0d4c8",
       "frontend-kt/core-workspace/build.gradle.kts": "228ddf41d0b3e22324c81ad14088831d520ee2cdd0844fc895f7bca705263d2b",

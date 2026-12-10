@@ -1,4 +1,4 @@
-import { applyTemplate, STATE_PARAM_SUFFIX } from '../../../web-mapping/index.ts';
+import { applyTemplate, selectTemplate, STATE_PARAM_SUFFIX } from '../../../web-mapping/index.ts';
 import type { PlatformTokens, PropConfig, PropType, State, WebToken, WebTokenValues } from '../type.ts';
 
 export abstract class Prop {
@@ -17,6 +17,12 @@ export abstract class Prop {
     protected adjustment?: string | number;
 
     protected webTokens?: WebToken[] | null;
+
+    /** Значения вариаций места вывода (стиль, пересечение; у инвариантов пусто): по ним выбирается шаблон. */
+    private templateSelection: Readonly<Record<string, string>> = {};
+
+    /** Конфигурация, конфиг темы которой выводится: по ней выбирается запись шаблонов web-параметра. */
+    private templateConfiguration: string | undefined;
 
     constructor(name: string, data: PropConfig, platformTokens?: PlatformTokens) {
         const { value, id, adjustment, states } = data;
@@ -131,15 +137,26 @@ export abstract class Prop {
         }, {});
     }
 
+    /**
+     * Задаёт значения вариаций и конфигурацию, по которым `createWebToken` выбирает шаблон; вывод конфига сбрасывает
+     * их после себя.
+     */
+    public setTemplateSelection(selection: Readonly<Record<string, string>>, configuration?: string) {
+        this.templateSelection = selection;
+        this.templateConfiguration = configuration;
+    }
+
     public createWebToken(value: string | number): WebTokenValues | null {
         if (!this.webTokens || !this.webTokens.length || !value) {
             return null;
         }
 
-        return this.webTokens.reduce<WebTokenValues>((acc, { name, adjustment }) => {
-            const newValue = adjustment
-                ? applyTemplate(adjustment, [value.toString()])
-                : value.toString();
+        return this.webTokens.reduce<WebTokenValues>((acc, token) => {
+            const { name } = token;
+            const own = this.templateConfiguration ? token.configurationAdjustments?.[this.templateConfiguration] : undefined;
+            const { adjustment, variationAdjustments } = own ?? token;
+            const template = selectTemplate(adjustment ?? undefined, variationAdjustments, this.templateSelection);
+            const newValue = template ? applyTemplate(template, [value.toString()]) : value.toString();
 
             return {
                 ...acc,
