@@ -128,7 +128,7 @@ combining them with a URI is rejected. Existing URI/workspace calls continue to 
 
 ## Model and documentation reads
 
-Both launchers expose the same 61 tools, including 31 reads and 30 mutations. Discovery (`initialize`, `tools/list`) works without credentials;
+Both launchers expose the same 64 tools, including 32 reads and 32 mutations. Discovery (`initialize`, `tools/list`) works without credentials;
 Public model reads, including `design_system_get_context`, work without credentials when a direct URI or complete `projectId`/`designSystemId` pair selects the system. Public access never exposes project or system discovery catalogs. `draft` and mutations require project access. Invalid credentials never fall back to anonymous access.
 
 Versioned reads use an exact `major.minor.patch` or `draft`. An explicit `version` overrides the URI version;
@@ -192,3 +192,9 @@ budget for read paths and JSON bodies. Oversized bodies are omitted with an inco
 flag; the original mutation receipt stays confirmed. Deletions without a remaining target do not
 scan DS-wide lists. `token_value_update` may omit `value` to update only `paletteId`; explicit
 `value: null` is rejected before writing.
+
+Design system source documentation uses `design_document_get`, `design_document_create` and
+`design_document_update`. Reads return the original Markdown and the edit token; writes
+require both read/write scopes and an explicit idempotency key. A conflict requires a fresh
+read and an explicit comparison of the original, local and server text. A retry after an
+unknown outcome must keep the original body and key. Published documents are read only.

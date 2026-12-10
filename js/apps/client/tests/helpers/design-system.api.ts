@@ -62,7 +62,7 @@ export class DesignSystemApi {
         return requireOwnerProject(this.gatewayBaseURL, this.projectId, this.session);
     }
     /** Возвращает исходный DTO: fixture регистрирует ID до полной проверки ответа. */
-    async create(name: string): Promise<unknown> {
+    async create(name: string, timeoutMs = systemPreparationTimeoutMs): Promise<unknown> {
         const project = await this.requireOwner();
         const response = await authenticatedRequest(
             this.session,
@@ -72,7 +72,7 @@ export class DesignSystemApi {
             { name, projectName: project.name, projectId: this.projectId },
             undefined,
             undefined,
-            systemPreparationTimeoutMs,
+            timeoutMs,
         );
         return response.json();
     }

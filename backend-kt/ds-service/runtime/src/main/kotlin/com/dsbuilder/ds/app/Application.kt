@@ -220,6 +220,7 @@ import com.dsbuilder.ds.designsystems.application.RevertDraftChangeUseCase
 import com.dsbuilder.ds.designsystems.application.RevertDraftChangesUseCase
 import com.dsbuilder.ds.designsystems.application.UpdateDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.di.designSystemsModule
+import com.dsbuilder.ds.designsystems.presentation.designDocumentRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemChangeRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemVersionRoutes
@@ -760,6 +761,7 @@ private fun Route.registerHealthRoutes(runtime: DsRuntime) {
 }
 
 private fun Route.registerDesignSystemFeature(runtime: DsRuntime, json: Json, koin: Koin) {
+    designDocumentRoutes(runtime.evaluator, koin.get(), koin.get(), koin.get(), json)
     themeImportRoutes(runtime.evaluator, koin.get(), json)
     designSystemRoutes(
         runtime.evaluator,

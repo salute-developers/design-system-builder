@@ -21,6 +21,7 @@ const all: InvalidationRule = {
 };
 const rules: Record<DraftInvalidationScope, InvalidationRule> = {
     all,
+    documentation: { sections: [] },
     'design-system': all,
     'theme-metadata': metadata,
     'theme-tokens': { sections: tokenSections },

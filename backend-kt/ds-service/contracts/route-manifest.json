@@ -6,6 +6,42 @@
   "defaultErrorStatuses": [400, 403, 404, 409, 422, 500],
   "groups": [
     {
+      "name": "design-system-documents",
+      "origin": "ds-service",
+      "router": "",
+      "included": true,
+      "ownership": "via-design-system",
+      "operations": [
+        [
+          "GET",
+          "/{designSystemId}/documents/design",
+          null,
+          "DesignDocumentResponse",
+          200,
+          "design-systems:read",
+          null
+        ],
+        [
+          "POST",
+          "/{designSystemId}/documents/design",
+          "CreateDesignDocumentRequest",
+          "DesignDocumentResponse",
+          201,
+          "design-systems:write",
+          null
+        ],
+        [
+          "PUT",
+          "/{designSystemId}/documents/design",
+          "SaveDesignDocumentRequest",
+          "DesignDocumentResponse",
+          200,
+          "design-systems:write",
+          null
+        ]
+      ]
+    },
+    {
       "name": "core-catalog-reads",
       "origin": "ds-service",
       "router": "",

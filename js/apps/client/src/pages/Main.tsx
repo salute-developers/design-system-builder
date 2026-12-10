@@ -1,43 +1,33 @@
+import { EditorRailItems, editorSectionLabels } from '../features/themeEditor/EditorRailItems';
 import { getDsReadBoundary } from '../api/dsReadBoundary';
 import { ComposePreviewHostProvider } from '../composePreview/ComposePreviewHost';
 import { isComposePreviewEnvironmentSupported } from '../composePreview/environment';
 import { useCorePreview } from '../composePreview/useCorePreview';
 import { authService } from '../api/authService';
 import { useCoreCompatibility } from '../hooks/useCoreCompatibility';
-import { TyGlyph } from '../components/TyGlyph';
 import '../styles/core-compatibility.css';
 import { useChangedTokenNames } from '../features/versionJournal/useChangedTokenNames';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { IconFolderOutline, IconSettingsOutline } from '@salutejs/plasma-icons';
-import { SymbolsOutline } from '@salutejs/sdds-icons/16';
+import { IconFolderOutline } from '@salutejs/plasma-icons';
 import styles from '@salutejs/plasma-themes/css/plasma_infra.module.css';
 import { isDebugMode, isComponentEditorEnabled } from '../utils';
 import { useDesignSystem, useForceRerender } from '../hooks';
 import { Debug } from './Debug';
-import { EditorBody, EditorCanvas, MainItems, Root, Separator, StyledIconButton } from './Main.styles';
+import { EditorBody, EditorCanvas, MainItems, Root, StyledIconButton } from './Main.styles';
 import { BuilderHierarchyBar, BuilderIconRail } from '../components/BuilderShell/BuilderShell';
 import { ThemeSwitcher } from '../components/BuilderShell/ThemeSwitcher';
 import { can } from '../features/projectPermissions';
 import type { ProjectRole } from '../modules/projects/domain/project';
 import { all, any, choose, Visible } from '../components/rendering';
-import { IconColorSwatchOutline } from '../icons';
 import { StyledSpinner as EditorLoadingSpinner } from '../components/EditorLoading/EditorLoading.styles';
 import { ComponentsSectionSkeleton } from './components/ComponentsSectionSkeleton';
 
 import { AutosaveIndicator } from '../components/AutosaveIndicator';
-import { McpLinkButton } from '../components/McpLinkButton';
-import { EditorVersionSelect } from '../components/EditorVersionSelect';
+import { EditorToolbar } from '../features/themeEditor/EditorToolbar';
 import { useJournal, useReloadAfterAutosave } from '../features/versionJournal/useJournal';
-import { Button as JournalButton } from './versionJournal/VersionJournalPages.styles';
 import { editorSection as toEditorSection } from '../features/themeEditor/editorSections';
 import { useJournalSummary } from '../features/versionJournal/useJournalSummary';
-import railChangesIcon from '../assets/catalog/icons/rail-changes.svg';
-import railColorsIcon from '../assets/catalog/icons/rail-colors.svg';
-import railComponentsIcon from '../assets/catalog/icons/rail-components.svg';
-import railCornerRadiusIcon from '../assets/catalog/icons/rail-corner-radius.svg';
-import railTypographyIcon from '../assets/catalog/icons/rail-typography.svg';
-import railVersionsIcon from '../assets/catalog/icons/rail-versions.svg';
 import { AiChatPanel, type EditorFocus, EditorFocusProvider, isAiChatDraftView } from '../features/aiChat';
 import type { AiScreenContext } from '../api/aiChat';
 import { requestEditorDataRefresh } from '../api/draftInvalidationStream';
@@ -51,18 +41,6 @@ const loadErrorMessages = {
 /** Разделы редактора, которые понимает контекст экрана ИИ-чата. */
 const aiSections = new Set(['colors', 'typography', 'shapes', 'palette', 'components']);
 
-const editorSectionLabels: Record<string, string> = {
-    palette: 'Палитра',
-    colors: 'Цветовые токены',
-    typography: 'Типографика',
-    shapes: 'Отступы, радиусы и тени',
-    components: 'Компоненты',
-    icons: 'Иконки',
-    changes: 'Журнал изменений',
-    versions: 'Версии',
-    validation: 'Валидация',
-    settings: 'Настройки дизайн-системы',
-};
 export const Main = () => {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
@@ -231,8 +209,6 @@ export const Main = () => {
     const reloadJournalAfterRevert = useCallback(async () => {
         await editorJournal.reloadChecked();
     }, [editorJournal.reloadChecked]);
-    const railButtonClass = (section: string) =>
-        `builder-rail-button ${currentPath.includes(section) ? 'is-active' : ''}`;
     const onClickPanelButton = (path: string) => {
         if (path === '') {
             navigate('/', {
@@ -285,132 +261,34 @@ export const Main = () => {
                                 </StyledIconButton>
                             </>
                         ) : null}
-                        {isEditingDesignSystem && !loadError ? (
-                            <>
-                                <Visible when={Boolean(editorContext)}>
-                                    <StyledIconButton
-                                        className={railButtonClass('palette')}
-                                        data-testid="editor-nav-palette"
-                                        aria-label="Палитра"
-                                        title="Палитра"
-                                        selected={currentPath.includes('palette')}
-                                        onClick={() => onClickPanelButton('palette')}
-                                    >
-                                        <IconColorSwatchOutline size="xs" color="inherit" />
-                                    </StyledIconButton>
-                                </Visible>
-                                <>
-                                    <StyledIconButton
-                                        className={railButtonClass('colors')}
-                                        data-testid="editor-nav-colors"
-                                        aria-label={editorSectionLabels.colors}
-                                        title={editorSectionLabels.colors}
-                                        selected={currentPath.includes('colors')}
-                                        onClick={() => onClickPanelButton('colors')}
-                                    >
-                                        <img className="builder-rail-icon" src={railColorsIcon} alt="" />
-                                    </StyledIconButton>
-                                    <StyledIconButton
-                                        className={railButtonClass('typography')}
-                                        data-testid="editor-nav-typography"
-                                        aria-label={editorSectionLabels.typography}
-                                        title={editorSectionLabels.typography}
-                                        selected={currentPath.includes('typography')}
-                                        onClick={() => onClickPanelButton('typography')}
-                                    >
-                                        <img className="builder-rail-icon" src={railTypographyIcon} alt="" />
-                                    </StyledIconButton>
-                                    <StyledIconButton
-                                        className={railButtonClass('shapes')}
-                                        data-testid="editor-nav-shapes"
-                                        aria-label={editorSectionLabels.shapes}
-                                        title={editorSectionLabels.shapes}
-                                        selected={currentPath.includes('shapes')}
-                                        onClick={() => onClickPanelButton('shapes')}
-                                    >
-                                        <img className="builder-rail-icon" src={railCornerRadiusIcon} alt="" />
-                                    </StyledIconButton>
-                                    {hasComponents ? (
-                                        <>
-                                            <StyledIconButton
-                                                className={railButtonClass('components')}
-                                                data-testid="editor-nav-components"
-                                                aria-label={editorSectionLabels.components}
-                                                title={editorSectionLabels.components}
-                                                selected={currentPath.includes('components')}
-                                                onClick={() => onClickPanelButton('components')}
-                                            >
-                                                <img className="builder-rail-icon" src={railComponentsIcon} alt="" />
-                                            </StyledIconButton>
-                                        </>
-                                    ) : null}
-                                    <StyledIconButton
-                                        className={railButtonClass('icons')}
-                                        data-testid="editor-nav-icons"
-                                        aria-label={editorSectionLabels.icons}
-                                        title={editorSectionLabels.icons}
-                                        selected={currentPath.includes('icons')}
-                                        onClick={() => onClickPanelButton('icons')}
-                                    >
-                                        <SymbolsOutline color="inherit" />
-                                    </StyledIconButton>
-                                    {!isPublicView && (
-                                        <>
-                                            <Separator />
-                                            <StyledIconButton
-                                                className={railButtonClass('changes')}
-                                                data-testid="editor-nav-changes"
-                                                selected={currentPath.includes('changes')}
-                                                onClick={() => onClickPanelButton('changes')}
-                                                aria-label="Изменения дизайн-системы"
-                                                title="Изменения дизайн-системы"
-                                            >
-                                                <img className="builder-rail-icon" src={railChangesIcon} alt="" />
-                                            </StyledIconButton>
-                                            <StyledIconButton
-                                                className={railButtonClass('validation')}
-                                                data-testid="editor-nav-validation"
-                                                selected={currentPath.includes('validation')}
-                                                onClick={() => onClickPanelButton('validation')}
-                                                aria-label={
-                                                    compatibility.report?.blockingCount
-                                                        ? 'Валидация, есть проблемы совместимости'
-                                                        : 'Валидация'
-                                                }
-                                                title="Валидация"
-                                            >
-                                                <TyGlyph name="warning" />
-                                                {Boolean(compatibility.report?.blockingCount) && (
-                                                    <span className="core-rail-danger-dot" aria-hidden="true" />
-                                                )}
-                                            </StyledIconButton>
-                                        </>
-                                    )}
-                                    <StyledIconButton
-                                        className={railButtonClass('versions')}
-                                        data-testid="editor-nav-versions"
-                                        selected={currentPath.includes('versions')}
-                                        onClick={() => onClickPanelButton('versions')}
-                                        aria-label="Версии дизайн-системы"
-                                        title="Версии дизайн-системы"
-                                    >
-                                        <img className="builder-rail-icon" src={railVersionsIcon} alt="" />
-                                    </StyledIconButton>
-                                    {authService.isAuthenticated() && !isPublicView && (
-                                        <StyledIconButton
-                                            className={railButtonClass('settings')}
-                                            selected={currentPath.includes('settings')}
-                                            onClick={() => onClickPanelButton('settings')}
-                                            disabled={isEditorLoading}
-                                            aria-label="Настройки дизайн-системы"
-                                            title="Настройки дизайн-системы"
-                                        >
-                                            <IconSettingsOutline size="xs" color="inherit" />
-                                        </StyledIconButton>
-                                    )}
-                                </>
-                            </>
-                        ) : null}
+                        {isEditingDesignSystem && !loadError && (
+                            <EditorRailItems
+                                activeSection={editorSection}
+                                hasComponents={hasComponents}
+                                publicView={isPublicView}
+                                settingsAvailable={authService.isAuthenticated()}
+                                settingsDisabled={isEditorLoading}
+                                hasCompatibilityProblems={Boolean(compatibility.report?.blockingCount)}
+                                onNavigate={(section) => {
+                                    if (section !== 'documentation') {
+                                        onClickPanelButton(section);
+                                        return;
+                                    }
+                                    const params = new URLSearchParams(themeEditorSearch);
+                                    params.set('themeId', editorContext!.tenantId);
+                                    navigate(
+                                        `/projects/${projectId}/design-systems/${designSystemId}/documentation/design.md?${params}`,
+                                        {
+                                            replace: true,
+                                            state: {
+                                                hasComponents,
+                                                blockingCount: compatibility.report?.blockingCount,
+                                            },
+                                        },
+                                    );
+                                }}
+                            />
+                        )}
                     </MainItems>
                 }
             />
@@ -458,69 +336,50 @@ export const Main = () => {
                                 },
                             ]}
                             action={
-                                isEditorLoading ? null : (
-                                    <div className="editor-version-actions">
-                                        {Boolean(
-                                            editorContext &&
-                                            !editorContext?.versionId &&
-                                            editorParameters?.readOnly === false,
-                                        ) ? (
+                                isEditorLoading ? null : editorContext ? (
+                                    <EditorToolbar
+                                        context={{ ...editorContext, versionId: navigationVersionId }}
+                                        publishedOnly={isPublicView}
+                                        draftId={editorParameters?.draftId}
+                                        selectedVersion={designSystem?.getVersion()}
+                                        mcpVersion={
+                                            designSystem && (!editorVersionId || designSystem.getVersion())
+                                                ? navigationVersionId
+                                                    ? designSystem.getVersion()!
+                                                    : 'draft'
+                                                : undefined
+                                        }
+                                        onToggleAssistant={
+                                            aiChatAvailable ? () => setAiChatOpen((open) => !open) : undefined
+                                        }
+                                        onOpenChanges={() => onClickPanelButton('changes')}
+                                        journalTotal={journalTotal}
+                                        journalCountError={journalCountError}
+                                        status={
                                             <>
-                                                <AutosaveIndicator
-                                                    status={autosaveStatus}
-                                                    errorMessage={autosaveErrorMessage}
-                                                    retry={retryAutosave}
-                                                    lastSavedAt={lastSavedAt}
-                                                />
-                                            </>
-                                        ) : null}
-                                        {isReadOnly && editorSection !== 'components' && (
-                                            <span className="editor-readonly-badge" role="status">
-                                                Только просмотр
-                                            </span>
-                                        )}
-                                        {editorContext && (
-                                            <EditorVersionSelect
-                                                context={{ ...editorContext, versionId: navigationVersionId }}
-                                                publishedOnly={isPublicView}
-                                                draftId={editorParameters?.draftId}
-                                                selectedVersion={designSystem?.getVersion()}
-                                            />
-                                        )}
-                                        {editorContext &&
-                                            designSystem &&
-                                            (!editorVersionId || designSystem.getVersion()) && (
-                                                <McpLinkButton
-                                                    projectId={editorContext.projectId}
-                                                    designSystemId={editorContext.designSystemId}
-                                                    version={navigationVersionId ? designSystem.getVersion()! : 'draft'}
-                                                />
-                                            )}
-                                        {aiChatAvailable && editorContext && (
-                                            <JournalButton type="button" onClick={() => setAiChatOpen((open) => !open)}>
-                                                ИИ-ассистент
-                                            </JournalButton>
-                                        )}
-                                        <Visible when={!isPublicView}>
-                                            <JournalButton
-                                                className="primary editor-changes-button"
-                                                type="button"
-                                                style={{
-                                                    gap: 6,
-                                                }}
-                                                onClick={() => onClickPanelButton('changes')}
-                                            >
-                                                Изменения
-                                                {!journalCountError && journalTotal > 0 && (
+                                                {Boolean(
+                                                    editorContext &&
+                                                    !editorContext?.versionId &&
+                                                    editorParameters?.readOnly === false,
+                                                ) ? (
                                                     <>
-                                                        <span aria-hidden="true">·</span>
-                                                        <span>{journalTotal}</span>
+                                                        <AutosaveIndicator
+                                                            status={autosaveStatus}
+                                                            errorMessage={autosaveErrorMessage}
+                                                            retry={retryAutosave}
+                                                            lastSavedAt={lastSavedAt}
+                                                        />
                                                     </>
+                                                ) : null}
+                                                {isReadOnly && editorSection !== 'components' && (
+                                                    <span className="editor-readonly-badge" role="status">
+                                                        Только просмотр
+                                                    </span>
                                                 )}
-                                            </JournalButton>
-                                        </Visible>
-                                    </div>
-                                )
+                                            </>
+                                        }
+                                    />
+                                ) : null
                             }
                         />
                     </>

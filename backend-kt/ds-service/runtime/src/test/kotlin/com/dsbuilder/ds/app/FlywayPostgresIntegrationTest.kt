@@ -237,4 +237,4 @@ class FlywayPostgresIntegrationTest {
     }
 }
 
-internal const val MIGRATION_COUNT = 41
+internal const val MIGRATION_COUNT = 42

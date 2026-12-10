@@ -115,6 +115,14 @@ const DesignSystemOverview = () => {
             breadcrumbSegments={publicRead ? [] : [{ label: projectName, to: `/projects/${projectId}` }]}
             action={
                 <div className="actions">
+                    {!publicRead && (
+                        <Link
+                            className="ps-button ps-button-neutral"
+                            to={`/projects/${projectId}/design-systems/${designSystemId}/documentation/design.md${location.search}`}
+                        >
+                            Документация
+                        </Link>
+                    )}
                     {publicRead && visibleThemes[0] && (
                         <Link
                             className="secondary"

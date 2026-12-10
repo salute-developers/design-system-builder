@@ -24,6 +24,13 @@
         "test:e2e:install-browser": "playwright install chromium"
     },
     "dependencies": {
+        "@codemirror/commands": "6.11.2",
+        "@codemirror/lang-markdown": "6.5.3",
+        "@codemirror/language": "6.13.1",
+        "@codemirror/search": "6.7.3",
+        "@codemirror/state": "6.7.6",
+        "@codemirror/view": "6.44.2",
+        "@lezer/highlight": "1.2.5",
         "@salutejs/plasma-b2c": "latest",
         "@salutejs/plasma-colors": "^0.16.0",
         "@salutejs/plasma-icons": "^1.238.0",
@@ -31,9 +38,12 @@
         "@salutejs/plasma-tokens-utils": "latest",
         "@salutejs/sdds-icons": "^0.13.0",
         "contrast-ratio-checker": "^1.1.7",
+        "node-diff3": "4.0.0",
         "react": "^18.2.0",
         "react-dom": "^18.2.0",
+        "react-markdown": "10.1.0",
         "react-router-dom": "^7.5.3",
+        "remark-gfm": "4.0.1",
         "styled-components": "^5.3.11"
     },
     "devDependencies": {

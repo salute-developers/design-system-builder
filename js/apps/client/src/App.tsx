@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { IconsPage } from './modules/icons';
 import { UserSettingsPage } from './pages/userSettings/UserSettingsPage';
 
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+const DocumentationPage = lazy(() => import('./modules/documentation/DocumentationPage'));
 import {
     BrowserRouter as Router,
     Routes,
@@ -32,6 +33,7 @@ import { authService, designSystemsApi } from './api';
 import { AnalyticsConsent } from './analytics/AnalyticsConsent';
 import { AnalyticsNavigation } from './analytics/AnalyticsNavigation';
 import { getBaseName } from './utils/baseName';
+import { DocumentHistoryListener } from './modules/documentation/useDocumentNavigationGuard';
 import {
     CreateDesignSystemDialog,
     CreateProjectDialog,
@@ -109,6 +111,7 @@ const LegacyThemeRedirect = () => {
 function App() {
     return (
         <Router basename={getBaseName()}>
+            <DocumentHistoryListener />
             <Routes>
                 <Route
                     path="/login"
@@ -129,6 +132,18 @@ function App() {
                     <Route path="projects/:projectId/settings" element={<ProjectSettingsPage />} />
                     <Route path="projects/:projectId/icons" element={<IconsPage />} />
                     <Route path="projects/:projectId/design-systems/:designSystemId" element={<DesignSystemPage />} />
+                    <Route
+                        path="projects/:projectId/design-systems/:designSystemId/documentation"
+                        element={<ThemeSectionRedirect to="design.md" />}
+                    />
+                    <Route
+                        path="projects/:projectId/design-systems/:designSystemId/documentation/design.md"
+                        element={
+                            <Suspense fallback={<p role="status">Загрузка документации…</p>}>
+                                <DocumentationPage />
+                            </Suspense>
+                        }
+                    />
                     <Route
                         path="projects/:projectId/design-systems/:designSystemId/settings"
                         element={<DesignSystemSettingsPage />}

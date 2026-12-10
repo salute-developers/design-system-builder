@@ -36,6 +36,16 @@ import org.koin.dsl.module
  * Создаёт Koin module для прикладного слоя фичи `docs`.
  */
 public fun docsApplicationModule(): Module = module {
+    single<com.dsbuilder.frontend.feature.docs.application.DesignDocumentRemoteSource> {
+        com.dsbuilder.frontend.feature.docs.data.HttpDesignDocumentRemoteSource(get())
+    }
+    single {
+        com.dsbuilder.frontend.feature.docs.application.DesignDocumentUseCases(
+            RuntimeRequestResolver(get(), get(), get()),
+            get(),
+        )
+    }
+
     // Shared JSON codec
     single<Json> {
         Json {

@@ -31,6 +31,37 @@ const change = (overrides: Partial<DraftChangeDto> = {}): DraftChangeDto => ({
 });
 
 describe('presentJournal', () => {
+    it('показывает Markdown и ведёт к документу той же версии', () => {
+        const [result] = presentJournal({
+            changes: [
+                change({
+                    entityType: 'design-document',
+                    entityId: 'document',
+                    changedPaths: ['/content'],
+                    previousValue: { content: 'old\n' },
+                    currentValue: { content: 'new\n' },
+                }),
+            ],
+            tokens: [],
+            components: [],
+            actorLabels: {},
+            context: { ...context, versionId: 'published' },
+        });
+        expect(result).toMatchObject({
+            section: 'documentation',
+            source: 'documentation',
+            title: 'Изменение DESIGN.md',
+            navigation: {
+                kind: 'entity',
+                pathname: '/projects/project-1/design-systems/ds-1/documentation/design.md',
+                search: '?versionId=published',
+            },
+        });
+        expect(result.changedFields).toContainEqual(
+            expect.objectContaining({ label: 'Markdown', before: 'old\n', after: 'new\n' }),
+        );
+    });
+
     it('холодный журнал разрешает имя и точный переход без посещения редактора компонентов', () => {
         const [result] = presentJournal({
             changes: [

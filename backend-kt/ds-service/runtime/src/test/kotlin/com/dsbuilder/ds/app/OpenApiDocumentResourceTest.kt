@@ -51,7 +51,7 @@ class OpenApiDocumentResourceTest {
         val resource = OpenApiDocumentResource(Json)
         val catalog = resource.publicReads()
         val closed = setOf(
-            "/changes/summary", "/changes/token-ids", "/changes", "/events", "/compatibility",
+            "/changes/summary", "/changes/token-ids", "/changes", "/events", "/compatibility", "/documents/design",
             "/catalog/components", "/component-templates", "/core-settings", "/core-releases",
         ).map { "/api/design-systems/{designSystemId}$it" }.toSet()
         val expected = resource.operations().filter {
@@ -399,7 +399,7 @@ class OpenApiDocumentResourceTest {
 
         // Включая шаблоны компонентов, пакет редактора, полный и адресный откат, цели инспектора, группы типографии,
         // каталог иконок, дублирование темы и состояния цветового токена.
-        assertEquals(222, operationCount)
+        assertEquals(225, operationCount)
         val options = paths.getValue("/api/design-systems/compose-core-options").jsonObject.getValue("get").jsonObject
         assertEquals("design-systems:write", options.getValue("x-permission").jsonPrimitive.content)
         assertTrue("/api/design-systems/{designSystemId}/color-token-usages" in paths)

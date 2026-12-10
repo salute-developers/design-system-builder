@@ -213,7 +213,13 @@ class DesignSystemBaselineSeedPostgresIntegrationTest {
             flyway(postgres, "latest").migrate()
             val all = transaction(database) { revisionTriggers() }
             val (guards, after) = all.partition { it.first.contains("_seed_guard_") }
-            assertEquals(before.map { it.first }, after.map { it.first }, "names and firing order stay the same")
+            val existingTables = before.map { it.first.substringBefore('.') }.toSet()
+            val existingAfter = after.filter { it.first.substringBefore('.') in existingTables }
+            assertEquals(
+                before.map { it.first },
+                existingAfter.map { it.first },
+                "names and firing order stay the same",
+            )
             val guardedTables = guards.map { it.first.substringBefore('.') }
             val expectedTables = transaction(database) { revisionTables() } - "design_system_revisions"
             assertEquals(expectedTables.flatMap { listOf(it, it) }, guardedTables, "insert and change guard per table")

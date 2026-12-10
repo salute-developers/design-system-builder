@@ -68,6 +68,8 @@ public sealed interface AuthenticatedHttpResult {
     public data class Failure(
         public val message: String,
         public val statusCode: Int? = null,
+        /** Безопасный машинный код backend, если он присутствует в ответе. */
+        public val code: String? = null,
     ) : AuthenticatedHttpResult
 }
 
@@ -274,11 +276,21 @@ public class KtorAuthenticatedHttpClient(
         status == HttpStatusCode.NotFound -> AuthenticatedHttpResult.Failure(
             "Status: not found. Project or resource was not found.",
             status.value,
+            backendErrorCode(),
         )
         else -> AuthenticatedHttpResult.Failure(
             "Status: failed. Backend returned HTTP ${status.value}: ${errorBodySnippet()}",
             status.value,
         )
+    }
+
+    private suspend fun HttpResponse.backendErrorCode(): String? {
+        val body = bodyAsText()
+        return runCatching {
+            val data = Json.parseToJsonElement(body) as? JsonObject
+            val code = (data?.get("code") as? JsonPrimitive)?.content
+            code?.takeIf { it.length <= 80 && it.matches(Regex("[A-Z][A-Z0-9_]+")) }
+        }.getOrNull()
     }
 
     /**

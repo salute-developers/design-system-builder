@@ -177,6 +177,7 @@ public class DsBuilderMcpServerCore(
     private val editThemeUseCase: EditThemeUseCase? = null,
     private val readTokenEditDataUseCase: ReadTokenEditDataUseCase? = null,
     private val editComponentUseCase: EditComponentUseCase? = null,
+    private val designDocumentUseCases: com.dsbuilder.frontend.feature.docs.application.DesignDocumentUseCases? = null,
 ) {
     private val toolOutcomes = mapOf(false to "success", true to "failure")
     private val readContext = McpReadToolContext(config, json)
@@ -187,6 +188,8 @@ public class DsBuilderMcpServerCore(
         editComponentUseCase,
         readContext,
     )
+    private val designDocuments = DesignDocumentMcpTools(designDocumentUseCases, readContext)
+    private val documentNames = designDocumentMcpDefinitions().map { it.name }.toSet()
     private val editorNames = editorMcpToolDefinitions().map { it.name }.toSet()
     private val documentationMcpTools = DocumentationMcpTools(docsReadUseCases, readContext)
     private val codeBindingMcpTools = CodeBindingMcpTools(docsReadUseCases, readContext)
@@ -220,7 +223,8 @@ public class DsBuilderMcpServerCore(
     )
 
     /** Возвращает общий набор инструментов чтения и редактирования. */
-    public fun tools(): List<McpToolDefinition> = readOnlyMcpToolDefinitions() + editorMcpToolDefinitions()
+    public fun tools(): List<McpToolDefinition> =
+        readOnlyMcpToolDefinitions() + editorMcpToolDefinitions() + designDocumentMcpDefinitions()
 
     /**
      * Dispatches one MCP tool call to the shared application layer.
@@ -229,7 +233,9 @@ public class DsBuilderMcpServerCore(
         if (tools().none { it.name == name }) return protocolError("Unknown tool: $name")
         var outcome = "failure"
         try {
-            val result = if (name in editorNames) {
+            val result = if (name in documentNames) {
+                designDocuments.call(name, arguments)
+            } else if (name in editorNames) {
                 editorTools.call(name, arguments)
             } else {
                 nonModelHandlers[name]?.invoke(arguments) ?: modelMcpTools.read(name, arguments)

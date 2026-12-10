@@ -9,6 +9,7 @@ enum class DraftInvalidationScope(
     THEME_METADATA("theme-metadata"),
     COMPONENT_CONFIGURATIONS("component-configurations"),
     DESIGN_SYSTEM("design-system"),
+    DOCUMENTATION("documentation"),
     ALL("all"),
     ;
 
