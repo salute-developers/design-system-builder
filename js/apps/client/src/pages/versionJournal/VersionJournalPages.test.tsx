@@ -1120,3 +1120,37 @@ it.each([
     expect(inspector).not.toHaveTextContent('Позиция');
     expect(inspector).not.toHaveTextContent('Не задано');
 });
+
+it('показывает созданный радиус во вкладках платформ предметным значением без native-дискриминатора', async () => {
+    const radius = { ...token, name: 'round.xxxs', type: 'shape', displayName: 'XXXS' };
+    operations.listJournalTokens.mockResolvedValue([radius]);
+    operations.listActions.mockResolvedValue({
+        snapshot: 'draft-1/7', context: { draftId: 'draft-1', draftRevision: 7 },
+        items: [{
+            actionId: 'g_radius', grouped: true, entityType: 'token', entityId: token.id,
+            path: null, sources: ['sizes'], operation: 'created', changedAt: change.changedAt,
+            subject: { name: radius.name, type: radius.type, display_name: radius.displayName },
+        }],
+        summary: { total: 1, sources: { sizes: 1 } },
+    });
+    operations.actionDetails.mockResolvedValue({
+        actionId: 'g_radius', snapshot: 'draft-1/7', context: {}, fingerprint: 'radius/1',
+        items: [{
+            ...change, operation: 'created', previousValue: null, changedPaths: ['/name', '/type', '/display_name'],
+            currentValue: { name: radius.name, type: radius.type, display_name: radius.displayName },
+        }, ...['web', 'ios', 'android'].map((platform) => ({
+            ...change, changeId: `radius-${platform}`, entityType: 'token-value', entityId: `radius-${platform}`,
+            operation: 'created', previousValue: null, changedPaths: ['/value'],
+            currentValue: { token_id: token.id, platform, value: platform === 'web' ? ['0.125rem'] : [{ kind: 'round', cornerRadius: 2 }] },
+        }))],
+    });
+    renderPage('changes');
+    const inspector = screen.getByRole('complementary', { name: 'Подробности изменения' });
+    for (const platform of ['Web', 'iOS', 'Android']) {
+        fireEvent.click(await within(inspector).findByRole('tab', { name: platform }));
+        expect(within(inspector).getByText('Радиус: XXXS · Радиус, px')).toBeVisible();
+        expect(within(inspector).getByText('2', { exact: true })).toBeVisible();
+        expect(within(inspector).queryByText('round', { exact: true })).toBeNull();
+        expect(inspector).not.toHaveTextContent('Параметр');
+    }
+});

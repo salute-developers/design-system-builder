@@ -4,6 +4,7 @@ import { IconsPage } from './modules/icons';
 import { UserSettingsPage } from './pages/userSettings/UserSettingsPage';
 
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { DocumentationLoading } from './modules/documentation/DocumentationLoading';
 const DocumentationPage = lazy(() => import('./modules/documentation/DocumentationPage'));
 import {
     BrowserRouter as Router,
@@ -139,7 +140,7 @@ function App() {
                     <Route
                         path="projects/:projectId/design-systems/:designSystemId/documentation/design.md"
                         element={
-                            <Suspense fallback={<p role="status">Загрузка документации…</p>}>
+                            <Suspense fallback={<DocumentationLoading />}>
                                 <DocumentationPage />
                             </Suspense>
                         }

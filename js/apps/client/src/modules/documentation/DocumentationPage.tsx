@@ -26,6 +26,7 @@ import { documentRepository } from './documentRepository';
 import { MarkdownEditor } from './MarkdownEditor';
 import { DocumentPanes } from './DocumentPanes';
 import { DocumentConflictDialog } from './DocumentConflictDialog';
+import { DocumentationContentLoading } from './DocumentationLoading';
 import { useDocumentNavigationGuard } from './useDocumentNavigationGuard';
 import './documentation.css';
 
@@ -235,9 +236,7 @@ export default function DocumentationPage() {
                     </aside>
                     <section className="document-center" aria-label="Документ DESIGN.md">
                         {state.loading && !loadFailed ? (
-                            <p className="document-empty" role="status">
-                                Загрузка документа…
-                            </p>
+                            <DocumentationContentLoading />
                         ) : loadFailed ? (
                             <div className="document-empty">
                                 <p role="alert">{loadError}</p>

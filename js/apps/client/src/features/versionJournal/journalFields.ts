@@ -96,6 +96,7 @@ const fieldLabels: Record<string, string> = {
     blur: 'Размытие',
     spread: 'Растяжение тени',
     radius: 'Радиус',
+    cornerradius: 'Радиус, px',
     borderradius: 'Радиус скругления',
     borderwidth: 'Толщина границы',
     padding: 'Внутренний отступ',
@@ -217,7 +218,8 @@ const fieldLabel = (path: string[], tokenType?: VariationType) => {
             if (tokenType === 'typography' && part === 'size') return 'Font size';
             return fieldLabels[normalize(part)] ?? (/[а-яё]/i.test(part) ? part : 'Параметр');
         });
-    return [...new Set(labels)].join(' · ') || 'Значение';
+    return [...new Set(labels)].join(' · ') ||
+        (tokenType === 'shape' ? 'Радиус, px' : tokenType === 'spacing' ? 'Отступ, px' : 'Значение');
 };
 
 const flattenChange = (
@@ -316,6 +318,12 @@ export const presentChangedFields = (
                 .filter((entry) => !(
                     change.entityType === 'token-value' && change.operation === 'created' &&
                     entry.after === false && defaultTokenValueFlags.has(entry.path)
+                ))
+                // `kind: round` — дискриминатор native-радиуса, а не редактируемое значение.
+                .filter((entry) => !(
+                    change.entityType === 'token-value' && tokenType === 'shape' &&
+                    entry.path === '/value/kind' &&
+                    [entry.before, entry.after].every((value) => value == null || value === 'round')
                 ));
             // Значение цвета или градиента — строками параметров редактора; пути хранимого значения — для их отмены.
             const valuePaths = fields.map(({ path }) => path).filter((path) => /^\/value(?:\/|$)/.test(path));
