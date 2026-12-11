@@ -3,6 +3,7 @@ package com.dsbuilder.ds.components.data
 import com.dsbuilder.ds.core.application.DesignSystemInitializationException
 import com.dsbuilder.ds.core.application.DsFailure
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -50,7 +51,7 @@ class ComponentSeedsResourceTest {
         val root = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
         val components = root.getValue("components").jsonArray
 
-        assertEquals("91bfd620844dedf64285924ee7840568f944d52de2d918fb1bd02d651d7269f5", bytes.sha256())
+        assertEquals("00c945a9234f485859daf0e58fb67bf4adda76d7d9aa60d7bd5a4396ba27d672", bytes.sha256())
         assertEquals(90, components.size)
         assertEquals(38, root.getValue("dependencies").jsonArray.size)
         assertEquals(104, components.sumOf { it.jsonObject.getValue("appearances").jsonArray.size })
@@ -147,6 +148,54 @@ class ComponentSeedsResourceTest {
         }
         assertEquals(emptyList(), viewValues.filter { it in byChipView })
     }
+
+    @Test
+    fun `segment group filled background color is set only by filledBackground, which core applies over view`() {
+        val segmentGroup = component("SegmentGroup")
+
+        assertEquals(setOf("filledBackground"), bindings(segmentGroup, "groupFilledBackgroundColor"))
+        assertEquals(emptyList(), props(segmentGroup, "view").filter { it == "groupFilledBackgroundColor" })
+        assertTrue("groupFilledBackgroundColor" in props(segmentGroup, "filledBackground"))
+    }
+
+    @Test
+    fun `steps leave divider and completed step colors to StepItem, which sets them on every step`() {
+        val overlapping = setOf(
+            "dividerColor",
+            "completedIndicatorColor",
+            "completedIndicatorColorHover",
+            "completedIndicatorBackground",
+            "completedIndicatorBackgroundHover",
+            "completedTitleColor",
+            "completedTitleColorHover",
+        )
+        val steps = component("Steps")
+
+        overlapping.forEach { prop -> assertEquals(emptySet(), bindings(steps, prop), "Steps.$prop") }
+        assertEquals(emptyList(), (props(steps, "view") + props(steps, "itemView")).filter { it in overlapping })
+        component("StepItem").getValue("appearances").jsonArray.forEach { appearance ->
+            appearance.jsonObject.getValue("values").jsonObject.getValue("view").jsonObject.forEach { (style, values) ->
+                val set = values.jsonArray.map { it.jsonObject }
+                    .filter { "state" !in it }
+                    .map { it.getValue("prop").jsonPrimitive.content }
+                    .toSet()
+                assertEquals(overlapping, overlapping intersect set, "StepItem view=$style")
+            }
+        }
+    }
+
+    private fun bindings(component: JsonObject, property: String): Set<String> =
+        component.getValue("propertyVariations").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("property").jsonPrimitive.content == property }
+            .map { it.getValue("variation").jsonPrimitive.content }
+            .toSet()
+
+    /** Свойства значений вариации во всех appearance компонента. */
+    private fun props(component: JsonObject, variation: String): List<String> =
+        component.getValue("appearances").jsonArray.flatMap { appearance ->
+            appearance.jsonObject.getValue("values").jsonObject[variation]?.jsonObject?.values.orEmpty()
+                .flatMap { style -> style.jsonArray.map { it.jsonObject.getValue("prop").jsonPrimitive.content } }
+        }
 
     @Test
     fun `rating input value gap follows the sdds-serv intersections of size and icon size`() {
