@@ -237,7 +237,7 @@ class FlywayPostgresIntegrationTest {
     }
 }
 
-internal const val MIGRATION_COUNT = 48
+internal const val MIGRATION_COUNT = 49
 
 /**
  * Последняя миграция перед разовыми переносами данных V46–V47: тесты старых миграций проверяют свои фикстуры без
