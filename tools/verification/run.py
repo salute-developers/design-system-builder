@@ -24,6 +24,8 @@ def execute(plan, contour, mode, dry_run=False, shard=None):
         if not all(re.fullmatch(r':[\w:-]+', task) for task in tasks):
             raise ValueError('Invalid Gradle task in verification plan')
         command = ['./gradlew', *tasks, '--stacktrace']
+        if contour == 'backend-kt' and mode == 'ci':
+            command.extend(['--init-script', 'ci/test-logging.init.gradle', '--continue'])
         if contour == 'frontend-kt':
             needs_jcef = mode != 'compile' and plan['jobs']['ide'] and shard in (None, 'ide', 'fallback')
             command.append('-PidePluginUseJcefRuntime=' + str(needs_jcef).lower())

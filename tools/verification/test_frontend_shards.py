@@ -39,6 +39,17 @@ class FrontendShardsTest(unittest.TestCase):
             self.assertIn(':cli:' + platform[0].lower() + platform[1:] + 'Test', shards[shard])
         self.assertFalse(any(t.rsplit(':', 1)[-1] in {'build', 'check', 'allTests'} for t in union))
 
+    def test_local_profiling_scripts_do_not_enter_graph_fingerprint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build = root / 'backend-kt'
+            build.mkdir()
+            (build / 'build.gradle.kts').write_text('// real build')
+            local = build / 'ds-service/.agent-workflow/profile'
+            local.mkdir(parents=True)
+            (local / 'profile.init.gradle').write_text('// local measurement')
+            self.assertEqual(set(graph.inputs(root, 'backend-kt')), {'backend-kt/build.gradle.kts'})
+
     def test_dependency_change_does_not_create_ide_shard(self):
         result = plan.select(['frontend-kt/feature-status/src/commonMain/kotlin/Status.kt'],
                              self.snapshot, validate=False)
@@ -51,6 +62,53 @@ class FrontendShardsTest(unittest.TestCase):
         snapshot['nodes']['frontend-kt/feature-status']['ci_tasks'].append(':feature-status:newContractCheck')
         result = plan.select(['frontend-kt/feature-status/src/commonMain/kotlin/Status.kt'], snapshot, validate=False)
         self.assertIn(':feature-status:newContractCheck', result['frontend_shards']['jvm'])
+
+    def test_common_changes_defer_native_but_full_plan_retains_every_platform(self):
+        selected = plan.select(['frontend-kt/feature-status/src/commonMain/kotlin/Status.kt'],
+                               self.snapshot, validate=False)
+        self.assertEqual(set(selected['frontend_shards']), {'jvm', 'js'})
+        self.assertEqual(set(selected['deferred_frontend_shards']), plan.NATIVE_SHARDS | {'metadata'})
+        self.assertFalse(any('linkRelease' in t for t in selected['tasks']['frontend-kt']['ci']))
+        full = plan.select([], self.snapshot, full=True, validate=False)
+        self.assertFalse(full['deferred_frontend_shards'])
+        self.assertTrue(plan.NATIVE_SHARDS.issubset(full['frontend_shards']))
+
+    def test_full_graph_comparison_rejects_an_intentionally_partial_plan(self):
+        import check_frontend_graph
+        result = plan.select(['frontend-kt/feature-status/src/commonMain/kotlin/Status.kt'],
+                             self.snapshot, validate=False)
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, 'full --all'):
+            check_frontend_graph.compare(result, self.snapshot, Path(tmp))
+
+    def test_native_source_sets_select_exact_platform_groups(self):
+        cases = {'mingwX64Main': {'native-mingw-x64'}, 'mingwX64Test': {'native-mingw-x64'},
+                 'macosMain': {'native-macos-arm64', 'native-macos-x64'},
+                 'macosX64Test': {'native-macos-x64'}, 'macosArm64Main': {'native-macos-arm64'},
+                 'nativeMain': plan.NATIVE_SHARDS, 'nativeTest': plan.NATIVE_SHARDS,
+                 'newPlatformMain': plan.NATIVE_SHARDS}
+        for source_set, expected in cases.items():
+            with self.subTest(source_set=source_set):
+                result = plan.select(['frontend-kt/cli/src/' + source_set + '/Example.kt'],
+                                     self.snapshot, validate=False)
+                self.assertEqual(set(result['frontend_shards']) & plan.NATIVE_SHARDS, expected)
+                self.assertIn('metadata', result['frontend_shards'])
+                self.assertTrue({'jvm', 'js'}.issubset(result['frontend_shards']))
+
+    def test_build_inputs_and_unknown_repository_inputs_keep_all_platforms(self):
+        for path in ['frontend-kt/settings.gradle.kts', 'frontend-kt/cli/build.gradle.kts',
+                     'frontend-kt/build-system/conventions/src/main/kotlin/convention.root-project.gradle.kts',
+                     '.github/workflows/validate-frontend-kt.yml', 'tools/verification/plan.py', 'unknown-tool.sh']:
+            with self.subTest(path=path):
+                result = plan.select([path], self.snapshot, validate=False)
+                self.assertTrue(plan.NATIVE_SHARDS.issubset(result['frontend_shards']))
+
+    def test_rebased_local_infrastructure_checks_are_not_lost(self):
+        for path in ['e2e/tests/example.py', 'tools/e2e', 'local-dev/web-preview/preview-web-plugin.zip']:
+            with self.subTest(path=path):
+                result = plan.select([path], self.snapshot, validate=False)
+                self.assertTrue(result['jobs']['backend'])
+                for mode in ['fast', 'ci']:
+                    self.assertIn(':testLocalInfrastructure', result['tasks']['backend-kt'][mode])
 
     def test_docs_empty_and_stale_model_fails_safe(self):
         result = plan.select(['README.md'], self.snapshot, validate=False)

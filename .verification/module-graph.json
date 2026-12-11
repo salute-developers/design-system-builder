@@ -39,7 +39,7 @@
       "backend-kt/build-system/gradlew.bat": "af835f98787e9269af5a046edcb821a592fed372139df7b947b471a63cfc236b",
       "backend-kt/build-system/settings.gradle.kts": "0e38fc1129be3e0abc865d7b2462dfb305aabe1d3442f70414c850f7bd1fb810",
       "backend-kt/build-system/src/testFixtures/kotlin/com/dsbuilder/testing/IntegrationTest.kt": "47e5095f1856210ba92ad5ae0059201c566cdcd5f938f6d99082b3fc6e22386b",
-      "backend-kt/build.gradle.kts": "318aa79a2dd9aecd40698ace68f4283e04a98b6a6863cc80e84dcaaafd3ea2b2",
+      "backend-kt/build.gradle.kts": "b686bed58ed8aee642e6fb5988ebc0ce5c2f1a9ba0d084d0b29e9e2d1ebb2532",
       "backend-kt/ci/test-logging.init.gradle": "a2212c5c7afae43920c3cdd54d343a8707e43e97084b359d90e589830aaca6b2",
       "backend-kt/consent-history/build.gradle.kts": "b86929adc09d638f68a478bbb524a34f200a580304f022cc86637da6135d41e6",
       "backend-kt/consent-history/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
@@ -69,7 +69,7 @@
       "backend-kt/ds-service/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
       "backend-kt/ds-service/gradlew": "f96a757581fe5292465e3f3393380bd11fd8086d450b92e7c693da6513f583fe",
       "backend-kt/ds-service/gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
-      "backend-kt/ds-service/runtime/build.gradle.kts": "824d653326e13e98650bfff408d7ce271439816760bd98326841004cb16ecd16",
+      "backend-kt/ds-service/runtime/build.gradle.kts": "73b7e69388bc1c2fe456d894adcfd4bb2840d2547cac2379104c5e975f12a08c",
       "backend-kt/ds-service/settings.gradle.kts": "5325ea6ee2afd872309e5d7f6ee478f3443f175107786e2eac176e107a48ad30",
       "backend-kt/feature-user-settings/build.gradle.kts": "3248bfc62a0910f89b2ed3925a55ebfc20bbdef8e1d270a67e9bf8af9c8a6f3a",
       "backend-kt/feature-user-settings/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
@@ -189,7 +189,8 @@
       "unit_tasks": [],
       "ci_tasks": [],
       "tasks": [
-        "build"
+        "build",
+        "testLocalInfrastructure"
       ],
       "build": "backend-kt"
     },

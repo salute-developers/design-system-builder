@@ -1,6 +1,8 @@
 name: Validate Kotlin frontend
 on:
   pull_request:
+  schedule:
+    - cron: '17 2 * * *'
   push:
     branches: [dev, master]
   workflow_dispatch:

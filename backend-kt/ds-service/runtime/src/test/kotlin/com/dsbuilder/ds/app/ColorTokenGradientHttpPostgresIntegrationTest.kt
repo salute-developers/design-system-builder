@@ -56,7 +56,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
                 val tenant = api.createTenant(system, "theme")
                 val created = api.call(
@@ -129,7 +129,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"missing","projectName":"missing"}""")
                 val tenant = api.createTenant(system, "theme")
                 val created = api.call(
@@ -214,7 +214,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val system = api.create(
                     "/api/design-systems",
                     OWNER,
@@ -264,7 +264,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 for (operation in listOf("write", "create", "rename", "delete", "publish")) {
                     val system = api.create(
                         "/api/design-systems",
@@ -394,7 +394,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val system = api.create(
                     "/api/design-systems",
                     OWNER,
@@ -442,7 +442,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
                 val tenant = api.createTenant(system, "theme")
                 val created = api.call(
@@ -790,7 +790,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"states","projectName":"states"}""")
                 val tenantA = api.createTenant(system, "a")
                 val tenantB = api.createTenant(system, "b")
@@ -939,7 +939,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"detach","projectName":"detach"}""")
                 val tenant = api.createTenant(system, "theme")
                 val created = api.call(
@@ -1072,7 +1072,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"g","projectName":"g"}""")
                 val tenantA = api.createTenant(designSystemId, "a")
                 val tenantB = api.createTenant(designSystemId, "b")
@@ -1278,7 +1278,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"r","projectName":"r"}""")
                 val tenant = api.createTenant(designSystemId, "a")
                 val created = api.call(
@@ -1320,7 +1320,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"b","projectName":"b"}""")
                 val tenant = api.createTenant(designSystemId, "a")
                 val created = api.call(
@@ -1395,7 +1395,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"m","projectName":"m"}""")
                 val tenant = api.createTenant(designSystemId, "a")
                 val created = api.call(
@@ -1441,7 +1441,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"d","projectName":"d"}""")
                 val tenantA = api.createTenant(designSystemId, "a")
                 val tenantC = api.createTenant(designSystemId, "c")
@@ -1502,7 +1502,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"n","projectName":"n"}""")
                 val tenantA = api.createTenant(designSystemId, "a")
                 val created = api.call(
@@ -1542,7 +1542,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"v","projectName":"v"}""")
                 val tenantA = api.createTenant(designSystemId, "a")
                 val tenantB = api.createTenant(designSystemId, "b")
@@ -1637,7 +1637,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"t","projectName":"t"}""")
                 val tenant = api.createTenant(designSystemId, "a")
                 val accent = text(postgres, tokenIdSql(designSystemId, "surface.default.accent-hover"))
@@ -1708,7 +1708,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
-                val api = Api(client)
+                val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"r","projectName":"r"}""")
                 val tenant = api.createTenant(designSystemId, "a")
                 val accent = text(postgres, tokenIdSql(designSystemId, "surface.default.accent-hover"))
@@ -1762,7 +1762,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         }
     }
 
-    private inner class Api(private val client: HttpClient) {
+    private inner class Api(private val client: HttpClient, private val postgres: IsolatedPostgresDatabase) {
         suspend fun call(
             method: String,
             path: String,
@@ -1770,14 +1770,17 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
             body: String? = null,
             base: Long? = null,
             idempotencyKey: String? = null,
-        ) = client.request(path) {
-            this.method = HttpMethod.parse(method)
-            trusted(actor)
-            base?.let { header("X-DS-Base-Revision", it.toString()) }
-            idempotencyKey?.let { header("Idempotency-Key", it) }
-            body?.let {
-                contentType(ContentType.Application.Json)
-                setBody(it)
+        ): HttpResponse {
+            if (method == "POST" && path.contains("/changes/revert")) postgres.analyze()
+            return client.request(path) {
+                this.method = HttpMethod.parse(method)
+                trusted(actor)
+                base?.let { header("X-DS-Base-Revision", it.toString()) }
+                idempotencyKey?.let { header("Idempotency-Key", it) }
+                body?.let {
+                    contentType(ContentType.Application.Json)
+                    setBody(it)
+                }
             }
         }
 

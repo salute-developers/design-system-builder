@@ -50,6 +50,8 @@ def tasks_for(selected, nodes, mode):
         # Root base-plugin build tasks do not build children. Only select actual module tasks.
         names = n['tasks']
         wanted = {'detekt', 'spotlessCheck'} | set(n['unit_tasks'])
+        if n['build'] == 'backend-kt':
+            wanted.add('testLocalInfrastructure')
         if mode == 'ci' and n['build'] == 'frontend-kt':
             tasks.update(n['ci_tasks'])
             wanted |= {'buildPlugin', 'npmPackCliNodeSmoke'}
@@ -79,6 +81,42 @@ def frontend_shard(task):
     if name.startswith('js') or 'kotlinjs' in name or 'npm' in name:
         return 'js'
     return 'jvm'
+
+
+NATIVE_SHARDS = {'native-macos-arm64', 'native-macos-x64', 'native-mingw-x64'}
+
+
+def native_shards_for(paths, full, unverified, reasons):
+    if full or 'frontend-kt' in unverified or any('unknown input' in reason for reason in reasons):
+        return set(NATIVE_SHARDS)
+    selected = set()
+    for path in paths:
+        if path.startswith('openspec/') or path.endswith('.md'):
+            continue
+        if path.startswith(('tools/verification/', '.verification/', '.github/')):
+            return set(NATIVE_SHARDS)
+        if not path.startswith('frontend-kt/'):
+            continue
+        if path.startswith('frontend-kt/build-system/') or path.endswith(('.gradle.kts', '.gradle', 'gradle.properties', 'libs.versions.toml')):
+            return set(NATIVE_SHARDS)
+        # Unknown source sets, settings, conventions, distribution and build inputs
+        # expand rather than silently omitting a platform-specific contract.
+        parts = path.split('/')
+        if 'src' not in parts:
+            return set(NATIVE_SHARDS)
+        source_set = parts[parts.index('src') + 1] if parts.index('src') + 1 < len(parts) else ''
+        if source_set in {'commonMain', 'commonTest', 'jvmMain', 'jvmTest', 'jsMain', 'jsTest', 'main', 'test'}:
+            continue
+        mapping = {'native': NATIVE_SHARDS,
+                   'apple': {'native-macos-arm64', 'native-macos-x64'},
+                   'macos': {'native-macos-arm64', 'native-macos-x64'},
+                   'macosArm64': {'native-macos-arm64'}, 'macosX64': {'native-macos-x64'},
+                   'mingwX64': {'native-mingw-x64'}}
+        platform = source_set.removesuffix('Main').removesuffix('Test')
+        if platform not in mapping:
+            return set(NATIVE_SHARDS)
+        selected.update(mapping[platform])
+    return selected
 
 
 def select(paths, snapshot, root=ROOT, full=False, validate=True):
@@ -113,6 +151,9 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
             jobs = dict.fromkeys(jobs, True)
             languages.update(('javascript-typescript', 'python', 'actions'))
             reasons.append(f'{path}: verification infrastructure')
+            continue
+        if path.startswith('e2e/') or path == 'tools/e2e':
+            broad.add('backend-kt')
             continue
         if path.startswith(('tools/', '.agents/', '.claude/', '.verification/', 'AGENTS.md')):
             jobs['process'] = True
@@ -205,7 +246,12 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
     for task in tasks['frontend-kt']['ci']:
         shard = frontend_shard(task)
         frontend_shards.setdefault(shard, []).append(task)
-    return {'version': 1, 'frontend_shards': frontend_shards, 'paths': paths, 'selected': sorted(selected), 'packages': sorted(packages),
+    native = native_shards_for(paths, full, unverified, reasons)
+    deferred = {name: values for name, values in frontend_shards.items()
+                if (name in NATIVE_SHARDS and name not in native) or (name == 'metadata' and not native)}
+    frontend_shards = {name: values for name, values in frontend_shards.items() if name not in deferred}
+    tasks['frontend-kt']['ci'] = sorted(t for values in frontend_shards.values() for t in values)
+    return {'version': 1, 'frontend_shards': frontend_shards, 'deferred_frontend_shards': deferred, 'paths': paths, 'selected': sorted(selected), 'packages': sorted(packages),
             'contours': contours, 'jobs': jobs, 'tasks': tasks, 'languages': sorted(languages),
             'unverified': sorted(unverified), 'reasons': reasons, 'codeql': {c: tasks_for({p for p in nodes if p.startswith(c + '/') and p != 'frontend-kt/plugins/android-studio'}, nodes, 'compile') for c in CONTOURS}}
 

@@ -17,6 +17,8 @@ AGGREGATES = {'build', 'assemble', 'check', 'allTests', 'jsTest', 'compileShared
 
 
 def compare(plan, snapshot, output):
+    if plan.get('deferred_frontend_shards'):
+        raise ValueError('Use a full --all plan; ordinary PRs intentionally defer Native checks')
     if 'frontend-kt' in plan.get('unverified', []):
         raise ValueError('Refresh the Gradle graph before comparing shards')
     output.mkdir(parents=True, exist_ok=True)

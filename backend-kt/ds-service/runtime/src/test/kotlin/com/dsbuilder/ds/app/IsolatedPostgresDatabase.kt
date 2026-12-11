@@ -66,6 +66,13 @@ class IsolatedPostgresDatabase private constructor(
         }
     }
 
+    /** Обновляет статистику после массовой подготовки данных только собственной тестовой БД. */
+    fun analyze() {
+        DriverManager.getConnection(jdbcUrl, username, password).use { connection ->
+            connection.createStatement().use { it.execute("ANALYZE") }
+        }
+    }
+
     /** Удаляет только БД этого сценария, в том числе при незакрытом диагностическом соединении. */
     override fun close() {
         if (closed.get()) return

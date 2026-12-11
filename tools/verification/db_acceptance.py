@@ -53,7 +53,7 @@ class MigrationOrderAcceptanceTest
 ''')
             output.parent.mkdir(parents=True, exist_ok=True)
             observed = output.with_suffix('.order.txt'); observed.unlink(missing_ok=True)
-            command = ['./gradlew', ':runtime:integrationTest', '-I', str(init),
+            command = ['./gradlew', ':runtime:integrationTest', '-PintegrationForks=1', '-I', str(init),
                        '-Dverification.order.output='+str(observed.resolve())]
             with output.with_suffix('.log').open('w') as log:
                 result = subprocess.run(command, cwd=project_root/'backend-kt/ds-service', stdout=log, stderr=subprocess.STDOUT)

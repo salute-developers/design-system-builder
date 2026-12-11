@@ -21,6 +21,15 @@ class IsolatedPostgresDatabaseTest {
                         it.execute("INSERT INTO isolation_probe VALUES (42)")
                     }
                 }
+                first.analyze()
+                connection(first).use { connection ->
+                    connection.createStatement().use { statement ->
+                        statement.executeQuery("SELECT value FROM isolation_probe").use { rows ->
+                            rows.next()
+                            assertEquals(42, rows.getInt(1))
+                        }
+                    }
+                }
                 connection(second).use { connection ->
                     connection.createStatement().use { statement ->
                         statement.executeQuery("SELECT to_regclass('isolation_probe') IS NULL").use {

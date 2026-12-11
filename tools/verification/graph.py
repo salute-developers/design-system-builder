@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = ROOT / '.verification/module-graph.json'
-EXCLUDED = {'.git', '.gradle', '.kotlin', 'build', 'node_modules', '.worktrees'}
+EXCLUDED = {'.git', '.gradle', '.kotlin', 'build', 'node_modules', '.worktrees', '.agent-workflow'}
 
 
 def inputs(root, contour):
@@ -64,7 +64,7 @@ def combine(directory, root=ROOT):
             node['tasks'] = sorted(t for t in node['tasks'] if t in {
                 'test', 'jvmTest', 'integrationTest', 'jvmIntegrationTest', 'detekt', 'spotlessCheck',
                 'build', 'allTests', 'compileKotlin', 'compileKotlinJvm', 'compileJava',
-                'buildPlugin', 'releaseToolsTest', 'npmPackCliNodeSmoke', 'linkReleaseExecutableMingwX64',
+                'testLocalInfrastructure', 'buildPlugin', 'releaseToolsTest', 'npmPackCliNodeSmoke', 'linkReleaseExecutableMingwX64',
             })
     for contour in ('backend-kt', 'frontend-kt'):
         if contour not in {b['directory'] for b in builds}:
