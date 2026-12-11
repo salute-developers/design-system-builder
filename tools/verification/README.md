@@ -68,5 +68,7 @@ Kotlin Strictacode получает проекцию тех же `.kt`-файл�
 baseline/пороги не меняются; обновление версии требует перепроверки соответствия.
 
 CI использует общий `setup-verification-gradle`: JDK 17 для компиляции и Corretto 21
-для frontend-демона согласно `gradle-daemon-jvm.properties`. Это исключает скрытую
+для frontend-демона согласно `gradle-daemon-jvm.properties`. Последним выбирается JDK 17:
+`JAVA_HOME` смешанных jobs должен оставаться совместимым с backend JRE 17; frontend
+выбирает Corretto 21 через daemon criteria, независимо от `JAVA_HOME`. Это исключает скрытую
 повторную загрузку другого JDK через Foojay при каждой frontend-проверке.
