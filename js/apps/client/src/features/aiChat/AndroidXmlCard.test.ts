@@ -7,12 +7,14 @@ type Args = Record<string, string>;
 type Call = { name: string; arguments: Args };
 type Packet = { id?: number; method?: string; params?: unknown; result?: unknown };
 
-function mountCard(handle: (call: Call) => unknown, tokenFormat?: string) {
+async function mountCard(handle: (call: Call) => unknown, tokenFormat?: string) {
     const doc = document;
     doc.body.innerHTML = template;
     const context = { designSystemId: 'my-ds', version: '2.0.0' };
     const writeText = vi.fn();
+    let initialized = false;
     const host = { postMessage: (packet: Packet) => {
+        if (packet.method === 'ui/notifications/initialized') initialized = true;
         if (!packet.id) return;
         queueMicrotask(() => {
             const result = packet.method === 'tools/call'
@@ -23,13 +25,17 @@ function mountCard(handle: (call: Call) => unknown, tokenFormat?: string) {
     } };
     const frame = {
         document: doc, parent: host, navigator: { clipboard: { writeText } },
-        CSS: { supports: () => false }, onmessage: (_: unknown) => {},
+        CSS: { supports: () => false }, window: new EventTarget(),
     };
     function deliver(packet: Packet) {
-        frame.onmessage({ source: host, origin: 'https://host.test', data: { jsonrpc: '2.0', ...packet } });
+        // Cursor delivers messages from its host bridge to window message listeners.
+        frame.window.dispatchEvent(Object.assign(new Event('message'), {
+            source: host, origin: 'https://host.test', data: { jsonrpc: '2.0', ...packet },
+        }));
     }
     const script = doc.querySelector('script[type="module"]')!.textContent;
-    runInNewContext('(async () => {' + script + '})()', frame);
+    await runInNewContext('(async () => {' + script + '})()', frame);
+    expect(initialized).toBe(true);
     deliver({ method: 'ui/notifications/tool-input', params: { arguments: { tokenFormat } } });
     deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: {
         operation: 'component_config_get', payload: { context, data: { propertyValues: [
@@ -43,7 +49,7 @@ it('copies the exact XML resources of the selected design-system release', async
     const refs: Record<string, string> = {
         'tokens.round.m': '?attr/myShape', 'tokens.screen-s.body.m.bold': '@style/MyTheme.BodyM',
     };
-    const { ui, writeText } = mountCard(({ name, arguments: args }) => {
+    const { ui, writeText } = await mountCard(({ name, arguments: args }) => {
         expect(args.platform).toBe('android-view');
         if (name === 'documentation_publications_list') {
             expect(args.version).toBe('2.0.0');
@@ -66,7 +72,7 @@ it('copies the exact XML resources of the selected design-system release', async
 });
 
 it('requires explicit selection of the example SDK for an unpublished theme', async () => {
-    const { ui, writeText } = mountCard(() => ({ items: [] }));
+    const { ui, writeText } = await mountCard(() => ({ items: [] }));
     fireEvent.change(ui.getByRole('combobox'), { target: { value: 'xml' } });
     const example = await ui.findByRole('button', { name: 'Показать пример из sdds.serv' });
     expect(ui.queryByText('?serv_shapeRoundM')).toBeNull();
@@ -80,8 +86,8 @@ it('requires explicit selection of the example SDK for an unpublished theme', as
     expect(ui.getByText('shapes.roundM')).toBeTruthy();
 });
 
-it('shows copyable Swift names immediately for an iOS request', () => {
-    const { ui, writeText } = mountCard(() => { throw Error('Unexpected XML lookup'); }, 'swift');
+it('shows copyable Swift names immediately for an iOS request', async () => {
+    const { ui, writeText } = await mountCard(() => { throw Error('Unexpected XML lookup'); }, 'swift');
     expect(ui.queryByRole('combobox')).toBeNull();
     for (const [property, name] of [['shape', 'ShapeToken.roundM'], ['labelStyle', 'AdaptiveTypographyToken.bodyMBold']]) {
         expect(ui.getByText(name)).toBeTruthy();

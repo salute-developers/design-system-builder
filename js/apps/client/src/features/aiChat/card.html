@@ -442,10 +442,10 @@ function render(result){
  }
  if(!panel.children.length)el('p','По заданным условиям ничего не найдено')
 }
-onmessage=({source,origin:sender,data:m})=>{if(source!==parent||!m||m.jsonrpc!=='2.0')return;if(sender!=='null')origin=sender;
+window.addEventListener('message',({source,origin:sender,data:m})=>{if(source!==parent||!m||m.jsonrpc!=='2.0')return;if(sender!=='null')origin=sender;
  const req=requests.get(m.id);if(req){requests.delete(m.id);m.error?req.fail(Error(m.error.message)):req.ok(m.result)}
  if(m.method==='ui/notifications/tool-input')input=m.params.arguments;
- if(m.method==='ui/notifications/tool-result'){try{render(m.params)}catch(e){error(e.message)}}};
+ if(m.method==='ui/notifications/tool-result'){try{render(m.params)}catch(e){error(e.message)}}});
 await rpc('ui/initialize',{appInfo:{name:'dsbuilder',version:'1.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
 parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},origin);
 </script>
