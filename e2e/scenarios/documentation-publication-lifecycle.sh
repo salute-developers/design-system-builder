@@ -18,7 +18,6 @@ backend_compose=(
 if [[ -n "${E2E_BACKEND_COMPOSE_OVERRIDE:-}" ]]; then
   backend_compose+=(--file "$E2E_BACKEND_COMPOSE_OVERRIDE")
 fi
-owner_token="$(e2e_access_token "$E2E_OWNER_USERNAME")"
 scenario_dir="$E2E_ARTIFACTS_DIR/documentation-publication-lifecycle"
 mkdir -p "$scenario_dir"
 
@@ -117,9 +116,8 @@ publish_bundle() {
   local status
 
   status="$(
-    e2e_http_status "$response_file" \
+    e2e_authenticated_http_status "$response_file" "$E2E_OWNER_USERNAME" \
       --request POST "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/bundles" \
-      --header "Authorization: Bearer $owner_token" \
       --form "bundle=@$archive;type=application/gzip"
   )"
   e2e_assert_equals "202" "$status" "Documentation bundle was not accepted"
@@ -135,9 +133,8 @@ wait_for_published_job() {
 
   for _ in {1..120}; do
     status="$(
-      e2e_http_status "$response_file" \
-        "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/ingestion-jobs/$job_id" \
-        --header "Authorization: Bearer $owner_token"
+      e2e_authenticated_http_status "$response_file" "$E2E_OWNER_USERNAME" \
+        "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/ingestion-jobs/$job_id"
     )"
     if [[ "$status" == "200" ]]; then
       job_status="$(jq --exit-status --raw-output '.status' "$response_file")"
@@ -155,9 +152,8 @@ active_publication() {
   local status
 
   status="$(
-    e2e_http_status "$output_file" \
+    e2e_authenticated_http_status "$output_file" "$E2E_OWNER_USERNAME" \
       --get "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/publications/active" \
-      --header "Authorization: Bearer $owner_token" \
       --data-urlencode "designSystemId=$design_system_id" \
       --data-urlencode "version=$version" \
       --data-urlencode 'platform=compose'
@@ -187,9 +183,8 @@ design_system_payload="$(
     '{name: $name, projectName: $project_name, projectId: $project_id}'
 )"
 status="$(
-  e2e_http_status "$design_system_response" \
+  e2e_authenticated_http_status "$design_system_response" "$E2E_OWNER_USERNAME" \
     --request POST "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/design-systems" \
-    --header "Authorization: Bearer $owner_token" \
     --header 'Content-Type: application/json' \
     --data "$design_system_payload"
 )"
@@ -414,9 +409,9 @@ e2e_assert_equals "$control_publication" "$active_control_after" "Control versio
 
 for publication in "$new_publication" "$control_publication"; do
   publication_url="$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/publications/$publication"
-  curl -fsS -H "Authorization: Bearer $owner_token" "$publication_url/pages/components/lifecycle" > "$scenario_dir/page-$publication.json"
+  e2e_authenticated_curl "$E2E_OWNER_USERNAME" -fsS "$publication_url/pages/components/lifecycle" > "$scenario_dir/page-$publication.json"
   asset="$(jq -er '.assets[] | select(.path == "assets/lifecycle.svg") | .id' "$scenario_dir/page-$publication.json")"
-  curl -fsS -H "Authorization: Bearer $owner_token" "$publication_url/assets/$asset" > "$scenario_dir/asset-$publication.svg"
+  e2e_authenticated_curl "$E2E_OWNER_USERNAME" -fsS "$publication_url/assets/$asset" > "$scenario_dir/asset-$publication.svg"
   grep -Fq '<svg' "$scenario_dir/asset-$publication.svg"
 done
 # The raw key was physically removed: a new upload can now publish the same bytes again.
@@ -430,9 +425,9 @@ if [[ -n "${E2E_BACKEND_COMPOSE_OVERRIDE:-}" ]]; then
   fault_sha="$(openssl dgst -sha256 "$fault_archive" | awk '{print $NF}')"
   psql_query "ALTER TABLE documentation_bundles ADD CONSTRAINT e2e_interrupt_acceptance
     CHECK (sha256 <> '$fault_sha') NOT VALID" >/dev/null
-  fault_status="$(e2e_http_status "$scenario_dir/interrupted.json" --request POST \
+  fault_status="$(e2e_authenticated_http_status "$scenario_dir/interrupted.json" "$E2E_OWNER_USERNAME" --request POST \
     "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/bundles" \
-    --header "Authorization: Bearer $owner_token" --form "bundle=@$fault_archive;type=application/gzip")"
+    --form "bundle=@$fault_archive;type=application/gzip")"
   psql_query "ALTER TABLE documentation_bundles DROP CONSTRAINT e2e_interrupt_acceptance" >/dev/null
   e2e_assert_equals 503 "$fault_status" "Expected failure after storing the archive"
   reservation="$(psql_query "SELECT bundle_id || '/' || job_id FROM documentation_upload_reservations

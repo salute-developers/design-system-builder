@@ -25,8 +25,8 @@ services:
         localhost\r\n\r\n'' >&3; grep -q ''200'' <&3'
       interval: 15s
       timeout: 5s
-      start_period: 40s
-      retries: 10
+      start_period: 300s
+      retries: 20
   projects-db:
     image: postgres:16-alpine
     environment:

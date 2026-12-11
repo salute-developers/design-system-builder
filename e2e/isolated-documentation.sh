@@ -8,6 +8,12 @@ case "$endpoint" in
   *) echo "Use a local Docker context for the isolated documentation test" >&2; exit 1 ;;
 esac
 root="$(cd "$E2E_ROOT/.." && pwd)"
+source "$E2E_ROOT/lib/common.sh"
+log() { e2e_log "$@"; }
+source "$root/backend-kt/scripts/local-java.sh"
+source "$root/backend-kt/scripts/local-keycloak.sh"
+e2e_require ruby
+ensure_jdk_17
 COMPOSE_PROJECT_NAME="dsb-docs-$(python3 -c 'import uuid; print(uuid.uuid4())')"
 export COMPOSE_PROJECT_NAME
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
@@ -42,16 +48,26 @@ finish() {
   local status=$?
   if [[ "$status" != 0 ]]; then
     "${compose[@]}" logs --no-color > "$E2E_ARTIFACTS_DIR/backend-docker.log" || true
+    local container
+    while IFS= read -r container; do
+      [[ -n "$container" ]] || continue
+      docker inspect --format '{{json .State.Health}}' "$container" \
+        > "$E2E_ARTIFACTS_DIR/health-$container.json" || true
+    done < <("${compose[@]}" ps --all --quiet)
   fi
-  "${compose[@]}" down --volumes
+  local cleanup_status=0
+  "${compose[@]}" down --volumes || cleanup_status=$?
+  [[ "$status" != 0 ]] || status="$cleanup_status"
   exit "$status"
 }
 trap finish EXIT
 for spec in backend:dsbuilder-backend:dev minio:dsbuilder-minio:local minio-init:dsbuilder-minio-mc:local; do
   docker image inspect "${spec#*:}" >/dev/null 2>&1 || "${compose[@]}" build "${spec%%:*}"
 done
-"${compose[@]}" up --no-build --wait --wait-timeout 240 backend
+"${compose[@]}" up --no-build --wait --wait-timeout 900 backend
+bootstrap_projects_lookup_client "$E2E_GATEWAY_URL"
 DSBUILDER_GATEWAY_URL="$E2E_GATEWAY_URL" "$root/backend-kt/bootstrap-base.sh" --import-core-request \
   "$root/backend-kt/ds-service/runtime/src/test/resources/compose-seed/core-import.json"
+DSBUILDER_GATEWAY_URL="$E2E_GATEWAY_URL" "$root/backend-kt/bootstrap-base.sh" --import-web-core
 "$E2E_ROOT/seed/common.sh"
 "$E2E_ROOT/scenarios/documentation-publication-lifecycle.sh"
