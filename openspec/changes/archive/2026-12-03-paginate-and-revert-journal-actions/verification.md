@@ -582,3 +582,29 @@ Read-only SQL для отмеченного слота показал одну d
 - Изолированная браузерная проверка текущей production-сборки PASS в установленном Chrome. Playwright удерживал отдельно JS-чанк документации и GET документа: оболочка, файловый список и видимый скелетон сохранялись в обеих фазах. До загрузки кнопки разделов недоступны; после подтверждённых metadata включаются. После ответа проверен заголовок именно внутри документа и отсутствие loading-status. JS/CSS подавались из `dist`, API полностью заменён fixture, порты не открывались и пользовательская БД не использовалась. Итоговый отчёт: `/private/tmp/dsb-pr207-dec10-doc-radius-browser-system.log`; снимки `/private/tmp/dsb-pr207-dec10-doc-loading-chunk.png` и `/private/tmp/dsb-pr207-dec10-doc-loading-data.png`.
 
 Первоначальный запуск preview был запрещён sandbox, две автоматические проверки разрешения истекли по таймауту. От варианта с сервером отказались; браузерная проверка завершена альтернативным способом без порта. Playwright Chromium не скачивался. Результат оставлен без коммита, публикация PR не возобновлялась.
+
+## Синхронизация с dev и разрешение конфликта — 11 декабря 2026
+
+Ветка объединена с `dev` на `f8a83a85`, исходный HEAD ПР — `0be7d4f6`. Опубликованные коммиты сохранены. Единственный ручной конфликт в `QueryCounter.afterExecution` разрешён сохранением обоих механизмов: подсчёт всех SQL по `correlationId` и сбор расширенных read-only SQL для проверки планов. Автоматически объединённые Gradle-конфигурация, HTTP-тест бандла и маршрутизация performance-сценариев сверены с обоими родителями. Все 37 файлов, изменённых только в dev, совпадают с ним.
+
+- Backend Strictacode compare PASS, baseline не менялся: `/private/tmp/dsb-pr207-dec11-conflict-strict.log`.
+- `runtime:spotlessCheck`, `runtime:detekt` и компиляция тестов PASS. Первый ошибочный выбор `runtime:test` исключил integration category и завершился `No tests found`; этот запуск не засчитывается как выполнение HTTP-тестов. Отчёт: `/private/tmp/dsb-pr207-dec11-conflict-targeted.log`.
+- Правильная задача `runtime:integrationTest` с фильтром двух классов PASS: 7 тестов `ComponentEditorBundleHttpPostgresIntegrationTest` и 1 тест `QueryCounterPostgresIntegrationTest` на изолированной Testcontainers PostgreSQL. Проверены и захват SQL для EXPLAIN, и исключение фоновых/соседних запросов из счётчика.
+- `runtime:queryPerformance -PperformanceScenario=editor-bundle --tests com.dsbuilder.ds.app.EditorBundlePerformanceSupportTest` PASS: 3 unit-теста стенда. Основной нагрузочный сценарий не запускался. Компиляция performance-исходников прошла. Итоговый отчёт обеих задач: `/private/tmp/dsb-pr207-dec11-conflict-targeted-final.log`; число тестов и отсутствие пропусков/ошибок проверены по XML.
+- OpenSpec strict PASS: 158 спецификаций. Отчёт: `/private/tmp/dsb-pr207-dec11-conflict-specs.log`.
+- Независимое read-only ревью Astra 6.2: `NO BLOCKING FINDINGS`; сохранены `editor-bundle`, `journal-baselines`, `journalActionsPerformance` и обе группы SQL-проверок.
+- Неразрешённых путей нет; `git diff --cached --check` PASS. Общий FAST/FULL, другие контуры и ожидание CI не запускались по указанию разработчика. Пользовательские БД и защищённые конфигурации не менялись.
+
+## Полноценный линейный rebase — 11 декабря 2026
+
+По отдельному запросу разработчика выполнен `git rebase --no-rebase-merges origin/dev` на `f8a83a85`. Все 11 feature-коммитов перенесены в прежнем порядке; merge-коммиты прежней истории исключены. Исходная проверенная версия `24266906` сохранена локальной резервной ссылкой перед переписыванием истории. Исторические конфликты документации, DI, типографики, миграционных фикстур, API, SQL-счётчика и спецификации разрешены с сохранением обеих функций. Фиксация merge-коммита не выдаётся за rebase.
+
+После восстановления двух разделов исторического отчёта, находившихся только в исключённом merge-коммите, `git diff --exit-code 24266906 --` не показал различий ни в одном отслеживаемом файле рабочего дерева. До добавления этого отчёта совпадали также все документы. Новые изменения ограничены `tasks.md` и `verification.md`; исходники, тесты, миграции, baseline и конфигурации остались побайтно прежними. Доказательство сохранено в `/private/tmp/dsb-pr207-dec11-rebase-tree-proof.json`, соответствие SHA — в `/private/tmp/dsb-pr207-dec11-rebase-commit-map.json`, range-diff — в `/private/tmp/dsb-pr207-dec11-rebase-range-diff.txt`.
+
+- В новом диапазоне ПР до отчётного коммита — 11 обычных коммитов и 0 merge-коммитов; `dev` является предком HEAD.
+- Повторная OpenSpec strict validation PASS: 158 спецификаций. Отчёт: `/private/tmp/dsb-pr207-dec11-rebase-specs.log`.
+- `git diff --check` и проверка отсутствия конфликтов PASS.
+- Независимое read-only ревью Astra 6.2: `NO BLOCKING FINDINGS`; подтверждены порядок коммитов, точное совпадение файлов и ожидаемый remote SHA для lease.
+- Проверки совпадающих исходников (8 HTTP/PostgreSQL-тестов, 3 unit-теста стенда, 81 клиентский тест, браузерный сценарий, анализаторы и сборки) выполнены ранее и повторно здесь не запускались. Новый FULL и ожидание CI не выполнялись.
+
+Обновление существующего ПР выполняется через `--force-with-lease` с явно сохранённым ожидаемым remote HEAD `2426690685149bcd9ea8da0558d16b0308f9fc8c`. Проверка готовности к обычному слиянию и к `Rebase and merge` проводится раздельно.
