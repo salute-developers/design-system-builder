@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 from graph import ROOT
+from plan import CLI_DEBUG_EXECUTABLE_TASKS
 
 
 def execute(plan, contour, mode, dry_run=False, shard=None):
@@ -29,6 +30,9 @@ def execute(plan, contour, mode, dry_run=False, shard=None):
         if contour == 'frontend-kt':
             needs_jcef = mode != 'compile' and plan['jobs']['ide'] and shard in (None, 'ide', 'fallback')
             command.append('-PidePluginUseJcefRuntime=' + str(needs_jcef).lower())
+        if contour == 'frontend-kt' and mode == 'ci' and ':verifyFull' in tasks:
+            for task in sorted(CLI_DEBUG_EXECUTABLE_TASKS):
+                command.extend(['--exclude-task', task])
         if mode == 'compile':
             command.extend(['--rerun-tasks', '--no-build-cache'])
         if dry_run:

@@ -28,7 +28,7 @@ class FrontendShardsTest(unittest.TestCase):
         self.assertEqual(union, set(result['tasks']['frontend-kt']['ci']))
         for node in self.snapshot['nodes'].values():
             if node['build'] == 'frontend-kt':
-                self.assertTrue(set(node['ci_tasks']).issubset(union))
+                self.assertTrue((set(node['ci_tasks']) - plan.CLI_DEBUG_EXECUTABLE_TASKS).issubset(union))
         self.assertIn(':cli:npmPackCliNodeSmoke', shards['js'])
         self.assertIn(':cli:jvmIntegrationTest', shards['jvm'])
         self.assertIn(':plugins:android-studio:integrationTest', shards['ide'])
@@ -38,6 +38,19 @@ class FrontendShardsTest(unittest.TestCase):
             self.assertIn(':cli:linkReleaseExecutable' + platform, shards[shard])
             self.assertIn(':cli:' + platform[0].lower() + platform[1:] + 'Test', shards[shard])
         self.assertFalse(any(t.rsplit(':', 1)[-1] in {'build', 'check', 'allTests'} for t in union))
+
+    def test_only_exact_cli_debug_executables_are_omitted_from_ci(self):
+        import copy
+        snapshot = copy.deepcopy(self.snapshot)
+        # Similar names and debug test binaries must remain visible.
+        retained = {':cli:linkDebugTestMacosArm64', ':feature-status:linkDebugExecutableMacosArm64',
+                    ':cli:linkDebugExecutableNewPlatform'}
+        snapshot['nodes']['frontend-kt/cli']['ci_tasks'].extend(sorted(retained))
+        result = plan.select([], snapshot, full=True, validate=False)
+        tasks = set(result['tasks']['frontend-kt']['ci'])
+        self.assertFalse(tasks & plan.CLI_DEBUG_EXECUTABLE_TASKS)
+        self.assertTrue(retained.issubset(tasks))
+        self.assertEqual(len(plan.CLI_DEBUG_EXECUTABLE_TASKS), 3)
 
     def test_local_profiling_scripts_do_not_enter_graph_fingerprint(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,6 +139,16 @@ class FrontendShardsTest(unittest.TestCase):
             self.assertEqual(argv[-1], '-PidePluginUseJcefRuntime=' + str(shard == 'ide').lower())
         with self.assertRaises(ValueError):
             run.execute(result, 'frontend-kt', 'ci', shard='missing')
+
+    def test_stale_graph_fallback_excludes_only_the_same_debug_executables(self):
+        stale = dict(self.snapshot, inputs={})
+        result = plan.select([], stale)
+        with patch.object(run.subprocess, 'run') as invoke:
+            run.execute(result, 'frontend-kt', 'ci', shard='fallback')
+        argv = invoke.call_args.args[0]
+        excluded = {argv[i + 1] for i, value in enumerate(argv) if value == '--exclude-task'}
+        self.assertEqual(excluded, plan.CLI_DEBUG_EXECUTABLE_TASKS)
+        self.assertIn(':verifyFull', argv)
 
     def test_any_matrix_failure_is_rejected_by_final_gate(self):
         for outcome in ('failure', 'cancelled', 'skipped', 'missing'):

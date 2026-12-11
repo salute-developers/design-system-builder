@@ -8,6 +8,9 @@ from graph import ROOT, SNAPSHOT, inputs
 
 CONTOURS = ('backend-kt', 'frontend-kt')
 JS = ('js/apps/client', 'js/cli', 'js/apps/figma-plugin')
+# CI keeps release executables and Native test binaries; manual debug builds remain available.
+CLI_DEBUG_EXECUTABLE_TASKS = frozenset(':cli:linkDebugExecutable' + platform
+                                       for platform in ('MacosArm64', 'MacosX64', 'MingwX64'))
 
 
 def git(*args):
@@ -53,7 +56,7 @@ def tasks_for(selected, nodes, mode):
         if n['build'] == 'backend-kt':
             wanted.add('testLocalInfrastructure')
         if mode == 'ci' and n['build'] == 'frontend-kt':
-            tasks.update(n['ci_tasks'])
+            tasks.update(set(n['ci_tasks']) - CLI_DEBUG_EXECUTABLE_TASKS)
             wanted |= {'buildPlugin', 'npmPackCliNodeSmoke'}
         elif mode == 'ci':
             wanted |= {'build', 'buildPlugin', 'releaseToolsTest', 'npmPackCliNodeSmoke',

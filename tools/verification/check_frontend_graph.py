@@ -10,7 +10,7 @@ import re
 import subprocess
 
 from graph import ROOT, SNAPSHOT
-from plan import task_path
+from plan import CLI_DEBUG_EXECUTABLE_TASKS, task_path
 
 # These lifecycle/report wrappers may disappear; their executable prerequisites may not.
 AGGREGATES = {'build', 'assemble', 'check', 'allTests', 'jsTest', 'compileSharedMcpDependencyGraph'}
@@ -44,7 +44,13 @@ def compare(plan, snapshot, output):
               for shard, tasks in sorted(plan['frontend_shards'].items())}
     actual = set().union(*graphs.values())
     omitted = sorted(expected - actual)
-    missing = [task for task in omitted if task.rsplit(':', 1)[-1] not in AGGREGATES]
+    omitted_debug = sorted(set(omitted) & CLI_DEBUG_EXECUTABLE_TASKS)
+    missing = [task for task in omitted if task.rsplit(':', 1)[-1] not in AGGREGATES
+               and task not in CLI_DEBUG_EXECUTABLE_TASKS]
+    missing += [task.replace('linkDebugExecutable', 'linkReleaseExecutable')
+                for task in omitted_debug
+                if task.replace('linkDebugExecutable', 'linkReleaseExecutable') not in actual]
+    unexpected_debug = sorted(actual & CLI_DEBUG_EXECUTABLE_TASKS)
     extra = sorted(actual - expected)
     # Detect accidental umbrella dependencies crossing shard boundaries.
     isolation_errors = []
@@ -60,12 +66,14 @@ def compare(plan, snapshot, output):
                 if platform is None or not task.endswith(platform):
                     isolation_errors.append(f'{shard}: wrong Native release platform {task}')
     report = {'legacy_count': len(expected), 'sharded_count': len(actual), 'missing': missing,
-              'extra': extra, 'omitted_aggregates': omitted, 'isolation_errors': isolation_errors,
+              'extra': extra, 'omitted_aggregates': sorted(set(omitted) - set(omitted_debug)),
+              'omitted_debug_executables': omitted_debug, 'unexpected_debug_executables': unexpected_debug,
+              'isolation_errors': isolation_errors,
               'shards': {k: sorted(v) for k, v in graphs.items()}}
     (output / 'coverage.json').write_text(json.dumps(report, indent=2) + '\n')
-    if missing or extra or isolation_errors:
-        raise ValueError(f'Frontend graph mismatch: missing={missing}, extra={extra}, isolation={isolation_errors}')
-    print(f'PASS: {len(actual)} tasks preserved; only {len(omitted)} lifecycle/report wrappers omitted')
+    if missing or extra or isolation_errors or unexpected_debug:
+        raise ValueError(f'Frontend graph mismatch: missing={missing}, extra={extra}, isolation={isolation_errors}, debug_executables={unexpected_debug}')
+    print(f'PASS: {len(actual)} tasks preserved; {len(omitted) - len(omitted_debug)} lifecycle/report wrappers and {len(omitted_debug)} redundant CLI debug executables omitted')
 
 
 if __name__ == '__main__':
