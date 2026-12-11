@@ -329,14 +329,14 @@ describe('ComponentEditorPreview web plugin', () => {
 
         render(previewElement());
         await screen.findByTestId('web-frame');
-        expect(await screen.findByText('История')).toBeInTheDocument();
+        const storyChoice = await screen.findByRole('combobox', { name: 'История' });
+        expect(storyChoice).toHaveValue('Default');
         expect(describeStory).toHaveBeenLastCalledWith(undefined);
 
         fireEvent.change(await screen.findByDisplayValue('Hello'), { target: { value: 'Купить' } });
         await waitFor(() => expect(lastWebPayload()?.example).toEqual({ id: 'Default', props: { text: 'Купить' } }));
 
-        fireEvent.click(screen.getByText('Default'));
-        fireEvent.click(await screen.findByText('WithIcon'));
+        fireEvent.change(storyChoice, { target: { value: 'WithIcon' } });
 
         await waitFor(() => expect(describeStory).toHaveBeenLastCalledWith('WithIcon'));
         expect(pluginState.slots.at(-1)?.storyId).toBe('WithIcon');
@@ -354,7 +354,7 @@ describe('ComponentEditorPreview web plugin', () => {
         render(previewElement());
 
         expect(await screen.findByText('Text')).toBeInTheDocument();
-        expect(screen.queryByText('История')).not.toBeInTheDocument();
+        expect(screen.queryByRole('combobox', { name: 'История' })).not.toBeInTheDocument();
         expect(pluginState.slots.at(-1)?.storyId).toBeUndefined();
     });
 
@@ -628,8 +628,7 @@ describe('ComponentEditorPreview web plugin', () => {
         finishLoad();
         await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Default'));
 
-        fireEvent.click(await screen.findByText('Default'));
-        fireEvent.click(await screen.findByText('Wrapped'));
+        fireEvent.change(await screen.findByRole('combobox', { name: 'История' }), { target: { value: 'Wrapped' } });
 
         await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Wrapped'));
         expect(onLoadComponent).toHaveBeenCalledTimes(1);
@@ -650,8 +649,7 @@ describe('ComponentEditorPreview web plugin', () => {
         await waitFor(() => expect(pluginState.webAssemblies.at(-1)?.describedRelated).toEqual(['Chip']));
 
         pluginState.describeError = 'Wrapped description failed';
-        fireEvent.click(await screen.findByText('Default'));
-        fireEvent.click(await screen.findByText('Wrapped'));
+        fireEvent.change(await screen.findByRole('combobox', { name: 'История' }), { target: { value: 'Wrapped' } });
 
         expect(await screen.findByText('Wrapped description failed')).toBeInTheDocument();
         await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Wrapped'));

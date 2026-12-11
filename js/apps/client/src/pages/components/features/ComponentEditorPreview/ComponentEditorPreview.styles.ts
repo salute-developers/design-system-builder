@@ -47,12 +47,6 @@ export const StyledPreviewUnavailable = styled.div`
     color: rgb(255 255 255 / 72%);
 `;
 
-export const StyledStorySelector = styled.div`
-    position: absolute;
-    left: 0.75rem;
-    top: 0.75rem;
-`;
-
 export const StyledPayloadDebug = styled.div`
     flex: none;
     display: flex;

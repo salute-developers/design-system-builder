@@ -103,20 +103,49 @@ const StoryArgRow = (props: StoryArgRowProps) => {
     );
 };
 
+/** Выбор story плагина первой строкой секции: вне списка аргументов, потому что сам аргументом не является. */
+const StoryChoiceRow = ({ stories }: { stories: NonNullable<StoryArgs['stories']> }) => (
+    <label className="component-variation-picker component-instance-preview-row">
+        <span>История</span>
+        <span className="component-variation-picker-value">
+            <select
+                aria-label="История"
+                value={stories.selected}
+                onChange={(event) => stories.onSelect(event.target.value)}
+            >
+                {stories.items.map((story) => (
+                    <option key={story.id} value={story.id}>
+                        {story.name}
+                    </option>
+                ))}
+            </select>
+        </span>
+    </label>
+);
+
+/** Есть что показать в секции Preview: аргументы story или выбор story. */
+export const hasStoryControls = (storyArgs?: StoryArgs) =>
+    Boolean(storyArgs?.properties.length || (storyArgs?.stories?.items.length ?? 0) > 1);
+
 /**
  * Аргументы story в секции Preview (`component-instance-preview-controls` прототипа): действуют только на превью,
  * в сочетание вариаций и модель компонента не попадают.
  */
 export const InspectorStoryArgs = ({ storyArgs }: { storyArgs?: StoryArgs }) =>
-    storyArgs?.properties.length ? (
-        <div key={storyArgs.key} className="component-instance-preview-controls" aria-label="Аргументы story">
-            {storyArgs.properties.map((property) => (
-                <StoryArgRow
-                    key={property.name}
-                    property={property}
-                    value={storyArgs.values[property.name] ?? property.defaultValue}
-                    onChange={storyArgs.onChange}
-                />
-            ))}
-        </div>
+    storyArgs && hasStoryControls(storyArgs) ? (
+        <>
+            {storyArgs.stories && storyArgs.stories.items.length > 1 && <StoryChoiceRow stories={storyArgs.stories} />}
+            {storyArgs.properties.length > 0 && (
+                <div key={storyArgs.key} className="component-instance-preview-controls" aria-label="Аргументы story">
+                    {storyArgs.properties.map((property) => (
+                        <StoryArgRow
+                            key={property.name}
+                            property={property}
+                            value={storyArgs.values[property.name] ?? property.defaultValue}
+                            onChange={storyArgs.onChange}
+                        />
+                    ))}
+                </div>
+            )}
+        </>
     ) : null;
