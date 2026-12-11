@@ -4,6 +4,7 @@
 # Повторный запуск не импортирует пользовательские значения и конфигурации компонентов.
 # К базе напрямую скрипт не обращается.
 # --import-core-request FILE импортирует подготовленную мету Core без создания проекта.
+# --import-web-core импортирует Web Core без создания проекта.
 #
 # Environment:
 #   DSBUILDER_GATEWAY_URL        Gateway, default http://localhost:8080
@@ -159,6 +160,14 @@ if [[ "${1:-}" == "--import-core-request" ]]; then
     wait_for_gateway
     obtain_token
     import_global_layer "$2" "Core API meta"
+    exit 0
+fi
+if [[ "${1:-}" == "--import-web-core" ]]; then
+    [[ $# == 1 ]] || fail "Pass --import-web-core without additional arguments"
+    prepare_web_import
+    wait_for_gateway
+    obtain_token
+    import_global_layer "$IMPORT_BODY_FILE" "Web component layer"
     exit 0
 fi
 [[ $# == 0 ]] || fail "Unknown argument: $1"

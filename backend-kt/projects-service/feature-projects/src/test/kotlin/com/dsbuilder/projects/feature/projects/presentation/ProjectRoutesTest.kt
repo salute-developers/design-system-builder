@@ -1,5 +1,10 @@
 package com.dsbuilder.projects.feature.projects.presentation
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.classic.spi.ThrowableProxyUtil
+import ch.qos.logback.core.read.ListAppender
 import com.dsbuilder.projects.feature.projects.application.IdentityProviderUnavailableException
 import com.dsbuilder.projects.feature.projects.application.port.IdentityUser
 import com.dsbuilder.projects.feature.projects.application.port.IdentityUserLookup
@@ -22,12 +27,17 @@ import com.dsbuilder.projects.feature.projects.domain.model.Project
 import com.dsbuilder.projects.feature.projects.domain.model.ProjectMember
 import com.dsbuilder.projects.feature.projects.domain.model.ProjectRole
 import com.dsbuilder.projects.feature.projects.domain.model.ProjectStatus
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.request.url
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -41,11 +51,17 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.koin.dsl.module
 import org.koin.ktor.plugin.Koin
+import org.slf4j.LoggerFactory
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ProjectRoutesTest {
@@ -411,6 +427,77 @@ class ProjectRoutesTest {
         }
 
         assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `HTTP identity failure logs exclude PII from retained timeout causes`() {
+        val urls = listOf(
+            "http://keycloak.test/users?email=private-email%40example.com",
+            "http://keycloak.test/users?search=private-search",
+            "http://keycloak.test/users/private-user-id",
+        )
+        urls.forEach { url ->
+            val causes = listOf(
+                HttpRequestTimeoutException(HttpRequestBuilder().apply { url(url) }),
+                ConnectTimeoutException("Connection timeout: $url"),
+                SocketTimeoutException("Socket timeout: $url"),
+            )
+            causes.forEach { cause ->
+                val error = IdentityProviderUnavailableException(cause)
+                val (body, events) = projectErrorLog(error, HttpStatusCode.ServiceUnavailable)
+                assertTrue(body.contains("identity_provider_unavailable"))
+                assertSame(cause, error.cause)
+                val failureEvent = events.single { it.formattedMessage.startsWith("Projects request failed") }
+                assertNull(failureEvent.throwableProxy)
+                val rendered = body + events.joinToString("\n") { event ->
+                    event.formattedMessage + event.throwableProxy?.let(ThrowableProxyUtil::asString).orEmpty()
+                }
+                listOf("private-email", "private-search", "private-user-id", "keycloak.test").forEach { marker ->
+                    assertFalse(rendered.contains(marker), "HTTP output leaked $marker")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `unexpected HTTP failures still log their stack trace`() {
+        val (body, events) = projectErrorLog(
+            IllegalStateException("unexpected failure"),
+            HttpStatusCode.InternalServerError,
+        )
+        assertTrue(body.contains("Internal server error"))
+        val event = events.single { it.formattedMessage == "Projects request failed" }
+        assertNotNull(event.throwableProxy)
+        assertTrue(ThrowableProxyUtil.asString(event.throwableProxy).contains("unexpected failure"))
+    }
+
+    private fun projectErrorLog(error: Throwable, status: HttpStatusCode): Pair<String, List<ILoggingEvent>> {
+        val logger = LoggerFactory.getLogger("project-http-privacy-${UUID.randomUUID()}") as Logger
+        logger.level = Level.ERROR
+        logger.isAdditive = false
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        var body = ""
+        try {
+            testApplication {
+                environment { log = logger }
+                installTestModule(
+                    routeRepository(),
+                    object : IdentityUserLookup {
+                        override suspend fun findRegisteredUserByEmail(email: String): IdentityUser? = throw error
+                    },
+                )
+                val response = client.get("/projects/member-candidates?query=lookup") {
+                    header("X-User-Id", "owner-1")
+                }
+                assertEquals(status, response.status)
+                body = response.bodyAsText()
+            }
+            return body to appender.list.toList()
+        } finally {
+            logger.detachAppender(appender)
+            appender.stop()
+        }
     }
 
     private fun ApplicationTestBuilder.installTestModule(
