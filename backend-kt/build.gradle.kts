@@ -9,7 +9,8 @@ val testLocalInfrastructure by tasks.registering(Exec::class) {
     description = "Checks local runtime helpers without Docker or external services."
     workingDir(rootDir.parentFile)
     environment("PYTHONDONTWRITEBYTECODE", "1")
-    commandLine("python3", "-m", "unittest", "discover", "-s", "e2e/tests")
+    // Проверяем PATH при каждом запуске: старый результат не должен скрывать отсутствие утилит.
+    commandLine("bash", "e2e/tests/run.sh")
 }
 
 tasks.register("verifyFast") {

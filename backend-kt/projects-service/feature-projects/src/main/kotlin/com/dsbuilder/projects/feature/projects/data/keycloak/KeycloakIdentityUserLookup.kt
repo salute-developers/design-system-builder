@@ -19,12 +19,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.encodeURLPathPart
 import io.ktor.serialization.kotlinx.json.json
-import io.ktor.util.logging.KtorSimpleLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
 
 internal class KeycloakIdentityUserLookup(
     private val configuration: KeycloakIdentityLookupConfiguration,
@@ -187,7 +187,7 @@ internal class KeycloakIdentityUserLookup(
     }
 }
 
-private val lookupLogger = KtorSimpleLogger("com.dsbuilder.projects.IdentityLookup")
+private val lookupLogger = LoggerFactory.getLogger("com.dsbuilder.projects.IdentityLookup")
 
 private class KeycloakHttpStatusException(val status: Int) : RuntimeException("Identity provider HTTP $status")
 

@@ -31,7 +31,7 @@ bootstrap_projects_lookup_client() {
 
   if [[ -z "$admin_token" ]]; then
     echo "[identity-gateway] Failed to obtain Keycloak admin token for bootstrap" >&2
-    exit 1
+    return 1
   fi
 
   client_uuid="$(

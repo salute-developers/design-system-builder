@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'backend-kt/**'
+      - 'e2e/**'
+      - 'local-dev/web-preview/**'
+      - 'tools/e2e'
       - '.github/workflows/validate-backend-kt.yml'
       - '.github/workflows/validate-strictacode.yml'
       - 'tools/strictacode'
@@ -15,6 +18,9 @@ on:
       - master
     paths:
       - 'backend-kt/**'
+      - 'e2e/**'
+      - 'local-dev/web-preview/**'
+      - 'tools/e2e'
       - '.github/workflows/validate-backend-kt.yml'
       - '.github/workflows/validate-strictacode.yml'
       - 'tools/strictacode'

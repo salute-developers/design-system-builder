@@ -73,6 +73,23 @@ class InfrastructureTest(unittest.TestCase):
         self.assertTrue(state['client']['serviceAccountsEnabled'])
         self.assertEqual({'query-users', 'view-users', 'view-clients'}, {r['name'] for r in state['roles']})
 
+    def test_failed_lookup_bootstrap_returns_control_to_caller(self):
+        result = self.shell('backend-kt/scripts/local-keycloak.sh',
+                            'if bootstrap_projects_lookup_client http://isolated.test; '
+                            'then exit 99; else printf "handled"; fi', FAKE_TOKEN_FAILURE='1')
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('handled', result.stdout)
+        self.assertIn('Failed to obtain Keycloak admin token', result.stderr)
+        self.assertNotIn('client', self.state())
+
+    def test_verification_runner_reports_missing_ruby_before_running_tests(self):
+        self.executable('python3', '#!/bin/sh\necho "tests should not run" >&2; exit 99\n')
+        result = subprocess.run(['/bin/bash', str(ROOT / 'e2e/tests/run.sh')],
+                                env=dict(self.env, PATH=str(self.bin)), text=True, capture_output=True)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("requires 'ruby' in PATH", result.stderr)
+        self.assertNotIn('tests should not run', result.stderr)
+
     def test_web_core_import_does_not_create_project(self):
         result = subprocess.run(['bash', str(ROOT / 'backend-kt/bootstrap-base.sh'), '--import-web-core'],
                                 env=dict(self.env, DSBUILDER_GATEWAY_URL='http://isolated.test'),
