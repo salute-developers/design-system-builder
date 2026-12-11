@@ -1,5 +1,6 @@
 package com.dsbuilder.ds.tokens.domain
 
+import com.dsbuilder.ds.core.domain.jsonArrayStructureChanged
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -120,19 +121,12 @@ internal object TokenParameterRestore {
             (previous.keys + current.keys).flatMapTo(linkedSetOf()) { key ->
                 differences(previous[key], current[key], child(path, key))
             }
-        previous is JsonArray && current is JsonArray && !structureChanged(previous, current) ->
+        previous is JsonArray && current is JsonArray && !jsonArrayStructureChanged(previous, current) ->
             current.indices.flatMapTo(linkedSetOf()) { index ->
                 differences(previous[index], current[index], child(path, index.toString()))
             }
         else -> setOf(path)
     }
-
-    private fun structureChanged(previous: JsonArray, current: JsonArray): Boolean =
-        previous.size != current.size || previous.indices.any { index ->
-            previous[index] != current[index] && current.indices.any { other ->
-                other != index && previous[index] == current[other]
-            }
-        }
 
     private fun patch(
         previous: JsonElement?,

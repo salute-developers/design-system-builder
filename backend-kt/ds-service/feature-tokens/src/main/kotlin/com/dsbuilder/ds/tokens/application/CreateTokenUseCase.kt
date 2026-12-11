@@ -8,6 +8,7 @@ import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.UniqueKeyLockRepository
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.tokens.domain.Token
 
 /** Creates a token only inside a project-owned design system. */
@@ -23,29 +24,28 @@ class CreateTokenUseCase(
         context: DsRequestContext,
         command: CreateToken,
         idempotencyKey: String? = null,
-    ): DsResult<Token> =
-        when (val allowed = policy.require(context, ProjectScope.TOKENS_WRITE)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                repeatedCreates.execute(
-                    context,
-                    idempotencyKey,
-                    "create-token",
-                    command,
-                    { id -> repository.findAccessible(context.projectId, id) },
-                    { repository.createOwned(context.projectId, command) },
-                    Token::id,
-                    validateCreate = {
-                        val designSystemId = requireNotNull(command.designSystemId)
-                        val normalizedName = command.name.trim().lowercase()
-                        uniqueKeys.lock(designSystemId, "token", normalizedName)
-                        if (repository.nameExists(context.projectId, designSystemId, normalizedName)) {
-                            DsFailure.Conflict("TOKEN_NAME_CONFLICT")
-                        } else {
-                            null
-                        }
-                    },
-                )
-            }
+    ): DsResult<Token> {
+        policy.require(context, ProjectScope.TOKENS_WRITE).valueOr { return it }
+        return transactions.required(context) {
+            repeatedCreates.execute(
+                context,
+                idempotencyKey,
+                "create-token",
+                command,
+                { id -> repository.findAccessible(context.projectId, id) },
+                { repository.createOwned(context.projectId, command) },
+                Token::id,
+                validateCreate = {
+                    val designSystemId = requireNotNull(command.designSystemId)
+                    val normalizedName = command.name.trim().lowercase()
+                    uniqueKeys.lock(designSystemId, "token", normalizedName)
+                    if (repository.nameExists(context.projectId, designSystemId, normalizedName)) {
+                        DsFailure.Conflict("TOKEN_NAME_CONFLICT")
+                    } else {
+                        null
+                    }
+                },
+            )
         }
+    }
 }

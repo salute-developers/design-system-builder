@@ -12,13 +12,13 @@ import com.dsbuilder.ds.core.data.populatedDraftHandlers
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DraftChange
 import com.dsbuilder.ds.designsystems.domain.draftChangeDisplayCount
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.core.LongColumnType
 import org.jetbrains.exposed.v1.core.UUIDColumnType
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.util.UUID
-
 /** Порционное чтение минимальных отличий в уже проверенной транзакции журнала. */
 internal class CompactJournalReader(
     private val handlers: List<DraftChangeHandler>,
@@ -64,7 +64,19 @@ internal class CompactJournalReader(
         ) { it.next() } ?: false
         if (!exists) return null
         val result = linkedSetOf<UUID>()
-        visitVisible(setOf("token", "token-value"), tenantId) { subject, batch ->
+        val projection = projections.singleOrNull {
+            it.entityType == "token-value" && it.supportsSummary(policies) &&
+                (it.requiredChangedTypes + it.entityType).all { type ->
+                    (handlers.singleOrNull { handler -> handler.entityType == type } as? JournalProjectionHandler)
+                        ?.supportsValueSummary == true
+                }
+        }
+        val projected = projection?.changedValueTokenIds(
+            JournalProjectionScope(owner.value, versionId, sequence, previous, tenantId),
+        )
+        if (projected != null) result.addAll(projected)
+        val selected = if (projected == null) setOf("token", "token-value") else setOf("token")
+        visitVisible(selected, tenantId) { subject, batch ->
             for (difference in batch) {
                 if (subject.entityType == "token") {
                     result.add(difference.entityId)
@@ -79,8 +91,10 @@ internal class CompactJournalReader(
         return result
     }
 
-    private fun tokenId(value: kotlinx.serialization.json.JsonObject?): UUID? = value?.get("token_id")
+    private fun tokenId(value: JsonObject?): UUID? = value?.get("token_id")
         ?.jsonPrimitive?.contentOrNull?.let { UUID.fromString(it) }
+
+    internal fun tokenTypes(ids: List<UUID>): Map<UUID, String?> = tokenTypes(owner, sequence, ids)
 
     private fun tokenTypes(owner: DesignSystemId, sequence: Long, ids: List<UUID>): Map<UUID, String?> {
         if (ids.isEmpty()) return emptyMap()
@@ -89,7 +103,7 @@ internal class CompactJournalReader(
             SELECT entity.id, current_revision.type FROM tokens entity JOIN LATERAL (
                 SELECT type, deleted FROM token_revisions revision WHERE revision.token_id = entity.id
                   AND revision.version_sequence_number <= ? ORDER BY revision.version_sequence_number DESC LIMIT 1
-            ) current_revision ON NOT current_revision.deleted
+            ) current_revision ON true
             WHERE entity.design_system_id = ? AND entity.id IN (${ids.joinToString(",") { "?" }})
             """.trimIndent(),
             listOf(LongColumnType() to sequence, UUIDColumnType() to owner.value) + ids.map { UUIDColumnType() to it },
@@ -100,7 +114,7 @@ internal class CompactJournalReader(
         }.orEmpty()
     }
 
-    private fun visitVisible(
+    internal fun visitVisible(
         selectedTypes: Set<String>? = null,
         tenantId: UUID? = null,
         consume: (DraftChangeHandler, List<DraftSubjectChange>) -> Unit,

@@ -28,7 +28,7 @@ internal fun ApplicationCall.appendReadPage(page: ModelReadPage?) {
 }
 
 /** Представление контекста одинаково в метаданных чтения и отказе совместимости. */
-internal fun coreReadContextJson(context: ModelReadContext) = buildJsonObject {
+fun coreReadContextJson(context: ModelReadContext) = buildJsonObject {
     put("designSystemId", context.designSystemId.toString())
     put("accessMode", context.accessMode)
     context.version?.let { put("version", it) }

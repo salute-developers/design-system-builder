@@ -6,8 +6,8 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readAppearance
 import java.util.UUID
 
 /** Lists ordered variation axes and values for an appearance. */
@@ -19,7 +19,7 @@ class ListAppearanceVariationAxesUseCase(
     /** Performs the execute operation. */
     suspend fun execute(context: DsRequestContext, id: UUID): DsResult<List<AppearanceVariationAxis>> =
         policy.read(context, ProjectScope.COMPONENT_VARIATIONS_READ) {
-            transactions.readOnly(context, ModelReadTarget(ModelReadTarget.Kind.APPEARANCE, id)) { selected ->
+            transactions.readAppearance(context, id) { selected ->
                 if (repository.find(selected.projectId, selected.globalAdmin, id) == null) {
                     DsResult.Failure(DsFailure.NotFound)
                 } else {

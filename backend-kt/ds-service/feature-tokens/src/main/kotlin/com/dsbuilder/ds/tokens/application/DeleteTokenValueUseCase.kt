@@ -7,6 +7,7 @@ import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TokenValueWritePolicy
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import java.util.UUID
 
 /**
@@ -20,18 +21,17 @@ class DeleteTokenValueUseCase(
     private val writePolicies: List<TokenValueWritePolicy> = emptyList(),
 ) {
     /** Performs the execute operation. */
-    suspend fun execute(context: DsRequestContext, id: UUID): DsResult<Unit> =
-        when (val allowed = policy.require(context, ProjectScope.TOKENS_DELETE)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                val tokenId = writePolicies.takeIf { it.isNotEmpty() }
-                    ?.let { repository.findAccessible(context.projectId, id)?.tokenId }
-                if (repository.deleteOwned(context.projectId, id)) {
-                    tokenId?.let { token -> writePolicies.forEach { it.afterWrite(token) } }
-                    DsResult.Success(Unit)
-                } else {
-                    DsResult.Failure(DsFailure.NotFound)
-                }
+    suspend fun execute(context: DsRequestContext, id: UUID): DsResult<Unit> {
+        policy.require(context, ProjectScope.TOKENS_DELETE).valueOr { return it }
+        return transactions.required(context) {
+            val tokenId = writePolicies.takeIf { it.isNotEmpty() }
+                ?.let { repository.findAccessible(context.projectId, id)?.tokenId }
+            if (repository.deleteOwned(context.projectId, id)) {
+                tokenId?.let { token -> writePolicies.forEach { it.afterWrite(token) } }
+                DsResult.Success(Unit)
+            } else {
+                DsResult.Failure(DsFailure.NotFound)
             }
         }
+    }
 }

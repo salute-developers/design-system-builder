@@ -36,7 +36,7 @@ class AddColorTokenStateUseCase(
         val allowed = policy.requireAll(context, ProjectScope.TENANTS_WRITE, ProjectScope.TOKENS_WRITE)
         if (allowed is DsResult.Failure) return allowed
         command.structureFailure()?.let { return DsResult.Failure(it) }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = tokens.lock(context.projectId, tenantId, command.editRevision, allThemes = true)) {
                 is ColorTokenLock.Locked -> when (
                     val found = tokens.family(lock.designSystemId, tokenId).storedOrFailure(tokenId)
@@ -57,6 +57,7 @@ class AddColorTokenStateUseCase(
         stored: StoredColorTokenFamily,
         command: AddColorTokenState,
     ): DsResult<ColorTokenMutation<StoredColorTokenFamily>> {
+        val preservesCreation = tokens.preserveCreation(lock.designSystemId, stored.members.values)
         val family = stored.family
         val names = family.stateMembers(command.state, stored.members.keys)
             .sortedWith(compareBy({ it != stateDefault(family, command.state) }, { it }))
@@ -82,6 +83,8 @@ class AddColorTokenStateUseCase(
             anchor.position,
             anchor.enabled,
         )
+        if (preservesCreation) tokens.registerCreation(lock.designSystemId, ids.values, defaultId)
+        tokens.preserveCreation(lock.designSystemId, stored.members.values + ids.values)
         command.tenants.toSortedMap().forEach { (tenant, members) ->
             tokens.insertValues(listOf(tenant), members.storedForm().mapKeys { (name, _) -> ids.getValue(name) })
         }

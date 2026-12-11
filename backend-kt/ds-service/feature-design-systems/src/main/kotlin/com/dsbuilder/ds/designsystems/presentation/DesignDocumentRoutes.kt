@@ -6,7 +6,7 @@ import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.presentation.ErrorResponse
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.repeatableMutation
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondResult
@@ -47,7 +47,7 @@ fun Route.designDocumentRoutes(
 }
 
 private suspend fun ApplicationCall.readDesignDocument(evaluator: PolicyEvaluator, read: ReadDesignDocumentUseCase) {
-    val context = modelReadContext(evaluator) ?: return
+    val context = modelRequestContext(evaluator) ?: return
     val id = dsPathDesignSystemId()?.uuid()
         ?: return respondFailure(DsFailure.InvalidRequest("invalid_id"))
     when (val result = read.execute(context, id)) {
@@ -68,7 +68,7 @@ private suspend fun ApplicationCall.createDesignDocument(
     create: CreateDesignDocumentUseCase,
     json: Json,
 ) {
-    val context = modelReadContext(evaluator) ?: return
+    val context = modelRequestContext(evaluator) ?: return
     val id = dsPathDesignSystemId()?.uuid()
         ?: return respondFailure(DsFailure.InvalidRequest("invalid_id"))
     val body = receive<CreateDesignDocumentRequest>()
@@ -97,7 +97,7 @@ private suspend fun ApplicationCall.saveDesignDocument(
     save: SaveDesignDocumentUseCase,
     json: Json,
 ) {
-    val context = modelReadContext(evaluator) ?: return
+    val context = modelRequestContext(evaluator) ?: return
     val id = dsPathDesignSystemId()?.uuid()
         ?: return respondFailure(DsFailure.InvalidRequest("invalid_id"))
     val body = receive<SaveDesignDocumentRequest>()

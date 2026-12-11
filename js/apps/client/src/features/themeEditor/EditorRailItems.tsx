@@ -41,6 +41,7 @@ export const EditorRailItems = ({
     publicView = false,
     settingsAvailable = true,
     settingsDisabled = false,
+    navigationDisabled = false,
     hasCompatibilityProblems = false,
 }: {
     activeSection: string;
@@ -50,6 +51,7 @@ export const EditorRailItems = ({
     publicView?: boolean;
     settingsAvailable?: boolean;
     settingsDisabled?: boolean;
+    navigationDisabled?: boolean;
     hasCompatibilityProblems?: boolean;
 }) => {
     const labels: Record<string, string> = {
@@ -66,7 +68,7 @@ export const EditorRailItems = ({
             aria-current={activeSection === section ? 'page' : undefined}
             aria-label={labels[section]}
             title={railLabels[section]}
-            disabled={section === 'settings' && settingsDisabled}
+            disabled={navigationDisabled || (section === 'settings' && settingsDisabled)}
             onClick={() => onNavigate(section)}
         >
             {icon}

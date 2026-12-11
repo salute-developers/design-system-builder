@@ -18,7 +18,7 @@ import com.dsbuilder.ds.core.presentation.OkResponse
 import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.repeatableMutation
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
@@ -50,7 +50,7 @@ fun Route.appearanceRoutes(
         get {
             val query = call.request.queryParameters
             if (query["componentId"] != null) {
-                val context = call.modelReadContext(evaluator) ?: return@get
+                val context = call.modelRequestContext(evaluator) ?: return@get
                 val designSystemId = context.designSystemId
                     ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_design_system_id"))
                 val componentId = query["componentId"].toUuidOrNull()
@@ -179,7 +179,7 @@ fun Route.appearanceRoutes(
             }
         }
         get("/{id}/variations") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = call.parameters["id"].toUuidOrNull()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             when (val result = axes.execute(context, id)) {

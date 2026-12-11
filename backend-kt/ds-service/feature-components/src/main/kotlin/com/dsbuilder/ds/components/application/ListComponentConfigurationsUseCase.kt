@@ -5,8 +5,8 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
 import java.util.UUID
 
 /** Читает доступные конфигурации компонента выбранной дизайн-системы. */
@@ -27,16 +27,13 @@ class ListComponentConfigurationsUseCase(
         if (limit !in 1..100 || offset < 0) {
             DsResult.Failure(DsFailure.InvalidRequest("INVALID_QUERY"))
         } else {
-            transactions.readOnly(
-                context,
-                ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, designSystemId),
-            ) { selected ->
+            transactions.readDesignSystem(context, designSystemId) { selected ->
                 val items = repository.listByComponent(
                     selected.projectId,
                     selected.globalAdmin,
                     designSystemId,
                     componentId,
-                ) ?: return@readOnly DsResult.Failure(DsFailure.NotFound)
+                ) ?: return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
                 val page = items.drop(offset).take(limit)
                 val next = (offset + page.size).takeIf { it < items.size }?.toString()
                 DsResult.Success(ComponentConfigurationPage(page, next))

@@ -4884,6 +4884,13 @@ button:disabled {
     display: grid;
     gap: 8px;
 }
+.project-settings .ds-visibility-settings .styled-select,
+.project-settings .ds-visibility-settings .styled-select-trigger {
+    width: 100%;
+}
+.project-settings .settings-section .ds-visibility-settings .styled-select-trigger:hover:not(:disabled) {
+    background: #303236;
+}
 .ds-visibility-settings p { margin: 0; }
 .ds-visibility-settings .actions {
     display: flex;

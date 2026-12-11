@@ -305,6 +305,8 @@ export interface DraftAddressTarget extends DraftRefreshChange {
 
 export interface DraftTokenTarget extends DraftAddressTarget {
     operation: 'created' | 'updated' | 'deleted';
+    actionId?: string | null;
+    actionFingerprint?: string | null;
 }
 
 export interface DraftTokenTargetsPage {

@@ -31,10 +31,7 @@ test(
             ).toBeVisible();
         }
         await expect(journal.list.getByRole('article')).toHaveCount(1);
-        const entry = journal.list.getByRole('button', {
-            name: 'Цвет: textAccent Цвет · Светлый режим · Web',
-            exact: true,
-        });
+        const entry = journal.colorChange('textAccent');
         await entry.click();
         const details = page.getByRole('complementary', { name: 'Подробности изменения', exact: true });
         await expect(details.getByText('Цвет: textAccent', { exact: true })).toBeVisible();

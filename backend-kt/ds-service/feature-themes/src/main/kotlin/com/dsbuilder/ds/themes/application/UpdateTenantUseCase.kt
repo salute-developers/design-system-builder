@@ -7,6 +7,7 @@ import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.UniqueKeyLockRepository
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.themes.domain.Tenant
 import java.util.UUID
 
@@ -18,21 +19,20 @@ class UpdateTenantUseCase(
     private val uniqueKeys: UniqueKeyLockRepository,
 ) {
     /** Performs the execute operation. */
-    suspend fun execute(context: DsRequestContext, id: UUID, command: UpdateTenant): DsResult<Tenant> =
-        when (val allowed = policy.require(context, ProjectScope.TENANTS_WRITE)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                if (command.namePresent && command.name != null) {
-                    val current = repository.findAccessible(context.projectId, id)
-                        ?: return@required DsResult.Failure(DsFailure.NotFound)
-                    val normalizedName = command.name.trim().lowercase()
-                    uniqueKeys.lock(current.designSystemId, "tenant", normalizedName)
-                    if (repository.nameExists(context.projectId, current.designSystemId, normalizedName, id)) {
-                        return@required DsResult.Failure(DsFailure.Conflict("TENANT_NAME_CONFLICT"))
-                    }
+    suspend fun execute(context: DsRequestContext, id: UUID, command: UpdateTenant): DsResult<Tenant> {
+        policy.require(context, ProjectScope.TENANTS_WRITE).valueOr { return it }
+        return transactions.required(context) {
+            if (command.namePresent && command.name != null) {
+                val current = repository.findAccessible(context.projectId, id)
+                    ?: return@required DsResult.Failure(DsFailure.NotFound)
+                val normalizedName = command.name.trim().lowercase()
+                uniqueKeys.lock(current.designSystemId, "tenant", normalizedName)
+                if (repository.nameExists(context.projectId, current.designSystemId, normalizedName, id)) {
+                    return@required DsResult.Failure(DsFailure.Conflict("TENANT_NAME_CONFLICT"))
                 }
-                repository.updateOwned(context.projectId, id, command)?.let { DsResult.Success(it) }
-                    ?: DsResult.Failure(DsFailure.NotFound)
             }
+            repository.updateOwned(context.projectId, id, command)?.let { DsResult.Success(it) }
+                ?: DsResult.Failure(DsFailure.NotFound)
         }
+    }
 }

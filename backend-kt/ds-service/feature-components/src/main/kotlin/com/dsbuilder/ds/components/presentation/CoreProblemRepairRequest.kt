@@ -8,7 +8,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.presentation.OkResponse
 import com.dsbuilder.ds.core.presentation.dsRoutePath
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.repeatableMutation
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
@@ -48,7 +48,7 @@ data class CoreProblemRepairRequest(
 /** Исправления сохраняют существующие ключи повторяемости, согласование правок и журнал. */
 fun Route.coreProblemRepairRoutes(evaluator: PolicyEvaluator, useCase: RepairCoreProblemUseCase, json: Json) {
     post(dsRoutePath("/api/design-systems/{designSystemId}/compatibility/repair")) {
-        val context = call.modelReadContext(evaluator) ?: return@post
+        val context = call.modelRequestContext(evaluator) ?: return@post
         val request = call.receive<CoreProblemRepairRequest>()
         val command = request.toCommand() ?: return@post call.respondFailure(DsFailure.InvalidRequest("invalid_body"))
         val mutation = call.repeatableMutation(context, request, json = json) { _: Unit -> OkResponse() }

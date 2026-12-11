@@ -653,6 +653,87 @@ class AppearanceEditorHttpPostgresIntegrationTest {
     // ── вложенные компоненты ───────────────────────────────────────────────────────────────────────
 
     @Test
+    fun `clearing a published nested style records its deletion in the journal`() = withService {
+        val fixture = fixture()
+        val child = importChild(fixture.ds)
+        val nested = property("buttonStyle", "component_style")
+        val style = styleOf(model(fixture.appearance), "size", "a")
+        val childStyle = styleOf(model(child), "size", "x")
+        for (styles in listOf(emptyList(), listOf(style))) {
+            assertEquals(
+                HttpStatusCode.OK,
+                setValue(fixture.appearance, nested, styles, reference = reference(child, childStyle)).status,
+            )
+        }
+        val stored = propertyValues(fixture.appearance).filter { it.string("propertyId") == nested }
+        assertEquals(2, stored.size)
+        publish(fixture.ds)
+
+        for (value in stored) {
+            val type = if (value.getValue("styleIds").jsonArray.isEmpty()) {
+                "invariant-property-value"
+            } else {
+                "variation-property-value"
+            }
+            val path = if (type == "invariant-property-value") "invariant" else "variation"
+            val removed = delete("/api/design-systems/${fixture.ds}/$path-property-values/${value.string("id")}")
+            assertEquals(HttpStatusCode.OK, removed.status, removed.bodyAsText())
+            val journal = changes(fixture.ds)
+            assertTrue(
+                journal.any {
+                    it.string("entityType") == type && it.string("entityId") == value.string("id") &&
+                        it.string("operation") == "deleted"
+                },
+                journal.toString(),
+            )
+        }
+        val actions = get("/api/design-systems/${fixture.ds}/changes/actions?source=components")
+        assertEquals(HttpStatusCode.OK, actions.status, actions.bodyAsText())
+        val items = json.parseToJsonElement(actions.bodyAsText()).jsonObject.getValue("items").jsonArray
+        assertEquals(2, items.size)
+        assertTrue(items.all { it.jsonObject.string("operation") == "deleted" })
+        assertEquals(
+            "0",
+            query(
+                "SELECT count(*) FROM (SELECT DISTINCT ON (component_style_reference_id) deleted " +
+                    "FROM component_style_reference_revisions " +
+                    "ORDER BY component_style_reference_id, version_sequence_number DESC) latest WHERE NOT deleted",
+            ),
+        )
+        val deletions = changes(fixture.ds).filter { change ->
+            stored.any { it.string("id") == change.string("entityId") }
+        }
+        assertEquals(2, deletions.size)
+        for (change in deletions) {
+            val restored = revert(fixture.ds, change)
+            assertEquals(HttpStatusCode.OK, restored.status, restored.bodyAsText())
+        }
+        val restored = propertyValues(fixture.appearance).filter { it.string("propertyId") == nested }
+        assertEquals(2, restored.size)
+        assertTrue(restored.all { it.getValue("reference").jsonObject.string("reference") == "child.x" })
+    }
+
+    @Test
+    fun `clearing a new nested style leaves no orphan reference changes in the journal`() = withService {
+        val fixture = fixture()
+        val child = importChild(fixture.ds)
+        val nested = property("buttonStyle", "component_style")
+        val style = styleOf(model(fixture.appearance), "size", "a")
+        val childStyle = styleOf(model(child), "size", "x")
+        setValue(fixture.appearance, nested, listOf(style), reference = reference(child, childStyle))
+        val value = valuesOf(fixture.appearance, nested, style).single()
+
+        val removed = delete("/api/design-systems/${fixture.ds}/variation-property-values/${value.string("id")}")
+        assertEquals(HttpStatusCode.OK, removed.status, removed.bodyAsText())
+
+        val orphanChanges = changes(fixture.ds).filter {
+            it.string("entityType").startsWith("component-style-reference") ||
+                it.string("entityId") == value.string("id")
+        }
+        assertTrue(orphanChanges.isEmpty(), orphanChanges.toString())
+    }
+
+    @Test
     fun `raw component style writes require a resolved reference and partial updates preserve it`() = withService {
         val fixture = fixture()
         val child = importChild(fixture.ds)
@@ -1579,8 +1660,12 @@ class AppearanceEditorHttpPostgresIntegrationTest {
         return array.map { it.jsonObject }
     }
 
-    private suspend fun revert(ds: String, change: JsonObject): HttpResponse =
-        service.builder.client.post("/api/design-systems/$ds/changes/revert-by-address") {
+    private suspend fun revert(ds: String, change: JsonObject): HttpResponse {
+        val group = journalGroupRevertCommand(ds, change) { path ->
+            json.parseToJsonElement(get(path).bodyAsText()).jsonObject
+        }
+        if (group != null) return post(group.path, group.body, "group-${change.string("changeId")}")
+        return service.builder.client.post("/api/design-systems/$ds/changes/revert-by-address") {
             actor()
             contentType(ContentType.Application.Json)
             setBody(
@@ -1594,6 +1679,7 @@ class AppearanceEditorHttpPostgresIntegrationTest {
             )
             header("Idempotency-Key", "revert-${change.string("changeId")}")
         }
+    }
 
     private fun axisNames(model: JsonObject) = model.getValue("axes").jsonArray.map { it.jsonObject.string("name") }
 

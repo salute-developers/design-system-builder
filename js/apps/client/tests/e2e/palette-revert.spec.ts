@@ -68,8 +68,7 @@ test(
             await expect(journal.list.getByRole('article')).toHaveCount(1);
             await journal.list
                 .getByRole('button', {
-                    name: 'Ступень палитры: Green 500 Цвет · Группа: Accent',
-                    exact: true,
+                    name: /^Ступень палитры: Green 500/u,
                 })
                 .click();
             const details = page.getByRole('complementary', { name: 'Подробности изменения', exact: true });
@@ -85,14 +84,8 @@ test(
             }
             const changes = await versionsApi.changes();
             expect(changes).toHaveLength(1);
-            expect(changes[0]).toMatchObject({
-                entityType: 'palette-step',
-                changeId: expect.any(String),
-                entityId: expect.stringMatching(/\S/u),
-                editRevision: expect.any(Number),
-            });
-            const change = changes[0] as { entityId: string; editRevision: number };
-            const endpoint = new URL(versionsApi.revertByAddressURL());
+            expect(changes[0]).toMatchObject({ entityType: 'palette-step', actionId: expect.any(String), grouped: true });
+            const endpoint = new URL(versionsApi.revertActionURL(changes[0]!.actionId));
             const started = performance.now();
             const response = await pendingMutation.run(
                 (response) => {
@@ -103,16 +96,17 @@ test(
                         actual.pathname === endpoint.pathname
                     );
                 },
-                () => details.getByRole('button', { name: 'Отменить изменение', exact: true }).click(),
+                async () => {
+                    await details.getByRole('button', { name: 'Отменить группу', exact: true }).click();
+                    await page.getByRole('dialog').getByRole('button', { name: 'Отменить изменения', exact: true }).click();
+                },
                 'Откат ступени Accent Green #500',
                 10_000,
             );
             expect(response.status()).toBe(200);
-            expect(response.request().postDataJSON(), 'Адресный откат ровно проверенной ступени').toEqual({
+            expect(response.request().postDataJSON(), 'Атомарный откат проверенного действия ступени').toEqual({
                 draftId: expect.stringMatching(/\S/u),
-                targets: [
-                    { entityType: 'palette-step', entityId: change.entityId, expectedRevision: change.editRevision },
-                ],
+                fingerprint: expect.stringMatching(/\S/u),
             });
             await expect(journal.emptyHeading).toBeVisible({
                 timeout: Math.max(1, 10_000 - (performance.now() - started)),

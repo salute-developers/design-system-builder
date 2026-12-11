@@ -1088,7 +1088,7 @@ paths:
     get:
       tags:
         - Design Systems
-      summary: Число отображаемых изменений без полного журнала
+      summary: Точные счётчики действий журнала
       parameters:
         - name: designSystemId
           in: path
@@ -1100,14 +1100,14 @@ paths:
         - $ref: '#/components/parameters/VersionId'
       responses:
         '200':
-          description: Число строк с учётом отдельных параметров значения токена
+          description: Число действий и итоги по источникам всего выбранного снимка
+          headers:
+            X-DS-Read-Context:
+              $ref: '#/components/headers/ReadContext'
           content:
             application/json:
               schema:
-                type: object
-                required: [total]
-                properties:
-                  total: { type: integer, minimum: 0 }
+                $ref: '#/components/schemas/JournalActionSummary'
         '403':
           description: Нет права чтения
         '404':
@@ -1155,11 +1155,181 @@ paths:
         '404':
           description: Design system, version or tenant not accessible
       x-permission: design-systems:read
+  "/api/design-systems/{designSystemId}/changes/actions":
+    get:
+      tags:
+        - Design Systems
+      summary: Постраничный журнал атомарных действий
+      description: >-
+        Новое цветовое семейство, зарегистрированное после введения связи создания,
+        сохраняет одно действие создания до публикации. Поддержанные команды веб-редактора
+        одного семейства дополняют его собственными значениями платформ, режимов и состояний.
+        Список, счётчики, подробности и отмена используют одинаковый актуальный состав.
+        Внешние ссылки не присоединяются к созданию и могут блокировать его отмену.
+        Старые записи и общие пакетные команды нескольких семейств сохраняют прежнюю семантику.
+      parameters:
+        - $ref: '#/components/parameters/ModelVersion'
+        - $ref: '#/components/parameters/VersionId'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+        - name: designSystemId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: source
+          in: query
+          schema:
+            type: string
+            enum: [themes, palette, colors, typography, sizes, components, documentation]
+      responses:
+        '200':
+          description: Страница компактных действий и сводка первой страницы
+          headers:
+            X-DS-Read-Context:
+              $ref: '#/components/headers/ReadContext'
+            X-DS-Page-Limit:
+              $ref: '#/components/headers/ReadPageLimit'
+            X-DS-Next-Cursor:
+              $ref: '#/components/headers/ReadNextCursor'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalActionPage'
+        '400':
+          description: INVALID_QUERY
+        '404':
+          description: Дизайн-система или версия недоступна
+        '403':
+          description: Требуется доступ к проекту
+        '409':
+          description: JOURNAL_SNAPSHOT_STALE
+      x-permission: design-systems:read
+  "/api/design-systems/{designSystemId}/changes/actions/{actionId}":
+    get:
+      tags:
+        - Design Systems
+      summary: Постраничные подробности действия журнала
+      parameters:
+        - $ref: '#/components/parameters/ModelVersion'
+        - $ref: '#/components/parameters/VersionId'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+        - name: designSystemId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: actionId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: snapshot
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Участники действия и отпечаток всей группы
+          headers:
+            X-DS-Read-Context:
+              $ref: '#/components/headers/ReadContext'
+            X-DS-Page-Limit:
+              $ref: '#/components/headers/ReadPageLimit'
+            X-DS-Next-Cursor:
+              $ref: '#/components/headers/ReadNextCursor'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalActionDetails'
+        '400':
+          description: INVALID_QUERY
+        '404':
+          description: Действие отсутствует в выбранной версии
+        '403':
+          description: Требуется доступ к проекту
+        '409':
+          description: JOURNAL_SNAPSHOT_STALE
+      x-permission: design-systems:read
+  "/api/design-systems/{designSystemId}/changes/actions/{actionId}/revert":
+    post:
+      tags: [Design Systems]
+      summary: Отменить атомарную группу
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: actionId
+          in: path
+          required: true
+          schema: {type: string, pattern: '^g_[0-9a-f-]{36}$'}
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevertJournalActionRequest'}
+      responses:
+        '200':
+          description: Отмена завершена целиком
+          headers:
+            X-DS-Mutation-Metadata:
+              $ref: '#/components/headers/MutationMetadata'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400':
+          description: Неверный запрос или отсутствующий Idempotency-Key
+        '403':
+          description: Недостаточно прав на изменение
+        '404':
+          description: Дизайн-система или видимая группа отсутствует
+        '409':
+          description: DRAFT_CHANGED, JOURNAL_GROUP_STALE, REVERT_DEPENDENCY_CONFLICT или IDEMPOTENCY_KEY_REUSED
+      x-permission: design-systems:write
+  "/api/design-systems/{designSystemId}/changes/revert-draft":
+    post:
+      tags: [Design Systems]
+      summary: Отменить предметные изменения черновика или выбранного раздела
+      description: >-
+        Без source отменяет весь черновик. С source отменяет все видимые действия раздела на всех страницах
+        и полный актуальный состав их пакетов, включая участников других разделов. Проверяет draftRevision
+        под блокировкой перед первой мутацией. При конфликте зависимостей вся операция откатывается.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevertJournalDraftRequest'}
+      responses:
+        '200':
+          description: Отмена завершена целиком
+          headers:
+            X-DS-Mutation-Metadata:
+              $ref: '#/components/headers/MutationMetadata'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400':
+          description: Неверный запрос или отсутствующий Idempotency-Key
+        '403':
+          description: Недостаточно прав на изменение
+        '404':
+          description: Дизайн-система или видимая группа отсутствует
+        '409':
+          description: DRAFT_CHANGED, JOURNAL_GROUP_STALE, REVERT_DEPENDENCY_CONFLICT или IDEMPOTENCY_KEY_REUSED
+      x-permission: design-systems:write
   "/api/design-systems/{designSystemId}/changes":
     get:
       tags:
         - Design Systems
-      summary: Get changes for design system
+      deprecated: true
+      summary: Get legacy changes for design system
+      description: Compatibility array for released CLI MCP cli-v0.1.0 and cli-v0.2.0, limited to 10000 records. New integrations use /changes/actions. Retained until successor CLI and Node MCP artifacts are released, verified and old MCP support is explicitly ended in a separate breaking backend release.
       parameters:
         - $ref: '#/components/parameters/ModelVersion'
         - $ref: '#/components/parameters/PageLimit'
@@ -16782,12 +16952,34 @@ components:
         - group
         - name
         - members
+    ColorTokenEditOrigin:
+      type: object
+      required: [tokenId, platform, mode]
+      properties:
+        tokenId: {type: string, format: uuid}
+        platform: {type: string, enum: [web, ios, android]}
+        mode: {type: string, enum: [light, dark]}
+    JournalMutationOrigin:
+      type: object
+      required: [tokenId, tenantId, platform, mode]
+      properties:
+        tokenId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        platform: {type: string, enum: [web, ios, android]}
+        mode: {type: string, enum: [light, dark]}
     UpdateColorTokenValuesRequest:
       type: object
       properties:
         editRevision:
           type: integer
           minimum: 0
+        origins:
+          type: array
+          maxItems: 200
+          default: []
+          description: Исходные поля команды до пересчёта платформ, подтем и состояний. Пустой список означает неизвестный источник.
+          items:
+            $ref: '#/components/schemas/ColorTokenEditOrigin'
         members:
           type: array
           items:
@@ -17293,6 +17485,124 @@ components:
             - editRevision
             - overridden
             - detached
+    JournalAction:
+      type: object
+      required: [actionId, grouped, entityType, entityId, sources, changedAt, operation, subject]
+      properties:
+        actionId: { type: string }
+        grouped: { type: boolean }
+        origins:
+          type: array
+          default: []
+          description: Сохранённые исходные поля команды. У старых пакетов список пуст; источник не восстанавливается по представителю или текущему составу.
+          items:
+            $ref: '#/components/schemas/JournalMutationOrigin'
+        entityType: { type: string }
+        entityId: { type: string, format: uuid }
+        path: { type: string, nullable: true }
+        actorId: { type: string, nullable: true }
+        changedAt: { type: string, format: date-time }
+        operation: {type: string, enum: [created, updated, deleted]}
+        subject:
+          type: object
+          description: Имена и предметные ссылки представительного участника без полного состояния.
+        parameterLabel: {type: string, nullable: true}
+        relatedSubject:
+          type: object
+          nullable: true
+          description: Связанное подключение самостоятельного стиля или вариации в записях без метаданных пакета.
+          required: [entityType, entityId, subject]
+          properties:
+            entityType: {type: string, enum: [appearance-variation, appearance-variation-value]}
+            entityId: {type: string, format: uuid}
+            subject: {type: object}
+        revertPaths:
+          type: array
+          nullable: true
+          items: {type: string}
+        preview:
+          type: object
+          nullable: true
+          properties:
+            path: {type: string}
+            label: {type: string, nullable: true}
+            before: {nullable: true}
+            after: {nullable: true}
+        sources:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [themes, palette, colors, typography, sizes, components, documentation]}
+    RevertJournalActionRequest:
+      type: object
+      additionalProperties: false
+      required: [draftId, fingerprint]
+      properties:
+        draftId: {type: string, format: uuid}
+        fingerprint: {type: string}
+    RevertJournalDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [draftId, draftRevision]
+      properties:
+        draftId: {type: string, format: uuid}
+        draftRevision: {type: integer, format: int64, minimum: 0}
+        source:
+          type: string
+          nullable: true
+          enum: [themes, palette, colors, typography, sizes, components, documentation]
+          description: Отсутствие или null означает полный сброс; значение ограничивает выбор действий разделом.
+    JournalActionPage:
+      type: object
+      required: [items, context, snapshot]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/JournalAction' }
+        context: { type: object }
+        snapshot: { type: string }
+        nextCursor: { type: string, nullable: true }
+        summary:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/JournalActionSummary'
+    JournalActionSummary:
+      type: object
+      required: [total, sources]
+      properties:
+        total: {type: integer, minimum: 0}
+        affectedSources:
+          type: array
+          nullable: true
+          uniqueItems: true
+          items: {type: string, enum: [themes, palette, colors, typography, sizes, components, documentation]}
+          description: >-
+            На первой странице GET /changes/actions с фильтром source перечисляет все разделы видимых
+            участников выбранных действий по всему снимку, включая общие пакеты на незагруженных страницах.
+            Используется в подтверждении отмены раздела. В общем списке, отдельной сводке и продолжении отсутствует или null.
+        sources:
+          type: object
+          description: Группа учитывается в каждом источнике её видимых участников; сумма может превышать total.
+          required: [themes, palette, colors, typography, sizes, components, documentation]
+          properties:
+            themes: {type: integer, minimum: 0}
+            palette: {type: integer, minimum: 0}
+            colors: {type: integer, minimum: 0}
+            typography: {type: integer, minimum: 0}
+            sizes: {type: integer, minimum: 0}
+            components: {type: integer, minimum: 0}
+            documentation: {type: integer, minimum: 0}
+    JournalActionDetails:
+      type: object
+      required: [actionId, items, context, snapshot]
+      properties:
+        actionId: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DraftChange' }
+        context: { type: object }
+        snapshot: { type: string }
+        fingerprint: { type: string, nullable: true }
+        nextCursor: { type: string, nullable: true }
     DraftChange:
       type: object
       properties:
@@ -17419,6 +17729,8 @@ components:
       type: object
       required: [entityType, entityId, expectedRevision, operation]
       properties:
+        actionId: {type: string, nullable: true, description: Группа, которую следует отменять целиком.}
+        actionFingerprint: {type: string, nullable: true, description: Отпечаток полной группы только если все её адреса входят в выбранные tokenIds и tenantId. Отменяется существующей командой группы.}
         entityType: {type: string}
         entityId: {type: string, format: uuid}
         expectedRevision: {type: integer, format: int64, minimum: 0}
@@ -17561,6 +17873,10 @@ components:
     TypographyOverride:
       type: object
       properties:
+        fontFamily:
+          type: string
+          nullable: true
+          description: Font family token name when this platform differs from web
         sizePx:
           type: number
         lineHeightPx:
@@ -17723,14 +18039,19 @@ components:
         platform:
           type: string
           enum:
+            - web
             - ios
             - android
           description: >-
-            Own value of the platform. With it size, line height, letter spacing and weights are written only to
-            this platform; without it they go to web and to platforms whose field is not overridden
+            Write changed fields only to this platform. Mutually exclusive with allPlatforms=true.
+            Font family, size, line height, letter spacing and weights all follow this platform scope.
+        allPlatforms:
+          type: boolean
+          default: false
+          description: Write changed fields to all platforms, including fields previously differing from web
         fontFamily:
           type: string
-          description: Name of a fontFamily token of the design system
+          description: Name of a fontFamily token, written on the selected platform or all platforms on every screen
         baseRevisions:
           type: array
           description: Base revisions of style token values; take precedence over X-DS-Base-Revision
@@ -18115,6 +18436,19 @@ components:
                 - type: integer
                 - $ref: '#/components/schemas/SizeShadowLayersInput'
           additionalProperties: false
+        writePlatforms:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [web, ios, android]
+          description: Write only these platforms; omitted retains the existing full-value update contract
+        preserveAndroidLayers:
+          type: boolean
+          default: false
+          description: Только для тени с android в writePlatforms. Сохраняет фактические слои Android и overridden при правке Elevation, в том числе совместно с правками других платформ.
         baseRevisions:
           $ref: '#/components/schemas/SizeBaseRevisions'
       additionalProperties: false

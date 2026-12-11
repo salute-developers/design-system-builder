@@ -455,3 +455,10 @@
     top: var(--tw-space-m);
     right: var(--tw-space-xs);
 }
+.document-loading {
+    padding: 24px;
+    width: 100%;
+    max-width: 900px;
+    box-sizing: border-box;
+    overflow: hidden;
+}

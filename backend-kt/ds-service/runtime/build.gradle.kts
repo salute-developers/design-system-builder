@@ -78,3 +78,14 @@ tasks.register<Test>("queryPerformance") {
     systemProperty("kotlinx.coroutines.debug", "off")
     outputs.upToDateWhen { false }
 }
+
+// Тяжёлый журнал измеряется отдельно от полного набора регрессионных тестов.
+tasks.register<Test>("journalActionsPerformance") {
+    description = "Измеряет первую страницу, сводку и глубокую страницу журнала на 10 тыс. и 100 тыс. действий."
+    group = "verification"
+    testClassesDirs = performance.output.classesDirs
+    classpath = performance.runtimeClasspath
+    include("**/JournalActionsPerformanceTest.class")
+    environment("DS_QUERY_PERFORMANCE_STATS", "true")
+    outputs.upToDateWhen { false }
+}

@@ -154,6 +154,7 @@ export const StyledSelect = ({
     popoverWidth,
     onOpen,
     savedValue,
+    describedBy,
 }: {
     label: string;
     value: string | number;
@@ -165,6 +166,7 @@ export const StyledSelect = ({
     popoverWidth?: number | 'content';
     onOpen?: () => void;
     savedValue?: string | number;
+    describedBy?: string;
 }) => {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
@@ -226,6 +228,7 @@ export const StyledSelect = ({
                 type="button"
                 className="styled-select-trigger"
                 aria-label={label}
+                aria-describedby={describedBy}
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 disabled={disabled}

@@ -38,7 +38,7 @@ class MoveColorTokenUseCase(
         val allowed = policy.requireAll(context, ProjectScope.TENANTS_WRITE, ProjectScope.TOKENS_WRITE)
         if (allowed is DsResult.Failure) return allowed
         command.name?.let(::nameFailure)?.let { return DsResult.Failure(it) }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             tokens.withAllThemes(context, tenantId, command.editRevision) { lock ->
                 move(tenantId, lock, tokenId, command)
             }
@@ -56,6 +56,7 @@ class MoveColorTokenUseCase(
             is DsResult.Failure -> return found
             is DsResult.Success -> found.value
         }
+        tokens.preserveCreation(lock.designSystemId, stored.members.values)
         val target = groups.find(lock.designSystemId, command.groupId) ?: return DsResult.Failure(DsFailure.NotFound)
         if (target.kind != TokenGroupKind.COLOR) {
             return DsResult.Failure(invalidTokenGroup("Группа другого вида токенов"))

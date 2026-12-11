@@ -12,7 +12,7 @@ import com.dsbuilder.ds.core.presentation.creationOperationLocation
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.repeatableMutation
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondResult
@@ -90,7 +90,7 @@ fun Route.designSystemRoutes(
             call.respondResult(options.execute(context, cursor)) { ComposeSeedOptionsResponse.from(it) }
         }
         get("/{designSystemId}") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = call.dsPathDesignSystemId()?.toUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             call.respondResult(get.execute(context, DesignSystemId(id))) { DesignSystemResponse.from(it) }
@@ -182,7 +182,7 @@ fun Route.designSystemRoutes(
             call.respondResult(delete.execute(mutation, DesignSystemId(id))) { OkResponse() }
         }
         get("/{designSystemId}/components") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = call.dsPathDesignSystemId()?.toUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             call.respondResult(
@@ -194,7 +194,7 @@ fun Route.designSystemRoutes(
             ) { it.map(DesignSystemComponentSummaryResponse::from) }
         }
         get("/{designSystemId}/tokens") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val tokenIds = call.tokenIdFilter() ?: return@get
             val id = call.dsPathDesignSystemId()?.toUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
@@ -212,7 +212,7 @@ fun Route.designSystemRoutes(
             ) { it.map(DesignSystemTokenSummaryResponse::from) }
         }
         get("/{designSystemId}/components/{componentId}/styles") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = call.dsPathDesignSystemId()?.toUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             val componentId = call.parameters["componentId"]?.toUuid()

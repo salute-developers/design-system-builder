@@ -1,6 +1,7 @@
 package com.dsbuilder.ds.core.application
 
 import com.dsbuilder.authorization.ProjectPrincipal
+import com.dsbuilder.ds.core.domain.JournalMutationOrigin
 import com.dsbuilder.ds.core.domain.ProjectId
 import java.util.UUID
 
@@ -33,6 +34,12 @@ data class DsRequestContext(
     val expectedDraftId: UUID? = null,
     /** Ожидаемая ревизия выбора Core при согласованной записи. */
     val expectedCoreSelectionRevision: Long? = null,
+    /** Объединяет предметные изменения одной атомарной команды в действие журнала. */
+    val journalBatch: Boolean = false,
+    /** Явные источники команды; производные значения не становятся самостоятельными причинами. */
+    val journalOrigins: List<JournalMutationOrigin> = emptyList(),
+    /** Точные определения, чьи собственные записи команда сохраняет в действии их создания. */
+    val journalCreationTokens: List<UUID> = emptyList(),
 ) {
     /** Совместимый вход только для настоящих проектных полномочий. */
     constructor(

@@ -8,7 +8,7 @@ import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.designsystems.application.CreateDesignSystemVersion
@@ -39,7 +39,7 @@ fun Route.designSystemVersionRoutes(
 ) {
     route(dsRoutePath("/api/design-systems/{designSystemId}/versions")) {
         get {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = call.dsPathDesignSystemId()?.uuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             when (val result = listByDesignSystem.execute(context, DesignSystemId(id))) {

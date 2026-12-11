@@ -5,8 +5,9 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemComponentSummary
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 
@@ -21,16 +22,11 @@ class ListDesignSystemComponentsUseCase(
         context: DsRequestContext,
         id: DesignSystemId,
         query: String?,
-    ): DsResult<List<DesignSystemComponentSummary>> = when (
-        val allowed = policy.require(
+    ): DsResult<List<DesignSystemComponentSummary>> {
+        policy.require(context, ProjectScope.COMPONENTS_READ).valueOr { return it }
+        return transactions.readDesignSystem(
             context,
-            ProjectScope.COMPONENTS_READ,
-        )
-    ) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readOnly(
-            context,
-            ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, id.value),
+            id.value,
         ) { selected ->
             repository.pageComponents(selected.projectId, id, query, selected.readQuery)
                 ?.let { DsResult.Success(it.items, readPage = it.page) }

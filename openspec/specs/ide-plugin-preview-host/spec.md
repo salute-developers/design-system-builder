@@ -39,7 +39,12 @@
 
 ### Requirement: Сборка payload на Kotlin
 
-Плагин IDE SHALL собирать payload превью из данных основного `editor-bundle`, дополнительно загруженных конфигураций ссылочных компонентов и значений токенов выбранного tenant платформы `android` функцией, не зависящей от Compose и IDE. Результат MUST соответствовать каноничной JSON Schema Preview Protocol v1 и MUST совпадать с payload TypeScript-ассемблера веб-клиента на общих фикстурах.
+Плагин IDE SHALL собирать payload превью из данных основного `editor-bundle`, дополнительно загруженных конфигураций ссылочных компонентов и значений токенов выбранного tenant платформы `android` функцией, не зависящей от Compose и IDE.
+
+#### Scenario: Уточнения требования «Сборка payload на Kotlin»
+
+- **WHEN** выполняется требование «Сборка payload на Kotlin»
+- **THEN** Результат MUST соответствовать каноничной JSON Schema Preview Protocol v1 и MUST совпадать с payload TypeScript-ассемблера веб-клиента на общих фикстурах.
 
 Плагин SHALL читать определения через `GET /api/design-systems/{designSystemId}/tokens`, а значения — через `GET /api/design-systems/{designSystemId}/tenants/{tenantId}/token-values?platforms=android`, используя тот же `versionId`, что у конфигураций, если версия выбрана. Режим `light`/`dark` SHALL выбирать соответствующие тематические токены без подстановки значений других платформ или tenant. Для обхода ссылок SHALL применяться предел `MAX_STYLE_REFERENCE_DEPTH = 5` из `js/apps/client/src/composePreview/draft.ts`: при пяти ссылках в активном пути следующая ссылка отклоняется.
 
@@ -86,7 +91,12 @@
 
 ### Requirement: Изоляция браузера и JS-моста
 
-Плагин SHALL запускать удалённое превью только в изолированном `iframe` локальной доверенной страницы-обёртки. Разрешённый удалённый origin SHALL фиксироваться из проверенного `pluginUrl`. `CefRequestHandler` SHALL блокировать навигацию и перенаправления на посторонние origin и открытие внешних окон; локальная обёртка SHALL быть единственным исключением для верхнего фрейма. `CefResourceRequestHandler` SHALL блокировать сетевые ресурсы посторонних origin. Мост `JBCefJSQuery` SHALL быть доступен только доверенной обёртке; сообщения от `iframe` SHALL проверяться по `event.source`, `event.origin`, схеме Preview Protocol v1, текущей сессии и `requestId`. Исходящие сообщения SHALL адресоваться точному `targetOrigin`. Мост SHALL NOT исполнять команды, скрипты или произвольные вызовы JVM/IDE по данным удалённой страницы.
+Плагин SHALL запускать удалённое превью только в изолированном `iframe` локальной доверенной страницы-обёртки.
+
+#### Scenario: Уточнения требования «Изоляция браузера и JS-моста»
+
+- **WHEN** выполняется требование «Изоляция браузера и JS-моста»
+- **THEN** Разрешённый удалённый origin SHALL фиксироваться из проверенного `pluginUrl`. `CefRequestHandler` SHALL блокировать навигацию и перенаправления на посторонние origin и открытие внешних окон; локальная обёртка SHALL быть единственным исключением для верхнего фрейма. `CefResourceRequestHandler` SHALL блокировать сетевые ресурсы посторонних origin. Мост `JBCefJSQuery` SHALL быть доступен только доверенной обёртке; сообщения от `iframe` SHALL проверяться по `event.source`, `event.origin`, схеме Preview Protocol v1, текущей сессии и `requestId`. Исходящие сообщения SHALL адресоваться точному `targetOrigin`. Мост SHALL NOT исполнять команды, скрипты или произвольные вызовы JVM/IDE по данным удалённой страницы.
 
 #### Scenario: Переход на посторонний адрес
 

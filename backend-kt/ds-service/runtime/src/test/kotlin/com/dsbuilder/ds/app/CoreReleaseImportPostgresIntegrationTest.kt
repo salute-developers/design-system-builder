@@ -23,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -379,19 +380,22 @@ class CoreReleaseImportPostgresIntegrationTest {
                 assertEquals(HttpStatusCode.OK, journal.status, journal.bodyAsText())
                 val changes = Json.parseToJsonElement(journal.bodyAsText()).jsonArray.map { it.jsonObject }
                 assertEquals(2, changes.size, journal.bodyAsText())
-                val entries = changes.joinToString(",") { change ->
-                    """{"changeId":${change.getValue(
-                        "changeId",
-                    )},"expectedRevision":${change.getValue("editRevision")}}"""
+                val currentResponse = client.get("/api/design-systems/${fixture.system}") {
+                    header("X-Actor-Type", "user")
+                    header("X-User-Id", "core-release-test")
+                    header("X-Project-Id", "project")
+                    header("X-System-Admin", "true")
                 }
-                val reverted = client.post("/api/design-systems/${fixture.system}/changes/revert") {
+                val current = Json.parseToJsonElement(currentResponse.bodyAsText()).jsonObject
+                val reset = JsonObject(current.filterKeys { it in setOf("draftId", "draftRevision") })
+                val reverted = client.post("/api/design-systems/${fixture.system}/changes/revert-draft") {
                     header("X-Actor-Type", "user")
                     header("X-User-Id", "core-release-test")
                     header("X-Project-Id", "project")
                     header("X-System-Admin", "true")
                     header("Idempotency-Key", UUID.randomUUID().toString())
                     contentType(ContentType.Application.Json)
-                    setBody("""{"changes":[$entries]}""")
+                    setBody(reset.toString())
                 }
                 assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
                 assertEquals(listOf("CORE_PROPERTY_REMOVED"), report().items.map { it.code })

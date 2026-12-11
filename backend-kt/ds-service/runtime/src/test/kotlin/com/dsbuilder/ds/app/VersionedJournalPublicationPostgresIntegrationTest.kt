@@ -278,6 +278,12 @@ class VersionedJournalPublicationPostgresIntegrationTest {
                         ") VALUES ('$valueId', '${fixture.designSystemId}', '${fixture.draftId}', 1, " +
                         "'\"#112233\"'::jsonb, false)",
                 )
+                exec(
+                    "INSERT INTO token_value_creation_baselines(" +
+                        "design_system_version_id, token_value_id, design_system_id, value" +
+                        ") VALUES ('${fixture.draftId}', '$valueId', '${fixture.designSystemId}', " +
+                        "'\"#112233\"'::jsonb)",
+                )
             }
 
             val changes = transaction(database) {
@@ -516,6 +522,11 @@ class VersionedJournalPublicationPostgresIntegrationTest {
                 updatingConnection.transactionIsolation = Connection.TRANSACTION_SERIALIZABLE
                 updatingConnection.createStatement().use { statement ->
                     statement.execute("SELECT set_config('ds.actor_id', 'concurrent-editor', true)")
+                    // Прямой SQL-писатель также получает блокировку ДС до блокировки предметной строки.
+                    statement.execute(
+                        "SELECT pg_advisory_xact_lock_shared(" +
+                            "hashtextextended('${fixture.designSystemId}', 684313))",
+                    )
                     statement.executeQuery(
                         "SELECT revision FROM entity_edit_states " +
                             "WHERE design_system_version_id = '${fixture.draftId}' " +
@@ -537,7 +548,7 @@ class VersionedJournalPublicationPostgresIntegrationTest {
                             )
                         }
                     }
-                    assertTrue(waitForEntityEditStateLock(postgres))
+                    assertTrue(waitForDesignSystemLock(postgres))
                     updatingConnection.createStatement().use { statement ->
                         statement.execute(
                             "DELETE FROM token_revisions WHERE token_id = '${fixture.tokenId}' " +
@@ -556,6 +567,14 @@ class VersionedJournalPublicationPostgresIntegrationTest {
                 }
                 val success = assertIs<DsResult.Success<DraftChangeRevertResult>>(result)
                 assertEquals(DraftChangeRevertResult.Stale(change.editRevision + 1), success.value)
+                assertEquals(
+                    "concurrent-change",
+                    scalar(
+                        updatingConnection,
+                        "SELECT name FROM token_revisions " +
+                            "WHERE token_id='${fixture.tokenId}' AND design_system_version_id='${fixture.draftId}'",
+                    ),
+                )
             }
         }
     }
@@ -1073,8 +1092,8 @@ class VersionedJournalPublicationPostgresIntegrationTest {
     private fun connection(postgres: IsolatedPostgresDatabase) =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
 
-    private suspend fun waitForEntityEditStateLock(postgres: IsolatedPostgresDatabase): Boolean =
-        waitForLock(postgres, "entity_edit_states")
+    private suspend fun waitForDesignSystemLock(postgres: IsolatedPostgresDatabase): Boolean =
+        waitForLock(postgres, "pg_advisory_xact_lock(")
 
     private suspend fun waitForTokenRevisionLock(postgres: IsolatedPostgresDatabase): Boolean =
         waitForLock(postgres, "token_revisions")

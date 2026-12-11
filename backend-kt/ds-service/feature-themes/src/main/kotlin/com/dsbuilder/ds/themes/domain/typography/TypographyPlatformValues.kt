@@ -55,6 +55,10 @@ object TypographyPlatformValues {
         else -> JsonObject(emptyMap())
     }
 
+    /** Имя токена семейства шрифта платформы без префикса; отсутствующая ссылка остаётся неизвестной. */
+    fun fontFamily(value: JsonElement?): String? =
+        objectOf(value).text("fontFamilyRef")?.removePrefix(FONT_FAMILY_PREFIX)?.takeIf { it.isNotBlank() }
+
     /**
      * Хранимая форма значения типографики: объект или массив ровно из одного объекта становится массивом из одного
      * объекта. Для остальных форм (строка, в том числе строковый JSON, число, логическое значение, пустой массив,

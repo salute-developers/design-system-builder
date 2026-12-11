@@ -82,6 +82,17 @@ beforeEach(() => {
     }));
 });
 describe('страница документации', () => {
+    it('сохраняет оболочку и скелетон при загрузке содержимого документа', async () => {
+        let complete!: (value: { data: typeof fixture.doc }) => void;
+        fixture.get.mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
+        const { container } = page();
+        expect(screen.getByRole('status', { name: 'Загрузка документации' })).toBeVisible();
+        expect(screen.getByRole('complementary', { name: 'Файлы документации' })).toHaveTextContent('DESIGN.md');
+        expect(container.querySelector('[data-skeleton]')).toBeInTheDocument();
+        complete({ data: fixture.doc });
+        expect(await screen.findByRole('heading', { name: 'Test' })).toBeVisible();
+        expect(screen.queryByRole('status', { name: 'Загрузка документации' })).toBeNull();
+    });
     it('открывает просмотр и включает редактор явно без обязательной темы, включая StrictMode', async () => {
         page();
         expect(await screen.findByRole('heading', { name: 'Test' })).toBeVisible();

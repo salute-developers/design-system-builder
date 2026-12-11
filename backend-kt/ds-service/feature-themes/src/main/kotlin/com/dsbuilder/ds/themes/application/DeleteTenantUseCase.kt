@@ -24,7 +24,7 @@ class DeleteTenantUseCase(
         val allowed = policy.require(context, ProjectScope.TENANTS_DELETE)
     ) {
         is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.required(context) {
+        is DsResult.Success -> transactions.required(context.copy(journalBatch = true)) {
             val designSystemId = familyTypes?.let { repository.findAccessible(context.projectId, id)?.designSystemId }
             if (repository.deleteOwned(context.projectId, id)) {
                 designSystemId?.let { familyTypes?.syncTenantFamilies(it, id) }

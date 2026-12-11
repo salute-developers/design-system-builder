@@ -4,7 +4,10 @@ import com.dsbuilder.ds.core.application.DesignSystemTokenPlacementInitializer
 import com.dsbuilder.ds.core.application.DraftChangeDependencyValidator
 import com.dsbuilder.ds.core.application.DraftChangeHandler
 import com.dsbuilder.ds.core.application.DraftChangePolicy
+import com.dsbuilder.ds.core.application.DraftValueBatchReverter
 import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
+import com.dsbuilder.ds.core.application.JournalCandidateProjection
+import com.dsbuilder.ds.core.application.JournalValuePresenter
 import com.dsbuilder.ds.core.application.TokenRevertListener
 import com.dsbuilder.ds.core.application.TokenValueReadPolicy
 import com.dsbuilder.ds.core.application.TokenValueWritePolicy
@@ -72,7 +75,9 @@ import com.dsbuilder.ds.themes.application.typography.TypographyStyleUseCases
 import com.dsbuilder.ds.themes.application.typography.TypographyTokenValueWritePolicy
 import com.dsbuilder.ds.themes.application.typography.TypographyUsageRepository
 import com.dsbuilder.ds.themes.application.typography.UpdateTypographyStyleUseCase
+import com.dsbuilder.ds.themes.data.ColorJournalValuePresenter
 import com.dsbuilder.ds.themes.data.ExposedColorTokenRepository
+import com.dsbuilder.ds.themes.data.ExposedLiteralValueBatchReverter
 import com.dsbuilder.ds.themes.data.ExposedSizeTokenRepository
 import com.dsbuilder.ds.themes.data.ExposedSizeTokenUsageRepository
 import com.dsbuilder.ds.themes.data.ExposedTenantPaletteRepository
@@ -85,16 +90,19 @@ import com.dsbuilder.ds.themes.data.GeneratedTenantTokenValueInitializer
 import com.dsbuilder.ds.themes.data.InitialTokenPlacementInitializer
 import com.dsbuilder.ds.themes.data.PaletteRevertDependencyValidator
 import com.dsbuilder.ds.themes.data.TENANT_ENTITY_TYPE
+import com.dsbuilder.ds.themes.data.ThemeJournalCandidateProjection
 import com.dsbuilder.ds.themes.data.paletteDraftChangeHandlers
 import com.dsbuilder.ds.themes.data.tenantDraftChangeHandler
 import com.dsbuilder.ds.themes.data.themeDraftChangePolicy
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
-
 /** Dependency bindings owned by the themes feature. */
 val themesModule = module {
-    single<com.dsbuilder.ds.core.application.DraftValueBatchReverter> {
-        com.dsbuilder.ds.themes.data.ExposedLiteralValueBatchReverter()
+    single<JournalValuePresenter> {
+        ColorJournalValuePresenter()
+    }
+    single<DraftValueBatchReverter> {
+        ExposedLiteralValueBatchReverter()
     }
     single<DesignSystemTokenPlacementInitializer> { InitialTokenPlacementInitializer() }
     // Обработчик отката темы пересчитывает тип семейств цветовых токенов и получает зависимость лениво; обработчики
@@ -103,8 +111,8 @@ val themesModule = module {
     paletteDraftChangeHandlers().forEach { handler ->
         single<DraftChangeHandler>(named(handler.entityType)) { handler }
     }
-    single<com.dsbuilder.ds.core.application.JournalCandidateProjection> {
-        com.dsbuilder.ds.themes.data.ThemeJournalCandidateProjection()
+    single<JournalCandidateProjection> {
+        ThemeJournalCandidateProjection()
     }
     single<DraftChangePolicy>(named("theme-journal")) { themeDraftChangePolicy() }
     single<DraftChangeDependencyValidator>(named("palette-revert")) { PaletteRevertDependencyValidator() }

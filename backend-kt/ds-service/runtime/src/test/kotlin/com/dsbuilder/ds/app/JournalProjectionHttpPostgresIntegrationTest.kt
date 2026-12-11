@@ -233,7 +233,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
         }
         val root = "/api/design-systems/$owner/changes"
         val summary = api.get("$root/summary").jsonObject
-        assertEquals(setOf("total"), summary.keys)
+        assertEquals(setOf("total", "sources"), summary.keys)
         assertEquals(expected.first.toString(), summary.getValue("total").jsonPrimitive.content)
         val marks = api.get("$root/token-ids?tenantId=$tenant").jsonObject.getValue("tokenIds").jsonArray
             .map { UUID.fromString(it.jsonPrimitive.content) }.toSet()

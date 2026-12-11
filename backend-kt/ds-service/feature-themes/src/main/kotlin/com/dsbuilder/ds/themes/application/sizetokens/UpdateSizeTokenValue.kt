@@ -12,4 +12,8 @@ data class UpdateSizeTokenValue(
      * базовую редакцию из заголовка `X-DS-Base-Revision`.
      */
     val baseRevisions: Map<ThemeTokenPlatform, Long> = emptyMap(),
+    /** Записываемые платформы; без списка сохраняется прежняя запись всех платформ. */
+    val writePlatforms: Set<ThemeTokenPlatform>? = null,
+    /** Android меняет только Elevation; фактические слои и их признак сохраняются. */
+    val preserveAndroidLayers: Boolean = false,
 )

@@ -10,6 +10,8 @@ data class TypographyPlatformOverride(
     val letterSpacingEm: Double? = null,
     /** Веса начертаний, которые отличаются от веба. */
     val weights: Map<TypographyVariant, Int> = emptyMap(),
+    /** Семейство шрифта платформы, если отличается от Web. */
+    val fontFamily: String? = null,
 ) {
     /** Переопределённых полей нет. */
     val isEmpty: Boolean

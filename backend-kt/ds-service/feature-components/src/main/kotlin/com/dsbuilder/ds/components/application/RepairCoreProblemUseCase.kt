@@ -24,7 +24,7 @@ class RepairCoreProblemUseCase(
             }
             when (writeAccess) {
                 is DsResult.Failure -> writeAccess
-                is DsResult.Success -> transactions.required(context) {
+                is DsResult.Success -> transactions.required(context.copy(journalBatch = true)) {
                     guardEditorRules { repository.repair(context.projectId, context.globalAdmin, command) }
                 }
             }

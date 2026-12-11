@@ -114,7 +114,7 @@ describe('редактор цветовых токенов: вид значен�
         const { session, editor } = setup();
         const paint = readPaint(['linear-gradient(45deg, #000000 0%, #FFFFFF 100%)'], 'web') as Paint;
 
-        editor.setPaint(viewOf(session), 'dark', 'web', paint);
+        editor.setPaint(viewOf(session), 'dark', 'web', paint, 'all');
 
         for (const name of NAMES) {
             expect(value(session, `dark.${name}`, 'web')).toEqual(['linear-gradient(45deg, #000000 0%, #FFFFFF 100%)']);
@@ -136,7 +136,7 @@ describe('редактор цветовых токенов: вид значен�
         editor.setField(viewOf(session), 'light', '#123456');
 
         expect(value(session, 'light.text.default.accent', 'ios')).toBe('#445566');
-        expect(value(session, 'light.text.default.accent', 'android')).toBe('#123456');
+        expect(value(session, 'light.text.default.accent', 'android')).toBe('#118833');
         // Состояние своего значения считается от цвета платформы, а не от web.
         expect(value(session, 'light.text.default.accent-hover', 'ios')).not.toBe(
             value(session, 'light.text.default.accent-hover', 'web'),
@@ -149,7 +149,7 @@ describe('редактор цветовых токенов: вид значен�
                 .find((member) => member.tokenId === id)
                 ?.values.find((it) => it.platform === platform && it.mode === 'light');
         expect(item('id-0', 'ios')).toMatchObject({ value: ['#445566'], overridden: true });
-        expect(item('id-0', 'android')).toMatchObject({ value: ['#123456'], overridden: false });
+        expect(item('id-0', 'android')).toBeUndefined();
         expect(item('id-1', 'ios')).toMatchObject({ overridden: true });
         expect(item('id-0', 'web')).toMatchObject({ value: ['#123456'], overridden: false });
 

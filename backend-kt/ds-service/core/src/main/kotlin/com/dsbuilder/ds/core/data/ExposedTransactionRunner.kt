@@ -70,6 +70,7 @@ class ExposedTransactionRunner(
                 IdempotentRequestLookup.New -> Unit
             }
         }
+        configureJournalMutation(context)
         when (val result = block()) {
             is DsResult.Failure -> result
             is DsResult.Success -> {

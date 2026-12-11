@@ -272,6 +272,9 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
         val current = VariationPropertyValuesTable.selectAll().where {
             (VariationPropertyValuesTable.id eq id) and writableVariationValue(projectId, systemAdmin)
         }.singleOrNull() ?: return false
+        StyleReferenceWriter.existing(StyleReferenceWriter.Source.Variation(id))?.let {
+            StyleReferenceWriter.removeWithStyles(current[VariationPropertyValuesTable.designSystemId], it)
+        }
         writeVariationRevision(current, null, deleted = true)
         return true
     }
@@ -414,6 +417,9 @@ class ExposedPropertyValueRepository : PropertyValueRepository, TokenReferenceCl
         val current = InvariantPropertyValuesTable.selectAll().where {
             (InvariantPropertyValuesTable.id eq id) and writableInvariantValue(projectId, systemAdmin)
         }.singleOrNull() ?: return false
+        StyleReferenceWriter.existing(StyleReferenceWriter.Source.Invariant(id))?.let {
+            StyleReferenceWriter.removeWithStyles(current[InvariantPropertyValuesTable.designSystemId], it)
+        }
         writeInvariantRevision(current, null, deleted = true)
         return true
     }

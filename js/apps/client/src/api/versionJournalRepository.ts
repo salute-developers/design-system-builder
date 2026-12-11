@@ -2,17 +2,85 @@ import { http } from './http';
 import { readEditor, invalidateEditorReads } from './editorReads';
 import { PROJECTS_URL } from './constants';
 import type { ProjectDto, ProjectMemberDto, DesignSystemDto } from './contracts';
-import type { EditorContextKey, DesignSystemVersionDto, DraftChangeDto, DraftAddressTarget, DraftTokenTarget,
-    DraftTokenTargetsPage } from './editorContracts';
+import type {
+    EditorContextKey,
+    DesignSystemVersionDto,
+    DraftChangeDto,
+    DraftAddressTarget,
+    DraftTokenTarget,
+    DraftTokenTargetsPage,
+} from './editorContracts';
 import { isAxiosError } from 'axios';
 import { readTokenTargetPages } from './tokenTargetPages';
 import { apiRoot, readRequest } from './editorHttp';
+import type { JournalActionPageDto, JournalActionDetailsDto, JournalSource } from './journalActionContracts';
 
-const actorLabel = (actor: { userId: string; displayName?: string | null; username?: string | null; email?: string | null }) =>
-    actor.displayName || actor.username || actor.email || actor.userId;
+const actorLabel = (actor: {
+    userId: string;
+    displayName?: string | null;
+    username?: string | null;
+    email?: string | null;
+}) => actor.displayName || actor.username || actor.email || actor.userId;
 
 /** Предметный клиент с ограниченным набором операций. */
 export class VersionJournalRepository {
+    async listActions(
+        context: EditorContextKey,
+        options: { source?: JournalSource; cursor?: string; signal?: AbortSignal } = {},
+    ) {
+        return (
+            await readEditor<JournalActionPageDto>(
+                `${apiRoot(context.projectId, context.designSystemId)}/changes/actions`,
+                {
+                    ...readRequest(context, options.signal),
+                    params: {
+                        ...readRequest(context).params,
+                        limit: 10,
+                        source: options.source,
+                        cursor: options.cursor,
+                    },
+                },
+            )
+        ).data;
+    }
+
+    async actionDetails(
+        context: EditorContextKey,
+        actionId: string,
+        snapshot: string,
+        options: { cursor?: string; signal?: AbortSignal } = {},
+    ) {
+        return (
+            await readEditor<JournalActionDetailsDto>(
+                `${apiRoot(context.projectId, context.designSystemId)}/changes/actions/${encodeURIComponent(actionId)}`,
+                {
+                    ...readRequest(context, options.signal),
+                    params: { ...readRequest(context).params, snapshot, limit: 50, cursor: options.cursor },
+                },
+            )
+        ).data;
+    }
+
+    async revertAction(context: EditorContextKey, actionId: string, draftId: string, fingerprint: string) {
+        const response = await http.post(
+            `${apiRoot(context.projectId, context.designSystemId)}/changes/actions/${encodeURIComponent(actionId)}/revert`,
+            { draftId, fingerprint },
+            { headers: { 'Idempotency-Key': crypto.randomUUID() } },
+        );
+        invalidateEditorReads(context);
+        return response;
+    }
+
+    async revertDraft(context: EditorContextKey, draftId: string, draftRevision: number, source?: JournalSource) {
+        const response = await http.post(
+            `${apiRoot(context.projectId, context.designSystemId)}/changes/revert-draft`,
+            { draftId, draftRevision, ...(source ? { source } : {}) },
+            { headers: { 'Idempotency-Key': crypto.randomUUID() } },
+        );
+        invalidateEditorReads(context);
+        return response;
+    }
+
     async listVersions(context: EditorContextKey, signal?: AbortSignal) {
         return (
             await readEditor<DesignSystemVersionDto[]>(
@@ -28,17 +96,6 @@ export class VersionJournalRepository {
                 signal,
             })
         ).data;
-    }
-
-    async listChanges(context: EditorContextKey, signal?: AbortSignal, onTotal?: (total: number | undefined) => void) {
-        const response = await readEditor<DraftChangeDto[]>(
-            `${apiRoot(context.projectId, context.designSystemId)}/changes`,
-            readRequest(context, signal),
-        );
-        const raw = response.headers?.['x-ds-journal-total'];
-        const total = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : undefined;
-        onTotal?.(Number.isSafeInteger(total) ? total : undefined);
-        return response.data;
     }
 
     async listChangedTokenIds(context: EditorContextKey, signal?: AbortSignal) {
@@ -101,10 +158,17 @@ export class VersionJournalRepository {
      */
     async revertChanges(context: EditorContextKey, changes: readonly DraftChangeDto[]) {
         const draftId = changes[0]?.versionId;
-        if (!draftId || changes.some((change) => change.versionId !== draftId)) throw new Error('Несогласованный черновик');
-        return this.revertAddressed(context, draftId, changes.map((change) => ({
-            entityType: change.entityType, entityId: change.entityId, expectedRevision: change.editRevision,
-        })));
+        if (!draftId || changes.some((change) => change.versionId !== draftId))
+            throw new Error('Несогласованный черновик');
+        return this.revertAddressed(
+            context,
+            draftId,
+            changes.map((change) => ({
+                entityType: change.entityType,
+                entityId: change.entityId,
+                expectedRevision: change.editRevision,
+            })),
+        );
     }
 
     async revertAddressed(context: EditorContextKey, draftId: string, targets: readonly DraftAddressTarget[]) {
@@ -114,7 +178,9 @@ export class VersionJournalRepository {
             {
                 draftId,
                 targets: targets.map(({ entityType, entityId, expectedRevision }) => ({
-                    entityType, entityId, expectedRevision,
+                    entityType,
+                    entityId,
+                    expectedRevision,
                 })),
             },
             { headers: { 'Idempotency-Key': crypto.randomUUID() } },
@@ -134,15 +200,23 @@ export class VersionJournalRepository {
             try {
                 for (let start = 0; start < ids.length; start += 200) {
                     const selectedIds = ids.slice(start, start + 200);
-                    const pages = await readTokenTargetPages(draftId, async (cursor) => (await readEditor<DraftTokenTargetsPage>(
-                        `${apiRoot(context.projectId, context.designSystemId)}/changes/token-targets`, {},
-                        { draftId, tenantId: context.tenantId, tokenIds: selectedIds, cursor },
-                    )).data);
+                    const pages = await readTokenTargetPages(
+                        draftId,
+                        async (cursor) =>
+                            (
+                                await readEditor<DraftTokenTargetsPage>(
+                                    `${apiRoot(context.projectId, context.designSystemId)}/changes/token-targets`,
+                                    {},
+                                    { draftId, tenantId: context.tenantId, tokenIds: selectedIds, cursor },
+                                )
+                            ).data,
+                    );
                     targets.push(...pages);
                 }
                 return { draftId, targets };
             } catch (cause) {
-                if (attempt >= 2 || !isAxiosError(cause) || cause.response?.data?.code !== 'TARGET_SNAPSHOT_CHANGED') throw cause;
+                if (attempt >= 2 || !isAxiosError(cause) || cause.response?.data?.code !== 'TARGET_SNAPSHOT_CHANGED')
+                    throw cause;
             }
         }
     }

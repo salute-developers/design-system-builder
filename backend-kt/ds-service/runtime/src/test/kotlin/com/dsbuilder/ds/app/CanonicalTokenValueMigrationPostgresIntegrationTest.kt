@@ -1,5 +1,7 @@
 package com.dsbuilder.ds.app
 
+import com.dsbuilder.ds.core.application.DraftChangeCandidate
+import com.dsbuilder.ds.core.data.populatedDraftHandlers
 import com.dsbuilder.ds.core.data.resolvedDraftRevision
 import com.dsbuilder.ds.core.domain.ProjectId
 import com.dsbuilder.ds.core.domain.TokenValueShape
@@ -52,7 +54,7 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 val triggers = fixture.rows("pg_trigger")
                 val database = database(postgres)
                 val journal = journal()
-                val previous = changes(database, journal, fixture)
+                val previous = historicalChanges(database, fixture)
                 sql.createStatement().use { it.execute("LISTEN ds_draft_invalidations") }
 
                 assertEquals(1, flyway(postgres, "26").migrate().migrationsExecuted)
@@ -68,15 +70,20 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 assertEquals(triggers, fixture.rows("pg_trigger"))
                 assertTrue(sql.unwrap(PGConnection::class.java).getNotifications(100).isNullOrEmpty())
                 flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate()
+                JournalSchemaFixture.applyTo(sql)
                 assertMigratedReads(postgres, fixture)
                 val after = changes(database, journal, fixture)
                 assertEquals(
-                    previous.filter { it.entityId != fixture.shapeOnly }.map { it.entityType to it.entityId }.toSet(),
+                    previous.filter { it.change.entityId != fixture.shapeOnly }
+                        .map { it.entityType to it.change.entityId }.toSet(),
                     after.map { it.entityType to it.entityId }.toSet(),
                 )
                 assertTrue(after.none { it.entityId == fixture.shapeOnly || it.entityId == fixture.initial })
                 val real = after.single { it.entityId == fixture.changed }
-                assertEquals(previous.single { it.entityId == fixture.changed }.changedPaths, real.changedPaths)
+                assertEquals(
+                    previous.single { it.change.entityId == fixture.changed }.change.changedPaths,
+                    real.changedPaths,
+                )
                 revert(database, journal, fixture, fixture.changed, setOf("/value/fontSize"))
                 assertEquals(
                     json("""[{"fontSize":14,"lineHeight":24}]"""),
@@ -197,6 +204,16 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
             val expected = json("""[{"fontSize":16,"lineHeight":24}]""")
             listOf(addressed, tenant, tokenValues).forEach { assertEquals(expected, it["value"]) }
         }
+    }
+
+    /** На V25 ещё нет метаданных пакетного журнала: сравниваем предметные отличия и ту же политику видимости. */
+    private fun historicalChanges(db: Database, fixture: TokenValueShapeMigrationFixture) = transaction(db) {
+        val handlers = listOf(designSystemDraftChangeHandler()) +
+            themeDraftChangeHandlers() + tokenDraftChangeHandlers()
+        val candidates = populatedDraftHandlers(handlers, fixture.owner, 2, 1).flatMap { handler ->
+            handler.describe(fixture.owner, 2, 1).map { DraftChangeCandidate(handler.entityType, it) }
+        }
+        themeDraftChangePolicy().visible(fixture.draft, candidates)
     }
 
     private fun changes(db: Database, journal: ExposedDraftChangeRepository, fixture: TokenValueShapeMigrationFixture) =

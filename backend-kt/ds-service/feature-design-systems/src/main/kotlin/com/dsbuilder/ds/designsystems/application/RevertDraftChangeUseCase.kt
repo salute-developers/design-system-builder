@@ -11,6 +11,7 @@ import com.dsbuilder.ds.core.application.IdempotentResponse
 import com.dsbuilder.ds.core.application.MAX_IDEMPOTENCY_KEY_LENGTH
 import com.dsbuilder.ds.core.application.RequestHash
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DraftChangeRevertResult
 import java.util.UUID
@@ -30,14 +31,14 @@ class RevertDraftChangeUseCase(
         expectedRevision: Long,
         idempotencyKey: String,
         paths: Set<String> = emptySet(),
-    ): DsResult<Unit> = if (idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
-        DsResult.Failure(DsFailure.InvalidRequest("idempotency_key_too_long"))
-    } else if (!validPaths(paths)) {
-        DsResult.Failure(DsFailure.InvalidRequest("invalid_revert_paths"))
-    } else {
-        when (val allowed = policy.require(context, "design-systems:write")) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
+    ): DsResult<Unit> {
+        return if (idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+            DsResult.Failure(DsFailure.InvalidRequest("idempotency_key_too_long"))
+        } else if (!validPaths(paths)) {
+            DsResult.Failure(DsFailure.InvalidRequest("invalid_revert_paths"))
+        } else {
+            policy.require(context, "design-systems:write").valueOr { return it }
+            transactions.required(context) {
                 val operation = "revert-draft-change"
                 val hashParts = listOf(designSystemId.value, changeId, expectedRevision)
                 val hash = RequestHash.canonical(if (paths.isEmpty()) hashParts else hashParts + paths.sorted())
@@ -93,6 +94,7 @@ class RevertDraftChangeUseCase(
 internal fun DraftChangeRevertResult.toFailure(changeIndex: Int? = null): DsFailure {
     val details = changeIndex?.let { mapOf("changeIndex" to listOf(it)) }.orEmpty()
     return when (this) {
+        DraftChangeRevertResult.GroupRequired -> DsFailure.Conflict("GROUP_REVERT_REQUIRED", details = details)
         DraftChangeRevertResult.NotFound -> DsFailure.NotFound
         DraftChangeRevertResult.InvalidPaths -> DsFailure.InvalidRequest("invalid_revert_paths")
         DraftChangeRevertResult.DependencyConflict ->

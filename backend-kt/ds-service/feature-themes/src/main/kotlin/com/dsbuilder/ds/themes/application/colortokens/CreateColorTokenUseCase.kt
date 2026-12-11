@@ -6,6 +6,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.themes.application.TokenValuePublisher
 import com.dsbuilder.ds.themes.application.palette.TenantPaletteRepository
 import com.dsbuilder.ds.themes.application.palette.toFailure
 import com.dsbuilder.ds.themes.application.tokengroups.TokenGroupRepository
@@ -21,7 +22,6 @@ import com.dsbuilder.ds.themes.domain.palette.PaletteOperations
 import com.dsbuilder.ds.themes.domain.tokengroups.Ordering
 import com.dsbuilder.ds.themes.domain.tokengroups.TokenGroupKind
 import java.util.UUID
-
 /**
  * Создаёт цветовой токен одной транзакцией: определения семейства в группе токенов, начальные значения во всех темах
  * дизайн-системы, привязку к группе палитры текущей темы и увеличение ревизий всех тем.
@@ -43,7 +43,7 @@ class CreateColorTokenUseCase(
         val allowed = policy.requireAll(context, ProjectScope.TENANTS_WRITE, ProjectScope.TOKENS_WRITE)
         if (allowed is DsResult.Failure) return allowed
         command.structureFailure()?.let { return DsResult.Failure(it) }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             val lock = tokens.lock(context.projectId, tenantId, command.editRevision, allThemes = true)
             when (lock) {
                 is ColorTokenLock.Locked -> create(context, tenantId, lock, command)
@@ -83,6 +83,8 @@ class CreateColorTokenUseCase(
             command.groupId,
             slots.size,
         )
+        tokens.registerCreation(lock.designSystemId, ids.values)
+        tokens.preserveCreation(lock.designSystemId, ids.values)
         command.groupId?.let { groupId ->
             tokens.arrange(groupId, Ordering.place(slots, ids.values.toList(), command.position))
         }
@@ -98,7 +100,7 @@ class CreateColorTokenUseCase(
             }
         }
         val values = tokens.confirmedValues(lock.designSystemId, tenantId, ids.values)?.let { values ->
-            com.dsbuilder.ds.themes.application.TokenValuePublisher(
+            TokenValuePublisher(
                 palette.snapshot(context.projectId, tenantId)?.forValueResolution(),
             )
                 .publish(values.map { it.copy(tokenType = type) })

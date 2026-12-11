@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
-import type { EditorContextKey, TenantTokenValueDto } from '../../api/editorContracts';
+import type { DraftRefreshChange, DraftRefreshOptions, EditorContextKey, TenantTokenValueDto } from '../../api/editorContracts';
 import type { DimensionToken, NativePlatform } from '../../modules/sizeTokens/domain/types';
 import { OtherThemesSection, cssPx, webValue } from '../../components/tokenWorkspace/OtherThemesSection';
 import { useNavigate } from 'react-router-dom';
 import { useTokenReset } from '../../features/versionJournal/tokenReset';
+import { TokenResetJournalLink } from '../../features/versionJournal/TokenResetJournalLink';
 import { saveTokenEnabled } from '../../api/tokenEnabled';
 
 import '../../styles/size-tokens.css';
@@ -29,13 +30,14 @@ import {
     newTokenFromName,
     newTokenName,
     normalizeNewName,
-    reloadSizeTokens,
+    reloadSizeTokensChecked,
     saveSizeTokenDescription,
     scopeLayers,
     SizeTokenOperationError,
     SIZE_MESSAGES,
     THEME_TOKEN_TYPE,
     withLayer,
+    withAllPlatformLayers,
     type DeletedUsage,
     type LayerScope,
     type ShadowLayer,
@@ -54,7 +56,7 @@ import {
     TokenPlatformMenu,
     useHideDisabled,
     usePanelWidths,
-    useTokenPlatform,
+    useTokenPlatforms,
     type TokenPlatform,
 } from '../../components/tokenWorkspace';
 import { useReportEditorFocus } from '../../features/aiChat/EditorFocusContext';
@@ -70,6 +72,8 @@ export interface SizeTokensScreenProps {
     changedTokenNames?: Set<string>;
     /** Перечитать тему редактора: после сброса описание токена приходит из модели темы. */
     reload?: () => void;
+    /** Подтверждённое обновление снимка темы и метаданных после отмены. */
+    refreshChanges?: (changes: DraftRefreshChange[], options?: DraftRefreshOptions) => Promise<void>;
 }
 
 const COLLAPSED_KEY = 'ds_size_tokens_collapsed';
@@ -160,9 +164,10 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
     const [creating, setCreating] = useState<CreatingRow | null>(null);
     const [deleting, setDeleting] = useState<Deleting | null>(null);
     const [removing, setRemoving] = useState(false);
-    const tokenReset = useTokenReset(context, async () => {
-        props.reload?.();
-        await reloadSizeTokens(session);
+    const tokenReset = useTokenReset(context, async (changes, options) => {
+        if (props.refreshChanges) await props.refreshChanges(changes, options);
+        else await props.reload?.();
+        await reloadSizeTokensChecked(session);
         props.rerender();
     });
     const [notice, setNotice] = useState<string | null>(null);
@@ -178,7 +183,14 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
     const tokenEnabled = (token: SizeToken) =>
         props.theme.getToken?.(token.name, THEME_TOKEN_TYPE[token.kind])?.getEnabled?.() ?? true;
     const [hideDisabled, setHideDisabled] = useHideDisabled();
-    const [platform, setPlatform] = useTokenPlatform();
+    const {
+        previewPlatform: platform,
+        editPlatform: platformScope,
+        setPreviewPlatform,
+        setEditPlatform,
+    } = useTokenPlatforms();
+    const inspectorPlatform = platformScope === 'all' ? 'web' : platformScope;
+    useEffect(() => setPicker(null), [platformScope]);
     // Дерево показывает числа платформы предпросмотра, как борд.
     const sections = buildSections(
         (hideDisabled ? shown.filter(tokenEnabled) : shown).map((token) => sizeTokenForPlatform(token, platform)),
@@ -328,10 +340,18 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
     const save = selected ? editor.status(selected.tokenId) : { state: 'saved' as const, error: null };
     const openPicker = picker && selected?.tokenId === picker.tokenId && !readOnly ? picker : null;
     const pickerLayer: ShadowLayer | null =
-        openPicker && selected ? (scopeLayers(selected, openPicker.scope)?.[openPicker.index] ?? null) : null;
+        openPicker && selected
+            ? (scopeLayers(selected, openPicker.scope)?.[openPicker.index] ??
+              (platformScope === 'all' && selected.kind === 'shadow'
+                  ? (selected.platforms.ios?.layers[openPicker.index] ??
+                    selected.native.ios?.layers[openPicker.index] ??
+                    selected.platforms.android?.layers[openPicker.index] ??
+                    selected.native.android?.layers[openPicker.index])
+                  : null) ??
+              null)
+            : null;
     /** Ошибка операции другого токена, создания или удаления, которая повторяется автоматически. */
-    const resetError = tokenReset.error ? new SizeTokenOperationError('failed', tokenReset.error) : null;
-    const otherError = resetError ?? (status.state === 'error' && save.state !== 'error' ? status.error : null);
+    const otherError = status.state === 'error' && save.state !== 'error' ? status.error : null;
 
     return (
         <div className="size-tokens-screen st-shell" data-testid="size-tokens-screen" data-editor-section="shapes">
@@ -365,9 +385,14 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
                     onHideDisabled={() => setHideDisabled(!hideDisabled)}
                 />
                 <main className="preview-canvas">
+                    {tokenReset.groupActionId && (
+                        <div className="st-banner" role="alert">
+                            <TokenResetJournalLink context={context} />
+                        </div>
+                    )}
                     <header className="st-preview-header">
                         <strong>Предпросмотр</strong>
-                        <TokenPlatformMenu platform={platform} onSelect={setPlatform} />
+                        <TokenPlatformMenu platform={platform} onSelect={setPreviewPlatform} />
                     </header>
                     <SizeTokenBoard
                         kind={boardKind}
@@ -378,6 +403,16 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
                     />
                 </main>
                 <aside className="properties-panel">
+                    {tokenReset.error && (
+                        <div className="st-banner" role="alert">
+                            {tokenReset.error}
+                            {tokenReset.refreshFailed && (
+                                <button type="button" disabled={tokenReset.busy} onClick={() => void tokenReset.retryRefresh()}>
+                                    Повторить загрузку данных
+                                </button>
+                            )}
+                        </div>
+                    )}
                     {notice && (
                         <div className="st-banner" role="status">
                             {notice}
@@ -396,7 +431,10 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
                                 ) : undefined
                             }
                             key={selected.tokenId}
-                            platform={platform}
+                            platform={inspectorPlatform}
+                            allPlatforms={platformScope === 'all'}
+                            editingPlatform={platformScope}
+                            onSelectPlatform={setEditPlatform}
                             token={selected}
                             saved={saved}
                             editable={!readOnly}
@@ -408,7 +446,7 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
                             onToggleEnabled={(enabled) => setEnabled(selected, enabled)}
                             onRename={readOnly ? undefined : (value) => editor.rename(selected, value)}
                             onReset={readOnly ? undefined : () => void tokenReset.reset(new Set([selected.tokenId]))}
-                            resetDisabled={tokenReset.busy || !props.changedTokenNames?.has(selected.name)}
+                            resetDisabled={tokenReset.busy || tokenReset.refreshFailed || !props.changedTokenNames?.has(selected.name)}
                             save={save}
                             otherError={otherError}
                             colorLabel={(layer) => layerColorLabel(layer, rampName(selected.name))}
@@ -422,7 +460,7 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
                                         : { tokenId: selected.tokenId, scope, index },
                                 )
                             }
-                            onChange={(change) => editor.update(selected.tokenId, change)}
+                            onChange={(change) => editor.update(selected.tokenId, change, platformScope)}
                             onDelete={() => requestDelete(selected)}
                             onRetry={() => editor.retry(otherError ? undefined : selected.tokenId)}
                             onOpenComponent={openComponent}
@@ -457,14 +495,40 @@ export const SizeTokensScreen = (props: SizeTokensScreenProps) => {
                         // Ступень из вкладки «Библиотека» отправляется ссылкой `[type.shade.step][opacity]`, цвет «Вручную» — HEX.
                         onCommit={(paint) => {
                             if (paint.kind !== 'color') return;
-                            editor.update(selected.tokenId, (current) =>
-                                withLayer(current, openPicker.scope, openPicker.index, (layer) =>
-                                    layerWithColor(
-                                        layer,
-                                        paint.color,
-                                        palette ? resolvePaletteStep(palette, paint.color, selected.name)?.hex : null,
-                                    ),
-                                ),
+                            const change = (layer: ShadowLayer) =>
+                                layerWithColor(
+                                    layer,
+                                    paint.color,
+                                    palette ? resolvePaletteStep(palette, paint.color, selected.name)?.hex : null,
+                                );
+                            editor.update(
+                                selected.tokenId,
+                                (current) => {
+                                    if (platformScope === 'all' && selected.kind === 'shadow') {
+                                        return withAllPlatformLayers(current, selected, (layers) => {
+                                            const next = [...layers];
+                                            while (next.length <= openPicker.index) next.push({ ...pickerLayer });
+                                            next[openPicker.index] = change(next[openPicker.index]);
+                                            return next;
+                                        });
+                                    }
+                                    const value =
+                                        current.kind === 'shadow' &&
+                                        openPicker.scope !== 'web' &&
+                                        !current.platforms[openPicker.scope] &&
+                                        selected.kind === 'shadow'
+                                            ? {
+                                                  ...current,
+                                                  platforms: {
+                                                      ...current.platforms,
+                                                      [openPicker.scope]:
+                                                          selected.native[openPicker.scope]?.layers ?? current.layers,
+                                                  },
+                                              }
+                                            : current;
+                                    return withLayer(value, openPicker.scope, openPicker.index, change);
+                                },
+                                platformScope,
                             );
                         }}
                         onClose={() => setPicker(null)}

@@ -9,6 +9,7 @@ import com.dsbuilder.ds.core.application.TokenValueWrite
 import com.dsbuilder.ds.core.application.TokenValueWritePolicy
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.prepareAll
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.core.domain.TokenValueShape
 import com.dsbuilder.ds.tokens.domain.TokenValue
 import java.util.UUID
@@ -28,9 +29,9 @@ class UpdateTokenValueUseCase(
         context: DsRequestContext,
         id: UUID,
         command: UpdateTokenValue,
-    ): DsResult<TokenValue> = when (val allowed = policy.require(context, ProjectScope.TOKENS_WRITE)) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.required(context) {
+    ): DsResult<TokenValue> {
+        policy.require(context, ProjectScope.TOKENS_WRITE).valueOr { return it }
+        return transactions.required(context) {
             when (val prepared = prepare(context, id, command)) {
                 is DsResult.Failure -> prepared
                 is DsResult.Success -> repository.updateOwned(context.projectId, id, prepared.value)

@@ -397,11 +397,8 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
             """{"id":"view","name":"view","values":[{"name":"default","properties":{}}$crossed]}]}"""
     }
 
-    private suspend fun countedBundle(ds: String, component: String): Pair<JsonObject, Long> {
-        val before = QueryCounter.readOnlyExecutions
-        val bundle = bundle(ds, component, "compose")
-        return bundle to (QueryCounter.readOnlyExecutions - before)
-    }
+    private suspend fun countedBundle(ds: String, component: String): Pair<JsonObject, Long> =
+        QueryCounter.countRequest { correlationId -> bundle(ds, component, "compose", correlationId = correlationId) }
 
     /** Число значений вариаций с пересечениями в выгрузке бандла. */
     private fun crossedValues(bundle: JsonObject): Int = bundle.getValue("export").jsonObject
@@ -466,9 +463,20 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
 
     // ── чтение ответов ─────────────────────────────────────────────────────────────────────────────
 
-    private suspend fun bundle(ds: String, component: String, platform: String, version: String? = null): JsonObject {
+    private suspend fun bundle(
+        ds: String,
+        component: String,
+        platform: String,
+        version: String? = null,
+        correlationId: String? = null,
+    ): JsonObject {
         val suffix = version?.let { "&versionId=$it" }.orEmpty()
-        val response = get("/api/design-systems/$ds/components/$component/editor-bundle?platform=$platform$suffix")
+        val response = service.builder.client.get(
+            "/api/design-systems/$ds/components/$component/editor-bundle?platform=$platform$suffix",
+        ) {
+            user(role = "viewer")
+            correlationId?.let { header("X-Correlation-Id", it) }
+        }
         assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
         val body = json.parseToJsonElement(response.bodyAsText()).jsonObject
         assertEquals(EXPECTED_FIELDS, body.keys)

@@ -6,6 +6,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import java.util.UUID
 
 /** Deletes a global palette entry for a system administrator. */
@@ -17,14 +18,12 @@ class DeletePaletteEntryUseCase(
     /** Performs the execute operation. */
     suspend fun execute(context: DsRequestContext, id: UUID): DsResult<Unit> {
         if (!context.principal.globalAdmin) return DsResult.Failure(DsFailure.Forbidden)
-        return when (val allowed = policy.require(context, ProjectScope.TOKENS_DELETE)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                if (repository.delete(id)) {
-                    DsResult.Success(Unit)
-                } else {
-                    DsResult.Failure(DsFailure.NotFound)
-                }
+        policy.require(context, ProjectScope.TOKENS_DELETE).valueOr { return it }
+        return transactions.required(context) {
+            if (repository.delete(id)) {
+                DsResult.Success(Unit)
+            } else {
+                DsResult.Failure(DsFailure.NotFound)
             }
         }
     }

@@ -83,6 +83,17 @@ export const sizeTokenSession = (context: SizeTokenContext): SizeTokenSession =>
 /** Перечитывает раздел темы после отправки его очереди. */
 export const reloadSizeTokens = (session: SizeTokenSession) => loadSizeTokens(session, repository);
 
+/** Подтверждает новое чтение после мутации; ошибку или отмену загрузки передаёт вызывающему коду. */
+export const reloadSizeTokensChecked = async (session: SizeTokenSession): Promise<void> => {
+    await session.loading;
+    const expected = session.loads + 1;
+    await reloadSizeTokens(session);
+    if (session.loadError || session.loads !== expected || session.readController?.signal.aborted ||
+        session.loadedInvalidation !== session.invalidation) {
+        throw new Error(session.loadError ?? 'Не удалось подтвердить загрузку данных.');
+    }
+};
+
 const REPLAY_ORDER: Record<SizeTokenCommand['operation'], number> = { create: 0, update: 1, rename: 2, delete: 3 };
 
 /**

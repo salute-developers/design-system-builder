@@ -144,7 +144,6 @@ Token and component read endpoints SHALL return explicit API DTOs rather than pe
 - **AND** Ранее удалённые методы SHALL NOT восстанавливаться из старого манифеста.
 - **AND** Административный импорт API-метаданных и маршруты сборок плагинов сохраняют существующую отдельную регистрацию и разрешения.
 
-
 #### Scenario: Полный перечень маршрутов по ресурсам
 
 - **WHEN** проверяется соответствие предметного API разрешённому набору маршрутов
@@ -164,6 +163,10 @@ Token and component read endpoints SHALL return explicit API DTOs rather than pe
 | GET | D/changes/summary |
 | GET | D/changes/token-ids |
 | GET | D/changes |
+| GET | D/changes/actions |
+| GET | D/changes/actions/{actionId} |
+| POST | D/changes/actions/{actionId}/revert |
+| POST | D/changes/revert-draft |
 | GET, POST | D/versions |
 | GET | D/versions/{id} |
 | GET | D/versions (объединить список) |
@@ -180,6 +183,7 @@ Token and component read endpoints SHALL return explicit API DTOs rather than pe
 | PUT | D/tenants/{tenantId}/palette/groups/{groupId}/ramps/{type}/{shade}/source |
 | POST | D/tenants/{tenantId}/palette/groups/{groupId}/ramps/{type}/{shade}/rebuild |
 | PATCH | D/tenants/{tenantId}/palette/groups/{groupId}/ramps/{type}/{shade}/steps/{step} |
+| GET | D/color-token-usages |
 | POST | D/tenants/{tenantId}/color-tokens |
 | PUT | D/tenants/{tenantId}/color-tokens/{tokenId}/values |
 | DELETE | D/tenants/{tenantId}/color-tokens/{tokenId} |
@@ -275,6 +279,8 @@ Token and component read endpoints SHALL return explicit API DTOs rather than pe
 | POST | D/component-config/export |
 | POST | D/component-config/web-adapter |
 | POST | D/changes/revert |
+| POST | D/changes/revert-by-address |
+| POST | D/changes/token-targets |
 | POST | D/changes/{changeId}/revert |
 | GET | D/events |
 
@@ -332,7 +338,6 @@ Token and component read endpoints SHALL return explicit API DTOs rather than pe
 - **WHEN** клиент обращается к перенесённому предметному API
 - **THEN** Исключения, согласованные в `design-system-request-scope`: канонические системные/глобальные пути, удаление дублирующего `designSystemId` из входных HTTP DTO/query и единые списки токенов и тем.
 - **AND** Эти изменения SHALL NOT трактоваться как нарушение совместимости переноса; остальные поля и предметная семантика SHALL сохраняться, кроме явно определённых ниже правил селекторов GET component-config.
-
 
 #### Scenario: Сравнение чтения двух реализаций
 
@@ -826,13 +831,13 @@ GET /api/design-systems/{designSystemId}/appearances/{id}/variations SHALL ис�
 
 ### Requirement: Метаданные фактического чтения вне тела
 
-Расширенные чтения SHALL передавать безопасный X-DS-Read-Context в HTTP-заголовке, сохраняя прежние тела ответов. Контекст и данные MUST соответствовать одной транзакции; безопасное поле `accessMode` SHALL обозначать `project` либо `public`.
+Расширенные чтения SHALL передавать безопасный X-DS-Read-Context в HTTP-заголовке, сохраняя прежние тела ответов за исключением журнала действий. Контекст и данные MUST соответствовать одной транзакции; безопасное поле `accessMode` SHALL обозначать `project` либо `public`.
 
 #### Scenario: Черновик изменяется конкурентно
 
 - **WHEN** сервер возвращает данные черновика
 - **THEN** заголовок MUST содержать designSystemId, version=draft, draftId и draftRevision фактического чтения
-- **THEN** независимое изменение после чтения MUST NOT требовать expectedDraftRevision или приводить к DRAFT_CHANGED
+- **THEN** для чтений вне продолжения снимка журнала независимое изменение после чтения MUST NOT требовать expectedDraftRevision или приводить к DRAFT_CHANGED
 
 #### Scenario: Публикация или история
 
@@ -843,7 +848,7 @@ GET /api/design-systems/{designSystemId}/appearances/{id}/variations SHALL ис�
 
 #### Scenario: Прежний потребитель
 
-- **WHEN** клиент игнорирует новые заголовки
+- **WHEN** клиент читает существующий маршрут `GET /changes` или другой списковый маршрут с ответом-массивом и игнорирует новые заголовки
 - **THEN** он MUST получить прежний массив или объект без обёртки context/data
 - **THEN** запрос MUST NOT требовать view, отдельного /page или предварительного read-context
 
@@ -858,9 +863,16 @@ GET /api/design-systems/{designSystemId}/appearances/{id}/variations SHALL ис�
 - **THEN** `X-DS-Read-Context` MUST содержать фактические номер и `versionId`
 - **THEN** последующий запрос с этим `versionId` MUST сохранять границу при появлении новой публикации, пока ДС публична
 
+#### Scenario: Страница журнала и её транспортные метаданные
+
+- **WHEN** сервер возвращает страницу действий или участников действия
+- **THEN** тело MUST содержать `items`, фактический `context`, токен `snapshot` и `nextCursor` при наличии продолжения
+- **THEN** заголовки `X-DS-Read-Context` и `X-DS-Page-Limit` MUST отражать контекст и применённый лимит, а `X-DS-Next-Cursor` MUST совпадать с `nextCursor` и отсутствовать на последней странице
+- **THEN** первая страница списка действий MUST содержать `summary` с точными итогами того же снимка
+
 ### Requirement: Необязательная пагинация существующих списков
 
-Списки версий, журнала, tenants, tokens, components, styles и token-groups SHALL поддерживать необязательные limit/cursor без смены массива в теле. Без обоих параметров SHALL сохраняться полная выдача.
+Прежний список `GET /changes` и списки версий, tenants, tokens, components, styles и token-groups SHALL поддерживать необязательные limit/cursor без смены массива в теле. Без обоих параметров эти списки SHALL сохранять полную выдачу. Новый список `GET /changes/actions` и его подробности SHALL всегда возвращать ограниченную страницу.
 
 #### Scenario: Первая страница и продолжение
 
@@ -879,10 +891,10 @@ GET /api/design-systems/{designSystemId}/appearances/{id}/variations SHALL ис�
 
 #### Scenario: Изменение черновика
 
-- **WHEN** draftRevision меняется между страницами
+- **WHEN** draftRevision меняется между страницами списка с ответом-массивом
 - **THEN** продолжение MUST NOT обещать неизменный снимок или автоматически отклоняться только из-за новой revision
 - **THEN** удаление последнего элемента предыдущей страницы MUST NOT само по себе делать cursor неверным
-- **WHEN** публикация сменила активный draftId
+- **WHEN** при продолжении списка с ответом-массивом публикация сменила активный draftId
 - **THEN** старый cursor черновика MUST вернуть INVALID_QUERY
 
 #### Scenario: Полная загрузка CLI
@@ -890,6 +902,17 @@ GET /api/design-systems/{designSystemId}/appearances/{id}/variations SHALL ис�
 - **WHEN** theme fetch или components fetch загружает более 200 токенов/компонентов либо 50 тем
 - **THEN** операция MUST сохранить полный набор и прежние форматы файлов
 - **THEN** полный component-config/export MUST NOT получать ограничение списка
+
+#### Scenario: Размер страницы и устаревший снимок журнала
+
+- **WHEN** клиент читает действия или участников действия без `limit`
+- **THEN** сервер MUST применять размер страницы 50, в том числе при переданном курсоре; явный лимит MUST быть целым числом от 1 до 200
+- **WHEN** клиент открывает подробности из списка
+- **THEN** запрос MUST указывать `snapshot` выбранной страницы; курсор продолжения MUST быть привязан к этому снимку
+- **WHEN** курсор или снимок корректен для этой выборки, но активный черновик сменился или продвинулся
+- **THEN** сервер MUST вернуть `409 JOURNAL_SNAPSHOT_STALE`; клиент MUST начать чтение с первой страницы
+- **WHEN** лимит, формат курсора или область выборки неверны, включая использование курсора подробностей для другого действия
+- **THEN** сервер MUST вернуть `400 INVALID_QUERY`
 
 ### Requirement: Серверные фильтры простых чтений
 
@@ -915,8 +938,8 @@ API SHALL выполнять фильтры до ограничения стра
 - **THEN** список MUST содержать публикации новой модели в порядке sequenceNumber DESC со стабильным ID
 - **WHEN** указан точный version
 - **THEN** фильтр MUST применяться сервером без загрузки каталога клиентом
-- **WHEN** журнал превышает существующий поддержанный предел
-- **THEN** API MUST сохранить явную ошибку вместо успешной неполной выдачи
+- **WHEN** действия выбранного источника занимают больше одной страницы
+- **THEN** API MUST отфильтровать действия до применения курсора и вернуть страницу с курсором продолжения независимо от общего количества действий
 
 #### Scenario: Сохранение платформ
 

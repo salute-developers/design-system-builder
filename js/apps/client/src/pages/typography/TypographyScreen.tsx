@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import type { EditorContextKey, TenantTokenValueDto } from '../../api/editorContracts';
+import type { DraftRefreshChange, DraftRefreshOptions, EditorContextKey, TenantTokenValueDto } from '../../api/editorContracts';
 import { OtherThemesSection, cssPx, webValue } from '../../components/tokenWorkspace/OtherThemesSection';
 import { useNavigate } from 'react-router-dom';
 
@@ -27,11 +27,12 @@ import { TypographyBoard, TypographyBoardSkeleton } from './ui/TypographyBoard';
 import { TypographyInspector } from './ui/TypographyInspector';
 import { TypographyTree, type CreatingStyle } from './ui/TypographyTree';
 import { useTokenReset } from '../../features/versionJournal/tokenReset';
+import { TokenResetJournalLink } from '../../features/versionJournal/TokenResetJournalLink';
 import {
     TokenPlatformMenu,
     useHideDisabled,
     usePanelWidths,
-    useTokenPlatform,
+    useTokenPlatforms,
     type TokenPlatform,
 } from '../../components/tokenWorkspace';
 import { useReportEditorFocus } from '../../features/aiChat/EditorFocusContext';
@@ -44,6 +45,8 @@ export interface TypographyScreenProps {
     changedTokenNames?: Set<string>;
     /** Перечитать тему редактора: после сброса описания стилей приходят из модели темы. */
     reload?: () => void;
+    /** Подтверждённое обновление снимка темы и метаданных после отмены. */
+    refreshChanges?: (changes: DraftRefreshChange[], options?: DraftRefreshOptions) => Promise<void>;
 }
 
 const PANELS_KEY = 'ds_typography_panels';
@@ -115,6 +118,7 @@ const styleForPlatform = (style: TypographyStyle, platform: TokenPlatform): Typo
     }
     return {
         ...style,
+        fontFamily: own.fontFamily ?? style.fontFamily,
         sizePx: own.sizePx ?? style.sizePx,
         lineHeightPx: own.lineHeightPx ?? style.lineHeightPx,
         letterSpacingEm: own.letterSpacingEm ?? style.letterSpacingEm,
@@ -179,13 +183,20 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
         address(screen, key, next);
     };
 
-    const tokenReset = useTokenReset(context, async () => {
-        props.reload?.();
-        await editor.reload();
+    const tokenReset = useTokenReset(context, async (changes, options) => {
+        if (props.refreshChanges) await props.refreshChanges(changes, options);
+        else await props.reload?.();
+        await editor.reloadChecked();
         rerender();
     });
     const [hideDisabled, setHideDisabled] = useHideDisabled();
-    const [platform, setPlatform] = useTokenPlatform();
+    const {
+        previewPlatform: platform,
+        editPlatform: platformScope,
+        setPreviewPlatform,
+        setEditPlatform,
+    } = useTokenPlatforms();
+    const inspectorPlatform = platformScope === 'all' ? 'web' : platformScope;
     const current = screenStyles(styles, screen);
     const changedStyles = new Set(
         [...(changedTokenNames ?? [])]
@@ -298,6 +309,12 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
             {tokenReset.error && (
                 <div className="ty-banner" role="alert">
                     {tokenReset.error}
+                    {tokenReset.groupActionId && <TokenResetJournalLink context={context} />}
+                    {tokenReset.refreshFailed && (
+                        <button type="button" disabled={tokenReset.busy} onClick={() => void tokenReset.retryRefresh()}>
+                            Повторить загрузку данных
+                        </button>
+                    )}
                 </div>
             )}
         </>
@@ -352,7 +369,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                 />
                 <header className="typography-editor-header">
                     <strong>Предпросмотр</strong>
-                    <TokenPlatformMenu platform={platform} onSelect={setPlatform} />
+                    <TokenPlatformMenu platform={platform} onSelect={setPreviewPlatform} />
                 </header>
                 <main className="typography-canvas">
                     {styles && (
@@ -374,7 +391,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                 </main>
                 {!failed && (
                     <aside className="typography-inspector">
-                        {styles && editor.loadError && (
+                        {styles && editor.loadError && !tokenReset.refreshFailed && (
                             <div className="ty-banner" role="alert">
                                 Не удалось обновить стили типографии.
                                 <button type="button" className="ty-inline-action" onClick={() => void editor.reload()}>
@@ -391,7 +408,10 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                         {selected && styles && (
                             <TypographyInspector
                                 style={selected}
-                                platform={platform}
+                                platform={inspectorPlatform}
+                                allPlatforms={platformScope === 'all'}
+                                editingPlatform={platformScope}
+                                onSelectPlatform={setEditPlatform}
                                 families={styles.families}
                                 themeCount={styles.themeCount}
                                 editable={!readOnly}
@@ -412,9 +432,16 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                                 onReset={
                                     readOnly ? undefined : () => void tokenReset.reset(editor.styleTokenIds(selected))
                                 }
-                                resetDisabled={tokenReset.busy || !changedStyles.has(styleKey(selected))}
+                                resetDisabled={tokenReset.busy || tokenReset.refreshFailed || !changedStyles.has(styleKey(selected))}
                                 error={(field, platform) => editor.fieldError(selected, field, platform)}
-                                onChange={(change) => editor.edit(selected, change)}
+                                onChange={(change) =>
+                                    editor.edit(selected, {
+                                        ...change,
+                                        ...(platformScope === 'all'
+                                            ? { allPlatforms: true }
+                                            : { platform: inspectorPlatform }),
+                                    })
+                                }
                                 onOpenComponent={(name) =>
                                     navigate(
                                         `../components/${name}${context.versionId ? `?versionId=${encodeURIComponent(context.versionId)}` : ''}`,

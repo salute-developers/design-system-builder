@@ -9,7 +9,7 @@ import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.designsystems.application.DraftAddressTarget
@@ -41,6 +41,8 @@ fun Route.designSystemChangeRoutes(
     revertBatch: RevertDraftChangesUseCase,
     json: Json,
 ) {
+    journalActionListRoute(evaluator, list)
+    journalRevertRoutes(evaluator, revertBatch, json)
     listChangeRoute(evaluator, list)
     summaryChangeRoute(evaluator, list)
     tokenIdsRoute(evaluator, list)
@@ -140,6 +142,8 @@ private fun Route.tokenTargetsRoute(evaluator: PolicyEvaluator, useCase: RevertD
                             it.target.entityId.toString(),
                             it.target.expectedRevision,
                             it.operation,
+                            it.actionId,
+                            it.actionFingerprint,
                         )
                     },
                     result.value.nextCursor,
@@ -152,7 +156,7 @@ private fun Route.tokenTargetsRoute(evaluator: PolicyEvaluator, useCase: RevertD
 
 private fun Route.tokenIdsRoute(evaluator: PolicyEvaluator, list: ListDraftChangesUseCase) {
     get(dsRoutePath("/api/design-systems/{designSystemId}/changes/token-ids")) {
-        val context = call.modelReadContext(evaluator) ?: return@get
+        val context = call.modelRequestContext(evaluator) ?: return@get
         val id = call.dsPathDesignSystemId()?.uuid()
             ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
         val tenantId = call.request.queryParameters["tenantId"]?.uuid()
@@ -172,14 +176,17 @@ private data class ChangedTokenIdsResponse(val tokenIds: List<String>)
 
 private fun Route.summaryChangeRoute(evaluator: PolicyEvaluator, list: ListDraftChangesUseCase) {
     get(dsRoutePath("/api/design-systems/{designSystemId}/changes/summary")) {
-        val context = call.modelReadContext(evaluator) ?: return@get
+        val context = call.modelRequestContext(evaluator) ?: return@get
         val id = call.dsPathDesignSystemId()?.uuid()
             ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
         val rawVersion = call.request.queryParameters["versionId"]
         val version = rawVersion?.uuid()
             ?: rawVersion?.let { return@get call.respondFailure(DsFailure.InvalidRequest("invalid_version_id")) }
-        when (val result = list.summary(context, DesignSystemId(id), version?.let(::DesignSystemVersionId))) {
-            is DsResult.Success -> call.respondSuccess(result, DraftChangeSummaryResponse(result.value))
+        when (val result = list.actionSummary(context, DesignSystemId(id), version?.let(::DesignSystemVersionId))) {
+            is DsResult.Success -> call.respondSuccess(
+                result,
+                JournalActionSummaryResponse(requireNotNull(result.value.total), requireNotNull(result.value.sources)),
+            )
             is DsResult.Failure -> call.respondFailure(result.error)
         }
     }
@@ -187,7 +194,7 @@ private fun Route.summaryChangeRoute(evaluator: PolicyEvaluator, list: ListDraft
 
 private fun Route.listChangeRoute(evaluator: PolicyEvaluator, list: ListDraftChangesUseCase) {
     get(dsRoutePath("/api/design-systems/{designSystemId}/changes")) {
-        val context = call.modelReadContext(evaluator) ?: return@get
+        val context = call.modelRequestContext(evaluator) ?: return@get
         val designSystemId = call.dsPathDesignSystemId()?.uuid()
             ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
         val rawVersionId = call.request.queryParameters["versionId"]

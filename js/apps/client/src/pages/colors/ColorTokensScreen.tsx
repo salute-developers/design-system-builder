@@ -4,13 +4,14 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { OtherThemesSection, webValue } from '../../components/tokenWorkspace/OtherThemesSection';
 
 import { useTokenReset } from '../../features/versionJournal/tokenReset';
+import { TokenResetJournalLink } from '../../features/versionJournal/TokenResetJournalLink';
 
 import {
     PanelSkeleton,
     TokenPlatformMenu,
     useHideDisabled,
     usePanelWidths,
-    useTokenPlatform,
+    useTokenPlatforms,
     WorkspaceLoadError,
 } from '../../components/tokenWorkspace';
 
@@ -233,7 +234,13 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
     const [searchOpen, setSearchOpen] = useState(false);
     const [issuesOnly, setIssuesOnly] = useState(false);
     const [hideDisabled, setHideDisabled] = useHideDisabled();
-    const [platform, setPlatform] = useTokenPlatform();
+    const {
+        previewPlatform: platform,
+        editPlatform: platformScope,
+        setPreviewPlatform,
+        setEditPlatform,
+    } = useTokenPlatforms();
+    const inspectorPlatform = platformScope === 'all' ? 'web' : platformScope;
     const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => readStorage(COLLAPSED_KEY, {}));
     const [expandedTokens, setExpandedTokens] = useState<Record<string, boolean>>(() => readStorage(EXPANDED_KEY, {}));
     const { panels, separator } = usePanelWidths(PANELS_KEY);
@@ -335,7 +342,7 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
 
     useEffect(() => writeStorage(COLLAPSED_KEY, collapsed), [collapsed]);
     useEffect(() => writeStorage(EXPANDED_KEY, expandedTokens), [expandedTokens]);
-    useEffect(() => setPicker(null), [selected?.id, platform]);
+    useEffect(() => setPicker(null), [selected?.id, platformScope]);
 
     const refreshPalette = useCallback(async () => {
         if (!setPalette) return;
@@ -638,7 +645,11 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
                 : selected.modes[pickerField.mode]
             : null;
     // У Web своих значений платформы нет: поле Web и платформа без своего значения показывают значение Web.
-    const pickerValue = pickerBase && (pickerBase.platforms[picker?.platform as NativePlatform] ?? pickerBase);
+    const pickerValue =
+        pickerBase &&
+        (pickerBase.native?.[picker?.platform as NativePlatform] ??
+            pickerBase.platforms[picker?.platform as NativePlatform] ??
+            pickerBase);
     /** Пояснения выбора цвета: своё значение платформы и начальный угол Conic на Android. */
     const pickerNotes = (() => {
         if (!picker || !pickerBase || !pickerValue) return [];
@@ -646,14 +657,16 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
             return [
                 pickerBase.platforms[picker.platform]
                     ? `своё значение: правки меняют только ${PLATFORM_LABELS[picker.platform]}`
-                    : `строится из Web: правка станет своим значением ${PLATFORM_LABELS[picker.platform]}`,
+                    : `Правки меняют только ${PLATFORM_LABELS[picker.platform]}`,
             ];
+        const scopeNote = platformScope === 'all' ? 'Изменятся Web, iOS и Android.' : 'Изменится только Web.';
         const paint = pickerValue.paint;
-        if (paint?.kind === 'gradient' && paint.model.type === 'conic' && !pickerBase.platforms.android)
+        if (platformScope === 'all' && paint?.kind === 'gradient' && paint.model.type === 'conic')
             return [
+                scopeNote,
                 `На Android начальный угол ${Number(paint.model.from.toFixed(2))}° передаётся сдвигом стопов: в формате angular угла нет`,
             ];
-        return [];
+        return [scopeNote];
     })();
     const pickerTokenName =
         selected && pickerField
@@ -735,7 +748,7 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
                                 </button>
                             )}
                         </div>
-                        <TokenPlatformMenu platform={platform} onSelect={setPlatform} />
+                        <TokenPlatformMenu platform={platform} onSelect={setPreviewPlatform} />
                     </div>
                     {(saveError || session.conflict) && (
                         <div className="ct-toolbar-error" role="alert" data-testid="color-tokens-save-error">
@@ -773,6 +786,7 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
                     {tokenReset.error && (
                         <div className="ct-banner" role="alert">
                             {tokenReset.error}
+                            {tokenReset.groupActionId && <TokenResetJournalLink context={props.context} />}
                             {tokenReset.refreshFailed && (
                                 <button
                                     type="button"
@@ -839,7 +853,7 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
                             onCommit={(target, value) =>
                                 edit(() =>
                                     target.platform === 'web'
-                                        ? editor.setField(selected, target.field, value)
+                                        ? editor.setField(selected, target.field, value, platformScope)
                                         : editor.setPaint(selected, target.field, target.platform, {
                                               kind: 'color',
                                               color: value,
@@ -847,13 +861,13 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
                                 )
                             }
                             onOpacity={(target, percent) =>
-                                edit(() => editor.setOpacity(selected, target.field, percent, target.platform))
+                                edit(() =>
+                                    editor.setOpacity(selected, target.field, percent, target.platform, platformScope),
+                                )
                             }
-                            onRemovePlatform={(field, platform) => {
-                                if (picker?.field === field && picker.platform === platform) setPicker(null);
-                                edit(() => editor.removePlatform(selected, field, platform));
-                            }}
-                            platform={platform}
+                            platform={inspectorPlatform}
+                            editingPlatform={platformScope}
+                            onSelectPlatform={setEditPlatform}
                             onRelink={(context: ColorContext) => edit(() => editor.relink(selected, context))}
                             onUnlink={(context: ColorContext) => edit(() => editor.unlink(selected, context))}
                             onResetContexts={() => edit(() => editor.resetContexts(selected))}
@@ -932,7 +946,7 @@ export const ColorTokensScreen = (props: ColorTokensScreenProps) => {
                         }
                         notes={pickerNotes}
                         onCommit={(paint) =>
-                            edit(() => editor.setPaint(selected, picker.field, picker.platform, paint))
+                            edit(() => editor.setPaint(selected, picker.field, picker.platform, paint, platformScope))
                         }
                         onClose={() => setPicker(null)}
                     />

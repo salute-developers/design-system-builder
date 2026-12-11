@@ -430,7 +430,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
             .single { it.text("entityType") == "token-value" && it.text("entityId") == webValue }
         api.revert(designSystemId, change)
         assertEquals("1.125rem", db.field(tenantA, designSystemId, "screen-l.body.m.normal", "web", "fontSize"))
-        assertEquals("1.25rem", db.field(tenantA, designSystemId, "screen-l.body.m.medium", "web", "fontSize"))
+        assertEquals("1.125rem", db.field(tenantA, designSystemId, "screen-l.body.m.medium", "web", "fontSize"))
     }
 
     private fun hasStyle(styles: JsonObject, group: String, size: String): Boolean =
@@ -534,12 +534,16 @@ class TypographyStyleHttpPostgresIntegrationTest {
         }
 
         suspend fun revert(designSystemId: String, change: JsonElement) {
-            val response = client.request("/api/design-systems/$designSystemId/changes/revert-by-address") {
+            val group = journalGroupRevertCommand(designSystemId, change.jsonObject) { path ->
+                body(call("GET", path, VIEWER)).jsonObject
+            }
+            val path = group?.path ?: "/api/design-systems/$designSystemId/changes/revert-by-address"
+            val response = client.request(path) {
                 method = HttpMethod.Post
                 trusted(OWNER)
                 contentType(ContentType.Application.Json)
                 setBody(
-                    """{"draftId":"${change.text("versionId")}","targets":[{""" +
+                    group?.body ?: """{"draftId":"${change.text("versionId")}","targets":[{""" +
                         """"entityType":"${change.text("entityType")}","entityId":"${change.text("entityId")}",""" +
                         """"expectedRevision":${change.long("editRevision")}}]}""",
                 )

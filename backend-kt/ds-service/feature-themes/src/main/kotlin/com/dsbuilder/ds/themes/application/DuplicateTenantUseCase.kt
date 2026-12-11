@@ -8,6 +8,7 @@ import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.UniqueKeyLockRepository
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.themes.application.palette.TenantPaletteRepository
 import com.dsbuilder.ds.themes.application.tokengroups.TokenGroupRepository
 import com.dsbuilder.ds.themes.domain.Tenant
@@ -31,9 +32,9 @@ class DuplicateTenantUseCase(
         context: DsRequestContext,
         command: DuplicateTenant,
         idempotencyKey: String? = null,
-    ): DsResult<Tenant> = when (val allowed = policy.require(context, ProjectScope.TENANTS_WRITE)) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> if (command.name.isBlank()) {
+    ): DsResult<Tenant> {
+        policy.require(context, ProjectScope.TENANTS_WRITE).valueOr { return it }
+        return if (command.name.isBlank()) {
             DsResult.Failure(DsFailure.InvalidRequest("invalid_body"))
         } else {
             duplicate(context, command, idempotencyKey)
@@ -44,7 +45,7 @@ class DuplicateTenantUseCase(
         context: DsRequestContext,
         command: DuplicateTenant,
         idempotencyKey: String?,
-    ): DsResult<Tenant> = transactions.required(context) {
+    ): DsResult<Tenant> = transactions.required(context.copy(journalBatch = true)) {
         // Повтор с тем же ключом возвращает сохранённую копию до проверок: исходную тему могли удалить позже.
         repeatedCreates.execute(
             context,

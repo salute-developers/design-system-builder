@@ -22,3 +22,10 @@ inline fun <T> DsResult<T>.valueOr(onFailure: (DsResult.Failure) -> T): T = when
     is DsResult.Success -> value
     is DsResult.Failure -> onFailure(this)
 }
+
+/** Преобразует успешный ответ вместе с его метаданными, передавая исходный отказ без изменений. */
+inline fun <T, R> DsResult<T>.mapSuccess(transform: (DsResult.Success<T>) -> DsResult.Success<R>): DsResult<R> =
+    when (this) {
+        is DsResult.Success -> transform(this)
+        is DsResult.Failure -> this
+    }

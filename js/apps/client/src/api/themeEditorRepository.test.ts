@@ -1523,10 +1523,11 @@ describe('Editor repositories', () => {
             editRevision: 4,
             parameterRevertSupported: true,
         };
-        get.mockResolvedValueOnce({ data: [change] });
+        const page = { items: [], snapshot: 'draft-1/4', context: { draftId: 'draft-1', draftRevision: 4 } };
+        get.mockResolvedValueOnce({ data: page });
         post.mockResolvedValueOnce({ data: { ok: true } });
 
-        await expect(versionJournalRepository.listChanges(context)).resolves.toEqual([change]);
+        await expect(versionJournalRepository.listActions(context)).resolves.toEqual(page);
         await versionJournalRepository.revertChange(context, change);
         expect(post).toHaveBeenCalledWith(
             '/api/projects/project-1/design-systems/ds-1/changes/revert-by-address',

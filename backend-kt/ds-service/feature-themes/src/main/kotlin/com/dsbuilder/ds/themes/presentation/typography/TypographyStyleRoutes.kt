@@ -152,6 +152,7 @@ fun UpdateTypographyStyleRequest.toCommand(): UpdateTypographyStyle? {
     val target = platform?.let { ThemeTokenPlatform.fromWire(it) ?: return null }
     return UpdateTypographyStyle(
         platform = target,
+        allPlatforms = allPlatforms,
         size = size,
         lineHeight = lineHeight,
         letterSpacing = letterSpacing,

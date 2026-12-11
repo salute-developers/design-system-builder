@@ -22,7 +22,7 @@ class DeleteSizeTokenUseCase(
     suspend fun execute(context: DsRequestContext, tenantId: UUID, tokenId: UUID): DsResult<List<UUID>> {
         val allowed = policy.requireAll(context, ProjectScope.TENANTS_WRITE, ProjectScope.TOKENS_DELETE)
         if (allowed is DsResult.Failure) return allowed
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             tokens.lock(context.projectId, tenantId)
                 ?.let { designSystemId -> delete(designSystemId, tenantId, tokenId) }
                 ?: DsResult.Failure(DsFailure.NotFound)

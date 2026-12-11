@@ -33,7 +33,7 @@ class DeleteColorTokenStateUseCase(
         if (state !in ColorTokenFamily.STATES) {
             return DsResult.Failure(unknownState(state))
         }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = tokens.lock(context.projectId, tenantId, editRevision, allThemes = true)) {
                 is ColorTokenLock.Locked -> when (
                     val found = tokens.family(lock.designSystemId, tokenId).storedOrFailure(tokenId)
@@ -52,6 +52,7 @@ class DeleteColorTokenStateUseCase(
         stored: StoredColorTokenFamily,
         state: String,
     ): DsResult<ColorTokenMutation<Int>> {
+        tokens.preserveCreation(lock.designSystemId, stored.members.values)
         val family = stored.family
         val member = "${family.name}-$state"
         val removed = stored.members.filterKeys { it.split('.').getOrNull(2) == member }

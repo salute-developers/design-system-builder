@@ -7,9 +7,9 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.RequestHash
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
 import java.util.UUID
 
 /** Доступная участнику сводка с устойчивыми проблемами, глобальными счётчиками и проверяемой страницей. */
@@ -37,7 +37,7 @@ class GetCoreCompatibilityUseCase(
             return DsResult.Failure(DsFailure.InvalidRequest("invalid_query"))
         }
         return policy.read(context, ProjectScope.COMPONENT_VARIATIONS_READ) {
-            transactions.readOnly(context, ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, id)) { resolved ->
+            transactions.readDesignSystem(context, id) { resolved ->
                 page(checker.check(resolved.projectId, id, resolved.versionId), query)
             }
         }

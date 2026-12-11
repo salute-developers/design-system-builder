@@ -96,9 +96,17 @@ export interface SizeTokens {
 
 /** Новое значение токена: веб и свои значения платформ; платформа без ключа строится из веба. */
 export type SizeTokenValue =
-    | { kind: 'dimension'; valuePx: number; platforms: Partial<Record<NativePlatform, number>> }
+    | {
+          kind: 'dimension';
+          valuePx: number;
+          writePlatforms?: Array<'web' | NativePlatform>;
+          platforms: Partial<Record<NativePlatform, number>>;
+      }
     | {
           kind: 'shadow';
+          writePlatforms?: Array<'web' | NativePlatform>;
+          /** Платформы правки слоёв; Android Elevation учитывается отдельно и не меняет слои. */
+          writeLayerPlatforms?: Array<'web' | NativePlatform>;
           layers: ShadowLayer[];
           fallbackElevation: number;
           platforms: Partial<Record<NativePlatform, ShadowLayer[]>>;

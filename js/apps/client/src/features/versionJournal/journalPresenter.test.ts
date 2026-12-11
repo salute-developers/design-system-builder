@@ -31,6 +31,74 @@ const change = (overrides: Partial<DraftChangeDto> = {}): DraftChangeDto => ({
 });
 
 describe('presentJournal', () => {
+    it.each(['design-system', 'design-system-component'])(
+        'не относит %s к документации по общему префиксу', (entityType) => {
+            const actions = presentJournal({
+                changes: [change({ entityType })],
+                tokens: [], components: [], actorLabels: {}, context,
+            });
+            expect(actions.length).toBeGreaterThan(0);
+            expect(actions.every((action) => action.source === 'components' && action.section === 'components')).toBe(true);
+        },
+    );
+
+    it('подписывает удаление вложенной ссылки и показывает её прежнее значение', () => {
+        const [action] = presentJournal({
+            changes: [change({
+                entityType: 'component-style-reference',
+                operation: 'deleted',
+                changedPaths: ['/reference'],
+                previousValue: { reference: 'child.x' },
+                currentValue: null,
+            })],
+            tokens: [],
+            components: [],
+            actorLabels: {},
+            context,
+        });
+        expect(action.title).toBe('Удаление ссылки на вложенный стиль');
+        expect(action.changedFields).toContainEqual(expect.objectContaining({
+            path: '/reference', label: 'Вложенный стиль', before: 'child.x',
+        }));
+    });
+
+    it.each(['color', 'gradient'] as const)(
+        'uses the %s family name for batches and concrete members in details',
+        (type) => {
+            const primary = { ...token, id: 'primary', name: 'text.default.accent', displayName: 'textAccent', type };
+            const derived = {
+                ...primary,
+                id: 'derived',
+                name: 'text.on-dark.accent-hover',
+                displayName: 'onDarkTextAccentHover',
+            };
+            const input = {
+                changes: [
+                    change({
+                        entityType: 'token-value',
+                        entityId: 'value',
+                        changedPaths: ['/value'],
+                        previousValue: { token_id: derived.id, value: ['#112233'] },
+                        currentValue: { token_id: derived.id, value: ['#445566'] },
+                    }),
+                ],
+                tokens: [derived, primary],
+                components: [],
+                actorLabels: {},
+                context,
+            };
+            const prefix = type === 'color' ? 'Цвет' : 'Градиент';
+            const [batch] = presentJournal({ ...input, grouped: true });
+            expect(batch.title).toBe(`${prefix}: textAccent`);
+            expect(batch.navigation.search).toBe('?tokenId=primary');
+            const [member] = presentJournal(input);
+            expect(member.title).toBe(`${prefix}: onDarkTextAccentHover`);
+            expect(member.navigation.search).toBe('?tokenId=derived');
+            const [missingPrimary] = presentJournal({ ...input, grouped: true, tokens: [derived] });
+            expect(missingPrimary.title).toBe(`${prefix}: onDarkTextAccentHover`);
+        },
+    );
+
     it('показывает Markdown и ведёт к документу той же версии', () => {
         const [result] = presentJournal({
             changes: [
