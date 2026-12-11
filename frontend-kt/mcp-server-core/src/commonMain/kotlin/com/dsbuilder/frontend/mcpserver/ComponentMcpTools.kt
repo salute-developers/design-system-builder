@@ -1,7 +1,9 @@
 package com.dsbuilder.frontend.mcpserver
 
 import com.dsbuilder.frontend.feature.components.application.ComponentReadUseCases
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /** Адаптирует серверные чтения конфигураций компонента к MCP. */
 internal class ComponentMcpTools(
@@ -27,13 +29,20 @@ internal class ComponentMcpTools(
             ?: return@with invalidArgument("appearanceId is required")
         val ids = arguments.optionalStringArray("selectedValueIds")
             ?: return@with invalidArgument("selectedValueIds must be an array of IDs")
+        val names = arguments["propertyNames"]
+        if (names != null && inputError(names, propertyNamesInput, "propertyNames") != null) {
+            return@with invalidArgument("propertyNames must be an array of names")
+        }
         val useCases = componentReadUseCases ?: return@with backendReaderUnavailable()
-        useCases.resolvedProperties(
+        val result = useCases.resolvedProperties(
             appearanceId,
             ids,
             arguments.optional("version"),
             runtimeRequest(arguments),
         ).toMcpResult()
+        if (names !is JsonArray || result.isError) return@with result
+        runCatching { success(filterProperties(json.parseToJsonElement(result.body).jsonObject, names).toString()) }
+            .getOrElse { invalidViewResult() }
     }
 
     suspend fun componentTokensGet(arguments: JsonObject): McpToolResult = with(context) {

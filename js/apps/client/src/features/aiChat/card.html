@@ -1,0 +1,448 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DS Builder</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.5 system-ui;color:#192725;background:#f5f7f5;margin:0;padding:clamp(16px,4vw,36px)}main{background:white;border:1px solid #d5dfda;border-radius:20px;max-width:780px;margin:auto;padding:clamp(18px,4vw,32px)}small{font-weight:650;color:#47675c}h1{font-size:26px;margin:6px 0 20px}button{background:#edf5ef;border:0;border-radius:9px;padding:10px 14px;color:#174e37;cursor:pointer;text-align:left;font:inherit}section{display:grid;gap:8px}article{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #e3ebe5;flex-wrap:wrap}code{margin-left:auto;overflow-wrap:anywhere;white-space:pre-wrap}i{width:26px;height:26px;border-radius:8px;border:1px solid #0002}aside{background:#f0f3f1;padding:24px;border-radius:12px;text-align:center}
+summary{cursor:pointer;padding:8px 0;font-weight:600}details{border-bottom:1px solid #d5dfda}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7f5;padding:16px;border-radius:10px}
+.component-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:20px;align-items:start}
+.component-layout h2{font-size:15px;margin:0 0 10px}.component-layout aside{min-width:0;padding:16px;overflow:auto}
+.stage{display:grid;place-items:center;min-height:108px;padding:8px}
+.sample{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:none;border:0;padding:0;cursor:pointer;background:var(--button-bg,ButtonFace);color:var(--button-fg,ButtonText);font:inherit}
+.sample:hover{background:var(--button-hover,var(--button-bg,ButtonFace));color:var(--label-hover,var(--button-fg,ButtonText))}
+.sample:active{background:var(--button-pressed,var(--button-hover,var(--button-bg,ButtonFace)));color:var(--label-pressed,var(--label-hover,var(--button-fg,ButtonText)))}
+.sample:focus-visible{outline:2px solid var(--button-focus,Highlight);outline-offset:3px}
+.component-layout dl{margin:0}.component-layout dl div{display:flex;align-items:center;gap:8px;border-top:1px solid #d5dfda;padding:6px 0}
+.component-layout dt{overflow-wrap:anywhere}.component-layout dd{display:flex;align-items:center;gap:5px;margin:0 0 0 auto;overflow-wrap:anywhere}
+.token-format{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.token-format select{font:inherit;max-width:100%}.format-note{font-size:13px;margin:6px 0;color:#47675c}
+.component-layout dt,.component-layout dd{min-width:0}.component-layout dd{flex-wrap:wrap;justify-content:flex-end}
+.component-layout dd button{font-size:12px;padding:3px 6px}
+</style><main><small>DS Builder</small><h1>Загрузка…</h1><section></section></main>
+<script type="module">
+const title=document.querySelector('h1'), panel=document.querySelector('section'), requests=new Map();
+let serial=0,input={},origin='*';
+function rpc(method,params){const id=++serial;parent.postMessage({jsonrpc:'2.0',id,method,params},origin);return new Promise((ok,fail)=>requests.set(id,{ok,fail}))}
+function el(tag,text,container=panel){const node=document.createElement(tag);node.textContent=text;container.append(node);return node}
+function copyable(tag,text,container,label){
+ const content=el(tag,text,container);
+ const button=el('button','Копировать',container);
+ button.type='button';
+ if(label)button.setAttribute('aria-label','Копировать '+label);
+ button.onclick=async()=>{
+   try{
+     if(!navigator.clipboard)throw Error();
+     await navigator.clipboard.writeText(text);
+     button.textContent='Скопировано';
+   }catch{
+     const selection=window.getSelection(), range=document.createRange();
+     range.selectNodeContents(content);selection.removeAllRanges();selection.addRange(range);
+     if(document.execCommand('copy'))button.textContent='Скопировано';
+     else button.textContent='Текст выделен для копирования';
+   }
+ };
+}
+// SDK-relative names follow the SDDS native token generators and Plasma core-themes exports.
+function camel(parts) {
+  return parts.join('-').replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+}
+function tokenNames(name, type) {
+  if (typeof name !== 'string' || !/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/.test(name)) return;
+  let parts = name.split('.');
+  function names(swiftType, kotlinGroup, react) {
+    const member = camel(parts);
+    return {swift: swiftType + '.' + member, kotlin: kotlinGroup + '.' + member, react};
+  }
+  switch (type) {
+    case 'color': {
+      if (['light', 'dark'].includes(parts[0])) parts = parts.slice(1);
+      if (parts.length !== 3) return;
+      const [category, variant, tone] = parts;
+      const react = camel(variant === 'default' ? [category, tone] : [variant, category, tone]);
+      return names('ColorToken', 'colors', react);
+    }
+    case 'typography': {
+      if (/^screen-[sml]$/.test(parts[0])) parts = parts.slice(1);
+      const [group, size, weight] = parts;
+      const groups = {body:'body', header:'', text:'text', display:'dspl'};
+      if (parts.length !== 3 || !Object.hasOwn(groups, group) || !['normal', 'medium', 'bold'].includes(weight)) return;
+      const react = camel([groups[group], size, weight === 'normal' ? '' : weight].filter(Boolean));
+      return names('AdaptiveTypographyToken', 'typography', react.replace(/Xx*s/g, xs => xs.toUpperCase()));
+    }
+    case 'shape':
+      if (parts.length === 2 && parts[0] === 'round') return names('ShapeToken', 'shapes', camel(['border', 'radius', parts[1]]));
+      break;
+    case 'spacing':
+      if (/^spacing[.]\d+x$/.test(name)) return names('SpacingToken', 'spacing', camel(parts));
+      break;
+    case 'shadow':
+      if (['down', 'up', 'gradient'].includes(parts[0])) return names('ShadowToken', 'shadows', camel(['shadow', ...parts]));
+      break;
+  }
+}
+function propertyTokenType(property) {
+  if (property.tokenType) return property.tokenType;
+  const name = property.tokenName ?? property.value;
+  if (typeof name !== 'string') return;
+  if ((property.tokenName || /Style$/.test(property.propertyName)) && /^(?:screen-[sml]\.)?(?:body|header|text|display)\./.test(name)) return 'typography';
+  if (!property.tokenName) return;
+  if (name.startsWith('round.')) return 'shape';
+  if (name.startsWith('spacing.')) return 'spacing';
+  if (/color$/i.test(property.propertyName)) return 'color';
+  if (/shadow$/i.test(property.propertyName)) return 'shadow';
+}
+// These two optional examples are transcribed from the pinned Android Views SDK.
+const servExampleSource = 'https://github.com/salute-developers/plasma-android/blob/f1cf04a01da7d3b9645fd5fa8600397feee8c1f0/tokens/sdds.serv.view/src/main/theme-builder-res/values/styles-basicbutton.xml#L177-L178';
+function servExample(name, type) {
+  if (type === 'shape' && name === 'round.m') return '?serv_shapeRoundM';
+  if (type === 'typography' && /^(?:screen-[sml]\.)?body\.m\.bold$/.test(name)) return '@style/Serv.Sdds.TextAppearance.BodyMBold';
+}
+function subjectsForXml(name, type) {
+  const subjects = [name];
+  if (type === 'typography' && !name.startsWith('screen-')) subjects.unshift('screen-s.' + name);
+  if (type === 'color' && !/^(?:light|dark)\./.test(name)) subjects.unshift('light.' + name);
+  return subjects.map(subject => 'tokens.' + subject);
+}
+function xmlReferences(context) {
+  const platform = 'android-view';
+  const scope = input.designSystem ? {designSystem:input.designSystem} : {};
+  const version = context?.version ?? input.version;
+  const references = new Map();
+  let publication;
+  function getPublication() {
+    if (!publication) {
+      const args = {...scope, platform, limit:1};
+      if (version && version !== 'draft') args.version = version;
+      publication = read('documentation_publications_list', args, context).then(page => page.items[0]).catch(error => {
+        publication = undefined;
+        throw error;
+      });
+    }
+    return publication;
+  }
+  async function lookup(release, name, type) {
+    const args = {...scope, publicationId:release.publicationId, platform};
+    for (const subject of subjectsForXml(name, type)) {
+      const page = await read('code_binding_search', {...args, kind:'token', subject, limit:1}, context);
+      const match = page.items.find(item => item.subject === subject && item.platform === platform && item.kind === 'token');
+      if (!match) continue;
+      const full = await read('code_binding_get', {...args, bindingId:match.id, detail:'full'}, context);
+      if (full.subject !== subject || full.platform !== platform || full.kind !== 'token') continue;
+      const payload = typeof full.platformPayload === 'string' ? JSON.parse(full.platformPayload) : full.platformPayload;
+      const reference = [payload?.themeReference, payload?.reference].find(value =>
+        typeof value === 'string' && /^(?:\?(?:[\w.]+:)?(?:attr\/)?[\w.]+|@(?:[\w.]+:)?[\w]+\/[\w.]+)$/.test(value));
+      if (reference) return reference;
+    }
+  }
+  return {
+    getPublication,
+    get(release, name, type) {
+      const key = JSON.stringify([release.publicationId, type, name]);
+      if (!references.has(key)) references.set(key, lookup(release, name, type).catch(error => {
+        references.delete(key);
+        throw error;
+      }));
+      return references.get(key);
+    },
+  };
+}
+function tokenFormat(container, context) {
+  const fields = [];
+  const xml = xmlReferences(context);
+  const label = el('label', 'Имена токенов', container);
+  label.className = 'token-format';
+  const select = el('select', '', label);
+  for (const [key, name] of Object.entries({raw:'Исходные', swift:'Swift', kotlin:'Kotlin (Compose)', xml:'Android XML', react:'React'})) {
+    el('option', name, select).value = key;
+  }
+  const hints = {swift:'Имя из модуля темы Swift.', kotlin:'Путь от объекта темы Compose.', react:'Имя экспорта из пакета темы React.'};
+  const note = el('p', '', container);
+  note.className = 'format-note';
+  note.hidden = true;
+  let revision = 0, release, examples = false;
+  function refreshFields() {
+    for (const update of fields) update();
+  }
+  async function selectFormat() {
+    const current = ++revision;
+    release = undefined;
+    examples = false;
+    note.hidden = select.value === 'raw';
+    if (select.value !== 'xml') {
+      note.textContent = note.hidden ? '' : hints[select.value] + ' Формат по правилам SDDS.';
+      refreshFields();
+      return;
+    }
+    note.textContent = 'Поиск публикации Android Views…';
+    refreshFields();
+    try {
+      const found = await xml.getPublication();
+      if (revision !== current) return;
+      release = found;
+      if (release) note.textContent = 'Android Views · публикация ' + release.version;
+      else {
+        note.textContent = 'Для этой ДС и версии нет публикации Android Views. ';
+        if (fields.some(field => field.hasExample)) {
+          const show = el('button', 'Показать пример из sdds.serv', note);
+          show.onclick = () => {
+            examples = true;
+            note.textContent = 'Пример из SDK sdds.serv · ';
+            const source = el('a','Исходный XML',note);
+            source.href = servExampleSource;
+            source.target = '_blank';
+            source.rel = 'noreferrer';
+            refreshFields();
+          };
+        }
+      }
+      refreshFields();
+    } catch {
+      if (revision !== current) return;
+      note.textContent = 'Не удалось прочитать публикацию Android Views. ';
+      el('button', 'Повторить', note).onclick = selectFormat;
+    }
+  }
+  select.onchange = selectFormat;
+  if (Array.from(select.options).some(option => option.value === input.tokenFormat)) {
+    select.value = input.tokenFormat;
+    selectFormat();
+  }
+  return (cell, name, type, description) => {
+    const names = tokenNames(name, type);
+    const example = servExample(name, type);
+    async function update() {
+      cell.replaceChildren();
+      if (select.value === 'xml') {
+        el('code', name, cell);
+        if (!release && !examples) return;
+        const current = revision;
+        try {
+          const reference = examples ? example : await xml.get(release, name, type);
+          if (current !== revision || !cell.isConnected) return;
+          if (!reference) { el('small', 'Нет XML-ссылки', cell); return; }
+          cell.replaceChildren();
+          copyable('code', reference, cell, description);
+        } catch {
+          if (current === revision) el('button', 'Повторить поиск ссылки', cell).onclick = update;
+        }
+        return;
+      }
+      const platformName = names?.[select.value];
+      copyable('code', platformName ?? name, cell, description);
+      if (select.value !== 'raw' && !platformName) el('small', 'Исходное имя', cell);
+    }
+    update.hasExample = Boolean(example);
+    fields.push(update);
+    update();
+  };
+}
+function propertyValue(cell, property, formatToken) {
+  const value = property.tokenName ?? property.value;
+  if (value == null) {
+    el('span', '—', cell);
+    return;
+  }
+  const type = propertyTokenType(property);
+  if (formatToken && (property.tokenName || type === 'typography')) {
+    formatToken(cell, String(value), type, property.propertyName);
+  } else {
+    copyable('code', typeof value === 'string' ? value : JSON.stringify(value), cell, property.propertyName);
+  }
+}
+function swatches(value,row){
+ for(const paint of Array.isArray(value)?value:[value]){
+   if(typeof paint==='string' && CSS.supports('color',paint))el('i','',row).style.backgroundColor=paint;
+ }
+}
+
+function error(msg){panel.replaceChildren();title.textContent='Не удалось загрузить';el('p',msg)}
+function rows(data){return Array.isArray(data)?data:data.items??data.tokens??data.values??[]}
+async function read(name,args,context){
+ const result=await rpc('tools/call',{name,arguments:args});
+ if(result.isError)throw Error(result.content?.[0]?.text||'Ошибка чтения');
+ const payload=result.structuredContent?.payload ?? JSON.parse(result.content.find(item=>item.type==='text').text);
+ if(context?.designSystemId && payload.context?.designSystemId!==context.designSystemId)throw Error('Изменилась дизайн-система');
+ return payload.data??payload;
+}
+function values(items,container){
+ if(!items.length)el('p','Нет значений',container);
+ for(const item of items){
+   const row=el('article','',container);
+   swatches(item.value,row);
+   el('span',[item.platform,item.mode].filter(Boolean).join(' · '),row);
+   if(item.value!=null)copyable('code',typeof item.value==='string'?item.value:JSON.stringify(item.value),row);
+ }
+}
+function appendPage(items,cursor,args,formatToken){
+ for(const item of items){
+   const disclosure=el('details','');
+   el('summary',item.name??item.displayName??item.id,disclosure);
+   const body=el('div','',disclosure);
+   if(item.name){
+     const token=el('article','',disclosure);
+     formatToken(token,item.name,item.type,item.name);
+   }
+   let loaded=false;
+   disclosure.ontoggle=async()=>{
+     if(!disclosure.open||loaded)return;
+     loaded=true;
+     body.textContent='Загрузка…';
+     try{
+       const context=Object.fromEntries(Object.entries(args).filter(([key])=>['designSystem','tenantId','version'].includes(key)));
+       const data=await read('token_values_get',{...context,tokenId:item.tokenId??item.id});
+       body.replaceChildren();
+       values(rows(data),body);
+     }catch(e){body.textContent=e.message;loaded=false}
+   };
+ }
+ if(!cursor)return;
+ const more=el('button','Показать ещё');
+ more.onclick=async()=>{
+   more.disabled=true;
+   try{
+     const page=await read('tokens_list',{...args,cursor});
+     if(!more.isConnected)return;
+     more.remove();
+     appendPage(rows(page),page.nextCursor,args,formatToken);
+   }catch(e){more.textContent=e.message+' · Повторить';more.disabled=false}
+ };
+}
+const layoutNames = new Set(['height','minHeight','width','minWidth','maxWidth','paddingStart','paddingEnd','paddingTop','paddingBottom','iconMargin','valueMargin','spinnerSize','shape','labelStyle','valueStyle']);
+
+function renderButtonPreview(preview, properties, context) {
+  title.textContent = preview.title || 'Конфигурация компонента';
+  const columns = el('div', '', panel);
+  columns.className = 'component-layout';
+  const previewArea = el('aside', '', columns);
+  el('h2', 'Предпросмотр', previewArea);
+  if (preview.reason) el('p', preview.reason, previewArea);
+  else {
+    const stage = el('div', '', previewArea);
+    stage.className = 'stage';
+    const button = el('button', '', stage);
+    button.type = 'button';
+    button.className = 'sample';
+    const base = Object.fromEntries(preview.rows.filter(row => !row.states?.length).map(row => [row.name, row.value]));
+    const length = (style, name, value) => {
+      if (value == null || value === '') return;
+      const css = /^\d+(?:\.\d+)?$/.test(String(value)) ? value + 'px' : String(value);
+      if (CSS.supports(name, css)) style.setProperty(name, css);
+    };
+    for (const [name, css] of Object.entries({height:'height',minHeight:'min-height',width:'width',minWidth:'min-width',maxWidth:'max-width',
+      paddingStart:'padding-inline-start',paddingEnd:'padding-inline-end',paddingTop:'padding-top',paddingBottom:'padding-bottom',shape:'border-radius'})) {
+      length(button.style, css, base[name]);
+    }
+    const font = base.labelStyle;
+    if (font && typeof font === 'object') {
+      length(button.style, 'font-size', font.fontSize);
+      length(button.style, 'line-height', font.lineHeight);
+      length(button.style, 'letter-spacing', font.letterSpacing);
+      button.style.fontWeight = font.fontWeight || '';
+      button.style.fontStyle = font.fontStyle || '';
+    }
+    const variables = {
+      backgroundColor: {base:'--button-bg',hovered:'--button-hover',pressed:'--button-pressed'},
+      labelColor: {base:'--button-fg',hovered:'--label-hover',pressed:'--label-pressed'},
+      focusColor: {base:'--button-focus'},
+    };
+    for (const row of preview.rows) {
+      const variable = variables[row.name]?.[row.states?.length ? row.states.join(' + ') : 'base'];
+      if (variable && typeof row.value === 'string' && CSS.supports('color',row.value)) button.style.setProperty(variable,row.value);
+    }
+    if (base.iconMargin != null) {
+      const icon = el('span', '+', button);
+      icon.setAttribute('aria-hidden','true');
+      length(icon.style, 'margin-inline-end', base.iconMargin);
+    }
+    el('span', 'Button', button);
+    if (base.valueMargin != null) {
+      const value = el('span', 'Value', button);
+      length(value.style, 'margin-inline-start', base.valueMargin);
+      if (CSS.supports('color',base.valueColor)) value.style.color = base.valueColor;
+    }
+    el('small', [preview.theme, 'Web', 'светлая тема'].filter(Boolean).join(' · '), previewArea);
+  }
+  const metrics = el('div', '', columns);
+  el('h2', 'Параметры вёрстки', metrics);
+  const formatToken = properties.some(p=>p.tokenName || propertyTokenType(p)) ? tokenFormat(metrics, context) : undefined;
+  function showRows(container, rows) {
+    const list = el('dl', '', container);
+    for (const property of rows) {
+      const line = el('div','',list);
+      el('dt',[property.propertyName,...(property.states || [])].join(' · '),line);
+      const cell = el('dd','',line);
+      propertyValue(cell,property,formatToken);
+    }
+  }
+  const layout = properties.filter(p => layoutNames.has(p.propertyName));
+  if (layout.length) showRows(metrics,layout);
+  else el('p', 'Свойства вёрстки отсутствуют в этой выборке.',metrics);
+  const rest = properties.filter(p => !layoutNames.has(p.propertyName));
+  if (rest.length) {
+    const details = el('details','');
+    el('summary','Остальные свойства (' + rest.length + ')',details);
+    showRows(details,rest);
+  }
+}
+
+function render(result){
+ panel.replaceChildren();
+ if(result.isError)return error(result.content?.[0]?.text||'Ошибка доступа');
+ const {operation,payload}=result.structuredContent;
+ const data=payload.data??payload;
+ const items=Array.isArray(data)?data:data.items??data.tokens??data.values??[];
+ if(operation==='tokens_list'){
+ title.textContent='Токены';
+ if(items.length || data.nextCursor)appendPage(items,data.nextCursor??payload.nextCursor,input,tokenFormat(panel, payload.context));
+ }else if(operation==='token_values_get'){
+ title.textContent=data.name??'Значения токена';
+ values(items,panel);
+ }else{
+ title.textContent=data.name??'Конфигурация компонента';
+ if(data.groups){
+   if(data.examples){
+     el('p','BasicButton выполняет действие по нажатию. Обработчик передаётся при создании кнопки.');
+     for(const [language,example] of Object.entries(data.examples)){
+       el('h3',language);
+       copyable('pre',example.code,panel);
+       if(example.href?.startsWith('https://github.com/salute-developers/')){const link=el('a',example.source);link.href=example.href;link.target='_blank';link.rel='noreferrer'}else el('small',example.source);
+     }
+   }
+   for(const row of data.groups['Цвета']??[]){
+     if(typeof row.value==='string' && CSS.supports('color',row.value)){
+       const line=el('article','');
+       el('i','',line).style.backgroundColor=row.value;
+       el('span',[row.property,row.state,row.value].join(' · '),line);
+     }
+   }
+   if(Object.keys(data.groups).length)el('pre',JSON.stringify(data.groups,null,2));
+   return;
+ }
+ if(Array.isArray(data.propertyValues)){
+   const preview = result.structuredContent.preview;
+   if (preview) return renderButtonPreview(preview, data.propertyValues, payload.context);
+   const formatToken=data.propertyValues.some(p=>p.tokenName || propertyTokenType(p)) ? tokenFormat(panel, payload.context) : undefined;
+   for(const property of data.propertyValues){
+     const row=el('article','');
+     el('span',property.propertyName,row);
+     if(property.states?.length)el('small',property.states.join(' + '),row);
+     swatches(property.value,row);
+     propertyValue(el('span','',row),property,formatToken);
+     const details=el('details','',row);
+     el('summary','Данные свойства',details);
+     el('pre',JSON.stringify(property,null,2),details);
+   }
+   if(!data.propertyValues.length)el('p','В выбранной конфигурации таких свойств нет');
+   el('aside','Предпросмотр этой конфигурации недоступен');
+   return;
+ }
+ const props=data.properties??data;
+ const preview=el('aside','');
+ if(data.preview?.kind==='button'){const sample=el('span',data.preview.label,preview);Object.assign(sample.style,{display:'inline-block',backgroundColor:props.backgroundColor,color:props.color,borderRadius:props.borderRadius+'px',padding:'10px 20px'})}else preview.textContent='Для этой конфигурации нет доступного веб-предпросмотра';
+ for(const [key,value] of Object.entries(props)){const row=el('article','');el('span',key,row);el('code',typeof value==='string'?value:JSON.stringify(value),row)}
+ }
+ if(!panel.children.length)el('p','По заданным условиям ничего не найдено')
+}
+onmessage=({source,origin:sender,data:m})=>{if(source!==parent||!m||m.jsonrpc!=='2.0')return;if(sender!=='null')origin=sender;
+ const req=requests.get(m.id);if(req){requests.delete(m.id);m.error?req.fail(Error(m.error.message)):req.ok(m.result)}
+ if(m.method==='ui/notifications/tool-input')input=m.params.arguments;
+ if(m.method==='ui/notifications/tool-result'){try{render(m.params)}catch(e){error(e.message)}}};
+await rpc('ui/initialize',{appInfo:{name:'dsbuilder',version:'1.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
+parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},origin);
+</script>

@@ -1,0 +1,79 @@
+import { runInNewContext } from 'node:vm';
+import { fireEvent, waitFor, within } from '@testing-library/dom';
+import { expect, it, vi } from 'vitest';
+import template from './card.html?raw';
+
+type Args = Record<string, string>;
+type Call = { name: string; arguments: Args };
+type Packet = { id?: number; method?: string; params?: unknown; result?: unknown };
+
+function mountCard(handle: (call: Call) => unknown) {
+    const doc = document;
+    doc.body.innerHTML = template;
+    const context = { designSystemId: 'my-ds', version: '2.0.0' };
+    const writeText = vi.fn();
+    const host = { postMessage: (packet: Packet) => {
+        if (!packet.id) return;
+        queueMicrotask(() => {
+            const result = packet.method === 'tools/call'
+                ? { content: [{ type: 'text', text: JSON.stringify({ context, data: handle(packet.params as Call) }) }] }
+                : {};
+            deliver({ id: packet.id, result });
+        });
+    } };
+    const frame = {
+        document: doc, parent: host, navigator: { clipboard: { writeText } },
+        CSS: { supports: () => false }, onmessage: (_: unknown) => {},
+    };
+    function deliver(packet: Packet) {
+        frame.onmessage({ source: host, origin: 'https://host.test', data: { jsonrpc: '2.0', ...packet } });
+    }
+    const script = doc.querySelector('script[type="module"]')!.textContent;
+    runInNewContext('(async () => {' + script + '})()', frame);
+    deliver({ method: 'ui/notifications/tool-input', params: { arguments: { tokenFormat: 'xml' } } });
+    deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: {
+        operation: 'component_config_get', payload: { context, data: { propertyValues: [
+            { propertyName: 'shape', tokenName: 'round.m' }, { propertyName: 'labelStyle', value: 'body.m.bold' },
+        ] } },
+    } } });
+    return { ui: within(doc.body), writeText };
+}
+
+it('copies the exact XML resources of the selected design-system release', async () => {
+    const refs: Record<string, string> = {
+        'tokens.round.m': '?attr/myShape', 'tokens.screen-s.body.m.bold': '@style/MyTheme.BodyM',
+    };
+    const { ui, writeText } = mountCard(({ name, arguments: args }) => {
+        expect(args.platform).toBe('android-view');
+        if (name === 'documentation_publications_list') {
+            expect(args.version).toBe('2.0.0');
+            return { items: [{ publicationId: 'release', version: '2.0.0' }] };
+        }
+        expect(args.publicationId).toBe('release');
+        const subject = args.subject ?? args.bindingId;
+        const binding = { id: subject, kind: 'token', subject, platform: args.platform };
+        if (name === 'code_binding_search') return { items: [binding] };
+        expect(name).toBe('code_binding_get');
+        return { ...binding, platformPayload: { themeReference: refs[subject] } };
+    });
+    for (const [label, ref] of [['shape', '?attr/myShape'], ['labelStyle', '@style/MyTheme.BodyM']]) {
+        await waitFor(() => expect(ui.getByText(ref)).toBeTruthy());
+        fireEvent.click(ui.getByRole('button', { name: 'Копировать ' + label }));
+        expect(writeText).toHaveBeenLastCalledWith(ref);
+    }
+    expect(ui.queryByText(/sdds.serv/)).toBeNull();
+});
+
+it('requires explicit selection of the example SDK for an unpublished theme', async () => {
+    const { ui, writeText } = mountCard(() => ({ items: [] }));
+    const example = await ui.findByRole('button', { name: 'Показать пример из sdds.serv' });
+    expect(ui.queryByText('?serv_shapeRoundM')).toBeNull();
+    expect(ui.queryByRole('button', { name: 'Копировать shape' })).toBeNull();
+    fireEvent.click(example);
+    fireEvent.click(ui.getByRole('button', { name: 'Копировать shape' }));
+    expect(writeText).toHaveBeenLastCalledWith('?serv_shapeRoundM');
+    fireEvent.click(ui.getByRole('button', { name: 'Копировать labelStyle' }));
+    expect(writeText).toHaveBeenLastCalledWith('@style/Serv.Sdds.TextAppearance.BodyMBold');
+    fireEvent.change(ui.getByRole('combobox'), { target: { value: 'kotlin' } });
+    expect(ui.getByText('shapes.roundM')).toBeTruthy();
+});

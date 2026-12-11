@@ -8,6 +8,7 @@ import com.dsbuilder.app.data.InProcessChatAccess
 import com.dsbuilder.app.data.InProcessChatOwnership
 import com.dsbuilder.app.data.InProcessDesignSystemOwnership
 import com.dsbuilder.app.data.KeycloakProxy
+import com.dsbuilder.app.data.aitools.documentationChatTools
 import com.dsbuilder.app.data.aitools.inProcessChatTools
 import com.dsbuilder.app.di.installBackendDependencies
 import com.dsbuilder.app.presentation.RequestBodyLimit
@@ -105,11 +106,16 @@ private fun sharedPolicyEvaluator(): PolicyEvaluator {
 }
 
 /** Собирает ИИ-ассистента, если он включён; инструменты чата вызывают use case DS внутри процесса. */
-private fun createAiAssistantOrNull(koin: Koin, ownership: InProcessDesignSystemOwnership): AiAssistant? {
+private fun createAiAssistantOrNull(
+    koin: Koin,
+    ownership: InProcessDesignSystemOwnership,
+    documentation: DocumentationRuntime,
+): AiAssistant? {
     val aiConfiguration = AiAssistantConfiguration.fromEnvironment(System::getenv)
     if (!aiConfiguration.enabled) return null
     val access = InProcessChatAccess(koin.get(), koin.get<UserSettingsModule>().tokens, koin.get())
-    return createAiAssistant(aiConfiguration, InProcessChatOwnership(ownership), inProcessChatTools(koin), access)
+    val docs = documentationChatTools(documentation.searchLatest, documentation.fetchChunk)
+    return createAiAssistant(aiConfiguration, InProcessChatOwnership(ownership), inProcessChatTools(koin, docs), access)
 }
 
 /**
@@ -119,9 +125,10 @@ private fun createAiAssistantOrNull(koin: Koin, ownership: InProcessDesignSystem
 private fun Application.installAiAssistant(
     koin: Koin,
     ownership: InProcessDesignSystemOwnership,
+    documentation: DocumentationRuntime,
     evaluator: PolicyEvaluator,
 ): AiAssistant? {
-    val assistant = createAiAssistantOrNull(koin, ownership)
+    val assistant = createAiAssistantOrNull(koin, ownership, documentation)
     routing {
         route("/api/projects/{projectId}/ai") {
             aiChatRoutes(assistant, evaluator, trustedHeaders = { it.verifiedRequestHeaders() })
@@ -158,9 +165,9 @@ fun Application.monolith(configuration: GatewayConfiguration = GatewayConfigurat
         routing { consentRoutes(consent.history) }
 
         val ownership = InProcessDesignSystemOwnership(koin.get())
-        val ai = installAiAssistant(koin, ownership, evaluator)?.also { owned += it }
         val documentation = createDocumentationRuntime(evaluator, ownership)
         owned += documentation
+        installAiAssistant(koin, ownership, documentation, evaluator)?.also { owned += it }
         val proxy = KeycloakProxy(configuration)
         owned += proxy
         installPublicGateway(configuration, koin.get<GatewayAuthorizer>(), ds.publicReads)

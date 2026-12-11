@@ -199,9 +199,9 @@ class CatalogAgentToolboxTest {
     @Test
     fun chatCatalogIsWellFormed() {
         val tools = ChatToolCatalog.tools
-        assertEquals(23, tools.size)
+        assertEquals(25, tools.size)
         assertEquals(tools.size, ChatToolCatalog.names.size, "Tool names must be unique")
-        assertEquals(15, tools.count { it.kind == ChatToolKind.READ })
+        assertEquals(17, tools.count { it.kind == ChatToolKind.READ })
         assertEquals(
             listOf("component_property_reset"),
             tools.filter { it.kind == ChatToolKind.DESTRUCTIVE }.map { it.name },

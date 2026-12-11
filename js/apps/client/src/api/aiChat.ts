@@ -140,7 +140,7 @@ export const sanitizeScreenContext = (context: AiScreenContext): AiScreenContext
     // Без корректного id сервер отклоняет токен в контексте целиком, поэтому такой токен не передаём.
     const token = context.token && uuidOrUndefined(context.token.id) ? context.token : undefined;
     const component = context.component && {
-        ...context.component,
+        name: context.component.name,
         id: uuidOrUndefined(context.component.id),
         appearanceId: uuidOrUndefined(context.component.appearanceId),
         selectedValues: context.component.selectedValues

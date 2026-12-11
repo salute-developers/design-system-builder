@@ -1,3 +1,4 @@
+import type { AiScreenContext } from '../../api/aiChat';
 import { createContext, useContext, useEffect } from 'react';
 
 /** Выбор пользователя на экране редактора, который ИИ-чат передаёт серверу как контекст экрана. */
@@ -5,12 +6,7 @@ export interface EditorFocus {
     /** Выбранный токен на страницах цветов, типографики и размеров: id определения токена и его имя. */
     token?: { id: string; name?: string };
     /** Открытый компонент: конфигурация и значения вариаций, выбранные в превью. */
-    component?: {
-        name?: string;
-        id?: string;
-        appearanceId?: string;
-        selectedValues?: { variation?: string; value?: string; styleId: string }[];
-    };
+    component?: AiScreenContext['component'];
 }
 
 type ReportEditorFocus = (focus: EditorFocus | undefined) => void;

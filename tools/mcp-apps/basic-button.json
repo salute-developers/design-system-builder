@@ -1,0 +1,206 @@
+{
+  "name": "BasicButton · Default · M",
+  "groups": {
+    "Свойства": [
+      {
+        "property": "disableAlpha",
+        "state": "default",
+        "token": null,
+        "value": 0.4
+      },
+      {
+        "property": "loadingAlpha",
+        "state": "default",
+        "token": null,
+        "value": 0
+      }
+    ],
+    "Форма": [
+      {
+        "property": "shape",
+        "state": "default",
+        "token": "round.m",
+        "value": {
+          "kind": "round",
+          "cornerRadius": 12
+        }
+      }
+    ],
+    "Типографика · screen-s": [
+      {
+        "property": "labelStyle",
+        "state": "default",
+        "token": "body.m.bold",
+        "value": {
+          "fontFamilyRef": "fontFamily.body",
+          "fontWeight": 600,
+          "fontStyle": "normal",
+          "textSize": 16,
+          "lineHeight": 20,
+          "letterSpacing": -0.02
+        }
+      },
+      {
+        "property": "valueStyle",
+        "state": "default",
+        "token": "body.m.bold",
+        "value": {
+          "fontFamilyRef": "fontFamily.body",
+          "fontWeight": 600,
+          "fontStyle": "normal",
+          "textSize": 16,
+          "lineHeight": 20,
+          "letterSpacing": -0.02
+        }
+      }
+    ],
+    "Размеры для вёрстки": [
+      {
+        "property": "height",
+        "state": "default",
+        "token": null,
+        "value": 48
+      },
+      {
+        "property": "paddingStart",
+        "state": "default",
+        "token": null,
+        "value": 20
+      },
+      {
+        "property": "paddingEnd",
+        "state": "default",
+        "token": null,
+        "value": 20
+      },
+      {
+        "property": "minWidth",
+        "state": "default",
+        "token": null,
+        "value": 84
+      },
+      {
+        "property": "iconSize",
+        "state": "default",
+        "token": null,
+        "value": 24
+      },
+      {
+        "property": "spinnerSize",
+        "state": "default",
+        "token": null,
+        "value": 22
+      },
+      {
+        "property": "spinnerStrokeWidth",
+        "state": "default",
+        "token": null,
+        "value": 2
+      },
+      {
+        "property": "iconMargin",
+        "state": "default",
+        "token": null,
+        "value": 6
+      },
+      {
+        "property": "valueMargin",
+        "state": "default",
+        "token": null,
+        "value": 4
+      }
+    ],
+    "Цвета": [
+      {
+        "property": "iconColor",
+        "state": "default",
+        "token": "text.inverse.primary",
+        "value": "#F5F5F5F5"
+      },
+      {
+        "property": "iconColor",
+        "state": "pressed",
+        "token": "text.inverse.primary-active",
+        "value": "#F5F5F5C4"
+      },
+      {
+        "property": "iconColor",
+        "state": "hovered",
+        "token": "text.inverse.primary-hover",
+        "value": "#F5F5F593"
+      },
+      {
+        "property": "spinnerColor",
+        "state": "default",
+        "token": "text.inverse.primary",
+        "value": "#F5F5F5F5"
+      },
+      {
+        "property": "spinnerColor",
+        "state": "pressed",
+        "token": "text.inverse.primary-active",
+        "value": "#F5F5F5C4"
+      },
+      {
+        "property": "spinnerColor",
+        "state": "hovered",
+        "token": "text.inverse.primary-hover",
+        "value": "#F5F5F593"
+      },
+      {
+        "property": "labelColor",
+        "state": "default",
+        "token": "text.inverse.primary",
+        "value": "#F5F5F5F5"
+      },
+      {
+        "property": "labelColor",
+        "state": "pressed",
+        "token": "text.inverse.primary-active",
+        "value": "#F5F5F5C4"
+      },
+      {
+        "property": "labelColor",
+        "state": "hovered",
+        "token": "text.inverse.primary-hover",
+        "value": "#F5F5F593"
+      },
+      {
+        "property": "backgroundColor",
+        "state": "default",
+        "token": "surface.default.solid-default",
+        "value": "[general.gray.1000]"
+      },
+      {
+        "property": "backgroundColor",
+        "state": "pressed",
+        "token": "surface.default.solid-default-active",
+        "value": "#030303FF"
+      },
+      {
+        "property": "backgroundColor",
+        "state": "hovered",
+        "token": "surface.default.solid-default-hover",
+        "value": "#262626FF"
+      },
+      {
+        "property": "valueColor",
+        "state": "default",
+        "token": "text.inverse.secondary",
+        "value": "#F5F5F58F"
+      },
+      {
+        "property": "valueColor",
+        "state": "pressed",
+        "token": "text.inverse.secondary-active",
+        "value": "#F5F5F5AB"
+      },
+      {
+        "property": "valueColor",
+        "state": "hovered",
+        "token": "text.inverse.secondary-hover",
+        "value": "#F5F5F5FF"
+      }
+    ]
+  }
+}

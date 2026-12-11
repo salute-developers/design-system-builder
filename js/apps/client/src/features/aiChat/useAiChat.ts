@@ -12,6 +12,7 @@ import {
     streamAiTurn,
 } from '../../api/aiChat';
 import { authService } from '../../api/authService';
+import type { ReadCard } from './McpReadCard';
 import { EMPTY_REPLY_TEXT, rejectionText, toolLabel, toolErrorText, turnErrorText } from './aiChatTexts';
 
 /** Строка ленты панели. */
@@ -20,6 +21,7 @@ export type AiChatItem =
     | { kind: 'user'; id: string; text: string; sending?: boolean }
     | { kind: 'assistant'; id: string; text: string }
     | { kind: 'step'; id: string; label: string; state: 'running' | 'done' | 'failed'; detail?: string }
+    | { kind: 'card'; id: string; card: ReadCard }
     | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' };
 
 /** Операция, ожидающая решения пользователя. */
@@ -166,7 +168,26 @@ export const useAiChat = ({
                     break;
                 case 'state':
                     // Ход другой вкладки не заменяет историю этой вкладки.
-                    if (!attached) setHistory(event.messages);
+                    if (!attached) {
+                        setHistory(event.messages);
+                        const start = event.messages.map(message => message.role).lastIndexOf('user');
+                        const turn = event.messages.slice(start + 1);
+                        const calls = turn.flatMap(message => message.toolCalls ?? []);
+                        const cards: AiChatItem[] = [];
+                        for (const message of turn) {
+                            const result = message.toolResult;
+                            if (!result || result.isError || !['tokens_list','token_values_get','component_config_get'].includes(result.name)) continue;
+                            try {
+                                const payload = JSON.parse(result.content);
+                                if (!payload || typeof payload !== 'object') continue;
+                                cards.push({kind:'card', id:'card-' + result.callId, card:{
+                                    operation:result.name, payload,
+                                    args:calls.find(call => call.id === result.callId)?.arguments ?? {},
+                                }});
+                            } catch { /* Усечённый результат остаётся в текстовом ответе. */ }
+                        }
+                        if (cards.length) setItems(current => [...current, ...cards.filter(card => !current.some(item => item.id === card.id))]);
+                    }
                     break;
                 case 'error':
                     // Пустой ответ — тот же итог, что ход без ответа, и показывается тем же тоном.

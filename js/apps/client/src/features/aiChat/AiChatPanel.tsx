@@ -12,6 +12,8 @@ import { ArrowUpOutline, CopyOutline, DoneOutline, StopFill } from '@salutejs/sd
 
 import type { AiScreenContext } from '../../api/aiChat';
 
+import { McpReadCard } from './McpReadCard';
+import { ReadAnswer } from './ReadAnswer';
 import { toolLabel } from './aiChatTexts';
 import { useAiChat } from './useAiChat';
 
@@ -139,6 +141,9 @@ const Answer = styled.li`
 `;
 /** Фон ответа — как у полей инспектора редактора. */
 const AnswerText = styled.div`
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 8px 10px;
     border-radius: 8px;
     background: #383a40;
@@ -462,7 +467,7 @@ export const AiChatPanel = ({
                         case 'assistant':
                             return (
                                 <Answer key={item.id}>
-                                    <AnswerText>{item.text}</AnswerText>
+                                    <AnswerText><ReadAnswer text={item.text} /></AnswerText>
                                     <CopyAnswer text={item.text} />
                                 </Answer>
                             );
@@ -476,6 +481,8 @@ export const AiChatPanel = ({
                                     </span>
                                 </Step>
                             );
+                        case 'card':
+                            return <li key={item.id}><McpReadCard card={item.card} projectId={projectId} designSystemId={designSystemId} /></li>;
                         case 'notice':
                             return (
                                 <Notice
