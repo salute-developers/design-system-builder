@@ -31,7 +31,8 @@ def allowed(name):
         return False
     if any(part.startswith(".env") and not part.endswith(".example") for part in path.parts):
         return False
-    return path.parts[0] == "backend-kt" and path.name != MANIFEST
+    return (path.parts[0] == "backend-kt" and path.name != MANIFEST
+            and path.as_posix() != "backend-kt/scripts/test_local_core_scripts.py")
 
 
 def inventory(directory):
@@ -257,7 +258,7 @@ def main():
         changes = 0
         for destination, source in ((target, staged), (keycloak, staged_keycloak)):
             files = inventory(source)
-            manifest_text = json.dumps({"schemaVersion": 2, "exportRulesVersion": 7,
+            manifest_text = json.dumps({"schemaVersion": 2, "exportRulesVersion": 8,
                                         "sourceCommit": commit, "files": files},
                                        ensure_ascii=False, indent=2, sort_keys=True) + "\n"
             previous = verify_previous(destination, files)

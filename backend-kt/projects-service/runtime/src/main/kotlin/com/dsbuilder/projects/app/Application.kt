@@ -95,6 +95,7 @@ private fun migrateProjects(configuration: ApplicationConfig) {
     migration.run("public") {
         Flyway.configure()
             .dataSource(url, migration.username, migration.password)
+            .schemas("public").defaultSchema("public")
             .table("projects_schema_history")
             .baselineOnMigrate(true)
             .baselineVersion("0")

@@ -9,17 +9,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
-/** Общая таблица примеров с `js/cli` (`web-mapping/__fixtures__/variation-core-rules.json`). */
+/** Локальная копия таблицы примеров правил вариаций из `js/cli`. */
 class VariationCoreRulesTest {
-    // INFO: Одна таблица на js/cli и ds-service лежит в js/cli; тест читает её из монорепозитория.
-    private val fixtureText = File("../../../js/cli/src/web-mapping/__fixtures__/variation-core-rules.json")
-        .also { assertTrue(it.exists(), "нет общей таблицы ${it.absolutePath}") }
-        .readText()
+    private val fixtureText = requireNotNull(javaClass.getResourceAsStream("/variation-core-rules.json"))
+        .bufferedReader().use { it.readText() }
 
     @Test
     fun `the rule matches every example of the shared table`() {

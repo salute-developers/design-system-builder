@@ -38,7 +38,11 @@ class ConsentRuntime(configuration: ApplicationConfig) : AutoCloseable {
             )
             migration.run("consent") {
                 Flyway.configure()
-                    .dataSource(configuration.property("database.url").getString(), migration.username, migration.password)
+                    .dataSource(
+                        configuration.property("database.url").getString(),
+                        migration.username,
+                        migration.password,
+                    )
                     .schemas("consent").defaultSchema("consent")
                     .locations("classpath:dsbuilder/consent/db/migration").load().migrate()
             }

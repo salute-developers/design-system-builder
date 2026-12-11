@@ -4,10 +4,9 @@ import com.dsbuilder.authorization.AuthorizationPolicyLoader
 import com.dsbuilder.authorization.PolicyEvaluator
 import com.dsbuilder.projects.app.projectsDependencyModules
 import com.dsbuilder.projects.core.DatabaseProvider
-import com.dsbuilder.runtime.DatabaseMigration
 import io.ktor.server.config.MapApplicationConfig
-import org.koin.dsl.koinApplication
 import org.junit.experimental.categories.Category
+import org.koin.dsl.koinApplication
 import org.testcontainers.containers.PostgreSQLContainer
 import java.sql.DriverManager
 import java.sql.SQLException
@@ -18,32 +17,95 @@ import kotlin.test.assertFailsWith
 @Category(com.dsbuilder.testing.IntegrationTest::class)
 class DatabaseMigrationIntegrationTest {
     @Test
-    fun `migration role owns schema and runtime can write but cannot change schema`() {
+    fun `concurrent projects startup uses non superuser migration owner and restricted runtime`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
             postgres.start()
-            fun admin(sql: String) = DriverManager.getConnection(
-                postgres.jdbcUrl, postgres.username, postgres.password,
-            ).use { connection -> connection.createStatement().use { it.execute(sql) } }
-            admin("CREATE ROLE app_runtime LOGIN PASSWORD 'runtime-test-password'")
-            val migration = DatabaseMigration(
-                postgres.jdbcUrl, "app_runtime", "runtime-test-password", postgres.username, postgres.password,
+            DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("CREATE ROLE app_admin LOGIN PASSWORD 'admin-test-password'")
+                    statement.execute("CREATE ROLE app_runtime LOGIN PASSWORD 'runtime-test-password'")
+                    statement.execute("ALTER DATABASE ${postgres.databaseName} OWNER TO app_admin")
+                }
+            }
+            DriverManager.getConnection(postgres.jdbcUrl, "app_admin", "admin-test-password").use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO app_runtime")
+                    statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO app_runtime")
+                    statement.execute("CREATE SEQUENCE application_sequence")
+                    statement.execute("CREATE TABLE application_table (id INT)")
+                }
+            }
+            val configuration = MapApplicationConfig(
+                "database.url" to postgres.jdbcUrl,
+                "database.username" to "app_runtime",
+                "database.password" to "runtime-test-password",
+                "database.migrationUsername" to "app_admin",
+                "database.migrationPassword" to "admin-test-password",
+                "projects.identity.keycloak.baseUrl" to "http://localhost",
+                "projects.identity.keycloak.realm" to "test",
+                "projects.identity.keycloak.clientId" to "test",
+                "projects.identity.keycloak.clientSecret" to "test",
             )
-            val projectsSql = requireNotNull(javaClass.getResource("/dsbuilder/projects/db/migration/V1__projects_schema.sql")).readText()
-            repeat(2) {
-                migration.run("public") {
-                    admin(projectsSql)
-                    admin("CREATE TABLE IF NOT EXISTS example (id BIGSERIAL PRIMARY KEY, name TEXT)")
-                    admin("CREATE TABLE IF NOT EXISTS projects_schema_history (id INTEGER)")
+            val evaluator = PolicyEvaluator(AuthorizationPolicyLoader.load(null))
+            val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
+            val barrier = java.util.concurrent.CyclicBarrier(2)
+            try {
+                val starts = List(2) {
+                    executor.submit {
+                        barrier.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                        val app = koinApplication { modules(projectsDependencyModules(configuration, evaluator)) }
+                        try {
+                            app.koin.get<DatabaseProvider>().use { provider ->
+                                org.jetbrains.exposed.v1.jdbc.transactions.transaction(db = provider.database) {
+                                    exec("SELECT * FROM projects")
+                                }
+                            }
+                        } finally {
+                            app.close()
+                        }
+                        com.dsbuilder.settings.di.UserSettingsModule(configuration, evaluator).use { it.initialize() }
+                        com.dsbuilder.consent.di.ConsentRuntime(configuration).use { }
+                    }
+                }
+                starts.forEach { it.get(90, java.util.concurrent.TimeUnit.SECONDS) }
+            } finally {
+                executor.shutdownNow()
+            }
+            DriverManager.getConnection(postgres.jdbcUrl, "app_admin", "admin-test-password").use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("CREATE SEQUENCE future_sequence")
                 }
             }
             DriverManager.getConnection(postgres.jdbcUrl, "app_runtime", "runtime-test-password").use { connection ->
                 connection.createStatement().use { statement ->
-                    assertEquals(1, statement.executeUpdate("INSERT INTO example(name) VALUES ('test')"))
-                    assertEquals(1, statement.executeUpdate(
-                        "INSERT INTO projects VALUES ('p1', 'Project', NULL, 'ACTIVE', 'owner', now(), now())",
-                    ))
-                    assertFailsWith<SQLException> { statement.execute("ALTER TABLE example ADD COLUMN forbidden TEXT") }
+                    assertEquals(
+                        1,
+                        statement.executeUpdate(
+                            "INSERT INTO projects VALUES ('p1', 'Project', NULL, 'ACTIVE', 'owner', now(), now())",
+                        ),
+                    )
+                    statement.execute("SELECT nextval('application_sequence')")
+                    statement.execute("INSERT INTO application_table VALUES (1)")
+                    assertFailsWith<SQLException> { statement.execute("TRUNCATE application_table") }
+                    assertFailsWith<SQLException> { statement.execute("SELECT setval('application_sequence', 1)") }
+                    assertFailsWith<SQLException> { statement.execute("SELECT nextval('future_sequence')") }
+                    statement.execute("SELECT * FROM personal_access_tokens")
+                    statement.execute("SELECT * FROM consent.consent_history")
+                    assertFailsWith<SQLException> {
+                        statement.execute(
+                            "ALTER TABLE projects ADD COLUMN forbidden TEXT",
+                        )
+                    }
+                    assertFailsWith<SQLException> { statement.execute("CREATE TABLE forbidden (id INT)") }
                     assertFailsWith<SQLException> { statement.execute("SELECT * FROM projects_schema_history") }
+                    assertFailsWith<SQLException> { statement.execute("SELECT * FROM user_settings_schema_history") }
+                    assertFailsWith<SQLException> {
+                        statement.execute(
+                            "UPDATE consent.consent_history SET revision = 1",
+                        )
+                    }
+                    assertFailsWith<SQLException> { statement.execute("DELETE FROM consent.consent_history") }
+                    assertFailsWith<SQLException> { statement.execute("SELECT * FROM consent.flyway_schema_history") }
                 }
             }
         }
@@ -54,11 +116,14 @@ class DatabaseMigrationIntegrationTest {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
             postgres.start()
             fun <T> sql(block: (java.sql.Statement) -> T): T = DriverManager.getConnection(
-                postgres.jdbcUrl, postgres.username, postgres.password,
+                postgres.jdbcUrl,
+                postgres.username,
+                postgres.password,
             ).use { connection -> connection.createStatement().use(block) }
             // Schema and data from the pre-Flyway Exposed model, without migration history.
             sql { statement ->
-                statement.execute("""
+                statement.execute(
+                    """
                     CREATE TABLE projects (id VARCHAR(64) PRIMARY KEY, name VARCHAR(255) NOT NULL,
                       description TEXT, status VARCHAR(32) NOT NULL, owner_user_id VARCHAR(128) NOT NULL,
                       created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL);
@@ -69,13 +134,16 @@ class DatabaseMigrationIntegrationTest {
                       'owner', '2024-01-01 00:00:00', '2024-01-02 00:00:00');
                     INSERT INTO project_members VALUES ('legacy','member','EDITOR',
                       '2024-01-01 00:00:00','2024-01-02 00:00:00');
-                """.trimIndent())
+                    """.trimIndent(),
+                )
             }
             fun snapshot(): List<String> = sql { statement ->
-                statement.executeQuery("""
+                statement.executeQuery(
+                    """
                     SELECT row_to_json(p)::text FROM projects p
                     UNION ALL SELECT row_to_json(m)::text FROM project_members m ORDER BY 1
-                """.trimIndent()).use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+                    """.trimIndent(),
+                ).use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
             }
             val before = snapshot()
             val configuration = MapApplicationConfig(
@@ -89,7 +157,10 @@ class DatabaseMigrationIntegrationTest {
                 try {
                     app.koin.get<DatabaseProvider>().use { provider ->
                         org.jetbrains.exposed.v1.jdbc.transactions.transaction(db = provider.database) {
-                            exec("SELECT count(*) FROM projects") { rows -> rows.next(); assertEquals(1, rows.getInt(1)) }
+                            exec("SELECT count(*) FROM projects") { rows ->
+                                rows.next()
+                                assertEquals(1, rows.getInt(1))
+                            }
                         }
                     }
                 } finally {
@@ -97,12 +168,13 @@ class DatabaseMigrationIntegrationTest {
                 }
                 assertEquals(before, snapshot())
                 sql { statement ->
-                    statement.executeQuery("SELECT version FROM projects_schema_history WHERE success ORDER BY installed_rank").use { rows ->
+                    statement.executeQuery(
+                        "SELECT version FROM projects_schema_history WHERE success ORDER BY installed_rank",
+                    ).use { rows ->
                         assertEquals(listOf("0", "1"), buildList { while (rows.next()) add(rows.getString(1)) })
                     }
                 }
             }
         }
     }
-
 }

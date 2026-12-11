@@ -12,6 +12,7 @@ class ResourceOwnershipTest {
     fun `each subsystem has one unambiguous resource namespace`() {
         val paths = listOf(
             "dsbuilder/projects/openapi/documentation.yaml",
+            "dsbuilder/projects/db/migration/V1__projects_schema.sql",
             "dsbuilder/identity/defaults.yaml",
             "dsbuilder/ds/openapi/documentation.yaml",
             "dsbuilder/documentation/openapi/documentation.yaml",
