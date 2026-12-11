@@ -13,18 +13,22 @@ object AdoptExistingDatabase {
         val expectedFingerprint = requireNotNull(environment["DS_EXPECTED_SCHEMA_SHA256"]) {
             "DS_EXPECTED_SCHEMA_SHA256 is required"
         }
-        val flyway = Flyway.configure()
-            .dataSource(configuration.databaseUrl, configuration.databaseUser, configuration.databasePassword)
-            .locations("classpath:dsbuilder/ds/db/migration")
-            .baselineVersion("1")
-            .baselineDescription("verified db-service schema")
-            .load()
-        DriverManager.getConnection(
-            configuration.databaseUrl,
-            configuration.databaseUser,
-            configuration.databasePassword,
-        ).use { connection ->
-            ExistingDatabaseAdopter(SchemaFingerprintCalculator()).adopt(connection, flyway, expectedFingerprint)
+        val credentials = configuration.migration()
+        credentials.run("public") {
+            val flyway = Flyway.configure()
+                .dataSource(configuration.databaseUrl, credentials.username, credentials.password)
+                .schemas("public").defaultSchema("public")
+                .locations("classpath:dsbuilder/ds/db/migration")
+                .baselineVersion("1")
+                .baselineDescription("verified db-service schema")
+                .load()
+            DriverManager.getConnection(
+                configuration.databaseUrl,
+                credentials.username,
+                credentials.password,
+            ).use { connection ->
+                ExistingDatabaseAdopter(SchemaFingerprintCalculator()).adopt(connection, flyway, expectedFingerprint)
+            }
         }
     }
 }

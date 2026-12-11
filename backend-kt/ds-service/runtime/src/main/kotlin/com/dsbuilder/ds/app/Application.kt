@@ -862,6 +862,7 @@ fun createDsRuntime(configuration: DsServiceConfiguration, sharedEvaluator: Poli
     check(missingPermissions.isEmpty()) {
         "Authorization policy does not define manifest permissions: ${missingPermissions.sorted().joinToString()}"
     }
+    val (migration, flywayValidated) = migrateDsSchema(configuration)
     val databasePool = PostgresDatabasePool.create(
         configuration.databaseUrl,
         configuration.databaseUser,
@@ -870,7 +871,6 @@ fun createDsRuntime(configuration: DsServiceConfiguration, sharedEvaluator: Poli
         configuration.databaseConnectionTimeoutMs,
     )
     try {
-        val (migration, flywayValidated) = migrateDsSchema(configuration)
         val draftInvalidations = PostgresDraftInvalidationStream.create(
             configuration.databaseUrl,
             configuration.databaseUser,
@@ -896,31 +896,37 @@ fun createDsRuntime(configuration: DsServiceConfiguration, sharedEvaluator: Poli
 private fun migrateDsSchema(
     configuration: DsServiceConfiguration,
 ): Pair<org.flywaydb.core.api.output.MigrateResult?, Boolean> {
-    val flyway = Flyway.configure()
-        .dataSource(configuration.databaseUrl, configuration.databaseUser, configuration.databasePassword)
-        .locations("classpath:dsbuilder/ds/db/migration")
-        .validateMigrationNaming(true)
-        .load()
-    if (configuration.adoptExistingSchema) {
-        val expectedFingerprint = requireNotNull(configuration.expectedSchemaFingerprint) {
-            "DS_EXPECTED_SCHEMA_SHA256 is required when adoption is enabled"
+    val credentials = configuration.migration()
+    return credentials.run("public") {
+        val flyway = Flyway.configure()
+            .dataSource(configuration.databaseUrl, credentials.username, credentials.password)
+            .schemas("public").defaultSchema("public")
+            .locations("classpath:dsbuilder/ds/db/migration")
+            .validateMigrationNaming(true)
+            .baselineOnMigrate(!configuration.adoptExistingSchema)
+            .baselineVersion(if (configuration.adoptExistingSchema) "1" else "0")
+            .load()
+        if (configuration.adoptExistingSchema) {
+            val expectedFingerprint = requireNotNull(configuration.expectedSchemaFingerprint) {
+                "DS_EXPECTED_SCHEMA_SHA256 is required when adoption is enabled"
+            }
+            DriverManager.getConnection(
+                configuration.databaseUrl,
+                credentials.username,
+                credentials.password,
+            ).use { connection ->
+                ExistingDatabaseAdopter(SchemaFingerprintCalculator()).adopt(connection, flyway, expectedFingerprint)
+            }
         }
-        DriverManager.getConnection(
-            configuration.databaseUrl,
-            configuration.databaseUser,
-            configuration.databasePassword,
-        ).use { connection ->
-            ExistingDatabaseAdopter(SchemaFingerprintCalculator()).adopt(connection, flyway, expectedFingerprint)
+        val migration = if (configuration.runFlyway) {
+            flyway.migrate()
+        } else {
+            null
         }
+        val flywayValidated = configuration.runFlyway && flyway.validateWithResult().validationSuccessful
+        check(!configuration.runFlyway || flywayValidated) { "Flyway validation failed" }
+        migration to flywayValidated
     }
-    val migration = if (configuration.runFlyway) {
-        flyway.migrate()
-    } else {
-        null
-    }
-    val flywayValidated = configuration.runFlyway && flyway.validateWithResult().validationSuccessful
-    check(!configuration.runFlyway || flywayValidated) { "Flyway validation failed" }
-    return migration to flywayValidated
 }
 
 private fun String.jsonLogValue(): String =

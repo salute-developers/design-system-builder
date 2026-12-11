@@ -13,7 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Логика палитры темы `ds-service` против эталона `palette-golden.json`, общего с клиентом DS Builder. */
+/** Логика палитры темы `ds-service` против локальной копии эталона `palette-golden.json`. */
 class PaletteGoldenTest {
     private val golden: JsonObject = Json.parseToJsonElement(resource("palette/palette-golden.json")).jsonObject
     private val scenario get() = golden.obj("scenario")

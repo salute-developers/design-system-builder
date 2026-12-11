@@ -88,6 +88,92 @@ class FlywayPostgresIntegrationTest {
         }
     }
 
+    @Test
+    fun `runtime migrates nonempty schema with non superuser owner and limited role`() {
+        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
+            postgres.start()
+            connection(postgres.jdbcUrl, postgres).use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("CREATE ROLE ds_admin LOGIN PASSWORD 'admin-test-password'")
+                    statement.execute("CREATE ROLE ds_runtime LOGIN PASSWORD 'runtime-test-password'")
+                    statement.execute("ALTER DATABASE ${postgres.databaseName} OWNER TO ds_admin")
+                }
+            }
+            val config = DsServiceConfiguration.fromEnvironment(
+                mapOf(
+                    "DS_DATABASE_URL" to postgres.jdbcUrl,
+                    "DS_DATABASE_USER" to "ds_runtime",
+                    "DS_DATABASE_PASSWORD" to "runtime-test-password",
+                    "DS_MIGRATION_USER" to "ds_admin",
+                    "DS_MIGRATION_PASSWORD" to "admin-test-password",
+                ),
+            )
+            DriverManager.getConnection(postgres.jdbcUrl, "ds_admin", "admin-test-password").use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO ds_runtime")
+                    statement.execute("ALTER DEFAULT PRIVILEGES GRANT ALL ON SEQUENCES TO ds_runtime")
+                    statement.execute(
+                        "CREATE FUNCTION public.infra_probe() RETURNS integer LANGUAGE sql AS 'SELECT 42'",
+                    )
+                }
+            }
+            repeat(2) {
+                createDsRuntime(config).use { runtime -> assertTrue(runtime.flywayValidated) }
+                connection(postgres.jdbcUrl, postgres).use { connection ->
+                    connection.createStatement().use { statement ->
+                        statement.executeQuery(
+                            "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank",
+                        ).use { rows ->
+                            assertTrue(rows.next())
+                            assertEquals("0", rows.getString(1))
+                            assertEquals("BASELINE", rows.getString(2))
+                            assertTrue(rows.getBoolean(3))
+                            val versions = buildList {
+                                while (rows.next()) {
+                                    assertTrue(rows.getBoolean(3))
+                                    add(rows.getString(1))
+                                }
+                            }
+                            assertEquals(MIGRATION_COUNT, versions.size)
+                            assertEquals("1", versions.first())
+                        }
+                        statement.executeQuery("SELECT public.infra_probe()").use { rows ->
+                            assertTrue(rows.next())
+                            assertEquals(42, rows.getInt(1))
+                        }
+                    }
+                }
+            }
+            DriverManager.getConnection(
+                postgres.jdbcUrl,
+                config.databaseUser,
+                config.databasePassword,
+            ).use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("SELECT * FROM design_systems")
+                    assertFailsWith<SQLException> { statement.execute("SELECT * FROM flyway_schema_history") }
+                    assertFailsWith<SQLException> { statement.execute("SELECT * FROM v15_color_token_backup") }
+                    assertFailsWith<SQLException> { statement.execute("SELECT * FROM v25_typography_backup") }
+                    assertFailsWith<SQLException> {
+                        statement.execute(
+                            "SELECT nextval('v15_color_token_backup_id_seq')",
+                        )
+                    }
+                    assertFailsWith<SQLException> {
+                        statement.execute(
+                            "SELECT nextval('v25_typography_backup_id_seq')",
+                        )
+                    }
+                    assertFailsWith<SQLException> {
+                        statement.execute(
+                            "ALTER TABLE design_systems ADD COLUMN forbidden TEXT",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun assertFailureRollsBack(url: String, postgres: PostgreSQLContainer<Nothing>) {
         connection(url, postgres).use { connection ->
             connection.createStatement().use {

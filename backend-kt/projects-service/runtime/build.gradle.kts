@@ -11,6 +11,8 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":feature-projects"))
 
+    implementation(libs.flyway.core)
+    implementation(libs.flyway.database.postgresql)
     implementation(libs.exposed.core)
     implementation(libs.exposed.jdbc)
     implementation(libs.exposed.java.time)

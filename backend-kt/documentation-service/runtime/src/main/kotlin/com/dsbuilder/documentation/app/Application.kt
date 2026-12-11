@@ -388,21 +388,34 @@ internal fun createCleanupPolicy(environment: EnvironmentConfiguration) = Public
     ),
 )
 
-private fun createDatabase(environment: EnvironmentConfiguration): Pair<Database, com.zaxxer.hikari.HikariDataSource> {
+internal fun createDatabase(environment: EnvironmentConfiguration): Pair<Database, com.zaxxer.hikari.HikariDataSource> {
     val databaseUrl = environment.value(DATABASE_URL, DEFAULT_DATABASE_URL)
     val databaseUser = environment.value(DATABASE_USER, DEFAULT_DATABASE_USER)
     val databasePassword = environment.value(DATABASE_PASSWORD, DEFAULT_DATABASE_PASSWORD)
-    Flyway.configure()
-        .dataSource(databaseUrl, databaseUser, databasePassword)
-        .locations("classpath:dsbuilder/documentation/db/migration")
-        .sqlMigrationPrefix(FLYWAY_VERSIONED_PREFIX)
-        .sqlMigrationSeparator(FLYWAY_SEPARATOR)
-        .sqlMigrationSuffixes(FLYWAY_SQL_SUFFIX)
-        .validateMigrationNaming(true)
-        .load()
-        .migrate()
+    val migration = com.dsbuilder.runtime.DatabaseMigration(
+        databaseUrl,
+        databaseUser,
+        databasePassword,
+        environment.optional("DOCUMENTATION_MIGRATION_USER"),
+        environment.optional("DOCUMENTATION_MIGRATION_PASSWORD"),
+    )
+    migration.run("public") {
+        Flyway.configure()
+            .dataSource(databaseUrl, migration.username, migration.password)
+            .schemas("public").defaultSchema("public")
+            .locations("classpath:dsbuilder/documentation/db/migration")
+            .sqlMigrationPrefix(FLYWAY_VERSIONED_PREFIX)
+            .sqlMigrationSeparator(FLYWAY_SEPARATOR)
+            .sqlMigrationSuffixes(FLYWAY_SQL_SUFFIX)
+            .validateMigrationNaming(true)
+            .baselineOnMigrate(true)
+            .baselineVersion("0")
+            .load()
+            .migrate()
+    }
     val settings = com.zaxxer.hikari.HikariConfig().apply {
         jdbcUrl = databaseUrl
+        schema = "public"
         username = databaseUser
         password = databasePassword
         maximumPoolSize = environment.int("DOCUMENTATION_DATABASE_POOL_SIZE", 10)
@@ -499,9 +512,9 @@ private fun createArchiveLimits(environment: EnvironmentConfiguration) = Archive
     maxManifestBytes = environment.int(MAX_MANIFEST_BYTES, DEFAULT_MAX_MANIFEST_BYTES),
 )
 
-internal class EnvironmentConfiguration {
+internal class EnvironmentConfiguration(private val values: Map<String, String> = System.getenv()) {
     fun value(name: String, default: String): String = optional(name) ?: default
-    fun optional(name: String): String? = System.getenv(name)?.takeIf(String::isNotBlank)
+    fun optional(name: String): String? = values[name]?.takeIf(String::isNotBlank)
     fun long(name: String, default: Long): Long = optional(name)?.toLong() ?: default
     fun int(name: String, default: Int): Int = optional(name)?.toInt() ?: default
     fun double(name: String, default: Double): Double = optional(name)?.toDouble() ?: default

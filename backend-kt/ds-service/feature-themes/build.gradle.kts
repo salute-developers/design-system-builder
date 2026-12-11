@@ -6,7 +6,7 @@ plugins {
 
 // Эталон логики палитры темы общий с клиентом DS Builder: тесты домена читают его как ресурс.
 tasks.processTestResources {
-    from("../../../js/apps/client/src/modules/palette/fixtures") {
+    from("../../test-fixtures/palette") {
         include("palette-golden.json")
         into("palette")
     }

@@ -4,6 +4,7 @@ import com.dsbuilder.consent.application.ConsentHistory
 import com.dsbuilder.consent.application.sha256
 import com.dsbuilder.consent.data.JdbcConsentHistoryStore
 import com.dsbuilder.consent.domain.ConsentPolicy
+import com.dsbuilder.runtime.DatabaseMigration
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.ktor.server.config.ApplicationConfig
@@ -28,8 +29,23 @@ class ConsentRuntime(configuration: ApplicationConfig) : AutoCloseable {
     val history: ConsentHistory
     init {
         try {
-            Flyway.configure().dataSource(source).schemas("consent").defaultSchema("consent")
-                .locations("classpath:dsbuilder/consent/db/migration").load().migrate()
+            val migration = DatabaseMigration(
+                configuration.property("database.url").getString(),
+                configuration.property("database.username").getString(),
+                configuration.property("database.password").getString(),
+                configuration.propertyOrNull("database.migrationUsername")?.getString()?.takeIf(String::isNotBlank),
+                configuration.propertyOrNull("database.migrationPassword")?.getString()?.takeIf(String::isNotBlank),
+            )
+            migration.run("consent") {
+                Flyway.configure()
+                    .dataSource(
+                        configuration.property("database.url").getString(),
+                        migration.username,
+                        migration.password,
+                    )
+                    .schemas("consent").defaultSchema("consent")
+                    .locations("classpath:dsbuilder/consent/db/migration").load().migrate()
+            }
             history = ConsentHistory(JdbcConsentHistoryStore(source), loadConsentPolicies())
         } catch (failure: Exception) {
             source.close()

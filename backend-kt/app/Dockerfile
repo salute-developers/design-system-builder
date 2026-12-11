@@ -2,7 +2,7 @@
 FROM gradle:9.1.0-jdk17 AS builder
 USER root
 WORKDIR /workspace
-COPY authorization authorization
+COPY backend-kt/authorization backend-kt/authorization
 COPY backend-kt/gradle backend-kt/gradle
 COPY backend-kt/build-system backend-kt/build-system
 COPY backend-kt/authorization-core backend-kt/authorization-core
@@ -27,7 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && \
     chown -R dsbuilder:dsbuilder /app /var/tmp/documentation
 WORKDIR /app
 COPY --from=builder --chown=dsbuilder:dsbuilder /workspace/backend-kt/app/build/libs/*-all.jar /app/backend.jar
-COPY --from=builder --chown=dsbuilder:dsbuilder /workspace/authorization /app/authorization
+COPY --from=builder --chown=dsbuilder:dsbuilder /workspace/backend-kt/authorization /app/authorization
 COPY --from=builder --chown=dsbuilder:dsbuilder /workspace/backend-kt/app/certs /app/certs
 ENV AUTHORIZATION_POLICY_PATH=/app/authorization/policy.json
 ENV PROJECT_AUTHORIZATION_POLICY_PATH=/app/authorization/policy.json
