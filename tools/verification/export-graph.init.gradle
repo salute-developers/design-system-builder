@@ -11,6 +11,20 @@ gradle.projectsEvaluated {
     def buildRoot = gradle.rootProject.projectDir
     def repository = new File(System.getProperty('verification.repository')).canonicalFile.toPath()
     def relative = { file -> repository.relativize(file.canonicalFile.toPath()).toString().replace('\\', '/') }
+    // Expand only lifecycle aggregators. Keep executable tasks and their Gradle
+    // prerequisites intact, so sharding cannot silently lose a new check.
+    def frontier
+    frontier = { task, seen ->
+        if (!seen.add(task.path)) return []
+        if (task.name in ['build', 'assemble', 'check', 'allTests', 'jsTest', 'compileSharedMcpDependencyGraph'] ||
+            (task.project == gradle.rootProject && task.name == 'test')) {
+            if (!(task.name in ['allTests', 'jsTest']) && !task.actions.empty) {
+                throw new GradleException("Lifecycle task ${task.path} has actions; preserve them explicitly before sharding")
+            }
+            return task.taskDependencies.getDependencies(task).collectMany { frontier(it, seen) }
+        }
+        return [task.path]
+    }
     def projects = gradle.rootProject.allprojects.collect { project ->
         def dependencies = project.configurations.findAll { it.name ==~ /(?i).*(api|implementation|compileOnly|runtimeOnly)/ }.collectMany { config ->
             config.dependencies.collect { dependency ->
@@ -29,6 +43,8 @@ gradle.projectsEvaluated {
         [path: project.path, directory: relative(project.projectDir),
          coordinate: "${project.group}:${project.name}".toString(), dependencies: dependencies,
          unit_tasks: project.tasks.withType(Test).names.findAll { it in ['test', 'jvmTest'] }.sort(),
+         ci_tasks: relative(buildRoot) == 'frontend-kt' ?
+             (project.tasks.findByName('build') ? frontier(project.tasks.getByName('build'), [] as Set).sort() : []) : [],
          tasks: project.tasks.names.sort()]
     }
     def exportTask = gradle.rootProject.tasks.register('exportVerificationGraph') {

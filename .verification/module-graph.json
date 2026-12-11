@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "inputs": {
     "backend-kt": {
       "backend-kt/ai-assistant/build.gradle.kts": "484a29d80cc2be248417c3ecd3e0b11e20c4ded754267b56ec393c74cb75e263",
@@ -187,6 +187,7 @@
       "coordinate": ":design-system-builder-backend",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [],
       "tasks": [
         "build"
       ],
@@ -198,6 +199,7 @@
       "coordinate": "com.dsbuilder.ai:ai-assistant",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [],
       "tasks": [
         "build"
       ],
@@ -213,6 +215,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -236,6 +239,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -276,6 +280,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -295,6 +300,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -313,6 +319,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -332,6 +339,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -349,6 +357,7 @@
       "coordinate": "com.dsbuilder.documentation:documentation-service",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [],
       "tasks": [
         "build"
       ],
@@ -364,6 +373,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -385,6 +395,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -407,6 +418,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -428,6 +440,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -450,6 +463,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -476,6 +490,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -493,6 +508,7 @@
       "coordinate": "com.dsbuilder.ds:ds-service",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [],
       "tasks": [
         "build"
       ],
@@ -508,6 +524,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -529,6 +546,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -551,6 +569,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -573,6 +592,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -595,6 +615,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -617,6 +638,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -644,6 +666,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -665,6 +688,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -682,6 +706,7 @@
       "coordinate": "com.dsbuilder.identity:identity-gateway",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [],
       "tasks": [
         "build"
       ],
@@ -697,6 +722,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -716,6 +742,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -738,6 +765,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -755,6 +783,7 @@
       "coordinate": ":project-publisher",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [],
       "tasks": [
         "build"
       ],
@@ -771,6 +800,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -788,6 +818,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -807,6 +838,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -822,6 +854,7 @@
       "coordinate": "com.dsbuilder.projects:projects-service",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [],
       "tasks": [
         "build"
       ],
@@ -837,6 +870,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -856,6 +890,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -878,6 +913,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -902,6 +938,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -921,6 +958,7 @@
       "unit_tasks": [
         "test"
       ],
+      "ci_tasks": [],
       "tasks": [
         "build",
         "compileJava",
@@ -938,6 +976,42 @@
       "coordinate": ":design-system-builder-frontend",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [
+        ":core-application:compileKotlinJs",
+        ":core-application:compileKotlinJvm",
+        ":core-application:compileKotlinMacosArm64",
+        ":core-application:compileKotlinMacosX64",
+        ":core-auth:compileKotlinJs",
+        ":core-auth:compileKotlinJvm",
+        ":core-auth:compileKotlinMacosArm64",
+        ":core-auth:compileKotlinMacosX64",
+        ":core-domain:compileKotlinJs",
+        ":core-domain:compileKotlinJvm",
+        ":core-domain:compileKotlinMacosArm64",
+        ":core-domain:compileKotlinMacosX64",
+        ":core-network:compileKotlinJs",
+        ":core-network:compileKotlinJvm",
+        ":core-network:compileKotlinMacosArm64",
+        ":core-network:compileKotlinMacosX64",
+        ":core-workspace:compileKotlinJs",
+        ":core-workspace:compileKotlinJvm",
+        ":core-workspace:compileKotlinMacosArm64",
+        ":core-workspace:compileKotlinMacosX64",
+        ":detekt",
+        ":feature-auth:compileKotlinJs",
+        ":feature-auth:compileKotlinJvm",
+        ":feature-auth:compileKotlinMacosArm64",
+        ":feature-auth:compileKotlinMacosX64",
+        ":feature-status:compileKotlinJs",
+        ":feature-status:compileKotlinJvm",
+        ":feature-status:compileKotlinMacosArm64",
+        ":feature-status:compileKotlinMacosX64",
+        ":mcp-server-core:compileKotlinJs",
+        ":mcp-server-core:compileKotlinJvm",
+        ":mcp-server-core:compileKotlinMacosArm64",
+        ":mcp-server-core:compileKotlinMacosX64",
+        ":spotlessCheck"
+      ],
       "tasks": [
         "build",
         "detekt",
@@ -955,6 +1029,30 @@
       ],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":analytics-metrica:allMetadataJar",
+        ":analytics-metrica:compileKotlinMacosArm64",
+        ":analytics-metrica:compileKotlinMacosX64",
+        ":analytics-metrica:compileKotlinMingwX64",
+        ":analytics-metrica:compileProductionLibraryKotlinJs",
+        ":analytics-metrica:compileTestKotlinMacosArm64",
+        ":analytics-metrica:compileTestKotlinMacosX64",
+        ":analytics-metrica:compileTestKotlinMingwX64",
+        ":analytics-metrica:detekt",
+        ":analytics-metrica:jsJar",
+        ":analytics-metrica:jsNodeProductionLibraryDistribution",
+        ":analytics-metrica:jsNodeTest",
+        ":analytics-metrica:jvmIntegrationTest",
+        ":analytics-metrica:jvmJar",
+        ":analytics-metrica:jvmTest",
+        ":analytics-metrica:macosArm64MetadataElements",
+        ":analytics-metrica:macosArm64Test",
+        ":analytics-metrica:macosX64MetadataElements",
+        ":analytics-metrica:macosX64Test",
+        ":analytics-metrica:mingwX64MetadataElements",
+        ":analytics-metrica:mingwX64Test",
+        ":analytics-metrica:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -974,6 +1072,12 @@
       "dependencies": [],
       "unit_tasks": [
         "test"
+      ],
+      "ci_tasks": [
+        ":architecture-tests:integrationTest",
+        ":architecture-tests:jar",
+        ":architecture-tests:spotlessCheck",
+        ":architecture-tests:test"
       ],
       "tasks": [
         "build",
@@ -1017,6 +1121,42 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":cli:allMetadataJar",
+        ":cli:compileKotlinMacosArm64",
+        ":cli:compileKotlinMacosX64",
+        ":cli:compileKotlinMingwX64",
+        ":cli:compileMacosMainKotlinMetadata",
+        ":cli:compileProductionExecutableKotlinJs",
+        ":cli:compileTestKotlinMacosArm64",
+        ":cli:compileTestKotlinMacosX64",
+        ":cli:compileTestKotlinMingwX64",
+        ":cli:detekt",
+        ":cli:distTar",
+        ":cli:distZip",
+        ":cli:distributionTests",
+        ":cli:jsJar",
+        ":cli:jsNodeTest",
+        ":cli:jsProductionExecutableCompileSync",
+        ":cli:jvmDistTar",
+        ":cli:jvmDistZip",
+        ":cli:jvmIntegrationTest",
+        ":cli:jvmJar",
+        ":cli:jvmTest",
+        ":cli:linkDebugExecutableMacosArm64",
+        ":cli:linkDebugExecutableMacosX64",
+        ":cli:linkDebugExecutableMingwX64",
+        ":cli:linkReleaseExecutableMacosArm64",
+        ":cli:linkReleaseExecutableMacosX64",
+        ":cli:linkReleaseExecutableMingwX64",
+        ":cli:macosArm64MetadataElements",
+        ":cli:macosArm64Test",
+        ":cli:macosX64MetadataElements",
+        ":cli:macosX64Test",
+        ":cli:mingwX64MetadataElements",
+        ":cli:mingwX64Test",
+        ":cli:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1037,6 +1177,30 @@
       "dependencies": [],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-analytics:allMetadataJar",
+        ":core-analytics:compileKotlinMacosArm64",
+        ":core-analytics:compileKotlinMacosX64",
+        ":core-analytics:compileKotlinMingwX64",
+        ":core-analytics:compileProductionLibraryKotlinJs",
+        ":core-analytics:compileTestKotlinMacosArm64",
+        ":core-analytics:compileTestKotlinMacosX64",
+        ":core-analytics:compileTestKotlinMingwX64",
+        ":core-analytics:detekt",
+        ":core-analytics:jsJar",
+        ":core-analytics:jsNodeProductionLibraryDistribution",
+        ":core-analytics:jsNodeTest",
+        ":core-analytics:jvmIntegrationTest",
+        ":core-analytics:jvmJar",
+        ":core-analytics:jvmTest",
+        ":core-analytics:macosArm64MetadataElements",
+        ":core-analytics:macosArm64Test",
+        ":core-analytics:macosX64MetadataElements",
+        ":core-analytics:macosX64Test",
+        ":core-analytics:mingwX64MetadataElements",
+        ":core-analytics:mingwX64Test",
+        ":core-analytics:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1064,6 +1228,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":core-application:allMetadataJar",
+        ":core-application:compileKotlinMacosArm64",
+        ":core-application:compileKotlinMacosX64",
+        ":core-application:compileKotlinMingwX64",
+        ":core-application:compileProductionLibraryKotlinJs",
+        ":core-application:compileTestKotlinMacosArm64",
+        ":core-application:compileTestKotlinMacosX64",
+        ":core-application:compileTestKotlinMingwX64",
+        ":core-application:detekt",
+        ":core-application:jsJar",
+        ":core-application:jsNodeProductionLibraryDistribution",
+        ":core-application:jsNodeTest",
+        ":core-application:jvmIntegrationTest",
+        ":core-application:jvmJar",
+        ":core-application:jvmTest",
+        ":core-application:macosArm64MetadataElements",
+        ":core-application:macosArm64Test",
+        ":core-application:macosX64MetadataElements",
+        ":core-application:macosX64Test",
+        ":core-application:mingwX64MetadataElements",
+        ":core-application:mingwX64Test",
+        ":core-application:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1083,6 +1271,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":core-auth:allMetadataJar",
+        ":core-auth:compileKotlinMacosArm64",
+        ":core-auth:compileKotlinMacosX64",
+        ":core-auth:compileKotlinMingwX64",
+        ":core-auth:compileProductionLibraryKotlinJs",
+        ":core-auth:compileTestKotlinMacosArm64",
+        ":core-auth:compileTestKotlinMacosX64",
+        ":core-auth:compileTestKotlinMingwX64",
+        ":core-auth:detekt",
+        ":core-auth:jsJar",
+        ":core-auth:jsNodeProductionLibraryDistribution",
+        ":core-auth:jsNodeTest",
+        ":core-auth:jvmIntegrationTest",
+        ":core-auth:jvmJar",
+        ":core-auth:jvmTest",
+        ":core-auth:macosArm64MetadataElements",
+        ":core-auth:macosArm64Test",
+        ":core-auth:macosX64MetadataElements",
+        ":core-auth:macosX64Test",
+        ":core-auth:mingwX64MetadataElements",
+        ":core-auth:mingwX64Test",
+        ":core-auth:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1101,6 +1313,30 @@
       "dependencies": [],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-domain:allMetadataJar",
+        ":core-domain:compileKotlinMacosArm64",
+        ":core-domain:compileKotlinMacosX64",
+        ":core-domain:compileKotlinMingwX64",
+        ":core-domain:compileProductionLibraryKotlinJs",
+        ":core-domain:compileTestKotlinMacosArm64",
+        ":core-domain:compileTestKotlinMacosX64",
+        ":core-domain:compileTestKotlinMingwX64",
+        ":core-domain:detekt",
+        ":core-domain:jsJar",
+        ":core-domain:jsNodeProductionLibraryDistribution",
+        ":core-domain:jsNodeTest",
+        ":core-domain:jvmIntegrationTest",
+        ":core-domain:jvmJar",
+        ":core-domain:jvmTest",
+        ":core-domain:macosArm64MetadataElements",
+        ":core-domain:macosArm64Test",
+        ":core-domain:macosX64MetadataElements",
+        ":core-domain:macosX64Test",
+        ":core-domain:mingwX64MetadataElements",
+        ":core-domain:mingwX64Test",
+        ":core-domain:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1122,6 +1358,30 @@
       ],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-network:allMetadataJar",
+        ":core-network:compileKotlinMacosArm64",
+        ":core-network:compileKotlinMacosX64",
+        ":core-network:compileKotlinMingwX64",
+        ":core-network:compileProductionLibraryKotlinJs",
+        ":core-network:compileTestKotlinMacosArm64",
+        ":core-network:compileTestKotlinMacosX64",
+        ":core-network:compileTestKotlinMingwX64",
+        ":core-network:detekt",
+        ":core-network:jsJar",
+        ":core-network:jsNodeProductionLibraryDistribution",
+        ":core-network:jsNodeTest",
+        ":core-network:jvmIntegrationTest",
+        ":core-network:jvmJar",
+        ":core-network:jvmTest",
+        ":core-network:macosArm64MetadataElements",
+        ":core-network:macosArm64Test",
+        ":core-network:macosX64MetadataElements",
+        ":core-network:macosX64Test",
+        ":core-network:mingwX64MetadataElements",
+        ":core-network:mingwX64Test",
+        ":core-network:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1146,6 +1406,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":core-platform:allMetadataJar",
+        ":core-platform:compileKotlinMacosArm64",
+        ":core-platform:compileKotlinMacosX64",
+        ":core-platform:compileKotlinMingwX64",
+        ":core-platform:compileProductionLibraryKotlinJs",
+        ":core-platform:compileTestKotlinMacosArm64",
+        ":core-platform:compileTestKotlinMacosX64",
+        ":core-platform:compileTestKotlinMingwX64",
+        ":core-platform:detekt",
+        ":core-platform:jsJar",
+        ":core-platform:jsNodeProductionLibraryDistribution",
+        ":core-platform:jsNodeTest",
+        ":core-platform:jvmIntegrationTest",
+        ":core-platform:jvmJar",
+        ":core-platform:jvmTest",
+        ":core-platform:macosArm64MetadataElements",
+        ":core-platform:macosArm64Test",
+        ":core-platform:macosX64MetadataElements",
+        ":core-platform:macosX64Test",
+        ":core-platform:mingwX64MetadataElements",
+        ":core-platform:mingwX64Test",
+        ":core-platform:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1165,6 +1449,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":core-process:allMetadataJar",
+        ":core-process:compileKotlinMacosArm64",
+        ":core-process:compileKotlinMacosX64",
+        ":core-process:compileKotlinMingwX64",
+        ":core-process:compileProductionLibraryKotlinJs",
+        ":core-process:compileTestKotlinMacosArm64",
+        ":core-process:compileTestKotlinMacosX64",
+        ":core-process:compileTestKotlinMingwX64",
+        ":core-process:detekt",
+        ":core-process:jsJar",
+        ":core-process:jsNodeProductionLibraryDistribution",
+        ":core-process:jsNodeTest",
+        ":core-process:jvmIntegrationTest",
+        ":core-process:jvmJar",
+        ":core-process:jvmTest",
+        ":core-process:macosArm64MetadataElements",
+        ":core-process:macosArm64Test",
+        ":core-process:macosX64MetadataElements",
+        ":core-process:macosX64Test",
+        ":core-process:mingwX64MetadataElements",
+        ":core-process:mingwX64Test",
+        ":core-process:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1183,6 +1491,30 @@
       "dependencies": [],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-workspace:allMetadataJar",
+        ":core-workspace:compileKotlinMacosArm64",
+        ":core-workspace:compileKotlinMacosX64",
+        ":core-workspace:compileKotlinMingwX64",
+        ":core-workspace:compileProductionLibraryKotlinJs",
+        ":core-workspace:compileTestKotlinMacosArm64",
+        ":core-workspace:compileTestKotlinMacosX64",
+        ":core-workspace:compileTestKotlinMingwX64",
+        ":core-workspace:detekt",
+        ":core-workspace:jsJar",
+        ":core-workspace:jsNodeProductionLibraryDistribution",
+        ":core-workspace:jsNodeTest",
+        ":core-workspace:jvmIntegrationTest",
+        ":core-workspace:jvmJar",
+        ":core-workspace:jvmTest",
+        ":core-workspace:macosArm64MetadataElements",
+        ":core-workspace:macosArm64Test",
+        ":core-workspace:macosX64MetadataElements",
+        ":core-workspace:macosX64Test",
+        ":core-workspace:mingwX64MetadataElements",
+        ":core-workspace:mingwX64Test",
+        ":core-workspace:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1205,6 +1537,30 @@
       ],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-auth:allMetadataJar",
+        ":feature-auth:compileKotlinMacosArm64",
+        ":feature-auth:compileKotlinMacosX64",
+        ":feature-auth:compileKotlinMingwX64",
+        ":feature-auth:compileProductionLibraryKotlinJs",
+        ":feature-auth:compileTestKotlinMacosArm64",
+        ":feature-auth:compileTestKotlinMacosX64",
+        ":feature-auth:compileTestKotlinMingwX64",
+        ":feature-auth:detekt",
+        ":feature-auth:jsJar",
+        ":feature-auth:jsNodeProductionLibraryDistribution",
+        ":feature-auth:jsNodeTest",
+        ":feature-auth:jvmIntegrationTest",
+        ":feature-auth:jvmJar",
+        ":feature-auth:jvmTest",
+        ":feature-auth:macosArm64MetadataElements",
+        ":feature-auth:macosArm64Test",
+        ":feature-auth:macosX64MetadataElements",
+        ":feature-auth:macosX64Test",
+        ":feature-auth:mingwX64MetadataElements",
+        ":feature-auth:mingwX64Test",
+        ":feature-auth:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1232,6 +1588,31 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":feature-components:allMetadataJar",
+        ":feature-components:compileKotlinMacosArm64",
+        ":feature-components:compileKotlinMacosX64",
+        ":feature-components:compileKotlinMingwX64",
+        ":feature-components:compileNativeMainKotlinMetadata",
+        ":feature-components:compileProductionLibraryKotlinJs",
+        ":feature-components:compileTestKotlinMacosArm64",
+        ":feature-components:compileTestKotlinMacosX64",
+        ":feature-components:compileTestKotlinMingwX64",
+        ":feature-components:detekt",
+        ":feature-components:jsJar",
+        ":feature-components:jsNodeProductionLibraryDistribution",
+        ":feature-components:jsNodeTest",
+        ":feature-components:jvmIntegrationTest",
+        ":feature-components:jvmJar",
+        ":feature-components:jvmTest",
+        ":feature-components:macosArm64MetadataElements",
+        ":feature-components:macosArm64Test",
+        ":feature-components:macosX64MetadataElements",
+        ":feature-components:macosX64Test",
+        ":feature-components:mingwX64MetadataElements",
+        ":feature-components:mingwX64Test",
+        ":feature-components:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1256,6 +1637,31 @@
       ],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-docs:allMetadataJar",
+        ":feature-docs:compileKotlinMacosArm64",
+        ":feature-docs:compileKotlinMacosX64",
+        ":feature-docs:compileKotlinMingwX64",
+        ":feature-docs:compileNativeMainKotlinMetadata",
+        ":feature-docs:compileProductionLibraryKotlinJs",
+        ":feature-docs:compileTestKotlinMacosArm64",
+        ":feature-docs:compileTestKotlinMacosX64",
+        ":feature-docs:compileTestKotlinMingwX64",
+        ":feature-docs:detekt",
+        ":feature-docs:jsJar",
+        ":feature-docs:jsNodeProductionLibraryDistribution",
+        ":feature-docs:jsNodeTest",
+        ":feature-docs:jvmIntegrationTest",
+        ":feature-docs:jvmJar",
+        ":feature-docs:jvmTest",
+        ":feature-docs:macosArm64MetadataElements",
+        ":feature-docs:macosArm64Test",
+        ":feature-docs:macosX64MetadataElements",
+        ":feature-docs:macosX64Test",
+        ":feature-docs:mingwX64MetadataElements",
+        ":feature-docs:mingwX64Test",
+        ":feature-docs:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1282,6 +1688,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":feature-ds:allMetadataJar",
+        ":feature-ds:compileKotlinMacosArm64",
+        ":feature-ds:compileKotlinMacosX64",
+        ":feature-ds:compileKotlinMingwX64",
+        ":feature-ds:compileProductionLibraryKotlinJs",
+        ":feature-ds:compileTestKotlinMacosArm64",
+        ":feature-ds:compileTestKotlinMacosX64",
+        ":feature-ds:compileTestKotlinMingwX64",
+        ":feature-ds:detekt",
+        ":feature-ds:jsJar",
+        ":feature-ds:jsNodeProductionLibraryDistribution",
+        ":feature-ds:jsNodeTest",
+        ":feature-ds:jvmIntegrationTest",
+        ":feature-ds:jvmJar",
+        ":feature-ds:jvmTest",
+        ":feature-ds:macosArm64MetadataElements",
+        ":feature-ds:macosArm64Test",
+        ":feature-ds:macosX64MetadataElements",
+        ":feature-ds:macosX64Test",
+        ":feature-ds:mingwX64MetadataElements",
+        ":feature-ds:mingwX64Test",
+        ":feature-ds:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1303,6 +1733,30 @@
       ],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-init:allMetadataJar",
+        ":feature-init:compileKotlinMacosArm64",
+        ":feature-init:compileKotlinMacosX64",
+        ":feature-init:compileKotlinMingwX64",
+        ":feature-init:compileProductionLibraryKotlinJs",
+        ":feature-init:compileTestKotlinMacosArm64",
+        ":feature-init:compileTestKotlinMacosX64",
+        ":feature-init:compileTestKotlinMingwX64",
+        ":feature-init:detekt",
+        ":feature-init:jsJar",
+        ":feature-init:jsNodeProductionLibraryDistribution",
+        ":feature-init:jsNodeTest",
+        ":feature-init:jvmIntegrationTest",
+        ":feature-init:jvmJar",
+        ":feature-init:jvmTest",
+        ":feature-init:macosArm64MetadataElements",
+        ":feature-init:macosArm64Test",
+        ":feature-init:macosX64MetadataElements",
+        ":feature-init:macosX64Test",
+        ":feature-init:mingwX64MetadataElements",
+        ":feature-init:mingwX64Test",
+        ":feature-init:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1327,6 +1781,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":feature-projects:allMetadataJar",
+        ":feature-projects:compileKotlinMacosArm64",
+        ":feature-projects:compileKotlinMacosX64",
+        ":feature-projects:compileKotlinMingwX64",
+        ":feature-projects:compileProductionLibraryKotlinJs",
+        ":feature-projects:compileTestKotlinMacosArm64",
+        ":feature-projects:compileTestKotlinMacosX64",
+        ":feature-projects:compileTestKotlinMingwX64",
+        ":feature-projects:detekt",
+        ":feature-projects:jsJar",
+        ":feature-projects:jsNodeProductionLibraryDistribution",
+        ":feature-projects:jsNodeTest",
+        ":feature-projects:jvmIntegrationTest",
+        ":feature-projects:jvmJar",
+        ":feature-projects:jvmTest",
+        ":feature-projects:macosArm64MetadataElements",
+        ":feature-projects:macosArm64Test",
+        ":feature-projects:macosX64MetadataElements",
+        ":feature-projects:macosX64Test",
+        ":feature-projects:mingwX64MetadataElements",
+        ":feature-projects:mingwX64Test",
+        ":feature-projects:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1349,6 +1827,30 @@
       ],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-status:allMetadataJar",
+        ":feature-status:compileKotlinMacosArm64",
+        ":feature-status:compileKotlinMacosX64",
+        ":feature-status:compileKotlinMingwX64",
+        ":feature-status:compileProductionLibraryKotlinJs",
+        ":feature-status:compileTestKotlinMacosArm64",
+        ":feature-status:compileTestKotlinMacosX64",
+        ":feature-status:compileTestKotlinMingwX64",
+        ":feature-status:detekt",
+        ":feature-status:jsJar",
+        ":feature-status:jsNodeProductionLibraryDistribution",
+        ":feature-status:jsNodeTest",
+        ":feature-status:jvmIntegrationTest",
+        ":feature-status:jvmJar",
+        ":feature-status:jvmTest",
+        ":feature-status:macosArm64MetadataElements",
+        ":feature-status:macosArm64Test",
+        ":feature-status:macosX64MetadataElements",
+        ":feature-status:macosX64Test",
+        ":feature-status:mingwX64MetadataElements",
+        ":feature-status:mingwX64Test",
+        ":feature-status:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1375,6 +1877,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":feature-theme:allMetadataJar",
+        ":feature-theme:compileKotlinMacosArm64",
+        ":feature-theme:compileKotlinMacosX64",
+        ":feature-theme:compileKotlinMingwX64",
+        ":feature-theme:compileProductionLibraryKotlinJs",
+        ":feature-theme:compileTestKotlinMacosArm64",
+        ":feature-theme:compileTestKotlinMacosX64",
+        ":feature-theme:compileTestKotlinMingwX64",
+        ":feature-theme:detekt",
+        ":feature-theme:jsJar",
+        ":feature-theme:jsNodeProductionLibraryDistribution",
+        ":feature-theme:jsNodeTest",
+        ":feature-theme:jvmIntegrationTest",
+        ":feature-theme:jvmJar",
+        ":feature-theme:jvmTest",
+        ":feature-theme:macosArm64MetadataElements",
+        ":feature-theme:macosArm64Test",
+        ":feature-theme:macosX64MetadataElements",
+        ":feature-theme:macosX64Test",
+        ":feature-theme:mingwX64MetadataElements",
+        ":feature-theme:mingwX64Test",
+        ":feature-theme:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1397,6 +1923,30 @@
       ],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-toolchain:allMetadataJar",
+        ":feature-toolchain:compileKotlinMacosArm64",
+        ":feature-toolchain:compileKotlinMacosX64",
+        ":feature-toolchain:compileKotlinMingwX64",
+        ":feature-toolchain:compileProductionLibraryKotlinJs",
+        ":feature-toolchain:compileTestKotlinMacosArm64",
+        ":feature-toolchain:compileTestKotlinMacosX64",
+        ":feature-toolchain:compileTestKotlinMingwX64",
+        ":feature-toolchain:detekt",
+        ":feature-toolchain:jsJar",
+        ":feature-toolchain:jsNodeProductionLibraryDistribution",
+        ":feature-toolchain:jsNodeTest",
+        ":feature-toolchain:jvmIntegrationTest",
+        ":feature-toolchain:jvmJar",
+        ":feature-toolchain:jvmTest",
+        ":feature-toolchain:macosArm64MetadataElements",
+        ":feature-toolchain:macosArm64Test",
+        ":feature-toolchain:macosX64MetadataElements",
+        ":feature-toolchain:macosX64Test",
+        ":feature-toolchain:mingwX64MetadataElements",
+        ":feature-toolchain:mingwX64Test",
+        ":feature-toolchain:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1429,6 +1979,15 @@
         "frontend-kt/runtime-node"
       ],
       "unit_tasks": [],
+      "ci_tasks": [
+        ":mcp-node:allMetadataJar",
+        ":mcp-node:compileProductionExecutableKotlinJs",
+        ":mcp-node:detekt",
+        ":mcp-node:jsJar",
+        ":mcp-node:jsNodeTest",
+        ":mcp-node:jsProductionExecutableCompileSync",
+        ":mcp-node:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1455,6 +2014,31 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":mcp-server-core:allMetadataJar",
+        ":mcp-server-core:compileKotlinMacosArm64",
+        ":mcp-server-core:compileKotlinMacosX64",
+        ":mcp-server-core:compileKotlinMingwX64",
+        ":mcp-server-core:compileMacosMainKotlinMetadata",
+        ":mcp-server-core:compileProductionLibraryKotlinJs",
+        ":mcp-server-core:compileTestKotlinMacosArm64",
+        ":mcp-server-core:compileTestKotlinMacosX64",
+        ":mcp-server-core:compileTestKotlinMingwX64",
+        ":mcp-server-core:detekt",
+        ":mcp-server-core:jsJar",
+        ":mcp-server-core:jsNodeProductionLibraryDistribution",
+        ":mcp-server-core:jsNodeTest",
+        ":mcp-server-core:jvmIntegrationTest",
+        ":mcp-server-core:jvmJar",
+        ":mcp-server-core:jvmTest",
+        ":mcp-server-core:macosArm64MetadataElements",
+        ":mcp-server-core:macosArm64Test",
+        ":mcp-server-core:macosX64MetadataElements",
+        ":mcp-server-core:macosX64Test",
+        ":mcp-server-core:mingwX64MetadataElements",
+        ":mcp-server-core:mingwX64Test",
+        ":mcp-server-core:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1478,6 +2062,30 @@
       ],
       "unit_tasks": [
         "jvmTest"
+      ],
+      "ci_tasks": [
+        ":platform-android:allMetadataJar",
+        ":platform-android:compileKotlinMacosArm64",
+        ":platform-android:compileKotlinMacosX64",
+        ":platform-android:compileKotlinMingwX64",
+        ":platform-android:compileProductionLibraryKotlinJs",
+        ":platform-android:compileTestKotlinMacosArm64",
+        ":platform-android:compileTestKotlinMacosX64",
+        ":platform-android:compileTestKotlinMingwX64",
+        ":platform-android:detekt",
+        ":platform-android:jsJar",
+        ":platform-android:jsNodeProductionLibraryDistribution",
+        ":platform-android:jsNodeTest",
+        ":platform-android:jvmIntegrationTest",
+        ":platform-android:jvmJar",
+        ":platform-android:jvmTest",
+        ":platform-android:macosArm64MetadataElements",
+        ":platform-android:macosArm64Test",
+        ":platform-android:macosX64MetadataElements",
+        ":platform-android:macosX64Test",
+        ":platform-android:mingwX64MetadataElements",
+        ":platform-android:mingwX64Test",
+        ":platform-android:spotlessCheck"
       ],
       "tasks": [
         "allTests",
@@ -1504,6 +2112,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":platform-ios:allMetadataJar",
+        ":platform-ios:compileKotlinMacosArm64",
+        ":platform-ios:compileKotlinMacosX64",
+        ":platform-ios:compileKotlinMingwX64",
+        ":platform-ios:compileProductionLibraryKotlinJs",
+        ":platform-ios:compileTestKotlinMacosArm64",
+        ":platform-ios:compileTestKotlinMacosX64",
+        ":platform-ios:compileTestKotlinMingwX64",
+        ":platform-ios:detekt",
+        ":platform-ios:jsJar",
+        ":platform-ios:jsNodeProductionLibraryDistribution",
+        ":platform-ios:jsNodeTest",
+        ":platform-ios:jvmIntegrationTest",
+        ":platform-ios:jvmJar",
+        ":platform-ios:jvmTest",
+        ":platform-ios:macosArm64MetadataElements",
+        ":platform-ios:macosArm64Test",
+        ":platform-ios:macosX64MetadataElements",
+        ":platform-ios:macosX64Test",
+        ":platform-ios:mingwX64MetadataElements",
+        ":platform-ios:mingwX64Test",
+        ":platform-ios:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1529,6 +2161,30 @@
       "unit_tasks": [
         "jvmTest"
       ],
+      "ci_tasks": [
+        ":platform-web:allMetadataJar",
+        ":platform-web:compileKotlinMacosArm64",
+        ":platform-web:compileKotlinMacosX64",
+        ":platform-web:compileKotlinMingwX64",
+        ":platform-web:compileProductionLibraryKotlinJs",
+        ":platform-web:compileTestKotlinMacosArm64",
+        ":platform-web:compileTestKotlinMacosX64",
+        ":platform-web:compileTestKotlinMingwX64",
+        ":platform-web:detekt",
+        ":platform-web:jsJar",
+        ":platform-web:jsNodeProductionLibraryDistribution",
+        ":platform-web:jsNodeTest",
+        ":platform-web:jvmIntegrationTest",
+        ":platform-web:jvmJar",
+        ":platform-web:jvmTest",
+        ":platform-web:macosArm64MetadataElements",
+        ":platform-web:macosArm64Test",
+        ":platform-web:macosX64MetadataElements",
+        ":platform-web:macosX64Test",
+        ":platform-web:mingwX64MetadataElements",
+        ":platform-web:mingwX64Test",
+        ":platform-web:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1546,6 +2202,7 @@
       "coordinate": "design-system-builder-frontend:plugins",
       "dependencies": [],
       "unit_tasks": [],
+      "ci_tasks": [],
       "tasks": [],
       "build": "frontend-kt"
     },
@@ -1565,6 +2222,15 @@
       ],
       "unit_tasks": [
         "test"
+      ],
+      "ci_tasks": [
+        ":plugins:android-studio:composedJar",
+        ":plugins:android-studio:detekt",
+        ":plugins:android-studio:integrationTest",
+        ":plugins:android-studio:jar",
+        ":plugins:android-studio:releaseToolsTest",
+        ":plugins:android-studio:spotlessCheck",
+        ":plugins:android-studio:test"
       ],
       "tasks": [
         "build",
@@ -1592,6 +2258,17 @@
         "frontend-kt/feature-theme"
       ],
       "unit_tasks": [],
+      "ci_tasks": [
+        ":plugins:figma-core:allMetadataJar",
+        ":plugins:figma-core:compileProductionExecutableKotlinJs",
+        ":plugins:figma-core:detekt",
+        ":plugins:figma-core:jsBrowserDistribution",
+        ":plugins:figma-core:jsBrowserTest",
+        ":plugins:figma-core:jsJar",
+        ":plugins:figma-core:jsNodeTest",
+        ":plugins:figma-core:jsProductionExecutableCompileSync",
+        ":plugins:figma-core:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",
@@ -1612,6 +2289,15 @@
         "frontend-kt/core-workspace"
       ],
       "unit_tasks": [],
+      "ci_tasks": [
+        ":runtime-node:allMetadataJar",
+        ":runtime-node:compileProductionLibraryKotlinJs",
+        ":runtime-node:detekt",
+        ":runtime-node:jsJar",
+        ":runtime-node:jsNodeProductionLibraryDistribution",
+        ":runtime-node:jsNodeTest",
+        ":runtime-node:spotlessCheck"
+      ],
       "tasks": [
         "allTests",
         "build",

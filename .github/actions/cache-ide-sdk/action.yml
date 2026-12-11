@@ -1,6 +1,9 @@
 name: Restore verified IDE SDK cache
 description: Restore task-owned platform metadata/extractions; Gradle separately caches versioned dependency artifacts.
 inputs:
+  disabled:
+    description: Skip restore for a cold validation run
+    default: 'false'
   identity:
     description: Exact IDE/SDK version and cache format
     required: true
@@ -24,6 +27,7 @@ runs:
         echo "ORG_GRADLE_PROJECT_org.jetbrains.intellij.platform.intellijPlatformCache=$RUNNER_TEMP/ide-platform" >> "$GITHUB_ENV"
     - uses: actions/cache/restore@v4
       id: restore
+      if: inputs.disabled != 'true'
       with:
         path: ${{ runner.temp }}/ide-platform
         key: ${{ steps.key.outputs.value }}

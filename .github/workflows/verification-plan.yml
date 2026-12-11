@@ -6,6 +6,8 @@ on:
         value: ${{ jobs.plan.outputs.plan }}
       backend:
         value: ${{ jobs.plan.outputs.backend }}
+      frontend_matrix:
+        value: ${{ jobs.plan.outputs.frontend_matrix }}
       frontend:
         value: ${{ jobs.plan.outputs.frontend }}
       ide:
@@ -34,6 +36,7 @@ jobs:
     outputs:
       plan: ${{ steps.select.outputs.plan }}
       backend: ${{ steps.select.outputs.backend }}
+      frontend_matrix: ${{ steps.select.outputs.frontend_matrix }}
       frontend: ${{ steps.select.outputs.frontend }}
       ide: ${{ steps.select.outputs.ide }}
       client: ${{ steps.select.outputs.client }}

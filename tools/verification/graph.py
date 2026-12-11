@@ -69,7 +69,7 @@ def combine(directory, root=ROOT):
     for contour in ('backend-kt', 'frontend-kt'):
         if contour not in {b['directory'] for b in builds}:
             raise ValueError(f'Missing configured build: {contour}')
-    return {'version': 2, 'inputs': {c: inputs(root, c) for c in ('backend-kt', 'frontend-kt')},
+    return {'version': 3, 'inputs': {c: inputs(root, c) for c in ('backend-kt', 'frontend-kt')},
             'nodes': dict(sorted(nodes.items()))}
 
 

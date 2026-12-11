@@ -1,8 +1,17 @@
 name: Set up DS Builder Gradle
 description: Provision compiler JDK 17, the frontend's pinned Corretto 21 daemon, caching and bounded resources.
 inputs:
+  cache-write-only:
+    description: Start cold, then save state for the next run
+    default: 'false'
+  cache-disabled:
+    description: Run without restoring or saving Gradle state
+    default: 'false'
   frontend:
     description: Include the frontend daemon JDK required by gradle-daemon-jvm.properties
+    default: 'false'
+  frontend-isolated:
+    description: Allow two workers in frontend-only jobs without backend/PostgreSQL
     default: 'false'
   native:
     description: Reserve Gradle heap for Kotlin/Native release compilation and serialize workers
@@ -22,11 +31,21 @@ runs:
         distribution: temurin
         java-version: '17'
     - uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-disabled: ${{ inputs.cache-disabled }}
+        cache-write-only: ${{ inputs.cache-write-only }}
+        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        # Transforms can consume several GiB and evict reusable compilation outputs.
+        gradle-home-cache-excludes: |
+          caches/transforms-*
+          caches/*/transforms
     - name: Bound JVM resources to the runner
       shell: bash
       env:
+        FRONTEND_BUILD: ${{ inputs.frontend-isolated }}
         NATIVE_BUILD: ${{ inputs.native }}
       run: |
         args=()
+        if [[ "$FRONTEND_BUILD" == true ]]; then args+=(--frontend); fi
         if [[ "$NATIVE_BUILD" == true ]]; then args+=(--native); fi
         python3 tools/verification/resources.py --github "${args[@]}"

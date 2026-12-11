@@ -8,18 +8,24 @@ import subprocess
 from graph import ROOT
 
 
-def execute(plan, contour, mode, dry_run=False):
+def execute(plan, contour, mode, dry_run=False, shard=None):
     if contour in ('backend-kt', 'frontend-kt'):
         if mode == 'compile' and contour in plan.get('unverified', []):
             raise ValueError('Refresh the Gradle graph before CodeQL; model inputs changed')
         tasks = plan['codeql'][contour] if mode == 'compile' else plan['tasks'][contour][mode]
+        if shard is not None:
+            if contour != 'frontend-kt' or mode != 'ci':
+                raise ValueError('Shards apply only to frontend CI')
+            tasks = plan['frontend_shards'].get(shard)
+            if not tasks:
+                raise ValueError('Missing or empty selected frontend shard: ' + shard)
         if not tasks:
             return
         if not all(re.fullmatch(r':[\w:-]+', task) for task in tasks):
             raise ValueError('Invalid Gradle task in verification plan')
         command = ['./gradlew', *tasks, '--stacktrace']
         if contour == 'frontend-kt':
-            needs_jcef = mode != 'compile' and plan['jobs']['ide']
+            needs_jcef = mode != 'compile' and plan['jobs']['ide'] and shard in (None, 'ide', 'fallback')
             command.append('-PidePluginUseJcefRuntime=' + str(needs_jcef).lower())
         if mode == 'compile':
             command.extend(['--rerun-tasks', '--no-build-cache'])
@@ -47,6 +53,7 @@ if __name__ == '__main__':
     parser.add_argument('--contour', required=True, choices=['backend-kt', 'frontend-kt', 'js'])
     parser.add_argument('--mode', choices=['fast', 'ci', 'compile'], default='fast')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--shard')
     args = parser.parse_args()
     plan = json.loads(open(args.plan).read()) if args.plan else json.loads(os.environ['VERIFICATION_PLAN'])
-    execute(plan, args.contour, args.mode, args.dry_run)
+    execute(plan, args.contour, args.mode, args.dry_run, args.shard)

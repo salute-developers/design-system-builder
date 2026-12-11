@@ -50,7 +50,10 @@ def tasks_for(selected, nodes, mode):
         # Root base-plugin build tasks do not build children. Only select actual module tasks.
         names = n['tasks']
         wanted = {'detekt', 'spotlessCheck'} | set(n['unit_tasks'])
-        if mode == 'ci':
+        if mode == 'ci' and n['build'] == 'frontend-kt':
+            tasks.update(n['ci_tasks'])
+            wanted |= {'buildPlugin', 'npmPackCliNodeSmoke'}
+        elif mode == 'ci':
             wanted |= {'build', 'buildPlugin', 'releaseToolsTest', 'npmPackCliNodeSmoke',
                        'linkReleaseExecutableMingwX64'}
         if mode == 'compile':
@@ -61,9 +64,26 @@ def tasks_for(selected, nodes, mode):
     return sorted(tasks)
 
 
+def frontend_shard(task):
+    if task == ':verifyFull':
+        return 'fallback'
+    if task.startswith(':plugins:android-studio:'):
+        return 'ide'
+    name = task.rsplit(':', 1)[-1].lower()
+    for platform, shard in [('macosarm64', 'native-macos-arm64'), ('macosx64', 'native-macos-x64'),
+                            ('mingwx64', 'native-mingw-x64')]:
+        if platform in name:
+            return shard
+    if 'metadata' in name:
+        return 'metadata'
+    if name.startswith('js') or 'kotlinjs' in name or 'npm' in name:
+        return 'js'
+    return 'jvm'
+
+
 def select(paths, snapshot, root=ROOT, full=False, validate=True):
-    if snapshot.get('version') != 2:
-        raise ValueError('Refresh the Gradle graph to capture real Test task types')
+    if snapshot.get('version') != 3:
+        raise ValueError('Refresh the Gradle graph to capture frontend lifecycle tasks')
     nodes = snapshot['nodes']
     selected, packages, reasons = set(), set(), []
     broad = set(CONTOURS) if full else set()
@@ -181,7 +201,11 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
     for c in unverified:
         tasks[c]['fast'] = [':verifyFast']
         tasks[c]['ci'] = [':verifyFull']
-    return {'version': 1, 'paths': paths, 'selected': sorted(selected), 'packages': sorted(packages),
+    frontend_shards = {}
+    for task in tasks['frontend-kt']['ci']:
+        shard = frontend_shard(task)
+        frontend_shards.setdefault(shard, []).append(task)
+    return {'version': 1, 'frontend_shards': frontend_shards, 'paths': paths, 'selected': sorted(selected), 'packages': sorted(packages),
             'contours': contours, 'jobs': jobs, 'tasks': tasks, 'languages': sorted(languages),
             'unverified': sorted(unverified), 'reasons': reasons, 'codeql': {c: tasks_for({p for p in nodes if p.startswith(c + '/') and p != 'frontend-kt/plugins/android-studio'}, nodes, 'compile') for c in CONTOURS}}
 
@@ -210,6 +234,7 @@ def main():
     if args.github_output:
         with args.github_output.open('a') as f:
             f.write('plan=' + encoded + '\n')
+            f.write('frontend_matrix=' + json.dumps(sorted(plan['frontend_shards'])) + '\n')
             for name, enabled in plan['jobs'].items():
                 f.write(f'{name}={str(enabled).lower()}\n')
     print(encoded)

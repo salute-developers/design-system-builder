@@ -4,6 +4,11 @@ on:
   push:
     branches: [dev, master]
   workflow_dispatch:
+    inputs:
+      cold:
+        description: Validate without Gradle or SDK cache restore
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -21,10 +26,15 @@ jobs:
     with:
       contour: frontend
   validation:
-    name: Frontend checks and builds
+    name: Frontend / ${{ matrix.shard }}
     needs: [plan, strictacode]
     if: needs.plan.outputs.frontend == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.frontend_matrix) }}
     runs-on: macos-15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,14 +43,17 @@ jobs:
       - uses: ./.github/actions/setup-verification-gradle
         with:
           frontend: 'true'
-          native: ${{ needs.plan.outputs.delivery }}
+          frontend-isolated: 'true'
+          native: ${{ startsWith(matrix.shard, 'native-') || matrix.shard == 'metadata' || matrix.shard == 'fallback' }}
+          cache-write-only: ${{ inputs.cold || false }}
       - uses: ./.github/actions/cache-ide-sdk
         id: sdk
-        if: needs.plan.outputs.ide == 'true'
+        if: matrix.shard == 'ide' || (matrix.shard == 'fallback' && needs.plan.outputs.ide == 'true')
         with:
           identity: android-2024.3.2.15-gradle-plugin-2.17.0-v1
+          disabled: ${{ inputs.cold || false }}
       - name: Ensure wget for installer HTTPS contract tests
-        if: needs.plan.outputs.delivery == 'true'
+        if: matrix.shard == 'jvm' || matrix.shard == 'fallback'
         run: brew list wget >/dev/null 2>&1 || brew install wget
       - name: Require the selected backend URL
         shell: bash
@@ -49,24 +62,27 @@ jobs:
             echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
             exit 1
           fi
-      - name: Check and build selected modules in one Gradle invocation
+      - name: Check and build the selected frontend shard
         env:
           VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
-        run: python3 tools/verification/run.py --contour frontend-kt --mode ci
+        run: python3 tools/verification/run.py --contour frontend-kt --mode ci --shard "${{ matrix.shard }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: frontend-test-reports-${{ github.run_attempt }}
+          name: frontend-test-reports-${{ matrix.shard }}-${{ github.run_attempt }}
           path: frontend-kt/**/build/test-results/**/*.xml
           if-no-files-found: warn
       - name: Record verified SDK cache
-        if: needs.plan.outputs.ide == 'true'
+        if: matrix.shard == 'ide' || (matrix.shard == 'fallback' && needs.plan.outputs.ide == 'true')
         run: python3 tools/verification/sdk_cache.py record "$RUNNER_TEMP/ide-platform"
       - uses: actions/cache/save@v4
-        if: needs.plan.outputs.ide == 'true' && steps.sdk.outputs.hit != 'true'
+        if: (matrix.shard == 'ide' || (matrix.shard == 'fallback' && needs.plan.outputs.ide == 'true')) && steps.sdk.outputs.hit != 'true'
         with:
           path: ${{ runner.temp }}/ide-platform
           key: ${{ steps.sdk.outputs.key }}
+
+      - name: Bound the reusable task cache
+        run: python3 tools/verification/cache_budget.py --max-mib 256
 
   cli-windows-installers:
     name: CLI delivery / Windows installers
