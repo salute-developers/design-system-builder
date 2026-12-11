@@ -4,6 +4,7 @@ import org.jetbrains.exposed.v1.core.Transaction
 import org.jetbrains.exposed.v1.core.statements.GlobalStatementInterceptor
 import org.jetbrains.exposed.v1.core.statements.StatementContext
 import org.jetbrains.exposed.v1.core.statements.api.PreparedStatementApi
+import org.jetbrains.exposed.v1.core.statements.expandArgs
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -20,7 +21,10 @@ class QueryCounter : GlobalStatementInterceptor {
         contexts: List<StatementContext>,
         executedStatement: PreparedStatementApi,
     ) {
-        if ((transaction as JdbcTransaction).connection.readOnly) reads.incrementAndGet()
+        if ((transaction as JdbcTransaction).connection.readOnly) {
+            reads.incrementAndGet()
+            capturedReads.get()?.let { captured -> contexts.forEach { captured.add(it.expandArgs(transaction)) } }
+        }
         executions.incrementAndGet()
         statements.addAndGet(contexts.size.toLong())
         if (profiling.get()) {
@@ -42,6 +46,19 @@ class QueryCounter : GlobalStatementInterceptor {
 
     companion object {
         private val reads = AtomicLong()
+        private val capturedReads =
+            java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ConcurrentLinkedQueue<String>?>()
+
+        /** Собирает точные SQL чтения для последующей проверки плана в изолированной тестовой базе. */
+        suspend fun <T> captureReads(request: suspend () -> T): Pair<T, List<String>> {
+            val captured = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            check(capturedReads.compareAndSet(null, captured))
+            try {
+                return request() to captured.toList()
+            } finally {
+                capturedReads.set(null)
+            }
+        }
 
         /** Число выполнений в read-only транзакциях Exposed. */
         val readOnlyExecutions: Long get() = reads.get()

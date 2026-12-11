@@ -95,13 +95,20 @@ internal object VariationsTable : ResolvedRevisionTable(
     override val primaryKey = PrimaryKey(id)
 }
 
-internal object PropertiesTable : PropertyCatalogTable(
-    coreCatalogSql(
-        "properties",
-        "core_release_properties",
-        "property_id",
-        listOf("component_id", "name", "type", "default_value", "description", "state_combinations", "enum_values"),
-    ),
+private val propertyCatalogSql = coreCatalogSql(
+    "properties",
+    "core_release_properties",
+    "property_id",
+    listOf("component_id", "name", "type", "default_value", "description", "state_combinations", "enum_values"),
+)
+
+internal object PropertiesTable : PropertyCatalogTable(propertyCatalogSql)
+
+/** Каталог конфигурации вычисляется однократно, даже если план соединяет его с каждой строкой значений. */
+internal class ConfigPropertiesTable(componentId: UUID) : PropertyCatalogTable(
+    "WITH config_properties AS MATERIALIZED (" +
+        "SELECT * FROM ($propertyCatalogSql) AS catalog WHERE component_id = '$componentId'::uuid" +
+        ") SELECT * FROM config_properties",
 )
 
 internal object StablePropertiesTable : PropertyCatalogTable()
