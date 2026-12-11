@@ -180,6 +180,12 @@ describe('ai chat api', () => {
         expect(await run()).toMatchObject({ status: 413, code: 'http_413' });
     });
 
+    it('only sends the documented fields of the selected component', () => {
+        const localComponent = { name: 'Button', editorState: { unsavedValue: 'local' } };
+        expect(sanitizeScreenContext({ section: 'components', component: localComponent }).component)
+            .toEqual({ name: 'Button' });
+    });
+
     it('drops identifiers that are not UUID and extra variation values from the context', () => {
         const values = Array.from({ length: 25 }, (_, index) => ({ styleId: UUID_1, value: `v${index}` }));
         const context = sanitizeScreenContext({

@@ -12,4 +12,22 @@ internal val designSystemTools = listOf(
         "design-systems:read",
         ChatToolKind.READ,
     ),
+    tool(
+        "documentation_search",
+        "Find integration instructions and examples in the latest published documentation of this design system " +
+            "for a platform. Search for the component or for the requested setup topic. Follow a markdown hit's " +
+            "kbUrl with documentation_fetch to read and cite the source.",
+        "documentation:read",
+        ChatToolKind.READ,
+        text("platform", "Documentation platform, e.g. react, swiftui, compose or android-view."),
+        text("query", "Component name or documentation topic."),
+        integer("cursor", "Offset from nextCursor to continue this search.", required = false),
+    ),
+    tool(
+        "documentation_fetch",
+        "Read the source markdown and publication metadata of a documentation_search hit in this design system.",
+        "documentation:read",
+        ChatToolKind.READ,
+        text("kbUrl", "Knowledge URL from a markdown search hit."),
+    ),
 )

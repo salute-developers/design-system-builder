@@ -35,6 +35,8 @@ class DocumentationRuntimeTest {
         var finished = false
         lateinit var worker: Job
         val runtime = DocumentationRuntime(
+            searchLatest = { error("Unexpected search") },
+            fetchChunk = { _, _ -> error("Unexpected fetch") },
             ready = { documentationReadiness(database = { true }, storage = { true }) },
             routes = {},
             workers = {
@@ -59,6 +61,8 @@ class DocumentationRuntimeTest {
     fun `close also works before workers are started`() {
         var releases = 0
         val runtime = DocumentationRuntime(
+            searchLatest = { error("Unexpected search") },
+            fetchChunk = { _, _ -> error("Unexpected fetch") },
             ready = { documentationReadiness(database = { true }, storage = { true }) },
             routes = {},
             workers = { emptyList() },

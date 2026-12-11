@@ -160,6 +160,7 @@ private fun componentConfigGetTool(): McpToolDefinition = McpToolDefinition(
     inputSchema = mapOf(
         "appearanceId" to requiredStringInput("Configuration ID returned by component_configurations_list."),
         "selectedValueIds" to stringArrayInput("Axis value IDs returned by component_variations_get."),
+        "propertyNames" to propertyNamesInput,
         "version" to modelVersionInput(),
     ),
 )

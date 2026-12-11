@@ -1,0 +1,58 @@
+{
+  "Swift": {
+    "source": "plasma-ios · BasicButton_Simple",
+    "code": "BasicButton(\n    title: \"Label\",\n    subtitle: \"Value\",\n    iconAttributes: .init(image: Image.image(\"plasma\"), alignment: .leading),\n    isDisabled: false,\n    isLoading: false,\n    spinnerImage: Image.image(\"spinner\"),\n    layoutMode: .wrapContent,\n    action: { print(\"Button did tap\") }\n)",
+    "href": "https://github.com/salute-developers/plasma-ios/blob/9cd68b65799eae5980d59408dbe8a0655700274e/SDDSComponentsFixtures/Sources/SDDSComponentsFixtures/Samples/Button/ButtonSamples.swift#L8-L17",
+    "spacing": {
+      "source": "SDDSservTheme · BasicButton M",
+      "code": "var size =  BasicButtonAnySize(size: appearance.size)\nsize.iconHorizontalGap = CGFloat(6.0)\nsize.paddings = EdgeInsets(top: 0.0, leading: 20.0, bottom: 0.0, trailing: 20.0)\nsize.titleHorizontalGap = CGFloat(4.0)\nvar appearance = appearance\nappearance.size = size",
+      "href": "https://github.com/salute-developers/plasma-ios/blob/9cd68b65799eae5980d59408dbe8a0655700274e/Themes/SDDSservTheme/BasicButton/BasicButton+Variations.swift#L116-L126"
+    },
+    "spacingApi": {
+      "source": "plasma-ios · ButtonSizeConfiguration",
+      "href": "https://github.com/salute-developers/plasma-ios/blob/9cd68b65799eae5980d59408dbe8a0655700274e/SDDSComponents/Sources/SDDSComponents/Components/SDDSButton/ButtonAppearance/ButtonSize.swift#L29-L84"
+    }
+  },
+  "Kotlin": {
+    "source": "plasma-android · BasicButton_Simple",
+    "code": "Button(\n    label = \"Label\",\n    enabled = true,\n    loading = false,\n    onClick = {},\n)",
+    "href": "https://github.com/salute-developers/plasma-android/blob/f1cf04a01da7d3b9645fd5fa8600397feee8c1f0/integration-core/uikit-compose-fixtures/src/main/kotlin/com/sdds/compose/uikit/fixtures/samples/button/ButtonSamples.kt#L60-L65",
+    "spacing": {
+      "source": "plasma-android · ButtonStyle.basicButtonBuilder",
+      "code": ".dimensions {\n    paddingStart(28.0.dp)\n    paddingEnd(28.0.dp)\n    iconMargin(8.0.dp)\n    valueMargin(4.0.dp)\n}",
+      "href": "https://github.com/salute-developers/plasma-android/blob/f1cf04a01da7d3b9645fd5fa8600397feee8c1f0/integration-core/uikit-compose-fixtures/src/main/kotlin/com/sdds/compose/uikit/fixtures/samples/button/ButtonSamples.kt#L41-L51"
+    },
+    "spacingApi": {
+      "source": "plasma-android · ButtonStyle.basicButtonBuilder",
+      "href": "https://github.com/salute-developers/plasma-android/blob/f1cf04a01da7d3b9645fd5fa8600397feee8c1f0/integration-core/uikit-compose-fixtures/src/main/kotlin/com/sdds/compose/uikit/fixtures/samples/button/ButtonSamples.kt#L41-L51"
+    }
+  },
+  "XML": {
+    "source": "plasma-android · BasicButton_Simple",
+    "code": "<com.sdds.uikit.Button\n    android:id=\"@+id/button_simple\"\n    android:layout_width=\"wrap_content\"\n    android:layout_height=\"wrap_content\"\n    android:text=\"Label\"\n    app:sd_icon=\"@drawable/ic_plasma_24\"\n    />",
+    "href": "https://github.com/salute-developers/plasma-android/blob/f1cf04a01da7d3b9645fd5fa8600397feee8c1f0/integration-core/uikit-fixtures/src/main/res/layout/samples_button.xml#L10-L16",
+    "spacing": {
+      "source": "plasma-android · ButtonStyle",
+      "code": "<style name=\"ButtonStyle\" parent=\"Sdds.Components.Button\">\n    <item name=\"sd_iconPadding\">10dp</item>\n    <item name=\"sd_valuePadding\">10dp</item>\n</style>",
+      "href": "https://github.com/salute-developers/plasma-android/blob/f1cf04a01da7d3b9645fd5fa8600397feee8c1f0/integration-core/uikit-fixtures/src/main/res/values/sample_button_style.xml#L7-L22"
+    },
+    "spacingApi": {
+      "source": "plasma-android · BaseButtonStyleGeneratorView",
+      "href": "https://github.com/salute-developers/plasma-android/blob/f1cf04a01da7d3b9645fd5fa8600397feee8c1f0/sdds-core/plugin_theme_builder/src/main/kotlin/com/sdds/plugin/themebuilder/internal/components/button/view/BaseButtonStyleGeneratorView.kt#L68-L86"
+    }
+  },
+  "React": {
+    "source": "@salutejs/sdds-serv · Button",
+    "code": "import React from 'react';\nimport { Button } from '@salutejs/sdds-serv';\nimport { IconDownload } from '@salutejs/plasma-icons';\n\nexport function App() {\n    return (\n        <div>\n            <Button text=\"Текст\" />\n\n            <Button text=\"Текст\" contentLeft={<IconDownload color=\"inherit\" />} />\n\n            <Button text=\"Текст\" contentRight={<IconDownload color=\"inherit\" />} />\n\n            <Button text=\"Текст\" isLoading />\n\n            <Button text=\"Текст\" isLoading loader={<div>Loader...</div>} />\n        </div>\n    );\n}",
+    "href": "https://github.com/salute-developers/plasma/blob/f2ed2b6ab5fc5c077633949f1a24fd4b64344fb7/website/sdds-serv-docs/docs/components/data-entry/Button.mdx#L32-L50",
+    "spacing": {
+      "source": "@salutejs/sdds-serv · конфигурация Button M",
+      "code": "m: css`\n    ${buttonTokens.buttonPadding}: 1.25rem;\n    ${buttonTokens.buttonLeftContentMargin}: 0 0.375rem 0 -0.125rem;\n    ${buttonTokens.buttonRightContentMargin}: 0 -0.125rem 0 0.375rem;\n    ${buttonTokens.buttonValueMargin}: 0 0 0 0.25rem;\n`,",
+      "href": "https://github.com/salute-developers/plasma/blob/f2ed2b6ab5fc5c077633949f1a24fd4b64344fb7/packages/sdds-serv/src/components/Button/Button.config.ts#L199-L219"
+    },
+    "spacingApi": {
+      "source": "Plasma · Button.tokens",
+      "href": "https://github.com/salute-developers/plasma/blob/f2ed2b6ab5fc5c077633949f1a24fd4b64344fb7/packages/plasma-new-hope/src/components/Button/Button.tokens.ts#L53-L87"
+    }
+  }
+}

@@ -11,8 +11,11 @@ import io.modelcontextprotocol.kotlin.sdk.types.JSONRPCError
 import io.modelcontextprotocol.kotlin.sdk.types.JSONRPCMessage
 import io.modelcontextprotocol.kotlin.sdk.types.JSONRPCRequest
 import io.modelcontextprotocol.kotlin.sdk.types.RPCError
+import io.modelcontextprotocol.kotlin.sdk.types.ReadResourceResult
 import io.modelcontextprotocol.kotlin.sdk.types.RequestId
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
+import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import io.modelcontextprotocol.kotlin.sdk.types.TextResourceContents
 import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import io.modelcontextprotocol.kotlin.sdk.types.error
@@ -33,9 +36,29 @@ internal fun DsBuilderMcpServerCore.createSdkServer(): Server {
     val core = this
     return Server(
         serverInfo = Implementation(name = "dsbuilder-mcp", version = MCP_SERVER_VERSION),
-        options = ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools())),
+        options = ServerOptions(
+            capabilities = ServerCapabilities(
+                tools = ServerCapabilities.Tools(),
+                resources = if (readOnlyApps) ServerCapabilities.Resources() else null,
+            ),
+        ),
     ) {
+        if (core.readOnlyApps) {
+            appViews.values.map { it.uri }.distinct().forEach { uri ->
+                addResource(
+                    uri = uri,
+                    name = uri.substringAfterLast('/'),
+                    description = "DS Builder read view",
+                    mimeType = APP_MIME_TYPE,
+                ) {
+                    ReadResourceResult(
+                        listOf(TextResourceContents(text = widgetHtml, uri = uri, mimeType = APP_MIME_TYPE)),
+                    )
+                }
+            }
+        }
         core.tools().forEach { tool ->
+            val view = appViews[tool.name]?.takeIf { core.readOnlyApps }
             addTool(
                 name = tool.name,
                 description = tool.description,
@@ -50,6 +73,10 @@ internal fun DsBuilderMcpServerCore.createSdkServer(): Server {
                         }
                     },
                 ),
+                meta = view?.let { buildJsonObject { put("ui", buildJsonObject { put("resourceUri", it.uri) }) } },
+                outputSchema = view?.let {
+                    ToolSchema(properties = it.outputProperties(), required = listOf("operation", "payload"))
+                },
                 toolAnnotations = ToolAnnotations(
                     readOnlyHint = tool.readOnly,
                     destructiveHint = tool.destructive,
@@ -60,6 +87,11 @@ internal fun DsBuilderMcpServerCore.createSdkServer(): Server {
                 val result = core.callTool(tool.name, arguments)
                 if (result.isError) {
                     CallToolResult.error(result.body)
+                } else if (result.structuredContent != null) {
+                    CallToolResult(
+                        content = listOf(TextContent(result.body)),
+                        structuredContent = result.structuredContent,
+                    )
                 } else {
                     CallToolResult.success(result.body)
                 }

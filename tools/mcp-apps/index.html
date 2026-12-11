@@ -1,0 +1,43 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DS Builder · Чат</title>
+<style>body{margin:0;background:#f5f7f5;color:#19392d;font:16px system-ui}main{max-width:780px;margin:32px auto;padding:0 20px}form{display:flex;gap:8px}input,button{font:inherit;padding:12px;border:1px solid #becdc3;border-radius:10px}input{flex:1;min-width:0}button{background:#215b44;color:white}iframe{width:100%;height:68vh;border:0}</style>
+<main><small>Локальный чат · BasicButton · Android · светлая тема</small><h1>DS Builder</h1>
+<form><input aria-label="Сообщение" required placeholder="Например, какая форма у кнопки?"><button>Отправить</button></form>
+<p role="status"></p><iframe hidden title="Ответ DS Builder" sandbox="allow-scripts allow-popups" src="card.html"></iframe></main>
+<script type="module">
+const frame=document.querySelector('iframe'),status=document.querySelector('[role=status]');
+let ready=false;
+let lastPlatform='';
+function interpret(query,filters){
+ const focused=filters.filter(([pattern])=>pattern.test(query)).map(([,name])=>name);
+ const layout=/верстать|верстается|сверст|верстк|вёрстк/.test(query);
+ const platform=/swift|ios/.test(query)?'Swift':/xml|android view/.test(query)?'XML':/react|tsx|jsx/.test(query)?'React':/android|kotlin|compose/.test(query)?'Kotlin':'';
+ const examples=/интегр|пример|код|что такое|подключ|использовать/.test(query)||Boolean(platform);
+ const all=/все данные|вообще вс[её]|^вс[её]$|полны/.test(query)||(layout&&!focused.length);
+ return {focused,all,examples,platform:platform||lastPlatform};
+}
+function send(message){frame.contentWindow.postMessage({jsonrpc:'2.0',...message},'*')}
+onmessage=({source,data})=>{
+ if(source!==frame.contentWindow)return;
+ if(data.method==='ui/initialize')send({id:data.id,result:{protocolVersion:'2026-01-26',hostCapabilities:{},hostInfo:{name:'local',version:'1'}}});
+ if(data.method==='ui/notifications/initialized')ready=true;
+};
+document.querySelector('form').onsubmit=async event=>{
+ event.preventDefault();
+ const query=document.querySelector('input').value.trim().toLowerCase();
+ if(!ready){status.textContent='Карточка загружается. Повторите запрос.';return}
+ try{
+ const component=await fetch('basic-button.json').then(r=>r.json());
+ const filters=[[/форм|радиус|скругл/,'Форма'],[/размер|высот|ширин|отступ/,'Размеры для вёрстки'],[/цвет|окраск/,'Цвета'],[/типограф|шрифт/,'Типографика · screen-s']];
+ const intent=interpret(query,filters);
+ const groups=Object.fromEntries(Object.entries(component.groups).filter(([name])=>intent.all||intent.focused.includes(name)));
+ const data={name:component.name,groups};
+ if(intent.examples){
+ const examples=await fetch('button-examples.json').then(r=>r.json());
+ data.examples=Object.fromEntries(Object.entries(examples).filter(([lang])=>!intent.platform||lang===intent.platform).map(([lang,entry])=>[lang,/отступ|padding|margin/.test(query)?entry.spacing:entry]));
+ }else if(!Object.keys(groups).length){frame.hidden=true;status.textContent='Уточните, нужны форма, размеры, цвета, типографика, пример кода или все данные кнопки.';return}
+ lastPlatform=intent.platform;
+ frame.hidden=false;status.textContent=query;
+ send({method:'ui/notifications/tool-result',params:{structuredContent:{operation:'component_config_get',payload:{data}}}});
+ }catch{frame.hidden=true;status.textContent='Не удалось загрузить локальные данные.'}
+};
+</script>

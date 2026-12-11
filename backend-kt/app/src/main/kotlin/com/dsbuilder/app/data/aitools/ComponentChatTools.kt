@@ -166,18 +166,28 @@ private class ComponentConfigChatTool(private val resolved: GetResolvedComponent
     override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult {
         val id = arguments.text("appearanceId").toUuid() ?: return call.invalidArgument("invalid_id")
         val valueIds = arguments.selectedValueIds() ?: return call.invalidArgument("invalid_selected_value_id")
-        return call.respond(
-            { value ->
-                encodeComponentResponse(
-                    ResolvedComponentPropertiesResponse.serializer(),
-                    ResolvedComponentPropertiesResponse(
-                        id.toString(),
-                        valueIds.map(UUID::toString),
-                        value.map(EditorPropertyValueResponse::from),
-                    ),
-                )
-            },
-        ) { resolved.execute(call.readContext(), id, valueIds) }
+        val propertyNames = arguments.componentTexts("propertyNames")?.toSet()
+        return if (propertyNames == null) {
+            call.invalidArgument("invalid_property_names")
+        } else {
+            call.respond(
+                { value ->
+                    val selected = if (arguments["propertyNames"] is JsonArray) {
+                        value.filter { it.propertyName in propertyNames }
+                    } else {
+                        value
+                    }
+                    encodeComponentResponse(
+                        ResolvedComponentPropertiesResponse.serializer(),
+                        ResolvedComponentPropertiesResponse(
+                            id.toString(),
+                            valueIds.map(UUID::toString),
+                            selected.map(EditorPropertyValueResponse::from),
+                        ),
+                    )
+                },
+            ) { resolved.execute(call.readContext(), id, valueIds) }
+        }
     }
 }
 

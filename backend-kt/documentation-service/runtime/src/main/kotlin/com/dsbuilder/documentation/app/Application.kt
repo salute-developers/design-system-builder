@@ -37,6 +37,7 @@ import com.dsbuilder.documentation.processing.domain.PublicationCleanupPolicy
 import com.dsbuilder.documentation.publication.data.ExposedPublicationReadRepository
 import com.dsbuilder.documentation.publication.data.S3AssetContentReader
 import com.dsbuilder.documentation.publication.presentation.publicationReadRoutes
+import com.dsbuilder.documentation.search.application.DocumentationSearchOutcome
 import com.dsbuilder.documentation.search.application.FetchKnowledgeChunkUseCase
 import com.dsbuilder.documentation.search.application.LexicalRankingProfile
 import com.dsbuilder.documentation.search.application.SearchDocumentationUseCase
@@ -641,7 +642,25 @@ fun createDocumentationRuntime(
     ownership: com.dsbuilder.documentation.ingestion.application.DesignSystemOwnershipVerifier,
 ): DocumentationRuntime {
     val state = ingestionRuntime(EnvironmentConfiguration(), evaluator, ownership)
+    val publications = ExposedPublicationReadRepository(state.database)
+    val searchRepository = ExposedDocumentationSearchRepository(state.database)
+    val search = SearchDocumentationUseCase(searchRepository, searchRepository, state.searchProfile)
+    val fetch = FetchKnowledgeChunkUseCase(searchRepository)
     return DocumentationRuntime(
+        searchLatest = { request ->
+            val active = publications.activePublication(
+                request.projectId,
+                request.designSystemId,
+                null,
+                request.platform,
+            )
+            if (active == null) {
+                DocumentationSearchOutcome.PublicationNotFound
+            } else {
+                search.execute(request.copy(publicationId = active.publicationId, version = active.version))
+            }
+        },
+        fetchChunk = fetch::execute,
         ready = {
             documentationReadiness(
                 database = {
@@ -654,14 +673,13 @@ fun createDocumentationRuntime(
         routes = {
             documentationBundleRoutes(state.useCase, state.uploader, state.evaluator)
             publicationReadRoutes(
-                ExposedPublicationReadRepository(state.database),
+                publications,
                 S3AssetContentReader(state.s3Client, state.publicationBucket),
                 state.evaluator,
             )
-            val searchRepository = ExposedDocumentationSearchRepository(state.database)
             documentationSearchRoutes(
-                SearchDocumentationUseCase(searchRepository, searchRepository, state.searchProfile),
-                FetchKnowledgeChunkUseCase(searchRepository),
+                search,
+                fetch,
                 state.searchLimits,
                 state.evaluator,
             )
