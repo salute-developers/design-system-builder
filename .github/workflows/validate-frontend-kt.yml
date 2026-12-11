@@ -33,6 +33,7 @@ jobs:
       - uses: ./.github/actions/setup-verification-gradle
         with:
           frontend: 'true'
+          native: ${{ needs.plan.outputs.delivery }}
       - uses: ./.github/actions/cache-ide-sdk
         id: sdk
         if: needs.plan.outputs.ide == 'true'
