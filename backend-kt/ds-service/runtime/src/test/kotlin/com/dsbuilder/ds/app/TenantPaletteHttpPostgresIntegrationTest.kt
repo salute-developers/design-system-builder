@@ -41,7 +41,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `theme palette is a template copy edited through the palette API`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
 
                 val designSystem = """{"name":"alpha","projectName":"alpha"}"""
@@ -216,7 +216,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `palette_id references and themes created outside ds-service`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val designSystem = """{"name":"beta","projectName":"beta"}"""
                 val designSystemId = api.create("/api/design-systems", OWNER, designSystem)
@@ -287,7 +287,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `reads do not initialize missing palette and shared design systems are read-only`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val designSystem = """{"name":"gamma","projectName":"gamma"}"""
                 val designSystemId = api.create("/api/design-systems", OWNER, designSystem)
@@ -353,7 +353,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     fun `palette seed batches preserve every canonical color and roll back a late failure`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
@@ -382,6 +382,327 @@ class TenantPaletteHttpPostgresIntegrationTest {
                 assertCanonicalPalette(postgres)
                 api.createTenant(system, "b")
                 assertCanonicalPalette(postgres)
+            }
+        }
+    }
+
+    @Test
+    fun `published ramp deletion is one reversible action for solid colors and gradient stops`() {
+        IsolatedPostgresDatabase.create().use { postgres ->
+            // Лимит интеграционного сценария применяется к каждому варианту матрицы отдельно.
+            for (scenario in listOf(
+                "replace",
+                "detach",
+                "implicit-replace",
+                "implicit-detach",
+                "source-colors-replace",
+                "source-palette-replace",
+            )) {
+                integrationTestApplication {
+                    application { partialCatalogModule(configuration(postgres)) }
+                    val api = PaletteApi(client)
+                    val journal = JournalHttpFixture(client, OWNER.projectId)
+                    val source = when {
+                        scenario.startsWith("source-colors-") -> "colors"
+                        scenario.startsWith("source-palette-") -> "palette"
+                        else -> null
+                    }
+                    val variant = if (source == null) scenario else scenario.removePrefix("source-$source-")
+                    val strategy = variant.removePrefix("implicit-")
+                    val materialized = !variant.startsWith("implicit-")
+                    val owner = api.create(
+                        "/api/design-systems",
+                        OWNER,
+                        """{"name":"$scenario","projectName":"journal-$scenario"}""",
+                    )
+                    val tenant = api.createTenant(owner, "theme")
+                    val root = "/api/design-systems/$owner"
+                    val palettePath = "$root/tenants/$tenant/palette"
+                    val palette = api.read(palettePath).jsonObject
+                    val accent = palette.array("groups").single { it.text("systemKey") == "accent" }.text("id")
+                    if (materialized) {
+                        api.edit(
+                            "PUT",
+                            "$palettePath/groups/$accent/ramps/general/green/source",
+                            """"type":"general","shade":"blue"""",
+                        )
+                    }
+                    val tokens = listOf("text.default.accent", "surface.default.accent").map { name ->
+                        palette.array("tokens").single { it.text("tokenName") == name }
+                    }
+                    assertEquals(2, tokens.size)
+                    val ids = tokens.map { it.text("tokenId") }.toSet()
+                    val solid = value(tokens[0].text("tokenId"), "light", REFERENCE)
+                    val gradientToken = tokens[1].text("tokenId")
+                    val gradient = """{"editRevision":0,"members":[{"tokenId":"$gradientToken","values":[
+                        {"platform":"web","mode":"light",
+                        "value":["linear-gradient(90deg, $REFERENCE 0%, #FFFFFFFF 100%)"]}]}]}"""
+                    val valuesPath = "$root/tenants/$tenant/token-values"
+                    val saved = api.call(
+                        "PUT",
+                        valuesPath,
+                        EDITOR,
+                        """{"editRevision":0,"values":[$solid]}""",
+                    )
+                    assertEquals(HttpStatusCode.OK, saved.status, saved.bodyAsText())
+                    val gradientSaved = api.call(
+                        "PUT",
+                        "$root/tenants/$tenant/color-tokens/$gradientToken/values",
+                        EDITOR,
+                        gradient,
+                    )
+                    assertEquals(HttpStatusCode.OK, gradientSaved.status, gradientSaved.bodyAsText())
+                    val cursor = journal.get(root).jsonObject
+                    val publish = JsonObject(
+                        cursor.filterKeys { it in setOf("draftId", "draftRevision") } +
+                            ("version" to kotlinx.serialization.json.JsonPrimitive("1.0.0")),
+                    )
+                    journal.call("POST", "$root/versions", publish.toString())
+                    val keep = if (source == null) {
+                        null
+                    } else {
+                        journal.call(
+                            "POST",
+                            "$root/tokens",
+                            """{"name":"journal.keep","type":"typography"}""",
+                        ).jsonObject.getValue("id")
+                    }
+                    suspend fun selectedValues() = api.read(valuesPath).jsonArray.filter { it.text("tokenId") in ids }
+                        .map { JsonObject(it.jsonObject.filterKeys { key -> key != "editRevision" }) }
+                        .sortedBy { it.text("id") }
+                    val before = selectedValues()
+                    val fields = if (strategy == "detach") {
+                        """"strategy":"detach""""
+                    } else {
+                        """"strategy":"replace","replacement":{"type":"general","shade":"blue"}"""
+                    }
+                    api.edit("DELETE", "$palettePath/groups/$accent/ramps/general/green", fields)
+                    val changed = selectedValues()
+                    assertTrue(before != changed)
+                    val filter = source?.let { "&source=$it" }.orEmpty()
+                    val page = journal.get("$root/changes/actions?limit=10$filter").jsonObject
+                    val summary = page.getValue("summary").jsonObject
+                    assertEquals(if (source == null) "1" else "2", summary.getValue("total").jsonPrimitive.content)
+                    if (source != null) {
+                        assertEquals(
+                            setOf("palette", "colors"),
+                            summary.getValue("affectedSources").jsonArray
+                                .map { it.jsonPrimitive.content }.toSet(),
+                        )
+                    }
+                    val sources = summary.getValue("sources").jsonObject
+                    assertEquals(
+                        if (materialized || strategy == "replace") "1" else "0",
+                        sources.getValue("palette").jsonPrimitive.content,
+                    )
+                    assertEquals("1", sources.getValue("colors").jsonPrimitive.content)
+                    val action = page.getValue("items").jsonArray.single().jsonObject
+                    val actionId = action.getValue("actionId").jsonPrimitive.content
+                    val snapshot = page.getValue("snapshot").jsonPrimitive.content
+                    val details = journal.get("$root/changes/actions/$actionId?snapshot=$snapshot&limit=1").jsonObject
+                    val member = details.getValue("items").jsonArray.single().jsonObject
+                    val draft = page.getValue("context").jsonObject.getValue("draftId")
+                    val target = JsonObject(
+                        mapOf(
+                            "entityType" to member.getValue("entityType"),
+                            "entityId" to member.getValue("entityId"),
+                            "expectedRevision" to member.getValue("editRevision"),
+                        ),
+                    )
+                    val address = JsonObject(mapOf("draftId" to draft, "targets" to JsonArray(listOf(target))))
+                    val partial = journal.request("POST", "$root/changes/revert-by-address", address.toString())
+                    assertEquals(HttpStatusCode.Conflict, partial.status)
+                    assertTrue(partial.bodyAsText().contains("GROUP_REVERT_REQUIRED"))
+                    val body = if (source == null) {
+                        JsonObject(mapOf("draftId" to draft, "fingerprint" to details.getValue("fingerprint")))
+                    } else {
+                        JsonObject(
+                            page.getValue("context").jsonObject.filterKeys { it in setOf("draftId", "draftRevision") } +
+                                ("source" to kotlinx.serialization.json.JsonPrimitive(source)),
+                        )
+                    }
+                    val revertPath = if (source == null) {
+                        "$root/changes/actions/$actionId/revert"
+                    } else {
+                        "$root/changes/revert-draft"
+                    }
+                    DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { sql ->
+                        sql.createStatement().use { statement ->
+                            statement.execute(
+                                """
+                            CREATE FUNCTION fail_palette_group_revert() RETURNS trigger LANGUAGE plpgsql AS ${'$'}${'$'}
+                            BEGIN RAISE EXCEPTION 'injected' USING ERRCODE='23514'; END; ${'$'}${'$'};
+                            CREATE TRIGGER injected_palette_revert BEFORE DELETE ON token_value_revisions
+                            FOR EACH ROW EXECUTE FUNCTION fail_palette_group_revert();
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                    val failed = journal.request("POST", revertPath, body.toString())
+                    assertEquals(HttpStatusCode.Conflict, failed.status, failed.bodyAsText())
+                    assertEquals(changed, selectedValues())
+                    assertEquals(page.getValue("snapshot"), journal.get("$root/changes/actions").jsonObject["snapshot"])
+                    DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { sql ->
+                        sql.createStatement().use {
+                            it.execute(
+                                "DROP TRIGGER injected_palette_revert ON token_value_revisions; " +
+                                    "DROP FUNCTION fail_palette_group_revert()",
+                            )
+                        }
+                    }
+                    journal.call("POST", revertPath, body.toString())
+                    assertEquals(before, selectedValues())
+                    val remaining = journal.get("$root/changes/actions").jsonObject.getValue("items").jsonArray
+                    if (keep == null) {
+                        assertTrue(remaining.isEmpty())
+                    } else {
+                        assertEquals(keep, remaining.single().jsonObject.getValue("entityId"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a second manual step edit invalidates its former rebuild group fingerprint`() {
+        IsolatedPostgresDatabase.create().use { postgres ->
+            integrationTestApplication {
+                application { partialCatalogModule(configuration(postgres)) }
+                val api = PaletteApi(client)
+                val journal = JournalHttpFixture(client, OWNER.projectId)
+                val owner = api.create(
+                    "/api/design-systems",
+                    OWNER,
+                    """{"name":"fingerprint","projectName":"palette-fingerprint"}""",
+                )
+                val tenant = api.createTenant(owner, "theme")
+                val root = "/api/design-systems/$owner"
+                val base = "$root/tenants/$tenant/palette"
+                val palette = api.read(base).jsonObject
+                val accent = palette.array("groups").single { it.text("systemKey") == "accent" }.text("id")
+                val ramp = "$base/groups/$accent/ramps/general/green"
+                val cursor = journal.get(root).jsonObject
+                journal.call(
+                    "POST",
+                    "$root/versions",
+                    JsonObject(
+                        cursor.filterKeys { it in setOf("draftId", "draftRevision") } +
+                            ("version" to kotlinx.serialization.json.JsonPrimitive("1.0.0")),
+                    ).toString(),
+                )
+                api.edit("POST", "$ramp/rebuild", """"anchorStep":500,"value":"#1F8A70","preview":false""")
+                val first = journal.get("$root/changes/actions").jsonObject
+                val actionId = first.getValue("items").jsonArray.single().jsonObject
+                    .getValue("actionId").jsonPrimitive.content
+                suspend fun details(): JsonObject {
+                    val snapshot = journal.get("$root/changes/actions").jsonObject
+                        .getValue("snapshot").jsonPrimitive.content
+                    return journal.get("$root/changes/actions/$actionId?snapshot=$snapshot").jsonObject
+                }
+                api.edit("PATCH", "$ramp/steps/500", """"value":"#AABBCC"""")
+                val afterFirst = details()
+                api.edit("PATCH", "$ramp/steps/500", """"value":"#AABBCE"""")
+                val afterSecond = details()
+                kotlin.test.assertNotEquals(afterFirst.getValue("fingerprint"), afterSecond.getValue("fingerprint"))
+                kotlin.test.assertNotEquals(
+                    afterFirst.getValue("items").jsonArray.single().jsonObject.getValue("editRevision"),
+                    afterSecond.getValue("items").jsonArray.single().jsonObject.getValue("editRevision"),
+                )
+                val body = JsonObject(
+                    mapOf(
+                        "draftId" to first.getValue("context").jsonObject.getValue("draftId"),
+                        "fingerprint" to afterFirst.getValue("fingerprint"),
+                    ),
+                )
+                val stale = journal.request("POST", "$root/changes/actions/$actionId/revert", body.toString())
+                assertEquals(HttpStatusCode.Conflict, stale.status, stale.bodyAsText())
+                assertTrue(stale.bodyAsText().contains("JOURNAL_GROUP_STALE"))
+                val token = palette.array("tokens").first().text("tokenId")
+                journal.call("PATCH", "$root/tokens/$token", """{"displayName":"Unrelated"}""")
+                assertEquals(afterSecond.getValue("fingerprint"), details().getValue("fingerprint"))
+            }
+        }
+    }
+
+    @Test
+    fun `reverting custom group deletion restores bindings without replacing the neutral ramp`() {
+        IsolatedPostgresDatabase.create().use { postgres ->
+            integrationTestApplication {
+                application { partialCatalogModule(configuration(postgres)) }
+                val api = PaletteApi(client)
+                val journal = JournalHttpFixture(client, OWNER.projectId)
+                val owner = api.create(
+                    "/api/design-systems",
+                    OWNER,
+                    """{"name":"custom","projectName":"journal-custom"}""",
+                )
+                val tenant = api.createTenant(owner, "theme")
+                val root = "/api/design-systems/$owner"
+                val base = "$root/tenants/$tenant/palette"
+                val initial = api.read(base).jsonObject
+                val neutral = initial.array("groups").single { it.text("systemKey") == "neutral" }.text("id")
+                val token = initial.array("tokens").first { it.text("groupId") == neutral }.text("tokenId")
+                val custom = api.edit("POST", "$base/groups", """"label":"Icons"""", HttpStatusCode.Created)
+                    .obj("value").text("id")
+                api.edit(
+                    "POST",
+                    "$base/groups/$custom/ramps",
+                    """"type":"general","shade":"green"""",
+                    HttpStatusCode.Created,
+                )
+                api.edit("PATCH", "$base/groups/$custom/ramps/general/green/steps/500", """"value":"#ABCDEF"""")
+                api.edit(
+                    "POST",
+                    "$base/groups/$neutral/ramps",
+                    """"type":"general","shade":"green"""",
+                    HttpStatusCode.Created,
+                )
+                api.edit("PATCH", "$base/groups/$neutral/ramps/general/green/steps/500", """"value":"#123456"""")
+                api.edit("PUT", "$base/token-groups/$token", """"groupId":"$custom"""")
+                val values = "$root/tenants/$tenant/token-values"
+                val saved = api.call(
+                    "PUT",
+                    values,
+                    EDITOR,
+                    """{"editRevision":0,"values":[${value(token, "light", "[general.green.500]")}]}""",
+                )
+                assertEquals(HttpStatusCode.OK, saved.status, saved.bodyAsText())
+                val cursor = journal.get(root).jsonObject
+                val publish = JsonObject(
+                    cursor.filterKeys { it in setOf("draftId", "draftRevision") } +
+                        ("version" to kotlinx.serialization.json.JsonPrimitive("1.0.0")),
+                )
+                journal.call("POST", "$root/versions", publish.toString())
+                val before = api.read(values).jsonArray.single {
+                    it.text("tokenId") == token &&
+                        it.text("platform") == "web" && it.text("mode") == "light"
+                }.jsonObject.value()
+                api.edit("DELETE", "$base/groups/$custom", "")
+                val page = journal.get("$root/changes/actions").jsonObject
+                assertEquals("1", page.getValue("summary").jsonObject.getValue("total").jsonPrimitive.content)
+                val actionId = page.getValue(
+                    "items",
+                ).jsonArray.single().jsonObject.getValue("actionId").jsonPrimitive.content
+                val snapshot = page.getValue("snapshot").jsonPrimitive.content
+                val details = journal.get("$root/changes/actions/$actionId?snapshot=$snapshot&limit=1").jsonObject
+                val body = JsonObject(
+                    mapOf(
+                        "draftId" to page.getValue("context").jsonObject.getValue("draftId"),
+                        "fingerprint" to details.getValue("fingerprint"),
+                    ),
+                )
+                journal.call("POST", "$root/changes/actions/$actionId/revert", body.toString())
+                val after = api.read(base).jsonObject
+                assertEquals(custom, after.array("tokens").single { it.text("tokenId") == token }.text("groupId"))
+                val neutralAfter = after.array("groups").single { it.text("id") == neutral }
+                val ramp = neutralAfter.array("ramps").single { it.obj("slot").text("shade") == "green" }.jsonObject
+                assertEquals("#123456", step(ramp, 500).text("value"))
+                val restored = api.read(values).jsonArray.single {
+                    it.text("tokenId") == token &&
+                        it.text("platform") == "web" && it.text("mode") == "light"
+                }.jsonObject.value()
+                assertEquals(before, restored)
+                assertTrue(journal.get("$root/changes/actions").jsonObject.getValue("items").jsonArray.isEmpty())
             }
         }
     }

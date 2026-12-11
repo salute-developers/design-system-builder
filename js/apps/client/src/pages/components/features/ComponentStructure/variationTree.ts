@@ -20,16 +20,19 @@ export const selectedStyles = (selection: Readonly<Record<string, string | boole
     Object.values(selection).filter((value): value is string => typeof value === 'string');
 
 /**
- * Вариация `view` — цветовая схема: заблокирована (без перетаскивания и удаления) и идёт последней. Узнаётся по имени
- * вариации из каталога компонента (`catalogNames`: ID → имя), поэтому переименование в конфигурации её не снимает.
- * Ось, которую сервер уже отдал цветовой схемой, остаётся ею.
+ * Цветовая схема — вариация с ролью оформления, которую отдал сервер: она заблокирована (без перетаскивания и удаления)
+ * и идёт последней. Только если роль не назначена ни одной вариации, ею считается вариация `view` по имени из каталога
+ * компонента (`catalogNames`: ID → имя), поэтому переименование в конфигурации её не снимает. Так же порядок перекрытия
+ * определяет `variationOrder`.
  */
 export const withColorScheme = (axes: EditorAxisDto[], catalogNames: ReadonlyMap<string, string>) =>
-    axes.map((axis) =>
-        !axis.isColorScheme && (catalogNames.get(axis.variationId) ?? axis.name).toLowerCase() === 'view'
-            ? { ...axis, isColorScheme: true, locked: true }
-            : axis,
-    );
+    axes.some((axis) => axis.isColorScheme)
+        ? axes
+        : axes.map((axis) =>
+              (catalogNames.get(axis.variationId) ?? axis.name).toLowerCase() === 'view'
+                  ? { ...axis, isColorScheme: true, locked: true }
+                  : axis,
+          );
 
 /** Уровни дерева: вариации в порядке конфигурации, цветовая схема последней. */
 export const treeAxes = (axes: EditorAxisDto[]) =>

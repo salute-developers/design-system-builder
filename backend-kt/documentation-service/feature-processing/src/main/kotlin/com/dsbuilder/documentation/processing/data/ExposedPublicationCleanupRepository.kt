@@ -15,6 +15,7 @@ import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.sql.Connection
 import java.sql.ResultSet
 import java.time.Duration
 import java.time.Instant
@@ -23,6 +24,7 @@ import java.time.Instant
 class ExposedPublicationCleanupRepository(
     private val database: Database,
     private val publicationBucket: String,
+    private val onlyPublicationId: String? = null,
 ) : PublicationCleanupRepository {
     init {
         require(publicationBucket.isNotBlank()) { "publicationBucket must not be blank" }
@@ -32,14 +34,17 @@ class ExposedPublicationCleanupRepository(
         workerId: String,
         policy: PublicationCleanupPolicy,
     ): PublicationCleanupClaim? = dbTransaction {
+        val scope = if (onlyPublicationId == null) "" else "AND publication_id = ?"
+        val selection = listOfNotNull(onlyPublicationId?.let { VarCharColumnType(80) to it })
         exec(
             """
                 WITH candidate AS (
                     SELECT publication_id
                     FROM publication_cleanup_jobs
-                    WHERE (state = 'pending' AND eligible_at <= now())
+                    WHERE ((state = 'pending' AND eligible_at <= now())
                        OR (state = 'retry_wait' AND next_attempt_at <= now())
-                       OR (state = 'leased' AND lease_until <= now())
+                       OR (state = 'leased' AND lease_until <= now()))
+                      $scope
                     ORDER BY COALESCE(next_attempt_at, eligible_at), created_at, publication_id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 1
@@ -52,7 +57,7 @@ class ExposedPublicationCleanupRepository(
                 WHERE job.publication_id = candidate.publication_id
                 RETURNING job.publication_id, job.lease_owner, job.lease_until, job.attempt
             """.trimIndent(),
-            args = listOf(
+            args = selection + listOf(
                 VarCharColumnType(128) to workerId,
                 IntegerColumnType() to policy.leaseDuration.seconds.toPositiveSeconds(),
             ),
@@ -80,21 +85,73 @@ class ExposedPublicationCleanupRepository(
     }
 
     override suspend fun target(claim: PublicationCleanupClaim): PublicationCleanupTarget? = dbTransaction {
-        val rawBundle = exec(
+        val raw = rawBundle(claim.publicationId, claim) ?: return@dbTransaction null
+        PublicationCleanupTarget(claim, publicationObjects(claim.publicationId), raw)
+    }
+
+    /** Читает точный список объектов заменённой публикации без захвата задания и обращений к S3. */
+    suspend fun preview(publicationId: String): List<StoredObjectDescriptor>? = withContext(Dispatchers.IO) {
+        transaction(
+            db = database,
+            transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ,
+            readOnly = true,
+        ) {
+            val raw = rawBundle(publicationId, null) ?: return@transaction null
+            publicationObjects(publicationId) + raw
+        }
+    }
+
+    // Дополнительная сверка инвентаря при адресной операции. Учитывает ссылки между разными типами объектов.
+    private fun JdbcTransaction.sharesActiveObject(publicationId: String): Boolean = exec(
+        """
+            WITH stored AS NOT MATERIALIZED (
+                SELECT publication_id, ?::text AS bucket, storage_key FROM (
+                    SELECT publication_id, storage_key FROM documentation_content
+                    UNION ALL SELECT publication_id, storage_key FROM documentation_assets
+                    UNION ALL SELECT publication_id, storage_key FROM structured_artifacts
+                ) files
+                UNION ALL
+                SELECT p.id, b.storage_bucket, b.storage_key FROM documentation_publications p
+                JOIN documentation_bundles b ON b.id = p.bundle_id
+            )
+            SELECT EXISTS (
+                SELECT 1 FROM stored wanted
+                JOIN stored used ON used.bucket = wanted.bucket AND used.storage_key = wanted.storage_key
+                JOIN active_documentation_publications active ON active.publication_id = used.publication_id
+                WHERE wanted.publication_id = ?
+            )
+        """.trimIndent(),
+        args = listOf(VarCharColumnType(255) to publicationBucket, VarCharColumnType(80) to publicationId),
+        explicitStatementType = StatementType.SELECT,
+    ) {
+        it.next()
+        it.getBoolean(1)
+    } ?: error("No active object check result")
+
+    private fun JdbcTransaction.rawBundle(
+        publicationId: String,
+        claim: PublicationCleanupClaim?,
+    ): StoredObjectDescriptor? {
+        if ((claim == null || onlyPublicationId != null) && sharesActiveObject(publicationId)) return null
+        val lease = if (claim == null) {
+            ""
+        } else {
+            "AND job.state = 'leased' AND job.lease_owner = ? AND job.attempt = ? AND job.lease_until > now()"
+        }
+        return exec(
             """
                 SELECT bundle.storage_bucket, bundle.storage_key, bundle.compressed_size
                 FROM publication_cleanup_jobs job
                 JOIN documentation_publications publication ON publication.id = job.publication_id
                 JOIN documentation_bundles bundle ON bundle.id = publication.bundle_id
-                WHERE job.publication_id = ? AND job.state = 'leased' AND job.lease_owner = ?
-                  AND job.attempt = ? AND job.lease_until > now()
+                WHERE job.publication_id = ? $lease
                   AND publication.status = 'superseded'
                   AND NOT EXISTS (
                       SELECT 1 FROM active_documentation_publications active
                       WHERE active.publication_id = publication.id
                   )
             """.trimIndent(),
-            args = claim.arguments(),
+            args = claim?.arguments() ?: listOf(VarCharColumnType(80) to publicationId),
             explicitStatementType = StatementType.SELECT,
         ) { result ->
             if (result.next()) {
@@ -106,9 +163,11 @@ class ExposedPublicationCleanupRepository(
             } else {
                 null
             }
-        } ?: return@dbTransaction null
+        }
+    }
 
-        val publicationObjects = exec(
+    private fun JdbcTransaction.publicationObjects(publicationId: String): List<StoredObjectDescriptor> =
+        exec(
             """
                 SELECT storage_key, max(size) AS size
                 FROM (
@@ -121,7 +180,7 @@ class ExposedPublicationCleanupRepository(
                 GROUP BY storage_key
                 ORDER BY storage_key
             """.trimIndent(),
-            args = List(3) { VarCharColumnType(80) to claim.publicationId },
+            args = List(3) { VarCharColumnType(80) to publicationId },
             explicitStatementType = StatementType.SELECT,
         ) { result ->
             buildList {
@@ -136,8 +195,6 @@ class ExposedPublicationCleanupRepository(
                 }
             }
         }.orEmpty()
-        PublicationCleanupTarget(claim, publicationObjects, rawBundle)
-    }
 
     override suspend fun scheduleRetry(
         claim: PublicationCleanupClaim,

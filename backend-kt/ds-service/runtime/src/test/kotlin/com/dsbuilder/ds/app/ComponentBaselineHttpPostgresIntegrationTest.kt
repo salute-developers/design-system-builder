@@ -28,7 +28,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val key = UUID.randomUUID().toString()
                 val body = """{"name":"baseline","projectName":"baseline"}"""
                 val created = api(client, "POST", "/api/design-systems", body, key)
@@ -36,6 +36,13 @@ class ComponentBaselineHttpPostgresIntegrationTest {
                 val system = Json.parseToJsonElement(created.bodyAsText()).field("id")
                 val repeated = api(client, "POST", "/api/design-systems", body, key)
                 assertEquals(created.bodyAsText(), repeated.bodyAsText())
+                val coreSettings = api(client, "GET", "/api/design-systems/$system/core-settings")
+                assertEquals(HttpStatusCode.OK, coreSettings.status, coreSettings.bodyAsText())
+                assertEquals(
+                    "[]",
+                    Json.parseToJsonElement(coreSettings.bodyAsText()).jsonObject.getValue("context")
+                        .jsonObject.getValue("coreReleases").toString(),
+                )
                 val changesPath = "/api/design-systems/$system/changes"
                 assertEquals("[]", api(client, "GET", changesPath).bodyAsText())
                 assertEquals(
@@ -64,13 +71,17 @@ class ComponentBaselineHttpPostgresIntegrationTest {
                 val change = Json.parseToJsonElement(api(client, "GET", changesPath).bodyAsText()).jsonArray
                     .single { it.field("entityType") == "appearance" }
                 assertEquals(original, change.jsonObject.getValue("previousValue").field("name"))
-                val reverted = client.request("$changesPath/${change.field("changeId")}/revert") {
+                val command = requireNotNull(
+                    journalGroupRevertCommand(system, change.jsonObject) { route ->
+                        Json.parseToJsonElement(api(client, "GET", route).bodyAsText()).jsonObject
+                    },
+                )
+                val reverted = client.request(command.path) {
                     method = HttpMethod.Post
                     trusted()
                     header("Idempotency-Key", UUID.randomUUID().toString())
-                    header("X-DS-Base-Revision", change.field("editRevision"))
                     contentType(ContentType.Application.Json)
-                    setBody("{}")
+                    setBody(command.body)
                 }
                 assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
                 assertEquals(original, Json.parseToJsonElement(api(client, "GET", path).bodyAsText()).field("name"))
@@ -87,7 +98,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
     fun `late global metadata does not seed existing systems when a theme is created`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val created = api(
                     client,
                     "POST",
@@ -147,7 +158,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
                 """.trimIndent(),
             )
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val key = UUID.randomUUID().toString()
                 val body = """{"name":"retry baseline","projectName":"retry-baseline"}"""
                 val failed = api(client, "POST", "/api/design-systems", body, key)

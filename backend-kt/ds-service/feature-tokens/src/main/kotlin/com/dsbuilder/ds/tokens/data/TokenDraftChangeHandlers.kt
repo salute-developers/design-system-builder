@@ -166,6 +166,8 @@ private fun tokenValueDraftChangeHandler(listeners: List<TokenRevertListener>): 
         TenantScopedDraftChangeHandler by delegate,
         JournalProjectionHandler,
         LiteralValueBatchParticipant {
+        override val supportsValueSummary = true
+
         override fun validLiteralBatch(context: LiteralValueBatchContext): Boolean =
             literalValueBatchParticipants(listeners)?.all { it.validLiteralBatch(context) } == true
 

@@ -4,6 +4,7 @@ import com.dsbuilder.ds.components.application.EditorRuleViolationException
 import com.dsbuilder.ds.components.domain.StateNames
 import com.dsbuilder.ds.components.domain.StateSetRule
 import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.alias
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.select
@@ -11,14 +12,14 @@ import java.util.UUID
 
 /**
  * Проверка набора состояний значения по признаку свойства (правило [StateSetRule]). Вызывается в транзакции
- * записи: так признак, изменённый импортом меты после чтения бандла, учитывается. Удаление, переупорядочивание,
+ * записи, по версии Core, выбранной на момент записи. Удаление, переупорядочивание,
  * копирование и импорт конфигураций проверку не вызывают.
  */
 internal object PropertyStateSetGuard {
     /** Отклоняет набор [stateSetId] свойства [propertyId]: `state_not_in_component` или `states_not_supported`. */
     fun requireAllowedSet(propertyId: UUID, stateSetId: UUID) {
         // Значение без состояний — большинство записей автосохранения: проверять нечего, запросов нет.
-        if (stateSetId == EMPTY_STATE_SET_ID) return
+        if (stateSetId == ComponentStateSetsTable.EMPTY_ID) return
         val stateIds = ComponentStateSetsTable.select(ComponentStateSetsTable.stateIds)
             .where { ComponentStateSetsTable.id eq stateSetId }
             .singleOrNull()?.get(ComponentStateSetsTable.stateIds) ?: return
@@ -28,9 +29,7 @@ internal object PropertyStateSetGuard {
     /** Отклоняет набор состояний [stateIds] для свойства [propertyId]. */
     fun requireAllowed(propertyId: UUID, stateIds: List<UUID>) {
         if (stateIds.isEmpty()) return
-        val property = PropertiesTable.select(PropertiesTable.componentId, PropertiesTable.stateCombinations)
-            .where { PropertiesTable.id eq propertyId }
-            .singleOrNull() ?: return
+        val property = PropertyRows.row(propertyId) ?: return
         val componentId = property[PropertiesTable.componentId]
         val combinations = property[PropertiesTable.stateCombinations]
         val set = scoped(stateIds.distinct())
@@ -49,22 +48,29 @@ internal object PropertyStateSetGuard {
     }
 
     /** Набор без состояний: строка-сентинел базовой миграции с фиксированным идентификатором. */
-    private val EMPTY_STATE_SET_ID: UUID = UUID.fromString("00000000-0000-4000-8000-0000000000ff")
 
     /** Состояния списка признака одним соединением с `states`. */
-    private fun supportedStates(propertyId: UUID) = PropertySupportedStatesTable.join(
+    private fun supportedStates(propertyId: UUID) = SelectedPropertySupportedStatesTable.join(
         ComponentStatesTable,
         JoinType.INNER,
-        PropertySupportedStatesTable.stateId,
+        SelectedPropertySupportedStatesTable.stateId,
         ComponentStatesTable.id,
     ).select(ComponentStatesTable.componentId, ComponentStatesTable.name)
-        .where { PropertySupportedStatesTable.propertyId eq propertyId }
+        .where { SelectedPropertySupportedStatesTable.propertyId eq propertyId }
         .map { StateNames.Scoped(it[ComponentStatesTable.componentId], it[ComponentStatesTable.name]) }
 
     private fun scoped(ids: List<UUID>): List<StateNames.Scoped> {
         if (ids.isEmpty()) return emptyList()
-        return ComponentStatesTable.select(ComponentStatesTable.componentId, ComponentStatesTable.name)
-            .where { ComponentStatesTable.id inList ids }
-            .map { StateNames.Scoped(it[ComponentStatesTable.componentId], it[ComponentStatesTable.name]) }
+        // Владелец относится к идентичности состояния, имя берём из выбранной версии Core.
+        val stored = StableComponentStatesTable
+        val states = stored.alias("stored_states")
+        val selected = ComponentStatesTable
+        return states.join(selected, JoinType.LEFT, states[stored.id], selected.id)
+            .select(states[stored.componentId], states[stored.name], selected.name)
+            .where { states[stored.id] inList ids }
+            .map { row ->
+                val name = row.getOrNull(selected.name) ?: row[states[stored.name]]
+                StateNames.Scoped(row[states[stored.componentId]], name)
+            }
     }
 }

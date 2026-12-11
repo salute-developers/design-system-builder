@@ -5,7 +5,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.themes.application.colortokens.GetColorTokenUsagesUseCase
@@ -19,7 +19,7 @@ import java.util.UUID
 /** Регистрирует чтение ссылок компонентов перед удалением цветового токена, состояния или группы. */
 fun Route.colorTokenUsagesRoute(evaluator: PolicyEvaluator, usages: GetColorTokenUsagesUseCase) {
     get(dsRoutePath("/api/design-systems/{designSystemId}/color-token-usages")) {
-        val context = call.modelReadContext(evaluator) ?: return@get
+        val context = call.modelRequestContext(evaluator) ?: return@get
         val system = uuid(call.dsPathDesignSystemId())
             ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_design_system_id"))
         val target = call.request.queryParameters.target()

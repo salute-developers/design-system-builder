@@ -50,6 +50,8 @@ export interface ColorFieldValue {
     missing: string | null;
     /** Свои значения iOS и Android — строки платформ под полем; у значения платформы пусто. */
     platforms: Partial<Record<NativePlatform, ColorFieldValue>>;
+    /** Прочитанные значения платформ, включая отличия после отдельной правки Web. */
+    native?: Partial<Record<NativePlatform, ColorFieldValue>>;
 }
 
 export interface ColorValueIssue {

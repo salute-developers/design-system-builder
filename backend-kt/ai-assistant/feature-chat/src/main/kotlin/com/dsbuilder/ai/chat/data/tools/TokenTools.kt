@@ -70,7 +70,11 @@ internal val tokenTools = listOf(
         custom(
             "value",
             buildJsonObject {
-                put("description", "New value in the same JSON shape as the value returned by token_values_get.")
+                put(
+                    "description",
+                    "New value in the same JSON shape as the value returned by token_values_get. For a typography " +
+                        "token it is an array with one object of style fields, never a string or a JSON string.",
+                )
             },
             required = false,
         ),

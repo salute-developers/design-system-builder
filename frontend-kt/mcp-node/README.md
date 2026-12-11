@@ -13,12 +13,13 @@ The server writes only MCP protocol messages to stdout while running `serve`.
 
 `--workspace` is optional. Every read tool accepts an optional `designSystem` argument:
 `dsbuilder://projects/project-123/design-systems/ds-456?version=1.0.0&platform=compose`.
+The `version` query parameter is optional: public reads select the latest published version when omitted.
 The `platform` query parameter is optional; omitting it does not choose a default platform.
 The link selects context for that call only, so one server can read different design systems
 without changing its active state. An explicit link selects PAT from DSBUILDER_API_KEY, otherwise the saved user session (`dsbuilder-mcp
 auth login`); without a link, the nearest `.sdds/config.json` selects the context and its
 credential policy (`auto`, `user-session`, or `pat-env`). The `auto` policy checks a
-PAT environment variable before the user session. The link contains no credential
+PAT environment variable before the user session, then allows anonymous public reads if neither exists. The link contains no credential
 and does not select the backend API URL.
 
 When local `.sdds/config.json` is selected, both this launcher and `dsbuilder mcp serve` also read
@@ -127,8 +128,8 @@ combining them with a URI is rejected. Existing URI/workspace calls continue to 
 
 ## Model and documentation reads
 
-Both launchers expose the same 61 tools, including 31 reads and 30 mutations. Discovery (`initialize`, `tools/list`) works without credentials;
-model reads, including `design_system_get_context`, require the selected credential.
+Both launchers expose the same 64 tools, including 32 reads and 32 mutations. Discovery (`initialize`, `tools/list`) works without credentials;
+Public model reads, including `design_system_get_context`, work without credentials when a direct URI or complete `projectId`/`designSystemId` pair selects the system. Public access never exposes project or system discovery catalogs. `draft` and mutations require project access. Invalid credentials never fall back to anonymous access.
 
 Versioned reads use an exact `major.minor.patch` or `draft`. An explicit `version` overrides the URI version;
 when neither is present, the active draft is read. `component_get` returns current component metadata and does
@@ -142,6 +143,30 @@ Changing page size is supported. Draft edits can change results between pages; p
 an old draft cursor invalid. Use a publication for an unchanged model boundary. Missing or invalid required
 read/page metadata is reported as `INVALID_BACKEND_RESPONSE`, never as a successful final page.
 Connection failures and HTTP 5xx remain `BACKEND_UNAVAILABLE`.
+
+`design_system_changes_list` reads `/changes/actions` in both launchers. Each item is one
+user action: an atomic batch occupies one item even if it changed several values or platforms.
+The result also contains `snapshot`; only the first page contains the exact `summary` with
+`total` and per-source counts. The optional `source` filter accepts `themes`, `palette`,
+`colors`, `typography`, `sizes`, or `components`. Continue with the returned cursor and the
+same source and version. Any draft edit invalidates that journal snapshot; restart from the
+first page after a conflict. Publications remain stable. Journal access requires project
+access, including when the design system itself is public.
+
+The released CLI MCP versions `cli-v0.1.0` and `cli-v0.2.0` use the original `/changes`
+array contract. This compatibility route retains its 10,000-record safety limit; large journals
+must use `/changes/actions`. It is deprecated for new integrations but remains available in
+this backend release so installed MCP clients continue working.
+
+Remove `/changes` only in a separate breaking backend release after all of these conditions:
+- publish both CLI and Node MCP artifacts built from a commit using `/changes/actions`;
+- verify `design_system_changes_list` paging against that backend for both released artifacts;
+- update installation instructions to those releases and announce the end of support for MCP
+  versions still using `/changes`, including an upgrade instruction in the backend release notes.
+
+Record the actual artifact versions and commit in that removal PR. A version number alone
+is not proof of migration: the already published `cli-v0.2.0` still calls `/changes`.
+No automatic fallback to the limited array route is added to the new MCP.
 
 This changes the previous MCP list shape and appearance argument. HTTP clients omitting `limit/cursor` retain
 full arrays, and CLI `theme fetch` and `components fetch` retain their full download formats.
@@ -191,3 +216,9 @@ budget for read paths and JSON bodies. Oversized bodies are omitted with an inco
 flag; the original mutation receipt stays confirmed. Deletions without a remaining target do not
 scan DS-wide lists. `token_value_update` may omit `value` to update only `paletteId`; explicit
 `value: null` is rejected before writing.
+
+Design system source documentation uses `design_document_get`, `design_document_create` and
+`design_document_update`. Reads return the original Markdown and the edit token; writes
+require both read/write scopes and an explicit idempotency key. A conflict requires a fresh
+read and an explicit comparison of the original, local and server text. A retry after an
+unknown outcome must keep the original body and key. Published documents are read only.

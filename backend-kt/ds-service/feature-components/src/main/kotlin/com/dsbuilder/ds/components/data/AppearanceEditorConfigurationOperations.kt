@@ -3,10 +3,15 @@ package com.dsbuilder.ds.components.data
 import com.dsbuilder.ds.components.application.AppearanceEditorRepository
 import com.dsbuilder.ds.components.data.StyleReferenceWriter.Source
 import com.dsbuilder.ds.components.domain.Appearance
+import com.dsbuilder.ds.components.domain.StoredPropertyValue
 import com.dsbuilder.ds.core.domain.ProjectId
+import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.insertReturning
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
 
@@ -58,6 +63,7 @@ internal object AppearanceEditorConfigurationOperations {
         val designSystemId = source[ComponentAppearancesTable.designSystemId]
         val componentId = source[ComponentAppearancesTable.componentId]
         val sourceName = source[ComponentAppearancesTable.name] ?: "default"
+        requireEnumValues(componentId, sourceId)
         val newName = name?.let { AppearanceNaming.requireFree(designSystemId, componentId, it) }
             ?: AppearanceNaming.freeName(designSystemId, componentId, "${AppearanceNaming.kebab(sourceName)}-copy")
         val copyId = newAppearance(designSystemId, componentId, newName, false, null, null)
@@ -72,6 +78,57 @@ internal object AppearanceEditorConfigurationOperations {
         copyCombinations(designSystemId, sourceId, copyId)
         copyReuseConfigs(designSystemId, sourceId, copyId)
         return AppearanceEditorModelReader.appearance(requireNotNull(appearanceRow(copyId)))
+    }
+
+    /**
+     * Копия получает те же значения: значение `enum` не из списка или не литерал дублирование отклоняет. Поправка
+     * значения — собственная или платформенная: `copyInvariantValues` и `copyVariationValues` копируют и платформенные.
+     * Читаются только значения свойств `enum` компонента.
+     */
+    private fun requireEnumValues(componentId: UUID, sourceId: UUID) {
+        val enums = EnumValueGuard.definitions(componentId)
+        if (enums.isEmpty()) return
+        fun check(rows: Iterable<ResultRow>, propertyId: Column<UUID>, stored: (ResultRow) -> StoredPropertyValue) =
+            rows.forEach { row -> enums[row[propertyId]]?.let { EnumValueGuard.require(it, stored(row)) } }
+        with(InvariantPropertyValuesTable) {
+            val rows = selectAll().where { (appearanceId eq sourceId) and (propertyId inList enums.keys) }.toList()
+            val adjusted = InvariantPlatformParamAdjustmentsTable.select(InvariantPlatformParamAdjustmentsTable.ipvId)
+                .where { InvariantPlatformParamAdjustmentsTable.ipvId inList rows.map { it[id] } }
+                .mapTo(HashSet()) { it[InvariantPlatformParamAdjustmentsTable.ipvId] }
+            check(rows, propertyId) {
+                val platformAdjusted = it[id] in adjusted
+                EnumValueGuard.stored(
+                    it[tokenId],
+                    it[value],
+                    it[alpha],
+                    it[adjustment],
+                    it[stateSetId],
+                    platformAdjusted,
+                )
+            }
+        }
+        with(VariationPropertyValuesTable) {
+            val rows = selectAll().where { (appearanceId eq sourceId) and (propertyId inList enums.keys) }.toList()
+            val adjusted = VariationPlatformParamAdjustmentsTable.select(VariationPlatformParamAdjustmentsTable.vpvId)
+                .where { VariationPlatformParamAdjustmentsTable.vpvId inList rows.map { it[id] } }
+                .mapTo(HashSet()) { it[VariationPlatformParamAdjustmentsTable.vpvId] }
+            check(rows, propertyId) {
+                val platformAdjusted = it[id] in adjusted
+                EnumValueGuard.stored(
+                    it[tokenId],
+                    it[value],
+                    it[alpha],
+                    it[adjustment],
+                    it[stateSetId],
+                    platformAdjusted,
+                )
+            }
+        }
+        with(StyleCombinationsTable) {
+            check(selectAll().where { (appearanceId eq sourceId) and (propertyId inList enums.keys) }, propertyId) {
+                EnumValueGuard.stored(it[tokenId], it[value], it[alpha], it[adjustment], it[stateSetId])
+            }
+        }
     }
 
     private fun newAppearance(

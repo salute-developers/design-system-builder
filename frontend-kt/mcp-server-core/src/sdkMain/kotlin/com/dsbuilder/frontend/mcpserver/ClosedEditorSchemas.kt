@@ -11,7 +11,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-private val closedEditorToolNames = editorMcpToolDefinitions().map { it.name }.toSet()
+private val closedEditorToolNames = (editorMcpToolDefinitions() + designDocumentMcpDefinitions()).map {
+    it.name
+}.toSet()
 
 /** SDK 0.10 ToolSchema не хранит additionalProperties: дополняем только схемы editor tools на проводе. */
 internal fun closeEditorToolSchemas(message: String): String {

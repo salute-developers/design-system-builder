@@ -10,6 +10,9 @@ test('Owner создаёт дизайн-систему, повторно отк�
     const created = await steps.create();
     const expected = { id: created.id, name: systemData.name, projectId: systemData.projectId };
 
+    await expect(page).toHaveURL(systems.systemURL(created.id) + '/settings?section=core&onboarding=1');
+    await page.getByRole('link', { name: 'Пропустить и перейти к темам', exact: true }).click();
+
     await expect(page).toHaveURL(systems.systemURL(created.id));
     await expect(systems.systemTitle(created.name)).toBeVisible();
     await expect(systems.emptyThemes).toBeVisible();

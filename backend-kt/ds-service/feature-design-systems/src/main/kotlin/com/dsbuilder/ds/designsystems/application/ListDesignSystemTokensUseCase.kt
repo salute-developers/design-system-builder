@@ -5,8 +5,9 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DesignSystemTokenSummary
 
@@ -22,16 +23,11 @@ class ListDesignSystemTokensUseCase(
         id: DesignSystemId,
         type: String?,
         query: String?,
-    ): DsResult<List<DesignSystemTokenSummary>> = when (
-        val allowed = policy.require(
+    ): DsResult<List<DesignSystemTokenSummary>> {
+        policy.require(context, ProjectScope.TOKENS_READ).valueOr { return it }
+        return transactions.readDesignSystem(
             context,
-            ProjectScope.TOKENS_READ,
-        )
-    ) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readOnly(
-            context,
-            ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, id.value),
+            id.value,
         ) { selected ->
             repository.pageTokens(selected.projectId, id, type, query, selected.readQuery)
                 ?.let { DsResult.Success(it.items, readPage = it.page) }

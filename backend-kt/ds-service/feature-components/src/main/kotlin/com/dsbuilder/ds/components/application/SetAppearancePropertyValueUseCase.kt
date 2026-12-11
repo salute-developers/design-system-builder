@@ -18,7 +18,7 @@ class SetAppearancePropertyValueUseCase(
         context: DsRequestContext,
         appearanceId: UUID,
         command: AppearanceEditorRepository.PropertyValueSet,
-    ): DsResult<EditorPropertyValue> = modelMutate(policy, transactions, context) {
+    ): DsResult<EditorPropertyValue> = modelMutate(policy, transactions, context.copy(journalBatch = true)) {
         repository.setPropertyValue(context.projectId, context.principal.globalAdmin, appearanceId, command)
     }
 }

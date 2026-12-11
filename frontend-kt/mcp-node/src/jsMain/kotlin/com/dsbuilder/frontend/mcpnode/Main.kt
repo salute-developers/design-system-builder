@@ -59,9 +59,10 @@ private fun serve(args: List<String>) {
     val runtime = defaultNodeRuntime()
     val koin = nodeKoin(runtime)
     val core = DsBuilderMcpServerCore(
-        config = McpServerConfig(workspace = workspace),
+        config = McpServerConfig(workspace = workspace, authLoginCommand = "dsbuilder-mcp auth login"),
         projectStatusReader = CheckProjectStatusMcpReader(koin.get<CheckProjectStatusUseCase>()),
         docsReadUseCases = koin.get<DocsReadUseCases>(),
+        designDocumentUseCases = koin.get(),
         modelReadUseCase = koin.get<ReadDesignSystemModelUseCase>(),
         listProjectsUseCase = koin.get(),
         listDesignSystemsUseCase = koin.get(),

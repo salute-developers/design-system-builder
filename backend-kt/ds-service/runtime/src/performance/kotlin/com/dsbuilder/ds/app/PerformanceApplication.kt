@@ -11,11 +11,12 @@ import io.ktor.server.testing.runTestApplication
 /** Изолированный HTTP-сервер измерения; не использует порты или данные работающего стенда. */
 internal suspend fun withPerformanceApplication(
     configuration: DsServiceConfiguration,
+    dependencyOverrides: List<org.koin.core.module.Module> = emptyList(),
     block: suspend (HttpClient) -> Unit,
 ) {
     if (System.getProperty("ds.performance.netty") != "true") {
         runTestApplication {
-            application { module(configuration) }
+            application { module(configuration, dependencyOverrides = dependencyOverrides) }
             block(client)
         }
         return
@@ -26,7 +27,7 @@ internal suspend fun withPerformanceApplication(
             port = 0
         }
         maxInitialLineLength = DS_HTTP_INITIAL_LINE_LIMIT
-    }) { module(configuration) }.start(wait = false)
+    }) { module(configuration, dependencyOverrides = dependencyOverrides) }.start(wait = false)
     try {
         val port = server.engine.resolvedConnectors().single().port
         System.setProperty("ds.performance.port", port.toString())

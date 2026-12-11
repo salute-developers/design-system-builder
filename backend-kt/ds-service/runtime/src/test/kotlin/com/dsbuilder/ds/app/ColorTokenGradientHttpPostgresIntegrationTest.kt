@@ -55,7 +55,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `color batch preserves individual revision warnings and rejects invalid values atomically`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
                 val tenant = api.createTenant(system, "theme")
@@ -128,7 +128,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `concurrent batches create one missing address and keep both edit revisions`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"missing","projectName":"missing"}""")
                 val tenant = api.createTenant(system, "theme")
@@ -213,7 +213,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `color batch with an inaccessible draft returns not found and rolls back the transaction`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create(
                     "/api/design-systems",
@@ -263,7 +263,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `addressed revert serializes with writes creation rename delete and publication`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 for (operation in listOf("write", "create", "rename", "delete", "publish")) {
                     val system = api.create(
@@ -393,7 +393,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `literal dependency validation rejects a hidden tenant before reference shortcut`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create(
                     "/api/design-systems",
@@ -441,7 +441,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `literal batch preserves stale errors rollback and replay`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
                 val tenant = api.createTenant(system, "theme")
@@ -454,7 +454,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                 val token = api.body(created).obj("value").array("members").single().text("tokenId")
                 api.publish(postgres, system, "1.0.0")
                 val valuePath = "/api/design-systems/$system/tenants/$tenant/color-tokens/$token/values"
-                assertEquals(HttpStatusCode.OK, api.call("PUT", valuePath, EDITOR, solidBody(token, "#123456")).status)
+                api.saveStandalone(system, tenant, solidBody(token, "#123456"))
                 val changes = api.journal(system)
                 assertEquals(6, changes.size)
                 fun body(stale: Int = -1) = changes.mapIndexed { index, change ->
@@ -528,7 +528,9 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                 assertEquals(scopedBody, api.body(scopedAfter).jsonObject)
                 val addressPath = "/api/design-systems/$system/changes/revert-by-address"
                 val addressBody = """{"draftId":"$draft","targets":${scopedBody.getValue("targets").jsonArray.map {
-                    JsonObject(it.jsonObject.filterKeys { key -> key != "operation" })
+                    JsonObject(
+                        it.jsonObject.filterKeys { key -> key in setOf("entityType", "entityId", "expectedRevision") },
+                    )
                 }.let(::JsonArray)}}"""
                 val addressTargets = json.parseToJsonElement(addressBody).jsonObject.getValue("targets").jsonArray
                 val discoveryPayload = JsonArray(
@@ -654,7 +656,9 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                 assertEquals("deleted", deletedTargets.single().jsonObject.text("operation"))
                 val restoreBody = """{"draftId":"$draft","targets":${JsonArray(
                     deletedTargets.map {
-                        JsonObject(it.jsonObject.filterKeys { key -> key != "operation" })
+                        JsonObject(
+                            it.jsonObject.filterKeys { key -> key in setOf("entityType", "entityId", "expectedRevision") },
+                        )
                     },
                 )}}"""
                 assertEquals(
@@ -685,11 +689,13 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                 assertEquals(6, newTargets.size)
                 val newBody = """{"draftId":"$draft","targets":${JsonArray(
                     newTargets.map {
-                        JsonObject(it.jsonObject.filterKeys { key -> key != "operation" })
+                        JsonObject(
+                            it.jsonObject.filterKeys { key -> key in setOf("entityType", "entityId", "expectedRevision") },
+                        )
                     },
                 )}}"""
                 assertEquals(
-                    HttpStatusCode.OK,
+                    HttpStatusCode.Conflict,
                     api.call(
                         "POST",
                         addressPath,
@@ -698,6 +704,10 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                         idempotencyKey = "restore-new-theme",
                     ).status,
                 )
+                val member = api.journal(system).first { change ->
+                    newTargets.any { it.jsonObject["entityId"] == change["entityId"] }
+                }
+                assertEquals(HttpStatusCode.OK, api.revert(system, member).status)
                 assertTrue(
                     api.body(api.call("POST", targetPath, VIEWER, newSelector)).jsonObject.array("targets").isEmpty(),
                 )
@@ -779,7 +789,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `state is added with values of each theme, journaled, reverted and deleted`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"states","projectName":"states"}""")
                 val tenantA = api.createTenant(system, "a")
@@ -850,9 +860,9 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                 }.toSet()
                 val journal = api.journal(system)
                 // Откат одной записи определения без значений не каскадируется: значения тем A и B остаются.
-                val definitionOnly = api.revert(system, journal.single { it.text("entityId") == hover })
+                val definitionOnly = api.revertAddressed(system, journal.single { it.text("entityId") == hover })
                 assertEquals(HttpStatusCode.Conflict, definitionOnly.status, definitionOnly.bodyAsText())
-                assertEquals("REVERT_DEPENDENCY_CONFLICT", api.body(definitionOnly).text("code"))
+                assertEquals("GROUP_REVERT_REQUIRED", api.body(definitionOnly).text("code"))
                 listOf(tenantA, tenantB).forEach { tenant ->
                     val left = api.values(system, tenant).count { it.text("tokenId") == hover }
                     assertEquals(MODES.size * PLATFORMS.size, left)
@@ -865,13 +875,16 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                     """{"entityType":"${change.text("entityType")}","entityId":"${change.text("entityId")}",""" +
                         """"expectedRevision":${change.getValue("editRevision")}}"""
                 }
-                val reverted = api.call(
+                val partial = api.call(
                     "POST",
                     "/api/design-systems/$system/changes/revert-by-address",
                     OWNER,
                     """{"draftId":"${creation.first().text("versionId")}","targets":[$targets]}""",
                     idempotencyKey = "state-revert",
                 )
+                assertEquals(HttpStatusCode.Conflict, partial.status, partial.bodyAsText())
+                assertEquals("GROUP_REVERT_REQUIRED", api.body(partial).text("code"))
+                val reverted = api.revert(system, creation.first())
                 assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
                 listOf(tenantA, tenantB).forEach { tenant ->
                     assertTrue(api.values(system, tenant).none { it.text("tokenId") == hover })
@@ -925,7 +938,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `detached flag round-trips, survives other routes, is copied and restored by revert`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"detach","projectName":"detach"}""")
                 val tenant = api.createTenant(system, "theme")
@@ -1058,7 +1071,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `gradient in one mode of one theme derives the family type`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"g","projectName":"g"}""")
                 val tenantA = api.createTenant(designSystemId, "a")
@@ -1252,7 +1265,10 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                         it.obj("currentValue").text("platform") == "web" &&
                         it.obj("currentValue").text("mode") == "dark"
                 }
-                assertEquals(HttpStatusCode.Conflict, api.revert(designSystemId, rewritten).status)
+                val partial = api.revertAddressed(designSystemId, rewritten)
+                assertEquals(HttpStatusCode.Conflict, partial.status)
+                assertEquals("GROUP_REVERT_REQUIRED", api.body(partial).text("code"))
+                assertEquals(HttpStatusCode.OK, api.revert(designSystemId, rewritten).status)
             }
         }
     }
@@ -1261,7 +1277,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `rename revert keeps the family type derived from values`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"r","projectName":"r"}""")
                 val tenant = api.createTenant(designSystemId, "a")
@@ -1303,7 +1319,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `batch revert resets every entry of a token atomically in one request`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"b","projectName":"b"}""")
                 val tenant = api.createTenant(designSystemId, "a")
@@ -1317,8 +1333,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                 val tokenId = api.body(created).jsonObject.getValue("value").array("members").single().text("tokenId")
                 api.publish(postgres, designSystemId, "1.0.0")
                 val values = "/api/design-systems/$designSystemId/tenants/$tenant/color-tokens/$tokenId/values"
-                val gradient = api.call("PUT", values, EDITOR, gradientBody(tokenId, emptyMap()))
-                assertEquals("gradient", api.body(gradient).jsonObject.text("type"))
+                api.saveStandalone(designSystemId, tenant, gradientBody(tokenId, emptyMap()))
                 val renamed = api.call(
                     "PATCH",
                     "/api/design-systems/$designSystemId/tokens/$tokenId",
@@ -1379,7 +1394,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `definition revert of one member keeps one family type matching values`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"m","projectName":"m"}""")
                 val tenant = api.createTenant(designSystemId, "a")
@@ -1425,7 +1440,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `removing the theme with the only gradient resets the family type`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"d","projectName":"d"}""")
                 val tenantA = api.createTenant(designSystemId, "a")
@@ -1448,11 +1463,24 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
 
                 // Откат создания темы с единственным градиентом: значения темы уходят вместе с ней.
                 val tenantD = api.createTenant(designSystemId, "d")
+                fun snapshot(values: JsonArray) = values.map {
+                    JsonObject(it.jsonObject.filterKeys { field -> field !in setOf("editRevision", "updatedAt") })
+                }.toSet()
+                val initialValues = snapshot(api.values(designSystemId, tenantD))
                 gradientIn(tenantD)
                 assertEquals(2, count(postgres, typeCount(designSystemId, "gradient")))
                 val creation = api.journal(designSystemId)
                     .single { it.text("entityType") == "tenant" && it.text("entityId") == tenantD }
-                assertEquals(HttpStatusCode.OK, api.revert(designSystemId, creation).status)
+                val refused = api.revert(designSystemId, creation)
+                assertEquals(HttpStatusCode.Conflict, refused.status, refused.bodyAsText())
+                val later = api.journal(designSystemId).first {
+                    it.text("entityType") == "token-value" && it.obj("currentValue").text("tenant_id") == tenantD
+                }
+                val revertedGradient = api.revert(designSystemId, later)
+                assertEquals(HttpStatusCode.OK, revertedGradient.status, revertedGradient.bodyAsText())
+                assertEquals(initialValues, snapshot(api.values(designSystemId, tenantD)))
+                val revertedCreation = api.revert(designSystemId, creation)
+                assertEquals(HttpStatusCode.OK, revertedCreation.status, revertedCreation.bodyAsText())
                 assertEquals(0, count(postgres, typeCount(designSystemId, "gradient")), "откат создания темы")
 
                 // Удаление опубликованной темы с единственным градиентом и откат удаления.
@@ -1473,7 +1501,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `new theme gets initial values of a non-seed gradient token`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"n","projectName":"n"}""")
                 val tenantA = api.createTenant(designSystemId, "a")
@@ -1513,7 +1541,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `general token-values routes apply the value kind rule and the published form`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"v","projectName":"v"}""")
                 val tenantA = api.createTenant(designSystemId, "a")
@@ -1608,7 +1636,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `general token-values routes initialize the template copy of a theme created outside ds-service`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"t","projectName":"t"}""")
                 val tenant = api.createTenant(designSystemId, "a")
@@ -1679,7 +1707,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     fun `repeated token-value create replays the stored response and fingerprints the original body`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"r","projectName":"r"}""")
                 val tenant = api.createTenant(designSystemId, "a")
@@ -1791,10 +1819,45 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
                     .array("items"),
             )
 
+        suspend fun saveStandalone(designSystemId: String, tenantId: String, body: String) {
+            val current = values(designSystemId, tenantId)
+            val members = Json.parseToJsonElement(body).jsonObject.getValue("members").jsonArray
+            for (member in members) for (value in member.jsonObject.getValue("values").jsonArray) {
+                val item = value.jsonObject
+                val target = current.single {
+                    it.text("tokenId") == member.text("tokenId") &&
+                        it.text("platform") == item.text("platform") && it.text("mode") == item.text("mode")
+                }
+                val payload =
+                    JsonObject(item.filterKeys { it in setOf("value", "paletteId") })
+                val response = call(
+                    "PATCH",
+                    "/api/design-systems/$designSystemId/token-values/${target.text("id")}",
+                    EDITOR,
+                    payload.toString(),
+                )
+                assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+            }
+        }
+
         suspend fun journal(designSystemId: String) =
             read("/api/design-systems/$designSystemId/changes").array("items").map { it.jsonObject }
 
-        suspend fun revert(designSystemId: String, change: JsonObject) = call(
+        suspend fun revert(designSystemId: String, change: JsonObject): HttpResponse {
+            val group = journalGroupRevertCommand(designSystemId, change, ::read)
+            if (group != null) {
+                return call(
+                    "POST",
+                    group.path,
+                    OWNER,
+                    group.body,
+                    idempotencyKey = "group-${change.text("changeId")}-${change.getValue("editRevision")}",
+                )
+            }
+            return revertAddressed(designSystemId, change)
+        }
+
+        suspend fun revertAddressed(designSystemId: String, change: JsonObject): HttpResponse = call(
             "POST",
             "/api/design-systems/$designSystemId/changes/revert-by-address",
             OWNER,

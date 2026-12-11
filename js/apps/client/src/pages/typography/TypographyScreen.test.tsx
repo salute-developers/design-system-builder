@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notifyEditorDataInvalidated } from '../../api/draftInvalidationStream';
@@ -15,10 +15,32 @@ import {
 import { SEARCH_EMPTY_TEXT } from '../../components/tokenWorkspace';
 import { bodyM, typographyStyles, updated } from '../../modules/typographyTokens/testFixtures';
 import { TypographyScreen } from './TypographyScreen';
+import { Typography } from './Typography';
 import { setTypographyStyleRepository } from './useTypographyEditor';
 
-const tokenReset = vi.hoisted(() => ({ reset: vi.fn(), busy: false, error: null }));
-vi.mock('../../features/versionJournal/tokenReset', () => ({ useTokenReset: () => tokenReset }));
+const tokenReset = vi.hoisted(() => ({
+    reset: vi.fn(), busy: false, error: null as string | null, refreshFailed: false, retryRefresh: vi.fn(),
+    onDone: undefined as ((...args: Parameters<NonNullable<MountOptions['refreshChanges']>>) => Promise<void>) | undefined,
+}));
+const undoRepository = vi.hoisted(() => ({ listTokenTargets: vi.fn(), revertAction: vi.fn() }));
+vi.mock('../../api/versionJournalRepository', () => ({ versionJournalRepository: undoRepository }));
+vi.mock('../../features/versionJournal/tokenReset', () => ({
+    useTokenReset: (_context: unknown, onDone: NonNullable<MountOptions['refreshChanges']>) => {
+        tokenReset.onDone = onDone;
+        return tokenReset;
+    },
+}));
+beforeEach(() => {
+    tokenReset.refreshFailed = false;
+    tokenReset.error = null;
+    undoRepository.listTokenTargets.mockReset().mockResolvedValue({
+        draftId: 'draft', targets: ['first', 'second'].map((id) => ({
+            entityType: 'token-value', entityId: id, operation: 'updated', expectedRevision: 1,
+            actionId: `g_${id}`, actionFingerprint: `${id}/1`,
+        })),
+    });
+    undoRepository.revertAction.mockReset().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('response lost'));
+});
 const saveEnabled = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../../api/tokenEnabled', () => ({ saveTokenEnabled: saveEnabled }));
 vi.mock('../../api/tokenRepository', () => ({
@@ -46,6 +68,8 @@ const context = { projectId: 'project-1', designSystemId: 'ds-1', tenantId: 'ten
 const LocationProbe = () => <output data-testid="location">{useLocation().search}</output>;
 
 interface MountOptions {
+    viaOutlet?: boolean;
+    refreshChanges?: (changes: unknown[], options?: unknown) => Promise<void>;
     update?: TypographyStyleRepository['update'];
     context?: TypographyContext;
     route?: string;
@@ -152,14 +176,21 @@ const mount = (styles: TypographyStyles, options: MountOptions = {}) => {
     const rerender = vi.fn();
     const screenContext = options.context ?? context;
     const view = (theme: Theme) => (
-        <MemoryRouter initialEntries={[options.route ?? '/']}>
-            <TypographyScreen
+        <MemoryRouter initialEntries={[options.viaOutlet ? '/projects/project-1/design-systems/ds-1/themes/tenant-1' : options.route ?? '/']}>
+            {options.viaOutlet ? (
+                <Routes><Route path="/projects/:projectId/design-systems/:designSystemId/themes/:tenantId"
+                    element={<Outlet context={{ designSystem, theme, rerender, changedTokenNames: options.changedTokenNames,
+                        refreshChanges: options.refreshChanges, reload: vi.fn() }} />}>
+                    <Route index element={<Typography />} />
+                </Route></Routes>
+            ) : <TypographyScreen
                 context={screenContext}
                 designSystem={designSystem}
                 theme={theme}
                 rerender={rerender}
                 changedTokenNames={options.changedTokenNames}
-            />
+                refreshChanges={options.refreshChanges}
+            />}
             <LocationProbe />
         </MemoryRouter>
     );
@@ -203,6 +234,52 @@ const rowAction = (key: string, variant: 'normal' | 'medium' | 'bold', name: str
     within(styleRow(key, variant)?.closest('.tw-tree-row') as HTMLElement).getByRole('button', { name });
 
 describe('экран «Типографика»', () => {
+    it('awaits the real outlet metadata refresh and retries it without another undo', async () => {
+        const refreshChanges = vi.fn().mockRejectedValueOnce(new Error('metadata offline')).mockResolvedValue(undefined);
+        const { repository } = mount(typographyStyles(), { viaOutlet: true, refreshChanges,
+            changedTokenNames: new Set(['screen-l.body.m.normal']) });
+        await screen.findByText('Body / M Regular', { selector: TITLE });
+        const reads = vi.mocked(repository.load).mock.calls.length;
+        const actual = await vi.importActual<typeof import('../../features/versionJournal/tokenReset')>('../../features/versionJournal/tokenReset');
+        const { result } = renderHook(() => actual.useTokenReset(context, async (...args) => tokenReset.onDone!(...args)));
+        await act(() => result.current.reset(new Set(['screen-l.body.m.normal'])));
+        expect(refreshChanges).toHaveBeenCalledWith(expect.any(Array), { outcome: 'unknown' });
+        expect(result.current.refreshFailed).toBe(true);
+        expect(result.current.error).toContain('частично');
+        await act(() => result.current.retryRefresh());
+        expect(result.current.refreshFailed).toBe(false);
+        expect(vi.mocked(repository.load).mock.calls.length).toBeGreaterThan(reads);
+        expect(refreshChanges).toHaveBeenCalledTimes(2);
+        expect(undoRepository.revertAction).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('typography-screen')).toBeInTheDocument();
+    });
+
+    it('keeps reset pending when the real typography reload callback fails and retries only the read', async () => {
+        const { repository } = mount(typographyStyles(), { changedTokenNames: new Set(['screen-l.body.m.normal']) });
+        await screen.findByText('Body / M Regular', { selector: TITLE });
+        vi.mocked(repository.load).mockRejectedValueOnce(new Error('offline'));
+        const actual = await vi.importActual<typeof import('../../features/versionJournal/tokenReset')>('../../features/versionJournal/tokenReset');
+        expect(tokenReset.onDone).toBeTypeOf('function');
+        const { result } = renderHook(() => actual.useTokenReset(context, async (...args) => tokenReset.onDone!(...args)));
+        await act(() => result.current.reset(new Set(['screen-l.body.m.normal'])));
+        expect(result.current.refreshFailed).toBe(true);
+        expect(result.current.error).toContain('частично');
+        await act(() => result.current.retryRefresh());
+        expect(result.current.refreshFailed).toBe(false);
+        expect(result.current.error).toContain('частично');
+        expect(undoRepository.revertAction).toHaveBeenCalledTimes(2);
+    });
+
+    it('blocks another reset and offers a read retry while reconciliation is pending', async () => {
+        tokenReset.refreshFailed = true;
+        tokenReset.error = 'Изменения могли отмениться частично.';
+        mount(typographyStyles(), { changedTokenNames: new Set(['screen-l.body.m.normal']) });
+        await screen.findByText('Body / M Regular', { selector: TITLE });
+        expect(inspector().getByRole('button', { name: 'Сбросить изменения токена' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку данных' }));
+        expect(tokenReset.retryRefresh).toHaveBeenCalledTimes(1);
+    });
+
     beforeEach(() => localStorage.clear());
     afterEach(() => {
         cleanup();
@@ -438,7 +515,7 @@ describe('экран «Типографика»', () => {
         expect(getDraftAutosaveStatus(context)).toBe('pending');
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
         const [, tokenId, change, values] = vi.mocked(repository.update).mock.calls[0];
-        expect([tokenId, change]).toEqual(['screen-l.body.m.normal', { size: 18 }]);
+        expect([tokenId, change]).toEqual(['screen-l.body.m.normal', { size: 18, platform: 'web' }]);
         // Значения Body M трёх экранов: три начертания × три платформы на каждом.
         expect(values).toHaveLength(27);
         expect(values).toContainEqual({ tokenId: 'screen-s.body.m.bold', platform: 'android' });
@@ -479,6 +556,7 @@ describe('экран «Типографика»', () => {
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
         expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({
             fontFamily: 'display',
+            platform: 'web',
             weights: { bold: 700 },
         });
     });
@@ -501,7 +579,7 @@ describe('экран «Типографика»', () => {
         expect(localStorage.getItem('dsb.tokens.platform')).toBe('ios');
     });
 
-    it('снимает сохранённое своё значение платформы значением веба', async () => {
+    it('правит значение Android в обычном поле без кнопки сброса платформы', async () => {
         const styles = typographyStyles();
         const body = styles.screens[0].styles.find((style) => style.group === 'body')!;
         body.overrides = { android: { lineHeightPx: 22 } };
@@ -511,11 +589,14 @@ describe('экран «Типографика»', () => {
         choosePlatform('Android');
         // Дерево показывает числа выбранной платформы, как борд.
         expect(treeRow('M Regular').textContent).toContain('16/22');
-        expect((inspector().getByLabelText('Line Height Android') as HTMLInputElement).value).toBe('22');
-        fireEvent.click(inspector().getByRole('button', { name: 'Убрать своё значение Android' }));
+        const height = inspector().getByLabelText('Line Height') as HTMLInputElement;
+        expect(height.value).toBe('22');
+        expect(inspector().queryByRole('button', { name: 'Убрать своё значение Android' })).toBeNull();
+        fireEvent.change(height, { target: { value: '20' } });
+        fireEvent.blur(height);
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
         expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ platform: 'android', lineHeight: 20 });
-        expect(inspector().queryByLabelText('Line Height Android')).toBeNull();
+        expect(height).toHaveValue('20');
     });
 
     it.each([
@@ -648,7 +729,6 @@ describe('экран «Типографика»', () => {
     it('в режиме просмотра поля недоступны, а дерево и экраны работают', async () => {
         const { repository } = setup(typographyStyles({ canEdit: false }));
         await screen.findByText('Body / M Regular', { selector: TITLE });
-        expect(screen.getByText('Только просмотр')).toBeTruthy();
         expect((inspector().getByLabelText('Size') as HTMLInputElement).disabled).toBe(true);
         expect((inspector().getByLabelText('Семейство шрифта') as HTMLButtonElement).disabled).toBe(true);
         expect((inspector().getByLabelText('Weight Regular') as HTMLButtonElement).disabled).toBe(true);
@@ -670,7 +750,7 @@ describe('экран «Типографика»', () => {
         fireEvent.blur(size);
         unmount();
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
-        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ size: 18 });
+        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ size: 18, platform: 'web' });
     });
 
     it('опубликованную версию читает по versionId и показывает только для чтения', async () => {
@@ -678,7 +758,7 @@ describe('экран «Типографика»', () => {
         const { repository } = mount(typographyStyles({ canEdit: false }), { context: historical, readOnly: true });
         await screen.findByText('Body / M Regular', { selector: TITLE });
         expect(vi.mocked(repository.load).mock.calls[0][0]).toEqual(historical);
-        expect(screen.getByText('Только просмотр')).toBeTruthy();
+
         expect((inspector().getByLabelText('Size') as HTMLInputElement).disabled).toBe(true);
         expect(repository.update).not.toHaveBeenCalled();
         expect(getDraftAutosaveStatus(historical)).toBe('saved');
@@ -772,7 +852,7 @@ describe('экран «Типографика»', () => {
         expect(lineHeight.closest('.typography-field')?.classList.contains('is-warning')).toBe(true);
         expect(inspector().queryByRole('alert')).toBeNull();
         await waitFor(() => expect(repository.update).toHaveBeenCalledTimes(1));
-        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ lineHeight: 14 });
+        expect(vi.mocked(repository.update).mock.calls[0][2]).toEqual({ lineHeight: 14, platform: 'web' });
     });
 
     it('кнопка платформы в шапке «Предпросмотр» — только иконка', async () => {

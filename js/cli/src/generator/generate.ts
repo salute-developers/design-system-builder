@@ -8,6 +8,8 @@ import {
     createGenericComponent,
     createComponentConfig,
     createComponentIndex,
+    assertWrapperExports,
+    assertExportsWrapperConfig,
     createCompositeIndex,
     createAppearanceWrapper,
     getAppearanceConfigFile,
@@ -83,35 +85,73 @@ const isEmptyComponent = (meta: Meta) =>
             (config.variations ?? []).every((variation) => (variation.styles ?? []).length === 0),
     );
 
-/** Манифест из папки шаблонов; отсутствие файла — базовый шаблон и имена по умолчанию. */
-const readComponentManifest = async (componentName: string): Promise<ComponentManifest> => {
-    const file = path.join(import.meta.dirname, 'templates', componentName, 'component.json');
-    if (!(await fs.pathExists(file))) {
-        return {};
-    }
+const manifests = new Map<string, Promise<ComponentManifest>>();
 
-    return fs.readJson(file);
+/**
+ * Манифест из папки шаблонов; отсутствие файла — базовый шаблон и имена по умолчанию. Шаблоны входят в пакет
+ * генератора и во время работы не меняются, поэтому манифест читается один раз.
+ */
+const readComponentManifest = (componentName: string): Promise<ComponentManifest> => {
+    const known = manifests.get(componentName);
+    if (known) return known;
+    const file = path.join(import.meta.dirname, 'templates', componentName, 'component.json');
+    const manifest = fs.pathExists(file).then((exists) => (exists ? fs.readJson(file) : {}));
+    manifests.set(componentName, manifest);
+    return manifest;
+};
+
+/**
+ * Спецификация рантайм-пропсов конфигурации; `null`, если в API-мете компонента рантайм-пропа нет. Значение вне
+ * списка меты в правила не попадает — генератор предупреждает с компонентом, свойством и значением.
+ */
+const runtimeSpecOf = (componentName: string, config: Config, appearance?: string) => {
+    const spec = config.getRuntimeSpec();
+    for (const { property, value } of spec?.skipped ?? []) {
+        const allowed = spec?.keys[property]?.values.join(', ');
+        console.warn(
+            `${componentName}${appearance ? ` (${appearance})` : ''}: value "${value}" of runtime prop ${property} is ` +
+                `${allowed ? `not in the API meta list (${allowed})` : 'not a runtime prop of the API meta'}; skipped.`,
+        );
+    }
+    return spec;
 };
 
 const writeComponentFiles = async (pathToComponent: string, componentMeta: Meta) => {
     const componentName = componentMeta.name;
     const manifest = await readComponentManifest(componentName);
+    assertWrapperExports(componentName, manifest, await hasWrapperTemplate(componentName));
+    assertExportsWrapperConfig(
+        componentName,
+        manifest,
+        componentMeta.sources.configs.map(({ name }) => name),
+        isEmptyComponent(componentMeta),
+    );
     const componentDescription = componentMeta.description;
-    const configs = componentMeta.sources.configs;
+    // Модель конфигурации строится один раз на appearance и только при обращении: у пустого компонента её нет,
+    // а правила рантайм-пропсов и конфиг темы берут одну и ту же модель.
+    const configs = componentMeta.sources.configs.map((item) => {
+        let built: Config | undefined;
+        return {
+            ...item,
+            get config() {
+                return (built ??= new Config(componentMeta, item.id));
+            },
+        };
+    });
+    const names = configs.map(({ name }) => name);
     // Совпадающие идентификаторы останавливают генерацию до записи файлов: иначе один конфиг перезапишет другой.
-    assertDistinctAppearances(componentName, configs.map(({ name }) => name));
+    assertDistinctAppearances(componentName, names);
 
     // Несколько appearance (Tabs): на каждый — свой файл конфига темы в подпапке и обёртка,
     // выбирающая базовый конфиг ядра по пропу из манифеста.
     if (manifest.appearances && 'prop' in manifest.appearances) {
-        for await (const { id, name } of configs) {
+        const runtimeSpecs = configs.map(({ config, name }) => runtimeSpecOf(componentName, config, name));
+        for await (const { config, name } of configs) {
             await fs.mkdir(`${pathToComponent}/${name}`, { recursive: true });
-            const config = new Config(componentMeta, id);
             const componentConfig = createComponentConfig(componentName, config, manifest.coreTokensExport, manifest.breakpointView);
             await fs.writeFile(`${pathToComponent}/${getAppearanceConfigFile(name, componentName)}.ts`, componentConfig);
         }
-        const names = configs.map(({ name }) => name);
-        const wrapper = createAppearanceWrapper(componentName, componentDescription, manifest.appearances, names);
+        const wrapper = createAppearanceWrapper(componentName, componentDescription, manifest.appearances, names, runtimeSpecs);
         await fs.writeFile(`${pathToComponent}/${componentName}.tsx`, wrapper);
         return;
     }
@@ -126,10 +166,20 @@ const writeComponentFiles = async (pathToComponent: string, componentMeta: Meta)
     if (isEmptyComponent(componentMeta)) {
         await fs.writeFile(
             `${pathToComponent}/${componentName}.ts`,
-            createEmptyComponent(componentName, componentDescription, manifest.coreConfigExport, manifest),
+            createEmptyComponent(
+                componentName,
+                componentDescription,
+                manifest.coreConfigExport,
+                manifest,
+                componentMeta.sources.runtimeProps?.length ? runtimeSpecOf(componentName, new Config(componentMeta)) : null,
+            ),
         );
         return;
     }
+
+    const runtimeSpecs = configs.map(({ config, name }) =>
+        runtimeSpecOf(componentName, config, configs.length > 1 ? name : undefined),
+    );
 
     // Соседи без конфига темы (ToolbarDivider, DrawerContent): пустые обёртки рядом с компонентом.
     for await (const sibling of manifest.siblings ?? []) {
@@ -139,7 +189,13 @@ const writeComponentFiles = async (pathToComponent: string, componentMeta: Meta)
     // Обёртку, которую нельзя вывести из данных (Toast с HOC, Steps с фабрикой конфига),
     // держит шаблон `templates/<X>/<X>.tsx`: он копируется вместе с остальными шаблонами.
     if (await hasWrapperTemplate(componentName)) {
-        // конфиги темы всё равно пишутся ниже
+        // конфиги темы всё равно пишутся ниже; правил рантайм-пропсов шаблон не получает
+        if (runtimeSpecs.some(Boolean)) {
+            console.warn(
+                `${componentName}: the wrapper comes from the manual template templates/${componentName}, ` +
+                    'its runtime props from the API meta get no rules from the configuration.',
+            );
+        }
     } else if (manifest.generic) {
         await fs.writeFile(
             `${pathToComponent}/${componentName}.tsx`,
@@ -148,25 +204,29 @@ const writeComponentFiles = async (pathToComponent: string, componentMeta: Meta)
                 componentDescription,
                 manifest.coreConfigExport,
                 manifest.generic,
-                configs.map(({ name }) => name),
+                names,
+                runtimeSpecs,
             ),
         );
     } else if (conditional) {
         await fs.writeFile(
             `${pathToComponent}/${componentName}.ts`,
-            createConditionalComponent(componentName, componentDescription, configs.map(({ name }) => name), getPlasmaConfigName(componentName, manifest.coreConfigExport)),
+            createConditionalComponent(
+                componentName,
+                componentDescription,
+                names,
+                getPlasmaConfigName(componentName, manifest.coreConfigExport),
+                runtimeSpecs,
+            ),
         );
     } else {
         await fs.writeFile(
             `${pathToComponent}/${componentName}.ts`,
-            createComponent(componentName, componentDescription, manifest.coreConfigExport, manifest),
+            createComponent(componentName, componentDescription, manifest.coreConfigExport, manifest, runtimeSpecs[0]),
         );
     }
 
-    for await (const item of configs) {
-        const { id, name } = item;
-        const config = new Config(componentMeta, id);
-
+    for await (const { config, name } of configs) {
         const componentConfig = createComponentConfig(componentName, config, manifest.coreTokensExport, manifest.breakpointView);
         await fs.writeFile(`${pathToComponent}/${appearanceConfigFile(componentName, name)}.ts`, componentConfig);
     }
@@ -251,7 +311,13 @@ export const generateComponentsFiles = async ({ pathToDir, componentsMeta: allMe
         const extras = await copyComponentTemplates(pathToComponent, componentName);
         await fs.writeFile(
             `${pathToComponent}/index.ts`,
-            createCompositeIndex(componentName, children, extras, await readComponentManifest(componentName)),
+            createCompositeIndex(
+                componentName,
+                children,
+                extras,
+                await readComponentManifest(componentName),
+                Object.fromEntries(await Promise.all(children.map(async (name) => [name, await readComponentManifest(name)]))),
+            ),
         );
     }
 };

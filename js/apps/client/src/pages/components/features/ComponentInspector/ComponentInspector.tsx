@@ -1,3 +1,9 @@
+import { useComposeStyleApi } from '../../../../composePreview/styleOptions';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ComponentProblems } from '../../../../features/coreCompatibility/ComponentProblems';
+import { InspectorCompatibilityContext } from '../../../../features/coreCompatibility/InspectorCompatibility';
+import type { IssueRepairAccess } from '../../../../features/coreCompatibility/coreAssignmentRemoval';
+import { isVariationIssue, issueNodeId } from '../../../../features/coreCompatibility/model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -32,6 +38,9 @@ import { editSource, type Selection } from './inspectorModel';
 import type { StoryArgs } from '../ComponentEditorPreview/storyArgs';
 
 interface ComponentInspectorProps {
+    compatibility?: IssueRepairAccess;
+    compatibilityError?: string;
+    onCompatibilityReload?: () => void;
     config: Config;
     designSystem: DesignSystem;
     theme: Theme;
@@ -53,11 +62,12 @@ interface ComponentInspectorProps {
     readOnly?: boolean;
 }
 
-type InspectorTab = 'style' | 'tree';
+type InspectorTab = 'style' | 'tree' | 'problems';
 
 const TABS: Array<{ id: InspectorTab; label: string }> = [
     { id: 'style', label: 'Стилизация' },
     { id: 'tree', label: 'Структура' },
+    { id: 'problems', label: 'Проблемы' },
 ];
 const TAB_STORAGE_KEY = 'ds_component_inspector_tab';
 
@@ -76,27 +86,55 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
     const { config, designSystem, theme, updated, selection, themeMode, onSelectionChange, onConfigUpdate, storyArgs } =
         props;
     const { structure, onConfigurationSelect, onLoadComponent } = props;
+    const [repairError, setRepairError] = useState('');
     const styleReferenceAccess = useMemo(
         () => ({ designSystem, loadComponent: onLoadComponent }),
         [designSystem, onLoadComponent],
     );
     // Выбранная вкладка запоминается между открытиями редактора; без структурных операций есть только «Стилизация».
     const [storedTab, setStoredTab] = useState<InspectorTab>(readTab);
-    const tabs = structure ? TABS : TABS.slice(0, 1);
-    const tab = structure ? storedTab : 'style';
+    const location = useLocation();
+    const navigate = useNavigate();
+    const query = new URLSearchParams(location.search);
+    const componentIssues =
+        props.compatibility?.report.items.filter((i) => i.location.componentId === config.getComponentId()) ?? [];
+    const problems = componentIssues.filter((i) => i.severity === 'blocking');
+    const requested = query.get('section');
+    const enabledTabs = { style: true, tree: Boolean(structure), problems: problems.length > 0 };
+    const tabs = TABS.filter((item) => enabledTabs[item.id]);
+    const tab =
+        tabs.find((item) => item.id === requested)?.id ?? tabs.find((item) => item.id === storedTab)?.id ?? 'style';
+    const focused = problems.find(
+        (i) =>
+            !isVariationIssue(i) &&
+            i.issueId === query.get('issueId') &&
+            i.location.appearanceId === config.getConfigurationId(),
+    );
+    // Проблема вариации открывается на «Структуре»; вариация вне оформлений — в открытом оформлении.
+    const focusedVariation = problems.find(
+        (i) =>
+            isVariationIssue(i) &&
+            i.issueId === query.get('issueId') &&
+            i.location.variationId === query.get('variation') &&
+            (i.location.appearanceId === null || i.location.appearanceId === config.getConfigurationId()),
+    )?.location.variationId;
     // Привязка свойства к вариации — сразу запросом, без перечитывания: значение следом уйдёт автосохранением.
     const linkProperty = useMemo(
         () =>
-            structure
+            structure && !props.readOnly
                 ? (propertyId: string, variationId: string) =>
                       componentStructureRepository.linkProperty(structure.context, propertyId, variationId)
                 : undefined,
-        [structure],
+        [structure, props.readOnly],
     );
     const selectTab = (next: InspectorTab) => {
         setStoredTab(next);
+        const search = new URLSearchParams(location.search);
+        search.set('section', next);
+        search.delete('issueId');
+        navigate({ search: search.toString() });
         try {
-            localStorage.setItem(TAB_STORAGE_KEY, next);
+            if (next !== 'problems') localStorage.setItem(TAB_STORAGE_KEY, next);
         } catch {
             // Вкладка — удобство: без хранилища она просто не запоминается.
         }
@@ -106,6 +144,23 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
     const configurationId = config.getConfigurationId();
     const source = editSource(config, selection);
     const combination = source.kind === 'combination' ? source.styleIDs : undefined;
+    const issueFocus = focused && tab === 'style' ? issueNodeId(focused) : undefined;
+    const lastFocused = useRef<string>();
+    useEffect(() => {
+        if (!issueFocus) {
+            lastFocused.current = undefined;
+            return;
+        }
+        if (lastFocused.current === issueFocus) return;
+        const timer = window.setTimeout(() => {
+            const node = document.getElementById(issueFocus);
+            if (!node) return;
+            lastFocused.current = issueFocus;
+            node.scrollIntoView?.({ block: 'center' });
+            node.focus({ preventScroll: true });
+        }, 50);
+        return () => window.clearTimeout(timer);
+    }, [issueFocus, configurationId, selection, updated]);
     const [combinationError, setCombinationError] = useState<string>();
     const [combinationReset, setCombinationReset] = useState(0);
     const scope = `${configurationId}:${combination?.join('+')}`;
@@ -113,7 +168,7 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
     currentScope.current = scope;
     useEffect(() => setCombinationError(undefined), [configurationId, combination?.join('+')]);
     const changeCombination = (propertyId: string, value: string | null, states?: string[], alpha?: number) => {
-        if (!structure || !combination || !configurationId) return;
+        if (props.readOnly || !structure || !combination || !configurationId) return;
         setCombinationError(undefined);
         const property = designSystem.getComponentData(config)?.sources.api.find((item) => item.id === propertyId);
         const isReference =
@@ -146,6 +201,7 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                           states,
                           alpha,
                           reference,
+                          property?.type === 'enum',
                       ),
             )
             .catch((error: unknown) => {
@@ -160,7 +216,8 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
             });
     };
     const panel = usePanelWidth(INSPECTOR_PANEL);
-    const api = useMemo(() => designSystem.getComponentData(config)?.sources.api ?? [], [config, designSystem]);
+    const storedApi = useMemo(() => designSystem.getComponentData(config)?.sources.api ?? [], [config, designSystem]);
+    const api = useComposeStyleApi(storedApi, config.getName(), config.getPlatform() === 'compose');
     const tokens = useMemo<InspectorTokenLists>(
         () => ({
             colors: getColorTokenOptions(theme, themeMode),
@@ -188,8 +245,21 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                     aria-label="Панели редактора"
                     onKeyDown={(event) => {
                         if (tabs.length < 2) return;
-                        if (event.key === 'ArrowLeft' || event.key === 'Home') selectTab('style');
-                        if (event.key === 'ArrowRight' || event.key === 'End') selectTab('tree');
+                        const index = tabs.findIndex((item) => item.id === tab);
+                        const next =
+                            event.key === 'Home'
+                                ? 0
+                                : event.key === 'End'
+                                  ? tabs.length - 1
+                                  : event.key === 'ArrowRight'
+                                    ? (index + 1) % tabs.length
+                                    : event.key === 'ArrowLeft'
+                                      ? (index + tabs.length - 1) % tabs.length
+                                      : undefined;
+                        if (next !== undefined) {
+                            event.preventDefault();
+                            selectTab(tabs[next].id);
+                        }
                     }}
                 >
                     {tabs.map((item) => (
@@ -198,7 +268,7 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                             type="button"
                             role="tab"
                             id={`component-inspector-tab-${item.id}`}
-                            className={item.id === tab ? 'is-active' : ''}
+                            className={`${item.id === tab ? 'is-active' : ''}${item.id === 'problems' ? ' has-problems' : ''}`}
                             aria-selected={item.id === tab}
                             aria-controls={`component-inspector-panel-${item.id}`}
                             tabIndex={item.id === tab ? 0 : -1}
@@ -209,7 +279,13 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                     ))}
                 </nav>
             </header>
-            {tab === 'tree' && structure ? (
+            {tab === 'problems' ? (
+                <ComponentProblems
+                    issues={problems}
+                    error={props.compatibilityError}
+                    retry={props.onCompatibilityReload ?? (() => undefined)}
+                />
+            ) : tab === 'tree' && structure ? (
                 <section
                     className="component-inspector-body component-tree-pane"
                     role="tabpanel"
@@ -222,6 +298,7 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                         selection={selection}
                         onSelectionChange={onSelectionChange}
                         onConfigurationSelect={onConfigurationSelect ?? (() => undefined)}
+                        focusedVariationId={focusedVariation ?? undefined}
                     />
                 </section>
             ) : (
@@ -231,6 +308,17 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                     id="component-inspector-panel-style"
                     aria-labelledby="component-inspector-tab-style"
                 >
+                    {repairError && (
+                        <p role="alert" className="component-property-error">
+                            {repairError}
+                        </p>
+                    )}
+                    {props.compatibilityError && (
+                        <p role="alert">
+                            Проверка совместимости недоступна.{' '}
+                            <button onClick={props.onCompatibilityReload}>Повторить</button>
+                        </p>
+                    )}
                     {/* Конфигурация и вариации не прокручиваются: выбор источника правки всегда на месте, свойства прокручиваются под ним. */}
                     <div className="component-inspector-pinned">
                         {onConfigurationSelect && (
@@ -257,20 +345,38 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                             </p>
                         )}
                         <div className="component-inspector-sections">
-                            <StyleReferenceContext.Provider value={styleReferenceAccess}>
-                                <InspectorSections
-                                    key={combinationReset}
-                                    config={config}
-                                    api={api}
-                                    selection={selection}
-                                    tokens={tokens}
-                                    updated={updated}
-                                    onConfigUpdate={onConfigUpdate}
-                                    onLinkProperty={linkProperty}
-                                    onCombinationChange={changeCombination}
-                                    readOnly={props.readOnly}
-                                />
-                            </StyleReferenceContext.Provider>
+                            <InspectorCompatibilityContext.Provider
+                                value={
+                                    props.compatibility
+                                        ? {
+                                              issues: componentIssues.filter(
+                                                  (i) => i.location.appearanceId === config.getConfigurationId(),
+                                              ),
+                                              focused: focused?.issueId,
+                                              access: {
+                                                  ...props.compatibility,
+                                                  onFailure: setRepairError,
+                                                  onRefresh: props.onCompatibilityReload,
+                                              },
+                                          }
+                                        : null
+                                }
+                            >
+                                <StyleReferenceContext.Provider value={styleReferenceAccess}>
+                                    <InspectorSections
+                                        key={combinationReset}
+                                        config={config}
+                                        api={api}
+                                        selection={selection}
+                                        tokens={tokens}
+                                        updated={updated}
+                                        onConfigUpdate={onConfigUpdate}
+                                        onLinkProperty={linkProperty}
+                                        onCombinationChange={changeCombination}
+                                        readOnly={props.readOnly}
+                                    />
+                                </StyleReferenceContext.Provider>
+                            </InspectorCompatibilityContext.Provider>
                         </div>
                     </div>
                 </section>

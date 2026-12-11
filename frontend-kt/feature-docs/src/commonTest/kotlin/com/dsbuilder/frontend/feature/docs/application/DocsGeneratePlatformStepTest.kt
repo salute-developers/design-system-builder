@@ -158,14 +158,56 @@ class DocsGeneratePlatformStepTest {
     }
 
     @Test
-    fun designPlatformHasNoToolchainAndUsesTheReadyTree() = runTest {
-        val aggregator = RecordingAggregator(DocsAggregationResult.Skipped)
-        val useCase = useCase(aggregator, configuredPlatforms = emptyList())
+    fun designPlatformUsesBuiltInAggregation() = runTest {
+        val delegate = RecordingAggregator(DocsAggregationResult.Skipped)
+        val requests = mutableListOf<DesignDocsRequest>()
+        val useCase = useCase(
+            delegate,
+            DocsPlatformsRead.NotInitialized,
+            design = DesignDocsAggregator {
+                requests += it
+                DocsAggregationResult.Aggregated(".sdds/temp/docs", "dsbuilder-design")
+            },
+        )
+        val command = DocsGenerateCommand(
+            outputGzipPath = "/out/docs.tar.gz",
+            platform = "design",
+            designCoreDir = "/core",
+            designLayerDir = "/layer",
+            artifactVersion = "1",
+        )
+        val success = assertIs<DocsGenerateResult.Success>(useCase.execute(command))
+        assertEquals("dsbuilder-design", success.aggregatedBy)
+        assertEquals(listOf(DesignDocsRequest("/core", "/layer", "1")), requests)
+        assertTrue(delegate.requests.isEmpty())
+    }
 
-        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", platform = "design"))
+    @Test
+    fun designCanUseAPreparedTreeWithoutVersion() = runTest {
+        val delegate = RecordingAggregator(DocsAggregationResult.Skipped)
+        val useCase = useCase(delegate, configuredPlatforms = emptyList())
+        val command = DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", platform = "design")
+        for (ready in listOf(command.copy(aggregate = false), command.copy(docsDir = "/ready"))) {
+            val result = assertIs<DocsGenerateResult.Success>(useCase.execute(ready))
+            assertNull(result.aggregatedBy)
+            assertEquals(ready.docsDir ?: ".sdds/temp/docs", result.docsDir)
+        }
+        assertTrue(delegate.requests.isEmpty())
+    }
 
-        assertEquals(".sdds/temp/docs", assertIs<DocsGenerateResult.Success>(result).docsDir)
-        assertTrue(aggregator.requests.isEmpty())
+    @Test
+    fun failedDesignAggregationStopsBeforeWritingTheBundle() = runTest {
+        val files = RecordingDocsFileSystem()
+        val useCase = useCase(
+            RecordingAggregator(DocsAggregationResult.Skipped),
+            DocsPlatformsRead.NotInitialized,
+            files,
+            DesignDocsAggregator { DocsAggregationResult.Failed("missing design page") },
+        )
+        val command = DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", platform = "design")
+        assertEquals("missing design page", assertIs<DocsGenerateResult.Failed>(useCase.execute(command)).message)
+        assertTrue(files.writes.isEmpty())
+        assertTrue(!files.archiveCreated)
     }
 
     private fun useCase(
@@ -178,6 +220,7 @@ class DocsGeneratePlatformStepTest {
         aggregator: DocsPlatformAggregator,
         platformsRead: DocsPlatformsRead,
         fileSystem: RecordingDocsFileSystem = RecordingDocsFileSystem(),
+        design: DesignDocsAggregator = DesignDocsAggregator { error("Unexpected design aggregation") },
     ) = DocsGenerateUseCase(
         structureReader = object : DocsStructureReader {
             override fun readStructure(path: String) = Structure("1.0", emptyList())
@@ -204,6 +247,7 @@ class DocsGeneratePlatformStepTest {
             ) = emptyList<Nothing>()
         },
         platformAggregator = aggregator,
+        designAggregator = design,
     )
 }
 

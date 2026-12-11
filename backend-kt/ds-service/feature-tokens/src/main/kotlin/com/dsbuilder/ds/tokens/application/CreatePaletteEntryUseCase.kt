@@ -8,6 +8,7 @@ import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
 import com.dsbuilder.ds.core.application.IdempotentRequestRepository
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.tokens.domain.PaletteEntry
 
 /** Creates a global palette entry only for a trusted system administrator. */
@@ -24,19 +25,17 @@ class CreatePaletteEntryUseCase(
         idempotencyKey: String? = null,
     ): DsResult<PaletteEntry> {
         if (!context.principal.globalAdmin) return DsResult.Failure(DsFailure.Forbidden)
-        return when (val allowed = policy.require(context, ProjectScope.TOKENS_WRITE)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                IdempotentCreateExecutor(repeatedRequests).execute(
-                    context,
-                    idempotencyKey,
-                    "create-palette-entry",
-                    command,
-                    repository::find,
-                    { repository.create(command) },
-                    PaletteEntry::id,
-                )
-            }
+        policy.require(context, ProjectScope.TOKENS_WRITE).valueOr { return it }
+        return transactions.required(context) {
+            IdempotentCreateExecutor(repeatedRequests).execute(
+                context,
+                idempotencyKey,
+                "create-palette-entry",
+                command,
+                repository::find,
+                { repository.create(command) },
+                PaletteEntry::id,
+            )
         }
     }
 }

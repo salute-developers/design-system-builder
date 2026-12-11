@@ -440,6 +440,7 @@
     align-items: center;
 }
 .component-variation-picker select,
+.component-style-enum,
 .component-variation-picker .component-inline-create,
 .component-variation-picker .component-story-arg-input {
     width: 100%;
@@ -455,7 +456,8 @@
         system-ui,
         sans-serif;
 }
-.component-variation-picker select {
+.component-variation-picker select,
+.component-style-enum {
     appearance: none;
     background: #383a40
         url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa5b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 5.5 6-5.5'/%3E%3C/svg%3E")
@@ -463,6 +465,7 @@
     cursor: pointer;
 }
 .component-variation-picker select:focus,
+.component-style-enum:focus,
 .component-variation-picker .component-inline-create:focus,
 .component-variation-picker .component-story-arg-input:focus {
     border-color: #6c9cff;

@@ -1,6 +1,7 @@
 import type { ComponentAPI, PropConfig, PropUnion } from '../type.ts';
 import { ColorProp } from './color.ts';
 import { DimensionProp } from './dimension.ts';
+import { EnumProp } from './enum.ts';
 import { FloatProp } from './float.ts';
 import { IntegerProp } from './integer.ts';
 import { ShadowProp } from './shadow.ts';
@@ -112,6 +113,10 @@ export class Props {
 
         if (type === 'value') {
             return new ValueProp(name, item, platformMappings);
+        }
+
+        if (type === 'enum') {
+            return new EnumProp(name, item, platformMappings);
         }
 
         return null;

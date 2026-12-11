@@ -1,3 +1,4 @@
+import { readBoundaryForRoot, receiveDsReadBoundary, clearDsReadBoundaries } from './dsReadBoundary';
 import { abortableDelay as delay } from './abortableDelay';
 import { CanceledError, isAxiosError, type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import { authService } from './authService';
@@ -6,13 +7,18 @@ import type { EditorContextKey } from './editorContracts';
 import { API_GATEWAY_URL } from './constants';
 import { EditorReadQueue } from './editorReadQueue';
 
-type Entry = { controller: AbortController; users: number; promise: Promise<AxiosResponse> };
+type Entry = { controller: AbortController; users: Set<{ href: string }>; promise: Promise<AxiosResponse> };
 const pending = new Map<string, Entry>();
 const confirmed = new Map<string, { response: AxiosResponse; expiresAt: number; url: string; mutable: boolean }>();
 const metadataRevisions = new Map<string, number>();
 const metadataSeenAt = new Map<string, number>();
 export const getEditorMetadataRevision = (context: EditorContextKey) =>
-    metadataRevisions.get(`${context.projectId}:${context.versionId ?? 'draft'}`) ?? 0;
+    metadataRevisions.get(`${context.projectId}:${context.designSystemId}:${context.versionId ?? 'draft'}`) ?? 0;
+
+const dsRoot = (url: string) =>
+    new URL(url, API_GATEWAY_URL || window.location.origin).pathname.match(
+        /^(\/api\/projects\/[^/]+\/design-systems\/[^/]+)(?:\/|$)/,
+    )?.[1];
 
 const normalizedUrl = (url: string) => new URL(url, API_GATEWAY_URL || window.location.origin).href;
 
@@ -37,13 +43,16 @@ const readQueue = new EditorReadQueue();
 let epoch = 0;
 
 /** Новое чтение после подтверждённой записи не присоединяется к запросу старого состояния. */
-export const invalidateEditorReads = (context?: Pick<EditorContextKey, 'projectId'>) => {
+export const invalidateEditorReads = (
+    context?: Pick<EditorContextKey, 'projectId'>,
+    options: { includeMetadata?: boolean } = {},
+) => {
     epoch++;
     for (const [key, value] of confirmed) {
         const path = new URL(value.url).pathname;
         const root = `/api/projects/${context?.projectId}/design-systems`;
         const scope = {
-            mutable: value.mutable,
+            mutable: value.mutable || options.includeMetadata === true,
             designSystems: /\/design-systems(?:\/|$)/.test(path),
             project: !context || path === root || path.startsWith(`${root}/`),
         };
@@ -54,6 +63,7 @@ export const invalidateEditorReads = (context?: Pick<EditorContextKey, 'projectI
 authService.onSessionReset(() => {
     for (const entry of pending.values()) entry.controller.abort();
     pending.clear();
+    clearDsReadBoundaries();
     confirmed.clear();
     metadataRevisions.clear();
     metadataSeenAt.clear();
@@ -69,6 +79,29 @@ export function readEditor<T>(
     freshFor = 0,
 ): Promise<AxiosResponse<T>> {
     const { signal, ...request } = config;
+    const consumer = { href: window.location.href };
+    const root = dsRoot(url);
+    const pathname = new URL(url, API_GATEWAY_URL || window.location.origin).pathname;
+    const params = { ...request.params };
+    const rootRead = pathname === root;
+    const selectorNames = ['versionId', 'version'];
+    const implicitSelection = params.versionId === undefined && params.version === undefined;
+    if (rootRead && implicitSelection) {
+        const selected = new URLSearchParams(window.location.search);
+        for (const name of selectorNames) {
+            const value = selected.get(name);
+            if (value !== null) params[name] = value;
+        }
+    }
+    const boundary = root ? readBoundaryForRoot(root) : undefined;
+    const dependentPublication = {
+        resource: !rootRead,
+        history: !pathname.includes('/versions'),
+        implicit: implicitSelection,
+        publication: boundary?.versionId,
+    };
+    if (Object.values(dependentPublication).every(Boolean)) params.versionId = boundary?.versionId;
+    request.params = Object.keys(params).length ? params : undefined;
     const resourceUrl = normalizedUrl(url);
     const path = new URL(resourceUrl).pathname;
     const catalogRead =
@@ -93,6 +126,7 @@ export function readEditor<T>(
     let entry = pending.get(key);
     if (!entry) {
         const controller = new AbortController();
+        const users: Entry['users'] = new Set();
         const run = async () => {
             for (let attempt = 0; ; attempt++) {
                 const background = /\/changes(?:\/|$)|\/component-templates$/.test(path);
@@ -107,7 +141,17 @@ export function readEditor<T>(
                             ? await http.get<T>(url, { ...request, signal: controller.signal })
                             : await http.post<T>(url, exportBody, { ...request, signal: controller.signal });
                     if (controller.signal.aborted) throw new CanceledError();
-                    if (ttl > 0 && epoch === requestEpoch) {
+                    receiveDsReadBoundary(
+                        {
+                            root,
+                            pathname,
+                            params: request.params,
+                            consumers: users,
+                            current: epoch === requestEpoch,
+                        },
+                        response.headers?.['x-ds-read-context'],
+                    );
+                    if (ttl > 0 && response.headers?.['cache-control'] !== 'no-store' && epoch === requestEpoch) {
                         confirmed.set(resourceKey, {
                             response,
                             expiresAt: Date.now() + ttl,
@@ -117,7 +161,8 @@ export function readEditor<T>(
                         if (ttl >= 300_000) {
                             const projectId = path.match(/^\/api\/projects\/([^/]+)\/design-systems\//)?.[1];
                             if (projectId && metadataSeenAt.has(resourceKey)) {
-                                const group = `${projectId}:${request.params?.versionId ?? 'draft'}`;
+                                const designSystemId = path.match(/\/design-systems\/([^/]+)/)?.[1];
+                                const group = `${projectId}:${designSystemId}:${request.params?.versionId ?? 'draft'}`;
                                 metadataRevisions.set(group, (metadataRevisions.get(group) ?? 0) + 1);
                             }
                             metadataSeenAt.set(resourceKey, Date.now());
@@ -141,7 +186,7 @@ export function readEditor<T>(
                 await delay(500 * (attempt + 1), controller.signal);
             }
         };
-        entry = { controller, users: 0, promise: run() };
+        entry = { controller, users, promise: run() };
         const created = entry;
         pending.set(key, created);
         void created.promise
@@ -151,19 +196,19 @@ export function readEditor<T>(
             .catch(() => undefined);
     }
     const shared = entry;
-    shared.users++;
+    shared.users.add(consumer);
     return new Promise((resolve, reject) => {
         let settled = false;
         const finish = (failure?: unknown, value?: AxiosResponse) => {
             if (settled) return;
             settled = true;
             signal?.removeEventListener?.('abort', cancel);
-            shared.users--;
+            shared.users.delete(consumer);
             if (failure) reject(failure);
             else resolve(value as AxiosResponse<T>);
             // StrictMode может тут же присоединить нового владельца этого же чтения.
             queueMicrotask(() => {
-                if (shared.users === 0 && pending.get(key) === shared) {
+                if (shared.users.size === 0 && pending.get(key) === shared) {
                     pending.delete(key);
                     shared.controller.abort();
                 }

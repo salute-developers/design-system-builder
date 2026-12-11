@@ -15,7 +15,9 @@ backend_compose=(
   --project-directory "$E2E_ROOT/../backend-kt"
   --file "$E2E_ROOT/../backend-kt/docker-compose.local.yml"
 )
-owner_token="$(e2e_access_token "$E2E_OWNER_USERNAME")"
+if [[ -n "${E2E_BACKEND_COMPOSE_OVERRIDE:-}" ]]; then
+  backend_compose+=(--file "$E2E_BACKEND_COMPOSE_OVERRIDE")
+fi
 scenario_dir="$E2E_ARTIFACTS_DIR/documentation-publication-lifecycle"
 mkdir -p "$scenario_dir"
 
@@ -25,62 +27,30 @@ psql_query() {
       --no-align --tuples-only --set ON_ERROR_STOP=1 --command "$1"
 }
 
-worker_diagnostics() {
-  "${backend_compose[@]}" exec -T documentation-service \
-    wget -qO- http://localhost:8084/health/worker
+cleanup_publication() {
+  "${backend_compose[@]}" run --rm --no-deps -T --entrypoint java backend -cp /app/backend.jar \
+    com.dsbuilder.documentation.app.PublicationCleanupCommand "$@"
 }
 
-start_cleanup_worker() {
-  DOCUMENTATION_CLEANUP_ENABLED=true \
-    DOCUMENTATION_CLEANUP_GRACE_SECONDS="${DOCUMENTATION_CLEANUP_GRACE_SECONDS:?}" \
-    DOCUMENTATION_CLEANUP_POLLING_MS="${DOCUMENTATION_CLEANUP_POLLING_MS:?}" \
-    "${backend_compose[@]}" up --detach --no-deps --force-recreate documentation-service gateway \
-    > "$scenario_dir/cleanup-worker-start.txt"
-
-  for _ in {1..120}; do
-    if worker_diagnostics > "$scenario_dir/cleanup-enabled.json" 2>/dev/null && \
-      jq --exit-status '.cleanupEnabled == true' "$scenario_dir/cleanup-enabled.json" >/dev/null; then
-      break
-    fi
-    sleep 0.25
-  done
-  jq --exit-status '.cleanupEnabled == true' "$scenario_dir/cleanup-enabled.json" >/dev/null 2>&1 || \
-    e2e_fail "Cleanup worker did not start"
-
-  for _ in {1..120}; do
-    curl --fail-with-body --silent --show-error "$E2E_GATEWAY_URL/health" >/dev/null 2>&1 && return 0
-    sleep 0.25
-  done
-  e2e_fail "Gateway did not recover after enabling cleanup worker"
-}
-
-minio_object_exists() {
-  local key="$1"
-
-  "${backend_compose[@]}" run --rm --no-deps \
-    --env "E2E_OBJECT_KEY=$key" \
-    --entrypoint /bin/sh minio-init \
-    -c 'mc alias set local http://minio:9000 minio minio123 >/dev/null && mc stat "local/documentation-bundles/$E2E_OBJECT_KEY" >/dev/null' \
-    >/dev/null 2>&1
+bucket_keys() {
+  "${backend_compose[@]}" run --rm --no-deps -T --entrypoint /bin/sh minio-init \
+    -c 'mc alias set local http://minio:9000 minio minio123 >/dev/null && mc ls --recursive --json local/documentation-bundles/' |
+    jq -r 'select(.type == "file") | .key'
 }
 
 assert_objects_present() {
-  local keys_file="$1"
-  local key
-
+  local keys_file="$1" key
+  bucket_keys > "$scenario_dir/minio-keys.txt"
   while IFS= read -r key; do
-    [[ -n "$key" ]] || continue
-    minio_object_exists "$key" || e2e_fail "Expected MinIO object is missing: $key"
+    grep -Fxq -- "$key" "$scenario_dir/minio-keys.txt" || e2e_fail "Expected MinIO object is missing: $key"
   done < "$keys_file"
 }
 
 assert_objects_absent() {
-  local keys_file="$1"
-  local key
-
+  local keys_file="$1" key
+  bucket_keys > "$scenario_dir/minio-keys.txt"
   while IFS= read -r key; do
-    [[ -n "$key" ]] || continue
-    if minio_object_exists "$key"; then
+    if grep -Fxq -- "$key" "$scenario_dir/minio-keys.txt"; then
       e2e_fail "Cleanup left an exact MinIO object behind: $key"
     fi
   done < "$keys_file"
@@ -135,7 +105,7 @@ create_bundle() {
         variations: [{name: "m", composeReference: "Lifecycle.M", props: [{name: "size", value: "m"}]}]
       }]
     }' > "$fixture/meta/components-info.json"
-  tar -czf "$archive" -C "$fixture" manifest.json docs.json content assets meta
+  COPYFILE_DISABLE=1 tar -czf "$archive" -C "$fixture" manifest.json docs.json content assets meta
   printf '%s' "$archive"
 }
 
@@ -146,9 +116,8 @@ publish_bundle() {
   local status
 
   status="$(
-    e2e_http_status "$response_file" \
+    e2e_authenticated_http_status "$response_file" "$E2E_OWNER_USERNAME" \
       --request POST "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/bundles" \
-      --header "Authorization: Bearer $owner_token" \
       --form "bundle=@$archive;type=application/gzip"
   )"
   e2e_assert_equals "202" "$status" "Documentation bundle was not accepted"
@@ -164,9 +133,8 @@ wait_for_published_job() {
 
   for _ in {1..120}; do
     status="$(
-      e2e_http_status "$response_file" \
-        "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/ingestion-jobs/$job_id" \
-        --header "Authorization: Bearer $owner_token"
+      e2e_authenticated_http_status "$response_file" "$E2E_OWNER_USERNAME" \
+        "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/ingestion-jobs/$job_id"
     )"
     if [[ "$status" == "200" ]]; then
       job_status="$(jq --exit-status --raw-output '.status' "$response_file")"
@@ -184,9 +152,8 @@ active_publication() {
   local status
 
   status="$(
-    e2e_http_status "$output_file" \
+    e2e_authenticated_http_status "$output_file" "$E2E_OWNER_USERNAME" \
       --get "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/publications/active" \
-      --header "Authorization: Bearer $owner_token" \
       --data-urlencode "designSystemId=$design_system_id" \
       --data-urlencode "version=$version" \
       --data-urlencode 'platform=compose'
@@ -216,24 +183,64 @@ design_system_payload="$(
     '{name: $name, projectName: $project_name, projectId: $project_id}'
 )"
 status="$(
-  e2e_http_status "$design_system_response" \
+  e2e_authenticated_http_status "$design_system_response" "$E2E_OWNER_USERNAME" \
     --request POST "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/design-systems" \
-    --header "Authorization: Bearer $owner_token" \
     --header 'Content-Type: application/json' \
     --data "$design_system_payload"
 )"
 e2e_assert_equals "201" "$status" "Lifecycle design system creation failed"
 design_system_id="$(jq --exit-status --raw-output '.id' "$design_system_response")"
 
-worker_diagnostics > "$scenario_dir/cleanup-before.json"
-jq --exit-status '.cleanupEnabled == false' "$scenario_dir/cleanup-before.json" >/dev/null || \
-  e2e_fail "Cleanup worker must be disabled while the pending state is prepared"
-created_before="$(jq --exit-status --raw-output '.cleanup.createdJobs' "$scenario_dir/cleanup-before.json")"
-
 control_archive="$(create_bundle control-v1 1.0.0 control-v1)"
-control_job="$(publish_bundle "$control_archive" control-v1)"
+# Both HTTP clients submit the first copy concurrently; no publication of this digest exists yet.
+bucket_keys | LC_ALL=C sort > "$scenario_dir/keys-before-race.txt"
+# Hold the same digest lock until PostgreSQL sees both HTTP requests waiting for it.
+race_sha="$(openssl dgst -sha256 "$control_archive" | awk '{print $NF}')"
+psql_query "BEGIN;
+  SET LOCAL application_name = 'docs-race-barrier';
+  SELECT pg_advisory_xact_lock(hashtextextended('documentation-upload:$E2E_PROJECT_ID:$race_sha', 0));
+  DO \$\$ BEGIN
+    FOR i IN 1..400 LOOP
+      IF (SELECT count(*) FROM pg_locks waiter JOIN pg_locks holder
+          USING (locktype, database, classid, objid, objsubid)
+          WHERE holder.pid = pg_backend_pid() AND holder.granted AND NOT waiter.granted
+            AND holder.locktype = 'advisory') = 2 THEN RETURN; END IF;
+      PERFORM pg_sleep(0.05);
+    END LOOP;
+    RAISE EXCEPTION 'Two uploads did not overlap at the digest lock';
+  END \$\$; COMMIT;" > "$scenario_dir/race-barrier.txt" &
+barrier_pid=$!
+for _ in {1..100}; do
+  barrier_ready="$(psql_query "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+    WHERE a.application_name='docs-race-barrier' AND l.locktype='advisory' AND l.granted")"
+  [[ "$barrier_ready" == "1" ]] && break
+  sleep 0.05
+done
+e2e_assert_equals "1" "$barrier_ready" "Database barrier was not acquired"
+publish_bundle "$control_archive" race-a > "$scenario_dir/race-a.job" &
+first_pid=$!
+publish_bundle "$control_archive" race-b > "$scenario_dir/race-b.job" &
+second_pid=$!
+wait "$barrier_pid"
+wait "$first_pid"
+wait "$second_pid"
+control_job="$(cat "$scenario_dir/race-a.job")"
+e2e_assert_equals "$control_job" "$(cat "$scenario_dir/race-b.job")" "Concurrent uploads created different jobs"
+control_bundle="$(jq -er '.bundleId' "$scenario_dir/race-a-accepted.json")"
+e2e_assert_equals "$control_bundle" "$(jq -er '.bundleId' "$scenario_dir/race-b-accepted.json")" "Concurrent uploads created different bundles"
 wait_for_published_job "$control_job" control-v1
 control_publication="$(active_publication 1.0.0 "$scenario_dir/control-active-before.json")"
+bucket_keys | LC_ALL=C sort > "$scenario_dir/keys-after-race.txt"
+comm -13 "$scenario_dir/keys-before-race.txt" "$scenario_dir/keys-after-race.txt" > "$scenario_dir/race-new-keys.txt"
+e2e_assert_equals 4 "$(awk 'END {print NR}' "$scenario_dir/race-new-keys.txt")" "Expected one archive and three published files"
+repeat_job="$(publish_bundle "$control_archive" sequential)"
+e2e_assert_equals "$control_job" "$repeat_job" "Sequential upload created a new job"
+e2e_assert_equals "$control_bundle" "$(jq -er '.bundleId' "$scenario_dir/sequential-accepted.json")" "Sequential upload created a new bundle"
+bucket_keys | LC_ALL=C sort > "$scenario_dir/keys-after-repeat.txt"
+diff -u "$scenario_dir/keys-after-race.txt" "$scenario_dir/keys-after-repeat.txt"
+e2e_assert_equals "1/1/1" "$(psql_query "SELECT count(DISTINCT b.id) || '/' || count(DISTINCT j.id) || '/' || count(DISTINCT p.id)
+  FROM documentation_bundles b JOIN ingestion_jobs j ON j.bundle_id=b.id LEFT JOIN documentation_publications p ON p.bundle_id=b.id
+  WHERE b.design_system_id='$design_system_id' AND b.design_system_version='1.0.0'")" "Unexpected database counts"
 
 old_archive="$(create_bundle lifecycle-old 2.0.0 lifecycle-old)"
 old_job="$(publish_bundle "$old_archive" lifecycle-old)"
@@ -278,6 +285,22 @@ wait_for_published_job "$new_job" lifecycle-new
 new_publication="$(active_publication 2.0.0 "$scenario_dir/lifecycle-new-active.json")"
 [[ "$new_publication" != "$old_publication" ]] || e2e_fail "Repeated publication did not switch the active snapshot"
 
+# Roll back to a retained snapshot, then restore the replacement without creating additional keys.
+bucket_keys | LC_ALL=C sort > "$scenario_dir/keys-before-reactivation.txt"
+for label in old new; do
+  if [[ "$label" == old ]]; then
+    archive="$old_archive"; expected_job="$old_job"; expected_publication="$old_publication"
+  else
+    archive="$new_archive"; expected_job="$new_job"; expected_publication="$new_publication"
+  fi
+  replay="$(publish_bundle "$archive" "reactivate-$label")"
+  e2e_assert_equals "$expected_job" "$replay" "Reactivation created another job"
+  wait_for_published_job "$replay" "reactivate-$label"
+  e2e_assert_equals "$expected_publication" "$(active_publication 2.0.0 "$scenario_dir/reactivated-$label.json")" "Wrong snapshot reactivated"
+done
+bucket_keys | LC_ALL=C sort > "$scenario_dir/keys-after-reactivation.txt"
+diff -u "$scenario_dir/keys-before-reactivation.txt" "$scenario_dir/keys-after-reactivation.txt"
+
 old_state="$(psql_query "
   SELECT publication.status || ':' || cleanup.state
   FROM documentation_publications publication
@@ -285,10 +308,6 @@ old_state="$(psql_query "
   WHERE publication.id = '$old_publication'
 ")"
 e2e_assert_equals "superseded:pending" "$old_state" "Replacement did not create an observable pending cleanup job"
-worker_diagnostics > "$scenario_dir/cleanup-pending.json"
-created_pending="$(jq --exit-status --raw-output '.cleanup.createdJobs' "$scenario_dir/cleanup-pending.json")"
-(( created_pending > created_before )) || e2e_fail "Cleanup diagnostics did not observe the created job"
-
 new_bundle="$(psql_query "SELECT bundle_id FROM documentation_publications WHERE id = '$new_publication'")"
 new_raw_key="$(psql_query "SELECT storage_key FROM documentation_bundles WHERE id = '$new_bundle'")"
 psql_query "
@@ -309,13 +328,41 @@ psql_query "
 " > "$scenario_dir/control-publication-object-keys.txt"
 printf '%s\n' "$control_raw_key" >> "$scenario_dir/control-publication-object-keys.txt"
 
-start_cleanup_worker
+# Make another superseded publication eligible, so a queue-wide claim is observable.
+other_archive="$(create_bundle other-v3 3.0.0 other-v3)"
+other_job="$(publish_bundle "$other_archive" other-old)"
+wait_for_published_job "$other_job" other-old
+other_pending="$(active_publication 3.0.0 "$scenario_dir/other-old.json")"
+other_archive="$(create_bundle replacement-v3 3.0.0 replacement-v3)"
+other_job="$(publish_bundle "$other_archive" other-new)"
+wait_for_published_job "$other_job" other-new
+
+cleanup_publication preview "$old_publication" > "$scenario_dir/cleanup-preview.jsonl"
+jq -rs 'map(.key) | sort | .[]' "$scenario_dir/cleanup-preview.jsonl" > "$scenario_dir/preview-keys.txt"
+LC_ALL=C sort "$scenario_dir/old-publication-object-keys.txt" > "$scenario_dir/expected-keys.txt"
+diff -u "$scenario_dir/expected-keys.txt" "$scenario_dir/preview-keys.txt"
+assert_objects_present "$scenario_dir/old-publication-object-keys.txt"
+e2e_assert_equals "pending:0" "$(psql_query "SELECT state || ':' || attempt FROM publication_cleanup_jobs WHERE publication_id='$old_publication'")" "Preview mutated the job"
+if cleanup_publication apply "$new_publication" > "$scenario_dir/active-refusal.log" 2>&1; then
+  e2e_fail "Cleanup accepted an active publication"
+fi
+grep -Fq "NoWork" "$scenario_dir/active-refusal.log"
+
+for _ in {1..120}; do
+  ready_jobs="$(psql_query "SELECT count(*) FROM publication_cleanup_jobs
+    WHERE publication_id IN ('$old_publication', '$other_pending') AND state='pending' AND eligible_at <= now()")"
+  [[ "$ready_jobs" == "2" ]] && break
+  sleep 0.25
+done
+e2e_assert_equals "2" "$ready_jobs" "Both cleanup jobs must be eligible"
+# Select the newer eligible job first: the background worker would take the older one.
+cleanup_publication apply "$other_pending"
+wait_for_cleanup "$other_pending"
+e2e_assert_equals "pending:0" "$(psql_query "SELECT state || ':' || attempt FROM publication_cleanup_jobs WHERE publication_id='$old_publication'")" "Cleanup claimed a different publication"
+assert_objects_present "$scenario_dir/old-publication-object-keys.txt"
+# The continuous worker should still drain the remaining eligible job after explicit opt-in.
+DOCUMENTATION_CLEANUP_ENABLED=true "${backend_compose[@]}" up --detach --no-deps --wait backend
 wait_for_cleanup "$old_publication"
-worker_diagnostics > "$scenario_dir/cleanup-complete.json"
-succeeded_after="$(jq --exit-status --raw-output '.cleanup.attemptsByOutcomeAndFailure["SUCCEEDED:none"] // 0' "$scenario_dir/cleanup-complete.json")"
-deleted_bytes_after="$(jq --exit-status --raw-output '.cleanup.deletedBytes' "$scenario_dir/cleanup-complete.json")"
-(( succeeded_after > 0 )) || e2e_fail "Cleanup diagnostics did not observe a successful cleanup"
-(( deleted_bytes_after > 0 )) || e2e_fail "Cleanup diagnostics did not observe deleted bytes"
 
 old_postgres_state="$(psql_query "
   SELECT concat_ws(',',
@@ -360,10 +407,44 @@ active_control_after="$(active_publication 1.0.0 "$scenario_dir/control-active-a
 e2e_assert_equals "$new_publication" "$active_new_after" "New publication is no longer active after cleanup"
 e2e_assert_equals "$control_publication" "$active_control_after" "Control version is no longer active after cleanup"
 
-"${backend_compose[@]}" exec -T documentation-service \
-  wget -qO- http://localhost:8084/health/ready > "$scenario_dir/readiness-after.txt" || \
-  e2e_fail "Documentation readiness depends on cleanup state"
-grep --fixed-strings 'ok' "$scenario_dir/readiness-after.txt" >/dev/null || \
-  e2e_fail "Documentation service is not ready after cleanup"
+for publication in "$new_publication" "$control_publication"; do
+  publication_url="$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/publications/$publication"
+  e2e_authenticated_curl "$E2E_OWNER_USERNAME" -fsS "$publication_url/pages/components/lifecycle" > "$scenario_dir/page-$publication.json"
+  asset="$(jq -er '.assets[] | select(.path == "assets/lifecycle.svg") | .id' "$scenario_dir/page-$publication.json")"
+  e2e_authenticated_curl "$E2E_OWNER_USERNAME" -fsS "$publication_url/assets/$asset" > "$scenario_dir/asset-$publication.svg"
+  grep -Fq '<svg' "$scenario_dir/asset-$publication.svg"
+done
+# The raw key was physically removed: a new upload can now publish the same bytes again.
+fresh_job="$(publish_bundle "$old_archive" after-cleanup)"
+[[ "$fresh_job" != "$old_job" ]] || e2e_fail "Reused a cleaned publication"
+wait_for_published_job "$fresh_job" after-cleanup
 
+if [[ -n "${E2E_BACKEND_COMPOSE_OVERRIDE:-}" ]]; then
+  # Only the disposable project injects a database failure after the real S3 PUT.
+  fault_archive="$(create_bundle interrupted-v4 4.0.0 interrupted)"
+  fault_sha="$(openssl dgst -sha256 "$fault_archive" | awk '{print $NF}')"
+  psql_query "ALTER TABLE documentation_bundles ADD CONSTRAINT e2e_interrupt_acceptance
+    CHECK (sha256 <> '$fault_sha') NOT VALID" >/dev/null
+  fault_status="$(e2e_authenticated_http_status "$scenario_dir/interrupted.json" "$E2E_OWNER_USERNAME" --request POST \
+    "$E2E_GATEWAY_URL/api/projects/$E2E_PROJECT_ID/documentation/bundles" \
+    --form "bundle=@$fault_archive;type=application/gzip")"
+  psql_query "ALTER TABLE documentation_bundles DROP CONSTRAINT e2e_interrupt_acceptance" >/dev/null
+  e2e_assert_equals 503 "$fault_status" "Expected failure after storing the archive"
+  reservation="$(psql_query "SELECT bundle_id || '/' || job_id FROM documentation_upload_reservations
+    WHERE project_id='$E2E_PROJECT_ID' AND sha256='$fault_sha'")"
+  [[ -n "$reservation" ]] || e2e_fail "Lost reservation after rollback"
+  raw_key="raw/projects/$E2E_PROJECT_ID/documentation/bundles/${reservation%/*}/bundle.tar.gz"
+  bucket_keys | LC_ALL=C sort > "$scenario_dir/keys-after-rollback.txt"
+  grep -Fxq "$raw_key" "$scenario_dir/keys-after-rollback.txt"
+  recovered="$(publish_bundle "$fault_archive" recovered)"
+  e2e_assert_equals "$reservation" "$(jq -er '.bundleId + "/" + .jobId' "$scenario_dir/recovered-accepted.json")" "Retry abandoned its reservation"
+  wait_for_published_job "$recovered" recovered
+  bucket_keys | LC_ALL=C sort > "$scenario_dir/keys-after-recovery.txt"
+  comm -13 "$scenario_dir/keys-after-rollback.txt" "$scenario_dir/keys-after-recovery.txt" > "$scenario_dir/recovery-new-keys.txt"
+  e2e_assert_equals 3 "$(awk 'END {print NR}' "$scenario_dir/recovery-new-keys.txt")" "Retry should add only three publication files"
+  if grep -Fq 'bundle.tar.gz' "$scenario_dir/recovery-new-keys.txt"; then e2e_fail "Retry added a second archive"; fi
+  e2e_assert_equals 0 "$(psql_query "SELECT count(*) FROM documentation_upload_reservations
+    WHERE project_id='$E2E_PROJECT_ID' AND sha256='$fault_sha'")" "Committed reservation was left behind"
+fi
+curl -fsS "$E2E_GATEWAY_URL/ready" > "$scenario_dir/readiness-after.txt"
 e2e_log "PASS: documentation-publication-lifecycle"

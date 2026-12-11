@@ -24,6 +24,100 @@ import kotlin.test.assertTrue
 
 class HttpModelReadRemoteSourceTest {
     @Test
+    fun `journal tool reads the action endpoint and checks body metadata against headers`() = runTest {
+        val action = """{"actionId":"g_$ID","grouped":true,"sources":["colors"]}"""
+        val body = """{"items":[$action],"context":$DRAFT_CONTEXT,"snapshot":"draft-12","nextCursor":"next-page"}"""
+        var path = ""
+        val source = source {
+            path = it
+            success(body)
+        }
+        val command = ModelReadCommand(
+            ModelReadOperation.CHANGES,
+            version = "draft",
+            filters = mapOf("source" to "colors"),
+        )
+        val page = assertIs<ModelReadResult.Success>(source.read(runtime(), command)).value.jsonObject
+        assertTrue(path.contains("/changes/actions?"))
+        assertTrue(path.contains("source=colors"))
+        assertEquals(1, page.getValue("items").jsonArray.size)
+        assertEquals("draft-12", page.getValue("snapshot").jsonPrimitive.content)
+        assertEquals("next-page", page.getValue("nextCursor").jsonPrimitive.content)
+        val invalid = source { success(body.replace("next-page", "another-page")) }
+        assertEquals(
+            "INVALID_BACKEND_RESPONSE",
+            assertIs<ModelReadResult.Failed>(invalid.read(runtime(), command)).code,
+        )
+    }
+
+    @Test
+    fun `journal publication continuation keeps the actual boundary and guest denial has no data`() = runTest {
+        val context = """{"designSystemId":"$ID","version":"1.2.3","versionId":"$ID"}"""
+        val paths = mutableListOf<String>()
+        val source = source { path ->
+            paths += path
+            success("""{"items":[],"context":$context,"snapshot":"published","nextCursor":null}""")
+                .copy(headers = mapOf("x-ds-read-context" to context, "x-ds-page-limit" to "50"))
+        }
+        val command = ModelReadCommand(ModelReadOperation.CHANGES)
+        val first = assertIs<ModelReadResult.Success>(source.read(runtime(), command)).value.jsonObject
+        val actual = first.getValue("context").jsonObject
+        source.read(
+            runtime(),
+            command.copy(
+                version = actual.getValue("version").jsonPrimitive.content,
+                filters = mapOf("versionId" to actual.getValue("versionId").jsonPrimitive.content),
+                cursor = "previous-page",
+            ),
+        )
+        assertEquals("1.2.3", actual.getValue("version").jsonPrimitive.content)
+        assertTrue(paths.last().contains("versionId=$ID"))
+        assertTrue(paths.last().contains("cursor=previous-page"))
+        val guest = runtime().copy(credential = BackendCredential.Anonymous)
+        val denial = source { AuthenticatedHttpResult.Failure("private journal", 403) }
+            .read(guest, command)
+        assertEquals("FORBIDDEN", assertIs<ModelReadResult.Failed>(denial).code)
+    }
+
+    @Test
+    fun `a changed journal snapshot tells both launchers to restart pagination`() = runTest {
+        val source = source { AuthenticatedHttpResult.Failure("conflict", 409) }
+        val result = source.read(runtime(), ModelReadCommand(ModelReadOperation.CHANGES, version = "draft"))
+        assertEquals("JOURNAL_SNAPSHOT_STALE", assertIs<ModelReadResult.Failed>(result).code)
+    }
+
+    @Test
+    fun `shared model context keeps Core identity when the draft revision is unchanged`() = runTest {
+        var version = "A"
+        val source = source {
+            val release = """{"releaseId":"$ID","libraryId":"uikit-compose","platform":"compose",
+                "version":"$version","metaSha256":null,"provenance":"imported","secret":"excluded"}"""
+            success("[]").copy(
+                headers = mapOf(
+                    "x-ds-read-context" to DRAFT_CONTEXT.dropLast(1) + ",\"coreReleases\":[$release]}",
+                    "x-ds-page-limit" to "50",
+                ),
+            )
+        }
+        suspend fun read() = assertIs<ModelReadResult.Success>(
+            source.read(runtime(), ModelReadCommand(ModelReadOperation.COMPONENTS, version = "draft")),
+        ).value.jsonObject.getValue("context").jsonObject
+        val a = read()
+        version = "B"
+        val b = read()
+        assertEquals(a["draftRevision"], b["draftRevision"])
+        assertEquals(
+            "A",
+            a.getValue("coreReleases").jsonArray.single().jsonObject.getValue("version").jsonPrimitive.content,
+        )
+        assertEquals(
+            "B",
+            b.getValue("coreReleases").jsonArray.single().jsonObject.getValue("version").jsonPrimitive.content,
+        )
+        assertFalse("secret" in b.getValue("coreReleases").jsonArray.single().jsonObject)
+    }
+
+    @Test
     fun `filters and page size are sent to server without local truncation or name matching`() = runTest {
         var requested = ""
         val source = source { path ->
@@ -151,14 +245,17 @@ class HttpModelReadRemoteSourceTest {
     }
 
     @Test
-    fun `appearance ID is used directly and component metadata never inherits a version`() = runTest {
+    fun `appearance ID is used directly and component metadata uses the selected system version`() = runTest {
         val paths = mutableListOf<String>()
         val source = source { path ->
             paths += path
             if (path.contains("appearances/")) {
                 AuthenticatedHttpResult.Success("[]", mapOf("x-ds-read-context" to DRAFT_CONTEXT))
             } else {
-                AuthenticatedHttpResult.Success("{\"id\":\"$ID\"}")
+                AuthenticatedHttpResult.Success(
+                    "{\"id\":\"$ID\"}",
+                    mapOf("x-ds-read-context" to """{"designSystemId":"$ID","version":"1.2.3","versionId":"$ID"}"""),
+                )
             }
         }
         assertIs<ModelReadResult.Success>(
@@ -182,7 +279,7 @@ class HttpModelReadRemoteSourceTest {
             ),
         )
         assertTrue(paths.first().contains("/appearances/$ID/variations?version=draft"))
-        assertTrue(paths.last().endsWith("/components/$ID"))
+        assertTrue(paths.last().endsWith("/components/$ID?version=1.2.3"))
     }
 
     private fun runtime() = ModelReadRuntime(
@@ -193,6 +290,9 @@ class HttpModelReadRemoteSourceTest {
 
     private fun source(response: (String) -> AuthenticatedHttpResult) = HttpModelReadRemoteSource(
         object : AuthenticatedHttpClientFactory {
+            override fun create(apiUrl: String, credential: BackendCredential): AuthenticatedHttpClient =
+                create(apiUrl, "test-key")
+
             override fun create(
                 apiUrl: String,
                 apiKey: String,

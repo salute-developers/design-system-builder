@@ -47,6 +47,21 @@ e2e_http_status() {
   curl --silent --show-error --output "$output_file" --write-out '%{http_code}' "$@"
 }
 
+# Получает токен до отправки запроса и не повторяет операции после HTTP-ошибок.
+e2e_authenticated_curl() {
+  local username="$1" token
+  shift
+  token="$(e2e_access_token "$username")" || return
+  curl --header "Authorization: Bearer $token" "$@"
+}
+
+e2e_authenticated_http_status() {
+  local output_file="$1" username="$2"
+  shift 2
+  e2e_authenticated_curl "$username" --silent --show-error \
+    --output "$output_file" --write-out '%{http_code}' "$@"
+}
+
 e2e_load_context() {
   [[ -f "$E2E_CONTEXT_FILE" ]] || e2e_fail "E2E context not found: $E2E_CONTEXT_FILE"
   # shellcheck source=/dev/null

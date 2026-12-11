@@ -30,12 +30,22 @@ export function keepUnchangedComponents(current: Config[] | null, next: Config[]
 /**
  * Содержимое компонента для сравнения: значения открытой конфигурации (`getMeta`), а также то, что меняют структурные
  * операции и чего нет в `getMeta`: список конфигураций (дублирование, удаление, переименование), имена вариаций и
- * пересечения. Без них экземпляр после структурной операции оставался прежним и показывал старый состав.
+ * пересечения. Ревизия и релиз Core также принадлежат загруженной модели. Без них экземпляр после структурной операции оставался прежним и показывал старый состав.
  */
 const contentKey = (config: Config) =>
     JSON.stringify({
+        coreReleaseId: config.getCoreReleaseId(),
+        coreSelectionRevision: config.getCoreSelectionRevision(),
         meta: config.getMeta(),
-        configurations: config.getConfigurations(),
+        configurations: config.getConfigurations().map((entry) => {
+            const appearance = entry.id === config.getConfigurationId() ? config : config.withConfiguration(entry.id);
+            return {
+                ...entry,
+                meta: appearance.getMeta(),
+                variations: appearance.getVariations().map((variation) => [variation.getID(), variation.getName()]),
+                combinations: appearance.getCombinations(),
+            };
+        }),
         variations: config.getVariations().map((variation) => [variation.getID(), variation.getName()]),
         catalog: [...config.getCatalogVariationNames()],
         combinations: config.getCombinations(),

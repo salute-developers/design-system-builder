@@ -1,14 +1,31 @@
 package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.application.ComponentConfigRepository
+import com.dsbuilder.ds.components.application.EditorRuleViolationException
 import com.dsbuilder.ds.components.application.ImportComponentConfig
+import com.dsbuilder.ds.components.data.ImportConfigValues.Expanded
+import com.dsbuilder.ds.components.data.ImportConfigValues.allProperties
+import com.dsbuilder.ds.components.data.ImportConfigValues.axes
+import com.dsbuilder.ds.components.data.ImportConfigValues.axisValues
+import com.dsbuilder.ds.components.data.ImportConfigValues.compatible
+import com.dsbuilder.ds.components.data.ImportConfigValues.componentStyle
+import com.dsbuilder.ds.components.data.ImportConfigValues.expand
+import com.dsbuilder.ds.components.data.ImportConfigValues.invalidType
+import com.dsbuilder.ds.components.data.ImportConfigValues.numericTypes
+import com.dsbuilder.ds.components.data.ImportConfigValues.paintTypes
+import com.dsbuilder.ds.components.data.ImportConfigValues.propertyNames
+import com.dsbuilder.ds.components.data.ImportConfigValues.propertyTypes
+import com.dsbuilder.ds.components.data.ImportConfigValues.raw
+import com.dsbuilder.ds.components.data.ImportConfigValues.text
+import com.dsbuilder.ds.components.data.ImportConfigValues.underivable
 import com.dsbuilder.ds.components.domain.ComponentConfig
 import com.dsbuilder.ds.components.domain.ConfigurationName
 import com.dsbuilder.ds.components.domain.EditorAxisValue
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
 import com.dsbuilder.ds.components.domain.RootCandidate
 import com.dsbuilder.ds.components.domain.StateNames
+import com.dsbuilder.ds.components.domain.StoredPropertyValue
 import com.dsbuilder.ds.components.domain.fallbackRoot
-import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
@@ -40,14 +57,16 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         // Всё, что записано в оформление, созданное этим импортом, удерживается им же: очищать нечего.
         context.appearances.filterNot { it in context.newAppearances }.forEach {
             context.sync.appearance = it
-            clear(it, context.sync)
+            clear(it, context)
         }
         context.sync.flush()
         context.completed.forEach { it() }
         ComponentConfigRepository.ImportAttempt.Success(
             context.report.toDomain(context.paintTypes.mapValues { it.value.toSet() }),
         )
-    }.getOrElse { ComponentConfigRepository.ImportAttempt.Failed(it.message ?: it.toString()) }
+    }.getOrElse {
+        ComponentConfigRepository.ImportAttempt.Failed(it.message ?: it.toString(), it is EditorRuleViolationException)
+    }
 
     private fun createContext(command: ImportComponentConfig) = ComponentConfigImportContext(
         command.designSystemId,
@@ -65,9 +84,10 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
     }
 
     /** Причина отклонить запись до записи в базу: неподдержанный тип свойства или корень не из осей. */
-    private fun entryProblem(entry: ImportComponentConfig.Entry): String? =
+    private fun entryProblem(entry: ImportComponentConfig.Entry, context: ComponentConfigImportContext): String? =
         invalidType(entry)?.let { "Unsupported property type '$it'" }
             ?: unknownRoot(entry.config)?.let { "rootVariationId '$it' names no axis of the configuration" }
+            ?: component(entry.componentName, context)?.let { enumProblem(it[ComponentsTable.id], entry, context) }
 
     /**
      * Новая конфигурация получает имя только по правилу kebab-case и не может дать тот же идентификатор в коде, что и
@@ -81,11 +101,12 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
 
     @Suppress("LongMethod", "ReturnCount")
     private fun importOne(ds: UUID, entry: ImportComponentConfig.Entry, context: ComponentConfigImportContext) {
-        entryProblem(entry)?.let { return context.report.reject(entry, it) }
+        entryProblem(entry, context)?.let { return context.report.reject(entry, it) }
         val component = component(entry.componentName, context) ?: return context.report.reject(
             entry,
             "Component '${entry.componentName}' is not present in the global layer for platform " +
                 "'${context.platform.wireValue}'",
+            componentMissing = true,
         )
         val componentId = component[ComponentsTable.id]
         link(ds, componentId, context)
@@ -98,25 +119,8 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 entry.styleName,
             )?.let { return context.report.reject(entry, it) }
         }
-        val appearanceId = old?.get(ComponentAppearancesTable.id) ?: run {
-            val id = StableAppearancesTable.insertReturning {
-                it[designSystemId] = ds
-                it[StableAppearancesTable.componentId] = componentId
-            }.single()[StableAppearancesTable.id]
-            val first = isFirstAppearanceOfComponent(ds, componentId, id)
-            AppearanceRevisionsTable.replaceRevision(
-                AppearanceRevisionsTable.entityId,
-                id,
-                ds,
-                draft = context.sync.draft(ds),
-            ) { statement ->
-                statement[name] = entry.styleName
-                statement[rootVariationId] = null
-                statement[colorSchemeVariationId] = null
-                statement[isDefault] = first
-            }
-            id
-        }
+        val appearanceId = old?.get(ComponentAppearancesTable.id)
+            ?: createAppearance(ds, componentId, entry, context)
         val descriptor = ConfigAppearance(
             appearanceId,
             ds,
@@ -137,8 +141,8 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         val styles = upsertStyles(ds, config, axes, names, context)
         declareAxes(appearanceId, config, axes, styles, names, context, trailing)
         val properties = properties(componentId, entry, context)
-        writeInvariants(ds, componentId, appearanceId, config, properties, context)
-        writeVariations(appearanceId, config, axes, styles, properties, context, trailing)
+        writeInvariants(descriptor, config, properties, context)
+        writeVariations(descriptor, config, axes, styles, properties, context, trailing)
         dependencies(componentId, entry.config, context)
         if (underivable(
                 entry.config,
@@ -156,6 +160,45 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 else -> context.report.updated++
             }
         }
+    }
+
+    /** Записывает сразу окончательные роли базового оформления, сохраняя запрет замены его редакций. */
+    private fun createAppearance(
+        ds: UUID,
+        componentId: UUID,
+        entry: ImportComponentConfig.Entry,
+        context: ComponentConfigImportContext,
+    ): UUID {
+        val initialAxes = if (componentBaselineOpen(ds)) {
+            upsertAxesWithView(ds, componentId, entry.config, EffectiveNameSnapshot.EMPTY)
+        } else {
+            null
+        }
+        val initialRoles = initialAxes?.let { roles(it.config, it.axes, it.trailingAxisId) }
+        val id = StableAppearancesTable.insertReturning {
+            it[designSystemId] = ds
+            it[StableAppearancesTable.componentId] = componentId
+        }.single()[StableAppearancesTable.id]
+        initialAxes?.axes?.values?.distinct()?.forEach { axis ->
+            StableAppearanceVariationsTable.insertReturning {
+                it[StableAppearanceVariationsTable.appearanceId] = id
+                it[StableAppearanceVariationsTable.variationId] = axis
+                it[StableAppearanceVariationsTable.designSystemId] = ds
+            }.single()
+        }
+        val first = isFirstAppearanceOfComponent(ds, componentId, id)
+        AppearanceRevisionsTable.replaceRevision(
+            AppearanceRevisionsTable.entityId,
+            id,
+            ds,
+            draft = context.sync.draft(ds),
+        ) { statement ->
+            statement[name] = entry.styleName
+            statement[rootVariationId] = initialRoles?.first
+            statement[colorSchemeVariationId] = initialRoles?.second
+            statement[isDefault] = first
+        }
+        return id
     }
 
     /** Конфигурация оформления «до» импорта; заполняется перед первым изменением оформления. */
@@ -245,9 +288,9 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
     }.singleOrNull()
 
     @Suppress("CyclomaticComplexMethod", "LongMethod")
-    private fun clear(id: UUID, sync: ComponentConfigImportSync) {
-        val ds = StableAppearancesTable.selectAll().where { StableAppearancesTable.id eq id }
-            .single()[StableAppearancesTable.designSystemId]
+    private fun clear(id: UUID, context: ComponentConfigImportContext) {
+        val sync = context.sync
+        val ds = context.designSystemId
 
         val variationValues = VariationPropertyValuesTable.selectAll().where {
             VariationPropertyValuesTable.appearanceId eq id
@@ -360,22 +403,8 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 ds,
             )
         }
-        val styleMembers = if (styleCombinations.isEmpty()) {
-            emptyMap()
-        } else {
-            StyleCombinationMembersTable.selectAll().where {
-                StyleCombinationMembersTable.combinationId inList styleCombinations
-            }.groupBy { it[StyleCombinationMembersTable.combinationId] }
-        }
         styleCombinations.forEach { combinationId ->
-            styleMembers[combinationId].orEmpty().forEach { row ->
-                sync.remove(
-                    StyleCombinationMemberRevisionsTable,
-                    StyleCombinationMemberRevisionsTable.entityId,
-                    row[StyleCombinationMembersTable.id],
-                    ds,
-                )
-            }
+            context.combinationMembers.removeUnused(combinationId)
             sync.remove(StyleCombinationRevisionsTable, StyleCombinationRevisionsTable.entityId, combinationId, ds)
         }
         val appearanceCombinations = AppearanceCombinationsTable.selectAll()
@@ -612,6 +641,14 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         context: ComponentConfigImportContext,
         trailingAxisId: String?,
     ) {
+        val (root, colorScheme) = roles(config, axes, trailingAxisId)
+        val current = AppearanceAxisRoleStore.load(listOf(id)).getValue(id)
+        if (current.root == root && current.colorScheme == colorScheme) return
+        context.sync.markChanged()
+        AppearanceAxisRoleStore.store(id, root, colorScheme)
+    }
+
+    private fun roles(config: ComponentConfig, axes: Map<String, UUID>, trailingAxisId: String?): Pair<UUID?, UUID?> {
         val colorScheme = config.colorSchemeVariationId?.let(axes::get)
         val root = config.rootVariationId?.let(axes::get) ?: fallbackRoot(
             axes(config, trailingAxisId).mapIndexed { position, (key, name) ->
@@ -619,10 +656,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             },
             colorScheme,
         )
-        val current = AppearanceAxisRoleStore.load(listOf(id)).getValue(id)
-        if (current.root == root && current.colorScheme == colorScheme) return
-        context.sync.markChanged()
-        AppearanceAxisRoleStore.store(id, root, colorScheme)
+        return root to colorScheme
     }
 
     /** Возвращает указанный в конфигурации корень, если он не совпадает ни с одной осью. */
@@ -631,12 +665,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
 
     private fun properties(component: UUID, entry: ImportComponentConfig.Entry, context: ComponentConfigImportContext) =
         propertyNames(entry.config).let { names ->
-            val rows = context.propertyRows.getOrPut(component) {
-                val byName = linkedMapOf<String, ResultRow>()
-                PropertiesTable.selectAll().where { PropertiesTable.componentId eq component }
-                    .forEach { byName.putIfAbsent(it[PropertiesTable.name].canonical(), it) }
-                byName
-            }
+            val rows = propertyRows(component, context)
             val types = propertyTypes(entry.config)
             names.mapNotNull { name -> property(name, rows[name.canonical()], types, entry, context) }.toMap()
         }
@@ -649,10 +678,13 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         context: ComponentConfigImportContext,
     ): Pair<String, UUID>? {
         if (row == null) {
-            context.report.unknownProperties += name
-            return null
+            throw EditorRuleViolationException(
+                "unknown_property",
+                "Свойство ${entry.componentName}.$name отсутствует в выбранном Core",
+            )
         }
         val global = row[PropertiesTable.type].wireValue
+        context.propertyTypes[row[PropertiesTable.id]] = global
         val declared = types[name].orEmpty()
         if (global in paintTypes) {
             context.paintTypes.getOrPut("${entry.componentName}.$name") { linkedSetOf() }
@@ -660,39 +692,41 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         }
         if (declared.isNotEmpty() && declared.none { compatible(global, it) }) {
             val configTypes = declared.sorted().joinToString("/")
-            context.report.typeMismatches += "$name: global '$global', config '$configTypes'"
+            throw EditorRuleViolationException(
+                "CORE_VALUE_TYPE_CONFLICT",
+                "${entry.componentName}.$name имеет тип $global в Core, в стиле указан $configTypes",
+            )
         }
         return name to row[PropertiesTable.id]
     }
 
     private fun writeInvariants(
-        ds: UUID,
-        component: UUID,
-        appearance: UUID,
+        appearance: ConfigAppearance,
         config: ComponentConfig,
         properties: Map<String, UUID>,
         context: ComponentConfigImportContext,
     ) = config.invariants.forEach { (name, property) ->
         val propertyId = properties[name] ?: return@forEach
         expand(property).forEach { value ->
-            val states = stateSet(value.states, context) ?: return@forEach
+            val states = stateSet(value.states, appearance, name, context)
+            context.validateAssignment(propertyId, token(value.token, value.tokenType, context), value.value)
             val id = context.sync.idOrCreate(
                 InvariantPropertyValuesTable,
                 InvariantPropertyValuesTable.id,
-                InvariantPropertyValuesTable.appearanceId to appearance,
+                InvariantPropertyValuesTable.appearanceId to appearance.id,
                 InvariantPropertyValuesTable.propertyId to propertyId,
                 InvariantPropertyValuesTable.stateSetId to states,
             ) {
                 context.sync.stable(
-                    ds,
+                    appearance.designSystemId,
                     StableInvariantPropertyValuesTable,
                     StableInvariantPropertyValuesTable.id,
                     StableInvariantPropertyValuesTable.createdAt,
                 ) { statement ->
                     statement[StableInvariantPropertyValuesTable.propertyId] = propertyId
-                    statement[designSystemId] = ds
-                    statement[componentId] = component
-                    statement[appearanceId] = appearance
+                    statement[designSystemId] = appearance.designSystemId
+                    statement[componentId] = appearance.componentId
+                    statement[appearanceId] = appearance.id
                 }
             }
             context.sync.write(
@@ -700,7 +734,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 InvariantPropertyValuesTable,
                 InvariantPropertyValueRevisionsTable.entityId,
                 id,
-                ds,
+                appearance.designSystemId,
             ) { statement ->
                 val token = token(value.token, value.tokenType, context)
                 statement[tokenId] = token
@@ -710,13 +744,13 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                 statement[position] = value.position
                 statement[stateSetId] = states
             }
-            reference(property, value, ComponentStyleSource.Invariant(id), context)
+            reference(propertyId, property, value, ComponentStyleSource.Invariant(id), context)
         }
     }
 
     @Suppress("LongMethod", "NestedBlockDepth")
     private fun writeVariations(
-        appearance: UUID,
+        descriptor: ConfigAppearance,
         config: ComponentConfig,
         axes: Map<String, UUID>,
         styles: Map<String, UUID>,
@@ -724,6 +758,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         context: ComponentConfigImportContext,
         trailingAxisId: String?,
     ) {
+        val appearance = descriptor.id
         val declarations = linkedMapOf<String, Pair<List<UUID>, String?>>()
         config.variations.forEach { axis ->
             axis.values.forEach { value ->
@@ -736,7 +771,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
                     val propertyId = properties[name] ?: return@forEach
                     linkProperty(propertyId, axes.getValue(axis.id), context)
                     expand(property, allowStateOnly = targets.isNotEmpty()).forEach { expanded ->
-                        val states = stateSet(expanded.states, context) ?: return@forEach
+                        val states = stateSet(expanded.states, descriptor, name, context)
                         if (targets.isEmpty()) {
                             direct(appearance, propertyId, own, property, expanded, states, context)
                         } else {
@@ -836,6 +871,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         states: UUID,
         c: ComponentConfigImportContext,
     ) {
+        c.validateAssignment(p, token(value.token, value.tokenType, c), value.value)
         val ds = c.designSystemId
         val id = c.sync.idOrCreate(
             VariationPropertyValuesTable,
@@ -872,7 +908,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             statement[position] = value.position
             statement[stateSetId] = states
         }
-        reference(property, value, ComponentStyleSource.Variation(id), c)
+        reference(p, property, value, ComponentStyleSource.Variation(id), c)
     }
 
     private fun combination(
@@ -884,6 +920,7 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         states: UUID,
         c: ComponentConfigImportContext,
     ) {
+        c.validateAssignment(p, token(value.token, value.tokenType, c), value.value)
         val ds = c.designSystemId
         val key = members.joinToString(",")
         val id = c.sync.idOrCreate(
@@ -915,27 +952,8 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             statement[position] = value.position
             statement[stateSetId] = states
         }
-        members.forEach { style ->
-            val memberId = c.sync.idOrCreate(
-                StyleCombinationMembersTable,
-                StyleCombinationMembersTable.id,
-                StyleCombinationMembersTable.combinationId to id,
-                StyleCombinationMembersTable.styleId to style,
-            ) {
-                StableStyleCombinationMembersTable.insertReturning {
-                    it[combinationId] = id
-                    it[designSystemId] = ds
-                }.single()[StableStyleCombinationMembersTable.id]
-            }
-            c.sync.write(
-                StyleCombinationMemberRevisionsTable,
-                StyleCombinationMembersTable,
-                StyleCombinationMemberRevisionsTable.entityId,
-                memberId,
-                ds,
-            ) { statement -> statement[styleId] = style }
-        }
-        reference(property, value, ComponentStyleSource.Combination(id), c)
+        members.forEach { style -> c.combinationMembers.include(id, style) }
+        reference(p, property, value, ComponentStyleSource.Combination(id), c)
     }
 
     /** Связь свойства с осью: связи оси читаются один раз на ось, недостающая вставляется. */
@@ -953,11 +971,19 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         }
     }
 
-    private fun stateSet(names: List<String>, context: ComponentConfigImportContext): UUID? {
+    private fun stateSet(
+        names: List<String>,
+        appearance: ConfigAppearance,
+        property: String,
+        context: ComponentConfigImportContext,
+    ): UUID {
         val ids = names.map { name ->
             context.interactionStates[name.canonical()] ?: context.componentStates[name.canonical()] ?: run {
-                context.report.unknownStates += name
-                return null
+                throw EditorRuleViolationException(
+                    "unknown_state",
+                    "${appearance.componentName}/${appearance.name}/$property: " +
+                        "состояние '$name' отсутствует в выбранном Core",
+                )
             }
         }.distinct().sorted()
         return context.stateSets[ids] ?: ComponentStateSetsTable.insertReturning {
@@ -976,13 +1002,16 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
     }
 
     private fun reference(
+        propertyId: UUID,
         property: ComponentConfig.Property,
         value: Expanded,
         source: ComponentStyleSource,
         context: ComponentConfigImportContext,
     ) {
         if (property.type == componentStyle && value.value != null) {
-            context.pendingReferences += PendingComponentStyleReference(value.value, source, context.sync.appearance)
+            context.pendingReferences += PendingComponentStyleReference(
+                propertyId, value.value, source, context.sync.appearance,
+            )
         }
     }
 
@@ -999,6 +1028,14 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             if (target == null || targetStyles == null) {
                 context.report.unresolvedComponentStyles += pending.reference
             } else {
+                try {
+                    validateCoreReference(pending.propertyId, target)
+                } catch (failure: EditorRuleViolationException) {
+                    throw EditorRuleViolationException(
+                        failure.code,
+                        "${pending.reference}: Core запрещает этот вложенный стиль (${failure.code})",
+                    )
+                }
                 writeReference(ds, pending, target, targetStyles, context)
             }
         }
@@ -1130,12 +1167,11 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         (ComponentStylesTable.designSystemId eq ds) and (VariationsTable.componentId eq component)
     }.associate { it[ComponentStylesTable.name] to it[ComponentStylesTable.id] }
 
-    /** Дочерние компоненты со связью `REUSE`: читаются один раз на родителя, дополняются при вставке. */
+    /** Существующие пары компонентов: связь Core тоже исключает повторную техническую REUSE-вставку. */
     private fun reuseChildren(parent: UUID, context: ComponentConfigImportContext): MutableSet<UUID> =
         context.reuseChildren.getOrPut(parent) {
             ComponentDependenciesTable.selectAll().where {
-                (ComponentDependenciesTable.parentId eq parent) and
-                    (ComponentDependenciesTable.type eq RelationTypeDb.REUSE)
+                ComponentDependenciesTable.parentId eq parent
             }.mapTo(hashSetOf()) { it[ComponentDependenciesTable.childId] }
         }
 
@@ -1160,140 +1196,50 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
             }
         }
 
+    /** Строки свойств компонента по каноническому имени; читаются один раз на импорт. */
+    private fun propertyRows(component: UUID, context: ComponentConfigImportContext) =
+        context.propertyRows.getOrPut(component) {
+            val byName = linkedMapOf<String, ResultRow>()
+            PropertiesTable.selectAll().where { PropertiesTable.componentId eq component }
+                .forEach { byName.putIfAbsent(it[PropertiesTable.name].canonical(), it) }
+            byName
+        }
+
+    /**
+     * Значение свойства `enum` — только литерал из списка: без токена, `alpha`, поправки и состояний. Проверка идёт до
+     * записи, поэтому отклонённая конфигурация ничего не меняет; сообщение называет компонент, свойство и значение.
+     */
+    private fun enumProblem(
+        componentId: UUID,
+        entry: ImportComponentConfig.Entry,
+        context: ComponentConfigImportContext,
+    ): String? {
+        val enums = propertyRows(componentId, context)
+            .filterValues { it[PropertiesTable.type] == PropertyTypeDb.ENUM }
+            .mapValues { (_, row) -> EnumValueGuard.definition(row) }
+        if (enums.isEmpty()) return null
+        val named = entry.config.invariants.entries +
+            entry.config.variations.flatMap { it.values }.flatMap { it.properties.entries }
+        return named.firstNotNullOfOrNull { (name, property) ->
+            val definition = enums[name.canonical()] ?: return@firstNotNullOfOrNull null
+            val value = StoredPropertyValue(
+                property.value.raw(),
+                alpha = property.alpha?.raw(),
+                adjustment = property.adjustment?.raw(),
+                states = property.states.any { it.state.isNotEmpty() },
+            )
+            EnumPropertyRules.validateValue(definition, value)?.let {
+                "${entry.componentName}.$name: ${EnumPropertyRules.message(it)}"
+            }
+        }
+    }
+
     /** Токен ссылки по правилам [referenceCandidates]; ненайденное имя, кроме литерала CSS, попадает в отчёт. */
     private fun token(name: String?, type: String?, context: ComponentConfigImportContext): UUID? = name?.let {
         referenceCandidates(it, type).firstNotNullOfOrNull(context.tokens::get) ?: run {
-            if (!isLiteralValue(it)) context.report.unresolvedTokens += it
+            if (type !in numericTypes && !isLiteralValue(it)) context.report.unresolvedTokens += it
             null
         }
-    }
-    private fun invalidType(entry: ImportComponentConfig.Entry) = allProperties(entry.config)
-        .flatMap { listOf(it.type) + it.states.mapNotNull(ComponentConfig.State::type) }
-        .firstOrNull { it !in valueTypes }
-
-    /**
-     * Оси конфигурации по порядку: объявленные вариации, затем оси, заданные только в `targets`. Ось `trailingAxisId`
-     * (`view`, добавленная импортом) ставится последней.
-     */
-    private fun axes(config: ComponentConfig, trailingAxisId: String? = null): List<Pair<String, String>> {
-        val ordered = buildList {
-            addAll(config.variations.map { it.id to it.name })
-            config.variations.flatMap { it.values }.flatMap { it.targets.orEmpty() }.flatMap { it.properties }
-                .forEach { if (none { axis -> axis.first == it.id }) add(it.id to it.id) }
-        }
-        val (trailing, rest) = ordered.partition { it.first == trailingAxisId }
-        return rest + trailing
-    }
-    private fun axisValues(config: ComponentConfig) = buildList {
-        config.defaults.filter { it.value is ComponentConfig.Scalar.BooleanValue }.forEach {
-            add(
-                it.id to it.value.text(),
-            )
-        }
-        config.variations.forEach { axis ->
-            axis.values.forEach { value ->
-                add(axis.id to value.name)
-                value.targets.orEmpty().flatMap { it.properties }.forEach { add(it.id to it.value.text()) }
-            }
-        }
-    }.distinct()
-    private fun propertyNames(
-        config: ComponentConfig,
-    ) = config.invariants.keys + config.variations.flatMap { it.values }.flatMap { it.properties.keys }
-    private fun propertyTypes(
-        config: ComponentConfig,
-    ): Map<String, Set<String>> = buildMap<String, MutableSet<String>> {
-        fun add(
-            name: String,
-            p: ComponentConfig.Property,
-        ) {
-            getOrPut(name) { linkedSetOf() }.apply {
-                add(p.type)
-                addAll(p.states.mapNotNull { it.type })
-            }
-        }
-        config.invariants.forEach(::add)
-        config.variations.flatMap { it.values }.forEach { it.properties.forEach(::add) }
-    }
-    private fun allProperties(
-        config: ComponentConfig,
-    ) = config.invariants.values +
-        config.variations.flatMap { it.values }.flatMap { it.properties.values }
-    private fun underivable(
-        config: ComponentConfig,
-    ) = config.variations.any { axis ->
-        axis.id != config.colorSchemeVariationId && axis.values.any { value ->
-            value.authoredId?.let {
-                val coordinates = value.targets.orEmpty().flatMap { target -> target.properties }
-                    .map { property -> property.value.text() } + value.name
-                it != coordinates.joinToString(".")
-            } == true
-        }
-    }
-
-    /** One row per state set: a repeated state set in the config is collapsed, the last one wins. */
-    private fun expand(p: ComponentConfig.Property, allowStateOnly: Boolean = false): List<Expanded> =
-        expandAll(p, allowStateOnly).associateBy { it.states }.values.toList()
-
-    private fun expandAll(
-        p: ComponentConfig.Property,
-        allowStateOnly: Boolean,
-    ): List<Expanded> {
-        val stateOnly = allowStateOnly && p.value == ComponentConfig.Scalar.Null &&
-            p.alpha?.raw() == null && p.adjustment?.raw() == null && p.states.any { it.state.isNotEmpty() }
-        return listOfNotNull(
-            Expanded(
-                p.value.raw(),
-                tokenName(p.type, p.value),
-                p.type,
-                p.alpha?.raw(),
-                p.adjustment?.raw(),
-                emptyList(),
-                0,
-            ).takeUnless { stateOnly },
-        ) +
-            p.states.mapIndexedNotNull { index, state ->
-                state.state.sorted().takeIf { it.isNotEmpty() }?.let {
-                    Expanded(
-                        state.value.raw(),
-                        tokenName(state.type ?: p.type, state.value),
-                        state.type ?: p.type,
-                        state.alpha?.raw(),
-                        null,
-                        it,
-                        index + if (stateOnly) 0 else 1,
-                    )
-                }
-            }
-    }
-    private fun tokenName(
-        type: String,
-        value: ComponentConfig.Scalar,
-    ) = (value as? ComponentConfig.Scalar.Text)?.value
-        ?.takeIf { type in tokenTypes && it.isNotEmpty() }
-    private fun compatible(
-        a: String,
-        b: String,
-    ) = a == b || (a in numericTypes && b in numericTypes) || (a in paintTypes && b in paintTypes)
-    private data class Expanded(
-        val value: String?,
-        val token: String?,
-        val tokenType: String?,
-        val alpha: String?,
-        val adjustment: String?,
-        val states: List<String>,
-        val position: Int,
-    )
-    private companion object {
-        const val componentStyle = "component_style"
-        val valueTypes =
-            setOf(
-                "color", "gradient", "typography", "shape", "shadow", "dimension", "float", "integer",
-                "boolean", "icon", componentStyle, "value",
-            )
-        val tokenTypes = setOf("color", "gradient", "typography", "shape", "shadow")
-        val numericTypes = setOf("integer", "float", "dimension", "value")
-        val paintTypes = setOf("color", "gradient")
     }
 }
 
@@ -1301,29 +1247,4 @@ private fun styleKey(axis: String, value: String) = "$axis\u0000$value"
 
 /** Каноническое имя состояния; общие состояния разрешаются раньше собственных (см. [StateNames.resolve]). */
 private fun String.canonical() = StateNames.canonical(this)
-private fun ComponentConfig.Scalar.text() = when (this) {
-    is ComponentConfig.Scalar.Text -> value
-    is ComponentConfig.Scalar.Number -> value
-    is ComponentConfig.Scalar.BooleanValue -> value.toString()
-    ComponentConfig.Scalar.Null -> "null"
-    else -> raw().orEmpty()
-}
-private fun ComponentConfig.Scalar.raw(): String? = when (this) {
-    is ComponentConfig.Scalar.Text -> value
-    is ComponentConfig.Scalar.Number -> value
-    is ComponentConfig.Scalar.BooleanValue -> value.toString()
-    ComponentConfig.Scalar.Null -> null
-    is ComponentConfig.Scalar.ArrayValue -> value.joinToString(prefix = "[", postfix = "]") { it.json() }
-    is ComponentConfig.Scalar.ObjectValue -> value.entries.joinToString(prefix = "{", postfix = "}") {
-        "${JsonPrimitive(it.key)}:${it.value.json()}"
-    }
-}
-private fun ComponentConfig.Scalar.json() = if (this is ComponentConfig.Scalar.Text) {
-    JsonPrimitive(
-        value,
-    ).toString()
-} else {
-    raw().orEmpty()
-}
-
 private val RANK: Comparator<Pair<Int, Int>> = compareBy({ it.first }, { it.second })

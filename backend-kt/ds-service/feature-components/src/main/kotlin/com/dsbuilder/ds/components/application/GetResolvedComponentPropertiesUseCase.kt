@@ -7,8 +7,8 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readAppearance
 import java.util.UUID
 
 /** Читает итоговые параметры выбранных значений осей одной конфигурации. */
@@ -23,13 +23,13 @@ class GetResolvedComponentPropertiesUseCase(
         appearanceId: UUID,
         selectedValueIds: List<UUID>,
     ): DsResult<List<EditorPropertyValue>> = policy.read(context, ProjectScope.COMPONENT_VARIATIONS_READ) {
-        transactions.readOnly(context, ModelReadTarget(ModelReadTarget.Kind.APPEARANCE, appearanceId)) { selected ->
+        transactions.readAppearance(context, appearanceId) { selected ->
             val model = repository.model(
                 selected.projectId,
-                selected.principal.globalAdmin,
+                selected.globalAdmin,
                 appearanceId,
                 selected.versionId,
-            ) ?: return@readOnly DsResult.Failure(DsFailure.NotFound)
+            ) ?: return@readAppearance DsResult.Failure(DsFailure.NotFound)
             when (val resolved = ComponentPropertyResolver.resolve(model, selectedValueIds)) {
                 is ComponentPropertyResolver.Result.Success -> DsResult.Success(resolved.values)
                 is ComponentPropertyResolver.Result.Failure -> DsResult.Failure(

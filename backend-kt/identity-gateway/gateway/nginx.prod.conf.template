@@ -69,9 +69,9 @@ http {
         proxy_hide_header Access-Control-Expose-Headers;
         add_header Access-Control-Allow-Origin $cors_allowed_origin always;
         add_header Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS" always;
-        add_header Access-Control-Allow-Headers "Authorization, Content-Type, Accept, X-Requested-With, X-DS-Base-Revision, X-DS-Client-Id, Idempotency-Key" always;
+        add_header Access-Control-Allow-Headers "Authorization, Content-Type, Accept, X-Requested-With, X-DS-Base-Revision, X-DS-Core-Selection-Revision, X-DS-Client-Id, Idempotency-Key, Prefer" always;
         add_header Vary Origin always;
-        add_header Access-Control-Expose-Headers "X-DS-Mutation-Metadata, X-DS-Mutation-Metadata-Truncated, X-DS-Read-Context, X-DS-Page-Limit, X-DS-Next-Cursor" always;
+        add_header Access-Control-Expose-Headers "X-DS-Mutation-Metadata, X-DS-Mutation-Metadata-Truncated, X-DS-Read-Context, X-DS-Page-Limit, X-DS-Next-Cursor, Location" always;
         error_page 401 = @gateway_unauthorized;
         error_page 403 = @gateway_forbidden;
 
@@ -351,6 +351,8 @@ http {
             proxy_set_header X-System-Admin $trusted_system_admin;
             proxy_set_header X-Compose-Preview-Publisher "";
 
+            auth_request_set $trusted_oauth_client $upstream_http_x_verified_oauth_client;
+            proxy_set_header X-Verified-OAuth-Client $trusted_oauth_client;
             proxy_set_header Host ${DS_SERVICE_UPSTREAM_HOST};
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
@@ -448,7 +450,7 @@ http {
         location @gateway_unauthorized {
             add_header Access-Control-Allow-Origin $cors_allowed_origin always;
             add_header Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS" always;
-        add_header Access-Control-Allow-Headers "Authorization, Content-Type, Accept, X-Requested-With, X-DS-Base-Revision, X-DS-Client-Id, Idempotency-Key" always;
+        add_header Access-Control-Allow-Headers "Authorization, Content-Type, Accept, X-Requested-With, X-DS-Base-Revision, X-DS-Core-Selection-Revision, X-DS-Client-Id, Idempotency-Key, Prefer" always;
             add_header Vary Origin always;
             return 401;
         }
@@ -456,7 +458,7 @@ http {
         location @gateway_forbidden {
             add_header Access-Control-Allow-Origin $cors_allowed_origin always;
             add_header Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS" always;
-        add_header Access-Control-Allow-Headers "Authorization, Content-Type, Accept, X-Requested-With, X-DS-Base-Revision, X-DS-Client-Id, Idempotency-Key" always;
+        add_header Access-Control-Allow-Headers "Authorization, Content-Type, Accept, X-Requested-With, X-DS-Base-Revision, X-DS-Core-Selection-Revision, X-DS-Client-Id, Idempotency-Key, Prefer" always;
             add_header Vary Origin always;
             return 403;
         }

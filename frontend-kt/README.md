@@ -48,7 +48,15 @@
 сначала читает PAT из указанной env-переменной, затем пользовательскую сессию;
 старое значение `"env"` сохраняет этот порядок. `"user-session"` использует только
 сессию после `dsbuilder auth login`. `"pat-env"` использует только ключ из env.
-Секреты в config не записываются.
+Секреты в config не записываются. При `auto` без PAT и сессии чтение явно выбранной публичной ДС выполняется без входа. Неверные credentials и ошибки refresh не переключают запрос в анонимный режим. Каталоги проектов/ДС и запись требуют авторизации.
+
+Публично доступны только публикации: без `version` выбирается последняя опубликованная; `version=draft` доступен только участникам с соответствующими правами. Гостевой `init` принимает прямую ссылку либо полную пару ID, не открывая мастер выбора:
+
+```bash
+dsbuilder init --design-system 'dsbuilder://projects/project-123/design-systems/ds-456?platform=compose'
+dsbuilder status
+dsbuilder ds fetch
+```
 
 Для работы без `.sdds` передайте ссылку каждому CLI-вызову или MCP tool call:
 
@@ -154,6 +162,28 @@ dsbuilder --help
 
 Backend API URL is configured through `DSBUILDER_API_URL` only; the `--api-url` option is not supported.
 For local development, set `export DSBUILDER_API_URL=http://localhost:8080` before CLI commands, and pass the same environment variable to the MCP process.
+
+### Адрес backend при сборке
+
+Чтобы встроить адрес по умолчанию в клиентские дистрибутивы, задайте `DSBUILDER_API_URL` для Gradle:
+
+```bash
+DSBUILDER_API_URL=https://gateway-dev.design-system-builder.ru ./gradlew :cli:packageJvmCli
+```
+
+Значение встраивается в общий `core-network` для JVM, Node.js и native, включая CLI, MCP и IDE-плагин.
+При отсутствии или пустом значении используется `https://gateway.design-system-builder.ru`.
+Допускается абсолютный HTTP(S) URL без учётных данных, строки запроса и фрагмента.
+Смена переменной при следующей сборке обновляет встроенное значение, в том числе при использовании кеша Gradle.
+
+При запуске адрес разрешается в прежнем порядке: значение вызывающего кода → `DSBUILDER_API_URL` процесса →
+проектный `.env`, если он доступен команде → встроенный адрес. Для смены backend у установленного CLI
+достаточно задать переменную окружения; пересборка не требуется. Встроенный адрес сохраняет источник
+`CODE_DEFAULT`, поэтому команды с проверкой `resolveForWrite` по-прежнему требуют явного адреса при запуске.
+
+Релизный CI встраивает `vars.VITE_API_GATEWAY_URL_PROM`. Проверочный workflow использует ту же переменную
+для `master` и PR в `master`, а для остальных веток — `vars.VITE_API_GATEWAY_URL_DEV`.
+Пустая переменная CI завершает сборку с ошибкой.
 
 ### Браузерный вход CLI и MCP
 

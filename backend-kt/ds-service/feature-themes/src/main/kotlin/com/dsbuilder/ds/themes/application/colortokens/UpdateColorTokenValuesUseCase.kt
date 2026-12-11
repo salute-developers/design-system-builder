@@ -6,10 +6,11 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.domain.JournalMutationOrigin
+import com.dsbuilder.ds.themes.application.TokenValuePublisher
 import com.dsbuilder.ds.themes.application.palette.TenantPaletteRepository
 import com.dsbuilder.ds.themes.domain.ThemeTokenType
 import java.util.UUID
-
 /**
  * Заменяет значения переданных членов семейства цветового токена только в текущей теме и в той же транзакции
  * вычисляет тип семейства по значениям всех тем; значения других тем не переписываются.
@@ -44,7 +45,19 @@ class UpdateColorTokenValuesUseCase(
         if (command.members.values.flatten().any { it.baseRevision != null && it.baseRevision < 0 }) {
             return DsResult.Failure(DsFailure.InvalidRequest("invalid_base_revision"))
         }
-        return transactions.required(context) {
+        return transactions.required(
+            context.copy(
+                journalBatch = true,
+                journalOrigins = command.origins.map { origin ->
+                    JournalMutationOrigin(
+                        origin.tokenId,
+                        tenantId,
+                        origin.platform.wireValue,
+                        origin.mode.wireValue,
+                    )
+                },
+            ),
+        ) {
             when (val lock = tokens.lock(context.projectId, tenantId, command.editRevision, allThemes = false)) {
                 is ColorTokenLock.Locked -> update(context, tenantId, tokenId, lock, command)
                 else -> DsResult.Failure(requireNotNull(lock.failure()))
@@ -64,9 +77,13 @@ class UpdateColorTokenValuesUseCase(
             is DsResult.Failure -> return found
             is DsResult.Success -> found.value
         }
+        tokens.preserveCreation(lock.designSystemId, stored.members.values)
         val memberIds = stored.members.values.toSet()
         command.members.keys.firstOrNull { it !in memberIds }?.let { foreign ->
             return DsResult.Failure(invalidTokenFamily("Определение $foreign не входит в семейство токена $tokenId"))
+        }
+        command.origins.firstOrNull { it.tokenId !in memberIds }?.let {
+            return DsResult.Failure(invalidTokenFamily("Источник правки не входит в семейство токена $tokenId"))
         }
         val addressed = command.members.mapKeys { (id, _) -> id.toString() }
         palette.valueRule(tenantId).firstViolation(addressed)?.let { return DsResult.Failure(it) }
@@ -74,7 +91,7 @@ class UpdateColorTokenValuesUseCase(
         val type = typeSync.sync(lock.designSystemId, tokenId) ?: stored.family.type
         val values = tokens.confirmedValues(lock.designSystemId, tenantId, stored.members.values)?.let { values ->
             val typed = values.map { it.copy(tokenType = type) }
-            com.dsbuilder.ds.themes.application.TokenValuePublisher(
+            TokenValuePublisher(
                 palette.valueSnapshot(context.projectId, tenantId, typed),
             ).publish(typed)
         }

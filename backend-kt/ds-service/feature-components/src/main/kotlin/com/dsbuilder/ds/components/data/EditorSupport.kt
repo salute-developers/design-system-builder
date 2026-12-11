@@ -48,7 +48,7 @@ internal object EditorSupport {
 
     /** Технические редакции сущностей типа [type] в черновике либо в версии [versionId]. */
     fun revisions(designSystemId: UUID, versionId: UUID?, type: String, ids: Collection<UUID>): Map<UUID, Long> {
-        if (ids.isEmpty()) return emptyMap()
+        if (ids.isEmpty() || componentBaselineOpen(designSystemId)) return emptyMap()
         val boundary = versionId ?: ComponentVersionBoundariesTable.selectAll().where {
             (ComponentVersionBoundariesTable.designSystemId eq designSystemId) and
                 (ComponentVersionBoundariesTable.status eq ComponentVersionBoundaryStatus.DRAFT)

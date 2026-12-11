@@ -9,9 +9,9 @@ import com.dsbuilder.frontend.core.auth.normalizeSessionApiUrl
 public const val API_URL_ENV: String = "DSBUILDER_API_URL"
 
 /**
- * Default backend API URL для CLI, если runtime override не задан.
+ * Адрес backend по умолчанию, заданный через `DSBUILDER_API_URL` при сборке клиента.
  */
-public const val DEFAULT_API_URL: String = "https://gateway.design-system-builder.ru"
+public const val DEFAULT_API_URL: String = BUILT_API_URL
 
 /**
  * Runtime-источник, из которого получен backend API URL.
@@ -28,7 +28,7 @@ public enum class ApiUrlSource {
     ENVIRONMENT,
 
     /**
-     * Значение взято из умолчания в коде, указывающего на общую установку backend.
+     * Значение взято из адреса по умолчанию, встроенного при сборке клиента.
      */
     CODE_DEFAULT,
 }
@@ -93,7 +93,7 @@ public class ApiUrlResolver(
     /**
      * Возвращает API URL для пишущей операции, отклоняя умолчание в коде.
      *
-     * Умолчание указывает на общую установку backend, поэтому запись по нему запрещена.
+     * Запись требует явного выбора backend при запуске, поэтому встроенный адрес отклоняется.
      */
     public fun resolveForWrite(override: String?, projectEnvironment: EnvironmentReader? = null): WriteApiUrlResult {
         val resolved = resolve(override, projectEnvironment)

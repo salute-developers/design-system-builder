@@ -6,12 +6,34 @@
 Shell entrypoint и переменные `docker-compose.prod.yml` сохранены. JVM и `kcadm.sh` не запускаются.
 Первый и повторный запуск сохраняют конфигурацию realm, профиля, клиентов, PKCE, audience и ролей.
 Preview publisher создаётся только при заданном `PREVIEW_PUBLISHER_CLIENT_SECRET`.
+
+Bootstrap обеспечивает `user → offline_access` и обеспечивает `offline_access` в роли realm по умолчанию.
+Существующим пользовательским аккаунтам без эффективной `offline_access` добавляется эта роль;
+служебные аккаунты исключаются из прямой выдачи роли. Уже назначенные роли сохраняются.
+Для `dsbuilder-figma-plugin` область `roles` подключается как Default, `offline_access` — как Optional,
+а mapper передаёт `realm_access.roles` в access token. Bootstrap использует подходящий mapper
+общей области или настраивает его непосредственно у Figma-клиента. При `fullScopeAllowed=false`
+клиенту разрешены `user`, `offline_access`, `system_admin`; сторонние разрешения сохраняются.
+`system_admin` создаётся при отсутствии, но пользователям и роли по умолчанию не назначается.
+После развёртывания обновлённого образа нужно повторно выполнить `keycloak-bootstrap` и заново войти
+в плагине, чтобы получить токены с актуальными правами.
 Ошибка обязательной настройки завершает bootstrap ненулевым кодом, без вывода секретов и ответов API.
 
 Узкая проверка из корня репозитория:
 
 ```bash
 python3 -m unittest discover -s backend-kt/identity-gateway/keycloak -p 'test_bootstrap.py' -v
+```
+
+Проверка на настоящем Keycloak требует работающего Docker и локального образа
+`quay.io/keycloak/keycloak:26.6.1`. Она создаёт отдельный контейнер со случайным портом на loopback
+и удаляет его после проверки; рабочие контейнеры не используются. Проверяются повторный bootstrap,
+права существующего и нового пользователя, сохранность прав служебного аккаунта, реальный access token с `system_admin` и refresh token
+типа `Offline`. Для проверки выдачи токенов парольный вход включается только в одноразовом контейнере;
+полный Device Authorization flow этот тест не проверяет. Отсутствие Docker/образа завершает тест ошибкой.
+
+```bash
+python3 -m unittest discover -s backend-kt/identity-gateway/keycloak -p 'test_bootstrap_integration.py' -v
 ```
 
 Identity Gateway - локальная и production-ready основа аутентификации DS Builder:
@@ -84,7 +106,7 @@ user2@example.com / password
 admin@example.com / password
 ```
 
-При старте локального stack корневой `start-local.sh` также bootstrap-ит confidential client `projects-service` в Keycloak и назначает service account read-only роли для user lookup (`query-users`, `view-users`). Это нужно для сценария `POST /projects/{projectId}/members` по email.
+При старте локального stack корневой `start-local.sh` также bootstrap-ит confidential client `projects-service` в Keycloak и назначает service account read-only роли для user lookup (`query-users`, `view-users`, `view-clients`). Первые две роли используются для поиска участника по email. Роль `view-clients` нужна для поиска внутреннего ID клиента при повторной проверке клиентской роли администратора. Перед обновлением существующего контура повторите bootstrap Keycloak.
 
 Если меняется код `projects-service`, который используется через Gateway, достаточно пересобрать именно этот stack:
 

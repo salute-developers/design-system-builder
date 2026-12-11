@@ -1,6 +1,7 @@
 package com.dsbuilder.ds.themes.domain.typography
 
 import com.dsbuilder.ds.themes.domain.ThemeTokenPlatform
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -38,12 +39,40 @@ object TypographyPlatformValues {
 
     private val CSS_WEIGHTS = mapOf("normal" to 400, "bold" to 700)
 
-    /** Объект значения токена: первый элемент массива или сам объект; иначе пустой объект. */
+    /**
+     * Объект значения токена: первый элемент массива или сам объект; иначе пустой объект. Строка с JSON-объектом
+     * или JSON-массивом разбирается как это значение, в том числе строка внутри массива: общая запись оборачивает
+     * строку в массив, поэтому значение, ранее сохранённое строкой, лежит в базе как `["[{...}]"]`.
+     */
     fun objectOf(value: JsonElement?): JsonObject = when (value) {
         is JsonObject -> value
-        is JsonArray -> value.firstOrNull() as? JsonObject ?: JsonObject(emptyMap())
+        is JsonArray -> when (val first = value.firstOrNull()) {
+            is JsonObject -> first
+            is JsonPrimitive -> if (value.size == 1) objectOf(first) else JsonObject(emptyMap())
+            else -> JsonObject(emptyMap())
+        }
+        is JsonPrimitive -> if (value.isString) objectOf(parsed(value.content)) else JsonObject(emptyMap())
         else -> JsonObject(emptyMap())
     }
+
+    /** Имя токена семейства шрифта платформы без префикса; отсутствующая ссылка остаётся неизвестной. */
+    fun fontFamily(value: JsonElement?): String? =
+        objectOf(value).text("fontFamilyRef")?.removePrefix(FONT_FAMILY_PREFIX)?.takeIf { it.isNotBlank() }
+
+    /**
+     * Хранимая форма значения типографики: объект или массив ровно из одного объекта становится массивом из одного
+     * объекта. Для остальных форм (строка, в том числе строковый JSON, число, логическое значение, пустой массив,
+     * массив из нескольких элементов или с элементом не-объектом) — `null`.
+     */
+    fun storedForm(value: JsonElement): JsonElement? = when (value) {
+        is JsonObject -> JsonArray(listOf(value))
+        is JsonArray -> value.takeIf { it.size == 1 && it.single() is JsonObject }
+        else -> null
+    }
+
+    /** JSON-объект или JSON-массив из строки [text]; для остального — `null`. */
+    private fun parsed(text: String): JsonElement? =
+        runCatching { Json.parseToJsonElement(text) }.getOrNull()?.takeIf { it is JsonObject || it is JsonArray }
 
     /** Поля значения платформы [platform] в единицах редактора. */
     fun fields(platform: ThemeTokenPlatform, value: JsonElement?): TypographyPlatformFields {

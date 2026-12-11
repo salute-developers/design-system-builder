@@ -1,3 +1,4 @@
+import { numericPropertyTypes, unitlessNumericPropertyTypes } from '../controllers/componentBuilder/propertyTypes';
 import type {
     JsonValue,
     PreviewDefaults,
@@ -50,22 +51,20 @@ const sourceFor = (
     if (raw === undefined) return diagnostic('incompatible_value', `Property ${property.id} has no value`, property.id);
     if (property.type === 'component_style' && typeof raw === 'string') return { type: 'styleRef', styleId: raw };
     const numeric = Number(raw);
-    if (
-        !adjusted &&
-        (property.type === 'dimension' || property.type === 'float' || property.type === 'integer') &&
-        Number.isFinite(numeric)
-    ) {
-        return { type: 'literal', value: numeric };
-    }
-    // Свойство типа `value` хранит значение без темы (имя константы enum, флаг): это литерал, а не токен.
-    // Иконка — имя в формате данных (`disclosure.down.fill.16`); плагин находит по нему иконку, токена темы нет.
-    if (!adjusted && (property.type === 'value' || property.type === 'icon')) return { type: 'literal', value: raw };
-    // Web-значение, которое не имя токена (`transparent`, `#F3A912`, `auto`), — литерал; цвет — в `#RRGGBBAA`.
-    if (!adjusted && web && typeof raw === 'string' && !isTokenName(raw)) {
-        return { type: 'literal', value: (property.type === 'color' && parseWebColor(raw)) || raw };
-    }
-    if (!adjusted && typeof raw === 'string' && property.type !== 'float' && property.type !== 'integer') {
-        return { type: 'tokenRef', tokenId: raw };
+    if (!adjusted) {
+        if (numericPropertyTypes.has(property.type) && Number.isFinite(numeric)) {
+            return { type: 'literal', value: numeric };
+        }
+        // `value` хранит CSS или enum, `icon` — имя иконки; оба значения передаются без токена темы.
+        // Значение `enum` — рантайм-проп ядра: строка из списка, плагин передаёт её в `_runtimeProps` сторис.
+        if (['value', 'icon', 'enum'].includes(property.type)) return { type: 'literal', value: raw };
+        if (typeof raw === 'string') {
+            // Web-строка, которая не является именем токена, передаётся литералом; цвет нормализуется.
+            if ((property.type === 'color' && parseWebColor(raw)) || (web && !isTokenName(raw))) {
+                return { type: 'literal', value: (property.type === 'color' && parseWebColor(raw)) || raw };
+            }
+            if (!unitlessNumericPropertyTypes.has(property.type)) return { type: 'tokenRef', tokenId: raw };
+        }
     }
     const adjustment = adjusted ? Number(property.adjustment) : 0;
     // Форма хранится токеном, поправка (в пикселях) смещает его радиусы.
@@ -150,7 +149,7 @@ const collectStyles = (
                 if (!draftStyle) return diagnostic('invalid_reference', `Style ${id} is missing`, id);
                 const nested: Record<string, PreviewPropertyValue> = {};
                 for (const property of draftStyle.properties) {
-                    if (isEmptyIcon(property)) continue;
+                    if (isEmptyIcon(property) || (!web && property.type === 'enum')) continue;
                     const effective = effectiveProperty(property, web);
                     if ('code' in effective) return effective;
                     nested[property.name] = effective;
@@ -204,10 +203,13 @@ const assemble = (draft: ComponentPreviewDraft): AssemblyResult => {
     const web = draft.rendererPlatform === 'WEB';
     const properties: Record<string, PreviewPropertyValue> = {};
     const propertySources: Record<string, string> = {};
-    for (const property of [...draft.selectedStyleProperties, ...draft.invariantProperties]) {
+    for (const property of [...draft.invariantProperties, ...draft.selectedStyleProperties]) {
         if (isEmptyIcon(property)) continue;
+        // Рантайм-проп есть только в вебе: в payload Compose он не попадает.
+        if (property.type === 'enum' && !web) continue;
         const mapping = platformMapping(property, web);
-        if (!mapping.parameters.length) {
+        // Плагин узнаёт рантайм-проп по имени свойства в своей API-мете, web-параметр ему не обязателен.
+        if (!mapping.parameters.length && property.type !== 'enum') {
             if (mapping.other) continue;
             return failure(
                 diagnostic(
@@ -370,6 +372,8 @@ const assemble = (draft: ComponentPreviewDraft): AssemblyResult => {
             theme,
             component: {
                 id: draft.componentId,
+                // Имя конфигурации только для `WEB`: Compose-плагину оно не нужно, эталон Kotlin-ассемблера его не знает.
+                ...(web && draft.configurationName ? { configuration: draft.configurationName } : {}),
                 variations: { ...(draft.componentVariations ?? draft.variationSelections) },
                 properties,
             },

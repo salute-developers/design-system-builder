@@ -27,7 +27,7 @@ class TokenValueEditRevisionPostgresIntegrationTest {
             val url = "${postgres.jdbcUrl}&prepareThreshold=1&options=$options"
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, url, postgres.username, postgres.password,
                             4, 5_000, null, false, false, null,

@@ -89,6 +89,12 @@ export const buildColorTokenViews = (tokens: ThemeTokenSource[], deps: ViewDeps)
             return {
                 ...colorField(token.web, name, deps.resolve, deps.rampName),
                 platforms: Object.fromEntries(platforms),
+                native: Object.fromEntries(
+                    NATIVE_PLATFORMS.filter((platform) => token[platform] !== undefined).map((platform) => [
+                        platform,
+                        colorField(token[platform], name, deps.resolve, deps.rampName, platform),
+                    ]),
+                ),
             };
         };
         const modes = Object.fromEntries(
@@ -171,8 +177,8 @@ export const buildColorTokenViews = (tokens: ThemeTokenSource[], deps: ViewDeps)
 export const viewForPlatform = (view: ColorTokenView, platform: NativePlatform | 'web'): ColorTokenView => {
     const at = (field: ColorFieldValue): ColorFieldValue => {
         // У Web своих значений нет: поле остаётся значением Web.
-        const own = field.platforms[platform as NativePlatform];
-        return own ? { ...own, platforms: field.platforms } : field;
+        const own = field.native?.[platform as NativePlatform] ?? field.platforms[platform as NativePlatform];
+        return own ? { ...own, platforms: field.platforms, native: field.native } : field;
     };
     return {
         ...view,

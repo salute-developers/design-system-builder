@@ -92,6 +92,7 @@ export const useAnchoredPopover = (
 ) => {
     const popoverRef = useRef<HTMLDivElement>(null);
     const [style, setStyle] = useState<CSSProperties>({
+        position: 'fixed',
         visibility: 'hidden',
         width: preferredWidth === 'content' ? 'max-content' : undefined,
         maxWidth: 'calc(100vw - 16px)',
@@ -126,9 +127,15 @@ export const useAnchoredPopover = (
             });
         };
         update();
+        // При первом открытии список загружается асинхронно: меняются размеры меню
+        // и кнопки-якоря, а вместе с ними — её положение в правой части шапки.
+        const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+        if (anchorRef.current) observer?.observe(anchorRef.current);
+        if (popoverRef.current) observer?.observe(popoverRef.current);
         window.addEventListener('resize', update);
         window.addEventListener('scroll', update, true);
         return () => {
+            observer?.disconnect();
             window.removeEventListener('resize', update);
             window.removeEventListener('scroll', update, true);
         };
@@ -146,6 +153,8 @@ export const StyledSelect = ({
     disabled = false,
     popoverWidth,
     onOpen,
+    savedValue,
+    describedBy,
 }: {
     label: string;
     value: string | number;
@@ -156,6 +165,8 @@ export const StyledSelect = ({
     disabled?: boolean;
     popoverWidth?: number | 'content';
     onOpen?: () => void;
+    savedValue?: string | number;
+    describedBy?: string;
 }) => {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
@@ -217,6 +228,7 @@ export const StyledSelect = ({
                 type="button"
                 className="styled-select-trigger"
                 aria-label={label}
+                aria-describedby={describedBy}
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 disabled={disabled}
@@ -285,14 +297,25 @@ export const StyledSelect = ({
                                 type="button"
                                 role="option"
                                 tabIndex={-1}
+                                className={savedValue !== undefined ? 'styled-select-option-with-saved' : undefined}
                                 aria-selected={String(option.value) === String(value)}
+                                aria-label={
+                                    savedValue !== undefined && String(option.value) === String(savedValue)
+                                        ? `${option.label}, сохранённая версия`
+                                        : undefined
+                                }
                                 key={option.value}
                                 onClick={() => {
                                     onChange(String(option.value));
                                     closeAndFocusTrigger();
                                 }}
                             >
-                                {option.label}
+                                <span className="styled-select-option-label">{option.label}</span>
+                                {savedValue !== undefined && String(option.value) === String(savedValue) && (
+                                    <span className="styled-select-saved-mark" aria-hidden="true">
+                                        ✓
+                                    </span>
+                                )}
                             </button>
                         ))}
                     </div>,

@@ -12,6 +12,8 @@ import type {
 } from './componentModelEnrichment';
 
 export interface EditorContextKey {
+    /** Для немедленной структурной записи — ревизия открытой модели, а не последнего запроса. */
+    coreSelectionRevision?: number;
     projectId: string;
     designSystemId: string;
     tenantId: string;
@@ -90,6 +92,10 @@ export interface ComponentPropertyDto {
     description: string | null;
     /** `null` — мета признак ещё не сообщила; поля нет у ответа прежнего сервера. */
     stateSupport?: PropertyStateSupportDto | null;
+    /** Только у `enum`: допустимые значения в порядке ядра; у других типов — `null` или нет поля. */
+    values?: string[] | null;
+    /** Значение по умолчанию; у `enum` — из списка `values`. */
+    defaultValue?: string | null;
 }
 export interface ComponentVariationDto {
     id: string;
@@ -146,6 +152,8 @@ export interface ComponentConfigTargetDto {
     properties: Array<{ id: string; value: unknown }>;
 }
 export interface ComponentConfigDto {
+    /** Ось выгрузки (`variations[].id`) с ролью цветовой схемы оформления; `null` — роль не назначена. */
+    colorSchemeVariationId?: string | null;
     invariants: Record<string, ComponentConfigPropertyDto>;
     defaults: Array<{ id: string; value: unknown }>;
     variations: Array<{
@@ -157,6 +165,7 @@ export interface ComponentConfigDto {
             name: string;
             /** ID стиля значения: есть в выгрузке для редактора. */
             styleId?: string;
+            authoredId?: string;
             /** Есть у значения-пересечения: те же свойства под сочетанием со стилями других вариаций. */
             targets?: ComponentConfigTargetDto[];
             properties: Record<string, ComponentConfigPropertyDto>;
@@ -216,7 +225,9 @@ export interface ComponentConfigExportDto {
 export interface ComponentEditorBundleDto {
     component: ComponentDto;
     appearances: AppearanceDto[];
-    export: ComponentConfigExportDto;
+    export: ComponentConfigExportDto | null;
+    exportConflict?: boolean;
+    editorConfigurations?: ComponentConfigExportDto['components'];
     properties: ComponentPropertyDto[];
     platformParams: PropertyPlatformParamDto[];
     propertyVariations: PropertyVariationDto[];
@@ -248,6 +259,7 @@ export interface ThemeEditorTokenSnapshot {
 export interface ThemeEditorSnapshot extends ThemeEditorTokenSnapshot {
     colorTokenGroups?: import('../modules/colorTokens/domain/types').TokenGroupDto[];
     hasComponents?: boolean;
+    hasComposeComponents?: boolean;
     designSystem: DesignSystemDto;
     componentsData: Meta[];
     composeComponentsData?: Meta[];
@@ -293,6 +305,8 @@ export interface DraftAddressTarget extends DraftRefreshChange {
 
 export interface DraftTokenTarget extends DraftAddressTarget {
     operation: 'created' | 'updated' | 'deleted';
+    actionId?: string | null;
+    actionFingerprint?: string | null;
 }
 
 export interface DraftTokenTargetsPage {
@@ -312,6 +326,8 @@ export interface PendingTokenMutation {
 
 export interface PendingComponentMutation {
     componentName: string;
+    /** Core-ревизия исходной модели: сохраняется вместе с офлайн-операцией и её предшественником. */
+    coreSelectionRevision?: number;
     /** Конфигурация (`appearance`), в которую пишется правка: открытая в редакторе. */
     appearanceId?: string;
     before: ComponentConfig;

@@ -13,4 +13,8 @@ data class TokenTargetResponse(
     val expectedRevision: Long,
     /** Создание, изменение или удаление. */
     val operation: String,
+    /** Непустой идентификатор требует общей команды отмены группы. */
+    val actionId: String? = null,
+    /** Отпечаток группы, отмена которой не выходит за выбранные токены и тему. */
+    val actionFingerprint: String? = null,
 )

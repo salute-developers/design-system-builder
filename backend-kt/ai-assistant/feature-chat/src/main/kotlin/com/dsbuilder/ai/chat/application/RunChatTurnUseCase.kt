@@ -26,6 +26,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import java.time.Clock
 import java.util.UUID
@@ -80,7 +83,21 @@ class RunChatTurnUseCase internal constructor(
         private val started = TimeSource.Monotonic.markNow()
         private val interrupted = command.messages.any { it.role == ChatRole.INTERRUPTED }
         private var history = repairPending(command.messages, command.confirmed?.operation?.callId)
+
+        /** Операция, от которой пользователь отказался решением, запустившим ход; её повтор не выполняется. */
+        private val rejected: PendingOperation? = command.confirmed?.takeUnless { it.approved }?.operation
+
+        /**
+         * Не удаляющая операция стоит на подтверждении только из-за лимита записей: отказ от неё оставляет лимит
+         * исчерпанным, и любая запись хода снова идёт на подтверждение.
+         */
+        private val limitExhausted = rejected != null && !toolbox.isDestructive(rejected.tool)
+
+        /** Успешные записи хода; в журнал хода попадает фактическое число. */
         private var writes = 0
+
+        /** Новая запись хода требует подтверждения по лимиту. */
+        private fun limitReached() = limitExhausted || writes >= limits.maxWrites
         private var principal = command.principal
         private var access = command.access
         private var modelAnswered = false
@@ -137,8 +154,13 @@ class RunChatTurnUseCase internal constructor(
             steps++
             return when (response) {
                 is LlmResponse.Text -> {
-                    history = history + ChatMessage(ChatRole.ASSISTANT, text = response.text)
-                    emit(ChatEvent.Message(response.text))
+                    if (response.text.isBlank()) {
+                        // Пустой ответ не попадает ни в поток, ни в историю: пользователь видит понятную ошибку.
+                        error(ERROR_EMPTY_REPLY, "Ассистент не дал ответа. Попробуйте переформулировать просьбу.")
+                    } else {
+                        history = history + ChatMessage(ChatRole.ASSISTANT, text = response.text)
+                        emit(ChatEvent.Message(response.text))
+                    }
                     false
                 }
                 is LlmResponse.ToolCalls -> runCalls(response.calls)
@@ -291,21 +313,34 @@ class RunChatTurnUseCase internal constructor(
             }
         }
 
-        /** Отказ агента для вызова с неразобранными аргументами или недоступного инструмента. */
-        private fun rejection(call: ToolCall): Pair<ToolCall, ToolResult>? = when {
-            call.hasInvalidArguments -> call.copy(arguments = JsonObject(emptyMap())) to
-                agentError(call.id, call.name, CODE_INVALID_ARGUMENTS, "Аргументы вызова не разобраны как JSON.")
-            !toolbox.isAllowed(call.name, access) ->
-                call to agentError(call.id, call.name, CODE_NOT_ALLOWED, "Инструмент недоступен.")
-            toolbox.prepare(call) == null ->
-                call to agentError(call.id, call.name, CODE_INVALID_ARGUMENTS, "Аргументы не соответствуют схеме.")
-            else -> null
+        /**
+         * Отказ агента для вызова с неразобранными аргументами, недоступного инструмента или повтора операции,
+         * которую пользователь отклонил решением, запустившим ход.
+         */
+        private fun rejection(call: ToolCall): Pair<ToolCall, ToolResult>? {
+            val prepared = if (call.hasInvalidArguments) null else toolbox.prepare(call)
+            fun refuse(code: String, message: String) = call to agentError(call.id, call.name, code, message)
+            return when {
+                call.hasInvalidArguments -> call.copy(arguments = JsonObject(emptyMap())) to
+                    agentError(call.id, call.name, CODE_INVALID_ARGUMENTS, "Аргументы вызова не разобраны как JSON.")
+                !toolbox.isAllowed(call.name, access) -> refuse(CODE_NOT_ALLOWED, "Инструмент недоступен.")
+                prepared == null -> refuse(CODE_INVALID_ARGUMENTS, "Аргументы не соответствуют схеме.")
+                repeatsRejected(prepared) -> refuse(CODE_USER_REJECTED, "Пользователь уже отклонил эту операцию.")
+                else -> null
+            }
+        }
+
+        /** Тот же инструмент и те же подготовленные аргументы, что у отклонённой операции, без учёта ревизий. */
+        private fun repeatsRejected(prepared: ToolCall): Boolean {
+            val operation = rejected ?: return false
+            return prepared.name == operation.tool &&
+                withoutRevisions(prepared.arguments) == withoutRevisions(operation.arguments)
         }
 
         /** Выполняет разрешённый вызов либо останавливает ход на подтверждении. */
         private suspend fun runAllowed(call: ToolCall, batch: CallBatch): Boolean {
             val write = toolbox.isWrite(call.name)
-            if (toolbox.isDestructive(call.name) || (write && writes >= limits.maxWrites)) {
+            if (toolbox.isDestructive(call.name) || (write && limitReached())) {
                 if (requestConfirmation(call, write)) {
                     batch.pending = call
                     return false
@@ -393,6 +428,7 @@ class RunChatTurnUseCase internal constructor(
             ChatEvent.ToolFinished(
                 result.callId,
                 result.name,
+                toolbox.isWrite(result.name),
                 result.isError,
                 result.code,
                 result.backendCode,
@@ -472,6 +508,17 @@ class RunChatTurnUseCase internal constructor(
             ChatMessage(ChatRole.TOOL, toolResult = result) + messages.drop(insertAt)
     }
 
+    /** Аргументы без ключей ревизий на любом уровне: перечитанная ревизия не делает операцию другой. */
+    private fun withoutRevisions(element: JsonElement): JsonElement = when (element) {
+        // Поле со значением null равно отсутствующему: модель может прислать его явно при повторе.
+        is JsonObject -> JsonObject(
+            element.filter { (key, value) -> key !in REVISION_KEYS && value !is JsonNull }
+                .mapValues { (_, value) -> withoutRevisions(value) },
+        )
+        is JsonArray -> JsonArray(element.map(::withoutRevisions))
+        else -> element
+    }
+
     private fun LlmFailure.code(): String = when (this) {
         is LlmFailure.RateLimited -> ERROR_RATE_LIMITED
         is LlmFailure.Unavailable, is LlmFailure.InvalidResponse -> ERROR_UNAVAILABLE
@@ -507,6 +554,9 @@ class RunChatTurnUseCase internal constructor(
         /** Код события `error`: внутренняя ошибка. */
         const val ERROR_INTERNAL = "internal_error"
 
+        /** Код события `error`: модель вернула пустой или пробельный текст без вызовов инструментов. */
+        const val ERROR_EMPTY_REPLY = "empty_reply"
+
         /** Код ошибки агента: инструмент недоступен. */
         const val CODE_NOT_ALLOWED = "tool_not_allowed"
 
@@ -526,6 +576,9 @@ class RunChatTurnUseCase internal constructor(
         const val CODE_OUTCOME_UNKNOWN = "OUTCOME_UNKNOWN"
 
         private const val SUMMARY_CHARS = 500
+
+        /** Ключи ревизий, которые не различают операции при сравнении с отклонённой. */
+        private val REVISION_KEYS = setOf("baseRevision", "baseRevisions", "editRevision")
         private val STOP_POLL = 200.milliseconds
 
         /** Отдельный пул проверок прав: зависшая БД не займёт общий Dispatchers.IO. */

@@ -1,11 +1,23 @@
 package com.dsbuilder.ds.components.data
 
+import com.dsbuilder.ds.core.data.coreCatalogSql
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.javatime.timestamp
 import org.postgresql.util.PGobject
 import java.util.UUID
 
-internal object ComponentsTable : Table("components") {
+internal object ComponentsTable : ComponentCatalogTable(
+    coreCatalogSql(
+        "components",
+        "core_release_components",
+        "component_id",
+        listOf("name", "description", "platform"),
+    ),
+)
+
+internal object StableComponentsTable : ComponentCatalogTable()
+
+internal open class ComponentCatalogTable(sourceSql: String? = null) : ResolvedRevisionTable("components", sourceSql) {
     val id = uuid("id")
     val name = text("name")
     val description = text("description").nullable()
@@ -83,7 +95,25 @@ internal object VariationsTable : ResolvedRevisionTable(
     override val primaryKey = PrimaryKey(id)
 }
 
-internal object PropertiesTable : Table("properties") {
+private val propertyCatalogSql = coreCatalogSql(
+    "properties",
+    "core_release_properties",
+    "property_id",
+    listOf("component_id", "name", "type", "default_value", "description", "state_combinations", "enum_values"),
+)
+
+internal object PropertiesTable : PropertyCatalogTable(propertyCatalogSql)
+
+/** Каталог конфигурации вычисляется однократно, даже если план соединяет его с каждой строкой значений. */
+internal class ConfigPropertiesTable(componentId: UUID) : PropertyCatalogTable(
+    "WITH config_properties AS MATERIALIZED (" +
+        "SELECT * FROM ($propertyCatalogSql) AS catalog WHERE component_id = '$componentId'::uuid" +
+        ") SELECT * FROM config_properties",
+)
+
+internal object StablePropertiesTable : PropertyCatalogTable()
+
+internal open class PropertyCatalogTable(sourceSql: String? = null) : ResolvedRevisionTable("properties", sourceSql) {
     val id = uuid("id")
     val componentId = reference("component_id", ComponentsTable.id).nullable()
     val name = text("name")
@@ -95,6 +125,9 @@ internal object PropertiesTable : Table("properties") {
 
     /** Флаг сочетаний признака поддержки состояний; `null` — признак не задан. */
     val stateCombinations = bool("state_combinations").nullable()
+
+    /** Упорядоченный список допустимых значений; есть только у типа `enum`. */
+    val enumValues = array<String>("enum_values").nullable()
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -103,6 +136,27 @@ internal object PropertySupportedStatesTable : Table("property_supported_states"
     val propertyId = reference("property_id", PropertiesTable.id)
     val stateId = uuid("state_id")
     override val primaryKey = PrimaryKey(propertyId, stateId)
+}
+
+/** Поддерживаемые состояния из той же границы Core, что и флаг свойства. */
+internal object SelectedPropertySupportedStatesTable : ResolvedRevisionTable(
+    "selected_property_supported_states",
+    """
+    WITH selected_core AS MATERIALIZED (
+        SELECT ds_selected_core_release(platform) AS release_id
+        FROM unnest(enum_range(NULL::component_platform)) platform
+        WHERE NULLIF(current_setting('ds.design_system_id', true), '') IS NOT NULL
+    )
+    SELECT support.property_id, support.state_id FROM property_supported_states support
+    JOIN properties p ON p.id = support.property_id
+    WHERE NULLIF(current_setting('ds.design_system_id', true), '') IS NULL OR p.component_id IS NULL
+    UNION ALL
+    SELECT p.property_id, unnest(p.supported_state_ids) AS state_id
+    FROM selected_core selected JOIN core_release_properties p USING (release_id)
+    """.trimIndent(),
+) {
+    val propertyId = uuid("property_id")
+    val stateId = uuid("state_id")
 }
 
 internal object ComponentDependenciesTable : Table("component_deps") {
@@ -229,7 +283,21 @@ internal object AppearanceVariationValuesTable : ResolvedRevisionTable(
     override val primaryKey = PrimaryKey(id)
 }
 
-internal object PropertyPlatformParamsTable : Table("property_platform_params") {
+internal object PropertyPlatformParamsTable : PlatformParamCatalogTable(
+    coreCatalogSql(
+        "property_platform_params",
+        "core_release_platform_params",
+        "platform_param_id",
+        listOf("property_id", "platform", "name", "deprecated", "deprecated_message"),
+    ),
+)
+
+internal object StablePropertyPlatformParamsTable : PlatformParamCatalogTable()
+
+internal open class PlatformParamCatalogTable(sourceSql: String? = null) : ResolvedRevisionTable(
+    "property_platform_params",
+    sourceSql,
+) {
     val id = uuid("id")
     val propertyId = reference("property_id", PropertiesTable.id)
     val platform = postgresEnum(
@@ -309,6 +377,9 @@ internal object InvariantPropertyValuesTable : ResolvedRevisionTable(
 }
 
 internal object ComponentStateSetsTable : Table("state_sets") {
+    /** Набор без состояний: строка-сентинел базовой миграции с фиксированным идентификатором. */
+    val EMPTY_ID: UUID = UUID.fromString("00000000-0000-4000-8000-0000000000ff")
+
     val id = uuid("id")
     val stateIds = array<UUID>("state_ids")
     val ownerComponentId = reference("owner_component_id", ComponentsTable.id).nullable()
@@ -317,7 +388,18 @@ internal object ComponentStateSetsTable : Table("state_sets") {
     override val primaryKey = PrimaryKey(id)
 }
 
-internal object ComponentStatesTable : Table("states") {
+internal object ComponentStatesTable : StateCatalogTable(
+    coreCatalogSql(
+        "states",
+        "core_release_states",
+        "state_id",
+        listOf("component_id", "name", "description"),
+    ),
+)
+
+internal object StableComponentStatesTable : StateCatalogTable()
+
+internal open class StateCatalogTable(sourceSql: String? = null) : ResolvedRevisionTable("states", sourceSql) {
     val id = uuid("id")
     val componentId = reference("component_id", ComponentsTable.id).nullable()
     val name = text("name")
@@ -334,13 +416,14 @@ internal object ComponentTokensTable : ResolvedRevisionTable(
         "token_revisions",
         "token_id",
         listOf("id", "design_system_id", "created_at"),
-        listOf("name", "type"),
+        listOf("name", "type", "enabled"),
     ),
 ) {
     val id = uuid("id")
     val designSystemId = reference("design_system_id", ComponentDesignSystemsTable.id).nullable()
     val name = text("name")
     val type = text("type").nullable()
+    val enabled = bool("enabled").nullable()
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -420,6 +503,7 @@ internal object StyleCombinationMembersTable : ResolvedRevisionTable(
     ),
 ) {
     val id = uuid("id")
+    val designSystemId = uuid("design_system_id")
     val combinationId = reference("combination_id", StyleCombinationsTable.id)
     val styleId = reference("style_id", ComponentStylesTable.id)
     val createdAt = timestamp("created_at")
@@ -513,7 +597,7 @@ internal object InvariantPlatformParamAdjustmentsTable : ResolvedRevisionTable(
     override val primaryKey = PrimaryKey(id)
 }
 
-private fun <T : Enum<T>> Table.postgresEnum(
+internal fun <T : Enum<T>> Table.postgresEnum(
     name: String,
     sqlType: String,
     fromWire: (String) -> T?,
@@ -553,6 +637,7 @@ internal enum class PropertyTypeDb(val wireValue: String) {
     ICON("icon"),
     BOOLEAN("boolean"),
     INTEGER("integer"),
+    ENUM("enum"),
     ;
 
     companion object {
@@ -595,6 +680,7 @@ internal object PluginBuildsTable : Table("compose_preview_plugin_builds") {
     val commitSha = text("commit_sha")
     val protocolVersion = integer("protocol_version")
     val zipSha256 = text("zip_sha256")
+    val storageKey = text("storage_key").nullable()
     val sizeBytes = long("size_bytes")
     val fileCount = integer("file_count")
     val publishedBy = text("published_by")

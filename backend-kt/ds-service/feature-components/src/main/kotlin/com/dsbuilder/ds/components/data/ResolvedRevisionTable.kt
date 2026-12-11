@@ -4,12 +4,16 @@ import org.jetbrains.exposed.v1.core.QueryBuilder
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.Transaction
 
-/** Таблица запроса, собирающего сущность на границе активного черновика без отдельного представления в БД. */
+/** Таблица запроса, собирающего сущность на выбранной границе версий без отдельного представления в БД. */
 internal open class ResolvedRevisionTable(
     alias: String,
-    private val sourceSql: String,
+    private val sourceSql: String?,
 ) : Table(alias) {
     override fun describe(s: Transaction, queryBuilder: QueryBuilder) {
+        if (sourceSql == null) {
+            super.describe(s, queryBuilder)
+            return
+        }
         queryBuilder.append("(")
         queryBuilder.append(sourceSql)
         queryBuilder.append(") AS ")
@@ -42,7 +46,9 @@ internal fun resolvedRevisionSql(
               (SELECT active.id FROM design_system_versions active
                WHERE active.design_system_id = entity.design_system_id AND active.status = 'draft')
          )
-         AND draft.status IN ('draft', 'published')
+         AND (draft.status IN ('draft', 'published') OR
+              (draft.status = 'baseline' AND draft.sequence_number = 0
+               AND draft.design_system_id::text = current_setting('ds.baseline_seed', true)))
         JOIN $revisionTable revision
           ON revision.$entityColumn = entity.id
          AND revision.version_sequence_number <= draft.sequence_number

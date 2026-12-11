@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
-import { FieldMessage, fieldClass } from '../../../components/tokenWorkspace';
+import { FieldMessage, fieldClass, mixedValueHint } from '../../../components/tokenWorkspace';
 import { fieldText, type ColorFieldValue } from '../../../modules/colorTokens';
 import { alphaSwatchStyle } from './swatch';
+import { TyGlyph } from '../../../components/TyGlyph';
 
 interface ColorFieldProps {
     /** Подпись в колонке подписей: «Light» или строка платформы «↳ iOS». */
@@ -10,6 +11,9 @@ interface ColorFieldProps {
     /** Доступное имя поля; по умолчанию — подпись. */
     name?: string;
     value: ColorFieldValue;
+    mixed?: boolean;
+    mixedOpacity?: boolean;
+    hideOpacity?: boolean;
     editable: boolean;
     pickerOpen: boolean;
     invalid: boolean;
@@ -44,6 +48,9 @@ export const ColorField = ({
     label,
     name = label,
     value,
+    mixed = false,
+    mixedOpacity = false,
+    hideOpacity = false,
     editable,
     pickerOpen,
     invalid,
@@ -56,21 +63,23 @@ export const ColorField = ({
 }: ColorFieldProps) => {
     const gradient = value.kind === 'gradient';
     const linked = Boolean(value.paletteLabel) || gradient;
-    const text = fieldText(value);
+    const text = mixed ? '' : fieldText(value);
     const percent = Math.round(value.opacity * 100);
     const [draft, setDraft] = useState(text);
-    const [alpha, setAlpha] = useState(String(percent));
+    const initialAlpha = mixedOpacity ? '' : String(percent);
+    const [alpha, setAlpha] = useState(initialAlpha);
     useEffect(() => setDraft(text), [text]);
-    useEffect(() => setAlpha(String(percent)), [percent]);
-    const showAlpha = !gradient && (!value.paletteLabel || percent < 100);
+    useEffect(() => setAlpha(initialAlpha), [percent, mixedOpacity, initialAlpha]);
+    const showAlpha = !hideOpacity && !gradient && (!value.paletteLabel || percent < 100 || mixedOpacity);
 
     const commitText = () => {
-        if (draft === text) return;
-        onCommit(withAlpha(draft, value));
+        if (!draft.trim() || draft === text) return;
+        onCommit(withAlpha(draft, mixed ? { ...value, opacity: 1 } : value));
     };
     const commitAlpha = () => {
         const numeric = Number.parseFloat(alpha.replace('%', ''));
-        if (!Number.isFinite(numeric) || Math.round(numeric) === percent) return setAlpha(String(percent));
+        if (!Number.isFinite(numeric) || (!mixedOpacity && Math.round(numeric) === percent))
+            return setAlpha(initialAlpha);
         onOpacity(numeric);
     };
 
@@ -86,16 +95,19 @@ export const ColorField = ({
                             className={`swatch-button alpha-swatch ${pickerOpen ? 'is-open' : ''}`}
                             aria-label={`Выбор цвета: ${name}`}
                             aria-expanded={pickerOpen}
-                            style={alphaSwatchStyle(value.resolved)}
+                            style={mixed ? undefined : alphaSwatchStyle(value.resolved)}
                             disabled={!editable}
                             onClick={onOpenPicker}
-                        />
-                        {linked || !editable ? (
+                        >
+                            {mixed && <TyGlyph name="layers" />}
+                        </button>
+                        {(linked && !mixed) || !editable ? (
                             <input
                                 readOnly
                                 aria-label={name}
                                 aria-invalid={invalid}
                                 value={text}
+                                {...mixedValueHint(mixed)}
                                 onClick={editable ? onOpenPicker : undefined}
                                 disabled={!editable}
                             />
@@ -104,6 +116,7 @@ export const ColorField = ({
                                 aria-label={name}
                                 aria-invalid={invalid}
                                 value={draft}
+                                {...mixedValueHint(mixed)}
                                 onChange={(event) => setDraft(event.target.value)}
                                 onBlur={commitText}
                                 onKeyDown={(event) => event.key === 'Enter' && commitText()}
@@ -115,6 +128,7 @@ export const ColorField = ({
                             <input
                                 aria-label={`${name}, прозрачность в процентах`}
                                 value={alpha}
+                                {...mixedValueHint(mixedOpacity, '—')}
                                 readOnly={!editable}
                                 disabled={!editable}
                                 onChange={(event) => setAlpha(event.target.value)}

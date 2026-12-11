@@ -2,7 +2,95 @@ openapi: 3.0.3
 info:
   title: DS Builder Design System API
   version: 1.0.0
+  description: >-
+    Addressed design-system reads marked x-ds-public-read accept anonymous requests for public published versions.
+    Without a selector public access resolves the latest publication; project access retains the live draft default.
+    Supplied invalid credentials return 401 and unavailable identity verification returns 503, without anonymous fallback.
+    Inaccessible systems and unpublished data return 404; an explicit draft on an accessible public system returns 403.
+    Public DS data and its preview descriptor use Cache-Control no-store. Shared preview/icon GET resources retain caching.
+    General catalogs, project discovery, change journals and mutations require project authorization.
 paths:
+  "/api/design-systems/{designSystemId}/documents/design":
+    get:
+      summary: Прочитать исходный design.md выбранной версии
+      x-permission: design-systems:read
+      description: Только проектный доступ; публичность ДС не открывает документацию. Без селектора читается черновик.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/VersionId'
+        - name: version
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Исходный Markdown и согласованные метаданные границы
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDocumentResponse'}
+        '400': {description: Некорректный селектор}
+        '403': {description: Нет проектного права чтения}
+        '404': {description: DOCUMENT_NOT_FOUND либо недоступная ДС или версия}
+    post:
+      summary: Создать design.md из шаблона без перезаписи
+      x-permission: design-systems:write
+      description: Требуются оба права design-systems:read и design-systems:write, в том числе перед воспроизведением ответа. Новый запрос проверяет expectedDraftId под барьером до создания и возврата существующего текста. Повтор успешной команды воспроизводит исходный статус и тело.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/VersionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateDesignDocumentRequest'}
+      responses:
+        '201':
+          description: Документ создан из шаблона
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDocumentResponse'}
+        '200':
+          description: Существующий документ без перезаписи
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDocumentResponse'}
+        '400': {description: Некорректный запрос или ключ повторяемости}
+        '403': {description: Нет обоих проектных прав}
+        '404': {description: Недоступная ДС}
+        '409': {description: DRAFT_STALE с актуальным draftId, READ_ONLY_VERSION либо IDEMPOTENCY_KEY_REUSED}
+    put:
+      summary: Сохранить исходный Markdown с проверкой редакции
+      x-permission: design-systems:write
+      description: Требуются оба права design-systems:read и design-systems:write, включая повтор. Проверка токена и запись атомарны. Конфликт не записывает текст. Текст до 256 КиБ UTF-8 нормализуется в LF без форматирования и усечения.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/VersionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SaveDesignDocumentRequest'}
+      responses:
+        '200':
+          description: Подтверждённый текст и токен следующего изменения
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DesignDocumentResponse'}
+        '400': {description: Неверный или отсутствующий токен или ключ}
+        '403': {description: Нет обоих проектных прав}
+        '404': {description: Недоступная ДС}
+        '409': {description: DOCUMENT_EDIT_CONFLICT, DRAFT_STALE с актуальным draftId, READ_ONLY_VERSION либо IDEMPOTENCY_KEY_REUSED}
+        '422': {description: DOCUMENT_TOO_LARGE}
   "/api/design-systems/import":
     post:
       tags:
@@ -95,10 +183,16 @@ paths:
       summary: Create design system
       description: >-
         Creates initial tokens and component configurations in the baseline before opening the first draft.
-        Component configurations require the system administrator to have imported the complete global API metadata.
-        Creating a theme later does not initialize missing component configurations; use the normal configuration import.
+        Imports bundled sdds_serv styles on the newest compatible uikit-compose release in the configured channel
+        (stable by default), ordered by registration time. An explicit release is checked alone.
+        A successful import pins the release in both the baseline and first draft.
+        For an interactive user without an explicit release, Prefer respond-async and an Idempotency-Key
+        return a durable operation. Retrying the same payload and key returns the original operation.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - name: Prefer
+          in: header
+          schema: {type: string, enum: [respond-async]}
       requestBody:
         required: true
         content:
@@ -117,8 +211,28 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DesignSystem'
+        '202':
+          description: Creation accepted. Poll Location for the result. Replaying a pending asynchronous request returns the same operation even when Prefer is omitted.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreationOperation'}
         '400':
           description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: COMPOSE_SEED_NO_COMPATIBLE_CORE or WEB_SEED_NO_COMPATIBLE_CORE identifies the platform whose channel has no compatible release. WEB_SEED_INVALID identifies a broken Web seed. COMPOSE_SEED_CORE_INCOMPATIBLE identifies an incompatible explicit choice. COMPOSE_SEED_INVALID indicates a bundled resource error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: COMPOSE_SEED_CORE_UNAVAILABLE or WEB_SEED_CORE_UNAVAILABLE identifies an empty platform channel. COMPOSE_SEED_RELEASE_UNAVAILABLE or WEB_SEED_RELEASE_UNAVAILABLE identifies an unavailable release.
           content:
             application/json:
               schema:
@@ -130,6 +244,88 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
       x-permission: design-systems:write
+  "/api/design-systems/creation-operations/{operationId}":
+    get:
+      summary: Read the current stage or immutable result of design system creation
+      tags: [Design Systems]
+      x-permission: design-systems:write
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Operation owned by the requesting user and project.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreationOperation'}
+        '403':
+          description: Creation permission is required.
+        '404':
+          description: Operation absent or belongs to another user or project.
+  "/api/design-systems/compose-core-options":
+    get:
+      summary: Check the next Compose Core release against the complete starter styles
+      description: >-
+        Checks at most one candidate per request, in descending registration time and ascending UUID order.
+        The cursor continues after the last checked candidate, including a candidate with incompatible styles.
+        A successful empty page without a continuation cursor ends the search.
+      tags: [Design Systems]
+      x-permission: design-systems:write
+      parameters:
+        - name: cursor
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: A page can be empty before the end of the search. Continue with nextCursor when present.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channel, releases]
+                properties:
+                  channel: {type: string}
+                  releases:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, version]
+                      properties:
+                        id: {type: string, format: uuid}
+                        version: {type: string}
+                  nextCursor: {type: string, format: uuid, nullable: true}
+        '400':
+          description: INVALID_CORE_CURSOR. Restart the search without the invalid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Project permission to create design systems is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: COMPOSE_SEED_CORE_UNAVAILABLE means no registered Core exists in this channel. COMPOSE_SEED_RELEASE_UNAVAILABLE means the cursor is unavailable in this channel. COMPOSE_SEED_PROBE_BUSY means another import is running. Retry with the same cursor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: COMPOSE_SEED_INVALID identifies a broken starter package. The message explains the package problem. Contact the administrator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: The compatibility check failed. Retry this page. The response omits internal diagnostic details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   "/api/design-systems/{designSystemId}":
     get:
       tags:
@@ -173,12 +369,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: design-systems:read
     patch:
       tags:
         - Design Systems
       summary: Update design system
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - schema:
             type: string
             format: uuid
@@ -229,6 +433,7 @@ paths:
         - Design Systems
       summary: Delete design system
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - schema:
             type: string
             format: uuid
@@ -328,6 +533,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
   "/api/design-systems/{designSystemId}/token-groups":
     get:
@@ -397,6 +607,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tokens:read
   "/api/design-systems/{designSystemId}/tokens":
     get:
@@ -478,12 +693,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tokens:read
     post:
       tags:
         - Tokens
       summary: Create token
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -588,6 +809,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
   "/api/design-systems/{designSystemId}/components/{componentId}/editor-bundle":
     get:
@@ -670,6 +896,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/tenants":
     get:
@@ -712,12 +943,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tenants:read
     post:
       tags:
         - Tenants
       summary: Create tenant
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -786,6 +1027,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
@@ -794,6 +1044,7 @@ paths:
       description: >-
         Имя конфигурации — kebab-case (строчные латинские буквы и цифры через дефис, например dense-mode); имя не по правилу — 422 appearance_name_invalid.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -837,7 +1088,7 @@ paths:
     get:
       tags:
         - Design Systems
-      summary: Число отображаемых изменений без полного журнала
+      summary: Точные счётчики действий журнала
       parameters:
         - name: designSystemId
           in: path
@@ -849,14 +1100,14 @@ paths:
         - $ref: '#/components/parameters/VersionId'
       responses:
         '200':
-          description: Число строк с учётом отдельных параметров значения токена
+          description: Число действий и итоги по источникам всего выбранного снимка
+          headers:
+            X-DS-Read-Context:
+              $ref: '#/components/headers/ReadContext'
           content:
             application/json:
               schema:
-                type: object
-                required: [total]
-                properties:
-                  total: { type: integer, minimum: 0 }
+                $ref: '#/components/schemas/JournalActionSummary'
         '403':
           description: Нет права чтения
         '404':
@@ -904,11 +1155,181 @@ paths:
         '404':
           description: Design system, version or tenant not accessible
       x-permission: design-systems:read
+  "/api/design-systems/{designSystemId}/changes/actions":
+    get:
+      tags:
+        - Design Systems
+      summary: Постраничный журнал атомарных действий
+      description: >-
+        Новое цветовое семейство, зарегистрированное после введения связи создания,
+        сохраняет одно действие создания до публикации. Поддержанные команды веб-редактора
+        одного семейства дополняют его собственными значениями платформ, режимов и состояний.
+        Список, счётчики, подробности и отмена используют одинаковый актуальный состав.
+        Внешние ссылки не присоединяются к созданию и могут блокировать его отмену.
+        Старые записи и общие пакетные команды нескольких семейств сохраняют прежнюю семантику.
+      parameters:
+        - $ref: '#/components/parameters/ModelVersion'
+        - $ref: '#/components/parameters/VersionId'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+        - name: designSystemId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: source
+          in: query
+          schema:
+            type: string
+            enum: [themes, palette, colors, typography, sizes, components, documentation]
+      responses:
+        '200':
+          description: Страница компактных действий и сводка первой страницы
+          headers:
+            X-DS-Read-Context:
+              $ref: '#/components/headers/ReadContext'
+            X-DS-Page-Limit:
+              $ref: '#/components/headers/ReadPageLimit'
+            X-DS-Next-Cursor:
+              $ref: '#/components/headers/ReadNextCursor'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalActionPage'
+        '400':
+          description: INVALID_QUERY
+        '404':
+          description: Дизайн-система или версия недоступна
+        '403':
+          description: Требуется доступ к проекту
+        '409':
+          description: JOURNAL_SNAPSHOT_STALE
+      x-permission: design-systems:read
+  "/api/design-systems/{designSystemId}/changes/actions/{actionId}":
+    get:
+      tags:
+        - Design Systems
+      summary: Постраничные подробности действия журнала
+      parameters:
+        - $ref: '#/components/parameters/ModelVersion'
+        - $ref: '#/components/parameters/VersionId'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+        - name: designSystemId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: actionId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: snapshot
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Участники действия и отпечаток всей группы
+          headers:
+            X-DS-Read-Context:
+              $ref: '#/components/headers/ReadContext'
+            X-DS-Page-Limit:
+              $ref: '#/components/headers/ReadPageLimit'
+            X-DS-Next-Cursor:
+              $ref: '#/components/headers/ReadNextCursor'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalActionDetails'
+        '400':
+          description: INVALID_QUERY
+        '404':
+          description: Действие отсутствует в выбранной версии
+        '403':
+          description: Требуется доступ к проекту
+        '409':
+          description: JOURNAL_SNAPSHOT_STALE
+      x-permission: design-systems:read
+  "/api/design-systems/{designSystemId}/changes/actions/{actionId}/revert":
+    post:
+      tags: [Design Systems]
+      summary: Отменить атомарную группу
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: actionId
+          in: path
+          required: true
+          schema: {type: string, pattern: '^g_[0-9a-f-]{36}$'}
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevertJournalActionRequest'}
+      responses:
+        '200':
+          description: Отмена завершена целиком
+          headers:
+            X-DS-Mutation-Metadata:
+              $ref: '#/components/headers/MutationMetadata'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400':
+          description: Неверный запрос или отсутствующий Idempotency-Key
+        '403':
+          description: Недостаточно прав на изменение
+        '404':
+          description: Дизайн-система или видимая группа отсутствует
+        '409':
+          description: DRAFT_CHANGED, JOURNAL_GROUP_STALE, REVERT_DEPENDENCY_CONFLICT или IDEMPOTENCY_KEY_REUSED
+      x-permission: design-systems:write
+  "/api/design-systems/{designSystemId}/changes/revert-draft":
+    post:
+      tags: [Design Systems]
+      summary: Отменить предметные изменения черновика или выбранного раздела
+      description: >-
+        Без source отменяет весь черновик. С source отменяет все видимые действия раздела на всех страницах
+        и полный актуальный состав их пакетов, включая участников других разделов. Проверяет draftRevision
+        под блокировкой перед первой мутацией. При конфликте зависимостей вся операция откатывается.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevertJournalDraftRequest'}
+      responses:
+        '200':
+          description: Отмена завершена целиком
+          headers:
+            X-DS-Mutation-Metadata:
+              $ref: '#/components/headers/MutationMetadata'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400':
+          description: Неверный запрос или отсутствующий Idempotency-Key
+        '403':
+          description: Недостаточно прав на изменение
+        '404':
+          description: Дизайн-система или видимая группа отсутствует
+        '409':
+          description: DRAFT_CHANGED, JOURNAL_GROUP_STALE, REVERT_DEPENDENCY_CONFLICT или IDEMPOTENCY_KEY_REUSED
+      x-permission: design-systems:write
   "/api/design-systems/{designSystemId}/changes":
     get:
       tags:
         - Design Systems
-      summary: Get changes for design system
+      deprecated: true
+      summary: Get legacy changes for design system
+      description: Compatibility array for released CLI MCP cli-v0.1.0 and cli-v0.2.0, limited to 10000 records. New integrations use /changes/actions. Retained until successor CLI and Node MCP artifacts are released, verified and old MCP support is explicitly ended in a separate breaking backend release.
       parameters:
         - $ref: '#/components/parameters/ModelVersion'
         - $ref: '#/components/parameters/PageLimit'
@@ -1018,12 +1439,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: history
       x-permission: design-systems:read
     post:
       tags:
         - Design System Versions
       summary: Publish the active design system draft
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1101,6 +1530,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: version-by-id
       x-permission: design-systems:read
   "/api/design-systems/{designSystemId}/tenants/{id}":
     get:
@@ -1141,12 +1577,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tenants:read
     patch:
       tags:
         - Tenants
       summary: Update tenant
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1203,6 +1647,7 @@ paths:
         - Tenants
       summary: Delete tenant
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1378,12 +1823,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tenants:read
     put:
       tags:
         - Tenants
       summary: Atomically save token values for one tenant
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1546,6 +2001,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tenants:read
   "/api/design-systems/{designSystemId}/tenants/{tenantId}/palette/links":
     get:
@@ -1622,6 +2082,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tenants:read
   "/api/design-systems/{designSystemId}/tenants/{tenantId}/palette/groups":
     post:
@@ -1629,6 +2094,7 @@ paths:
         - Tenant palette
       summary: Create a custom palette group
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1698,6 +2164,7 @@ paths:
         - Tenant palette
       summary: Rename a custom palette group
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1770,6 +2237,7 @@ paths:
         - Tenant palette
       summary: Delete a custom palette group
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1843,6 +2311,7 @@ paths:
         - Tenant palette
       summary: Assign a color token to a palette group
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1917,6 +2386,7 @@ paths:
         - Tenant palette
       summary: Add a template ramp to a group
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -1991,6 +2461,7 @@ paths:
         - Tenant palette
       summary: Remove a ramp from a group
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2077,6 +2548,7 @@ paths:
         - Tenant palette
       summary: Replace the ramp source within a group
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2163,6 +2635,7 @@ paths:
         - Tenant palette
       summary: Rebuild a ramp from an anchor color or preview it
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2253,6 +2726,7 @@ paths:
         - Tenant palette
       summary: Edit one step of a ramp in a group
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2377,6 +2851,7 @@ paths:
           description: Missing scope.
         '404':
           description: Design system, version, group, family or state unavailable.
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/tenants/{tenantId}/color-tokens":
     post:
@@ -2387,6 +2862,7 @@ paths:
       description: Требует tenants:write и tokens:write. Атомарно создаёт предметные
         редакции во всех темах. editRevision оставлен для совместимости и равен 0.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2465,6 +2941,7 @@ paths:
         Технические редакции изменённых значений и определений — в X-DS-Mutation-Metadata.
         editRevision оставлен для совместимости и равен 0.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2543,6 +3020,7 @@ paths:
       description: Требует tenants:write и tokens:delete. Логическое удаление сохраняет
         опубликованные данные. editRevision оставлен для совместимости и равен 0.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2785,6 +3263,7 @@ paths:
         names are recomputed. Increments editRevision of every theme of the design
         system.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2865,6 +3344,7 @@ paths:
         a code derived from its label. Increments editRevision of every theme of the
         design system.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -2937,6 +3417,7 @@ paths:
         group with another code renames its tokens keeping definition ids. Increments
         editRevision of every theme of the design system.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3013,6 +3494,7 @@ paths:
         theme and palette group bindings are deleted, component value references become
         null. Increments editRevision of every theme of the design system.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3136,6 +3618,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tenants:read
     post:
       tags:
@@ -3151,6 +3638,7 @@ paths:
         чтения. Повтор с тем же Idempotency-Key возвращает сохранённый ответ. Мутация
         с versionId отклоняется historical_version_read_only.'
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3230,6 +3718,7 @@ paths:
         Повтор той же команды возвращает сохранённый ответ до сравнения базовых редакций;
         другая команда с тем же ключом получает 409 IDEMPOTENCY_KEY_REUSED.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3313,6 +3802,7 @@ paths:
         на стиль, в том числе текстом без экрана (body.m.normal), становятся пустыми.
         Опубликованные версии сохраняют данные; отмена — через журнал изменений.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3388,6 +3878,7 @@ paths:
         инварианты и комбинации стилей. Выгрузка конфигурации отдаёт для них имя без
         экрана.'
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3467,6 +3958,7 @@ paths:
         Текстовые ссылки компонентов на стили группы привязываются по token_id, как
         при переименовании стиля.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3543,6 +4035,7 @@ paths:
         на них, в том числе текстовые, становятся пустыми. Системные группы не удаляются
         (SYSTEM_TYPOGRAPHY_GROUP).
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3656,6 +4149,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tenants:read
     post:
       tags:
@@ -3668,6 +4166,7 @@ paths:
         с тем же Idempotency-Key и телом возвращает сохранённый ответ. Мутация с versionId
         отклоняется historical_version_read_only.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3751,6 +4250,7 @@ paths:
         Повтор той же команды возвращает сохранённый ответ до сравнения базовых редакций;
         другая команда с тем же ключом получает 409 IDEMPOTENCY_KEY_REUSED.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3834,6 +4334,7 @@ paths:
         на него становятся пустыми. Опубликованные версии сохраняют данные; отмена
         — через журнал изменений. Тело не нужно. Мутация с versionId отклоняется historical_version_read_only.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -3901,6 +4402,7 @@ paths:
         Полное скругление round.circle не переименовывается. Отмена — через журнал
         изменений. Мутация с versionId отклоняется historical_version_read_only.'
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -4022,12 +4524,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tokens:read
     patch:
       tags:
         - Tokens
       summary: Update token
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -4084,6 +4594,7 @@ paths:
         - Tokens
       summary: Delete token
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -4204,6 +4715,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tokens:read
   "/api/design-systems/{designSystemId}/token-values":
     get:
@@ -4255,12 +4771,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tokens:read
     post:
       tags:
         - Token Values
       summary: Create token value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -4288,7 +4814,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenValue'
         '400':
-          description: Validation error
+          description: >-
+            Validation error. Значение токена типа typography в переданном value должно быть JSON-объектом или
+            массивом ровно из одного объекта и хранится массивом из одного объекта; строка (в том числе строковый
+            JSON), число, логическое значение, пустой массив, массив из нескольких элементов или с элементом
+            не-объектом отклоняются с кодом INVALID_TOKEN_VALUE и details.address `<tokenId>:<platform>`, значение
+            и его ревизия не меняются. Значения цветовых и градиентных токенов проверяются с тем же кодом.
           content:
             application/json:
               schema:
@@ -4339,12 +4870,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: tokens:read
     patch:
       tags:
         - Token Values
       summary: Update token value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -4378,7 +4917,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenValue'
         '400':
-          description: Validation error
+          description: >-
+            Validation error. Значение токена типа typography в переданном value должно быть JSON-объектом или
+            массивом ровно из одного объекта и хранится массивом из одного объекта; строка (в том числе строковый
+            JSON), число, логическое значение, пустой массив, массив из нескольких элементов или с элементом
+            не-объектом отклоняются с кодом INVALID_TOKEN_VALUE и details.address `<tokenId>:<platform>`, значение
+            и его ревизия не меняются. Запрос без поля value (например, только paletteId) форму значения не проверяет. Значения цветовых и градиентных токенов проверяются с тем же кодом.
           content:
             application/json:
               schema:
@@ -4401,6 +4945,7 @@ paths:
         - Token Values
       summary: Delete token value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -4663,6 +5208,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+      x-ds-public-resource: true
       x-permission: components:read
       parameters: []
   "/api/design-systems/catalog/icons":
@@ -4689,6 +5235,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+      x-ds-public-resource: true
       x-permission: components:read
       parameters: []
   "/api/design-systems/catalog/web-preview/plugin":
@@ -4718,6 +5265,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+      x-ds-public-resource: true
       x-permission: components:read
       parameters: []
   "/api/design-systems/catalog/components":
@@ -4888,6 +5436,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/catalog/components/{id}/properties":
     get:
@@ -4974,6 +5531,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/catalog/components/{id}/deps":
     get:
@@ -5080,6 +5646,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
   "/api/design-systems/{designSystemId}/design-system-components":
     get:
@@ -5109,12 +5684,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
     post:
       tags:
         - Design System Components
       summary: Create design system component
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -5220,12 +5805,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
     delete:
       tags:
         - Design System Components
       summary: Delete design system component
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -5426,12 +6019,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
     post:
       tags:
         - Component Reuse Configs
       summary: Create component reuse config
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -5510,12 +6113,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
     patch:
       tags:
         - Component Reuse Configs
       summary: Update component reuse config
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -5572,6 +6183,7 @@ paths:
         - Component Reuse Configs
       summary: Delete component reuse config
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -5646,6 +6258,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
   "/api/design-systems/{designSystemId}/variations":
     get:
@@ -5675,12 +6296,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Variations
       summary: Create variation
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -5759,12 +6390,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Variations
       summary: Update variation
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -5851,6 +6490,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/variations/{id}/properties":
     get:
@@ -5887,6 +6535,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/catalog/properties":
     get:
@@ -6182,12 +6839,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Property Variations
       summary: Create property variation
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6260,6 +6927,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/variation-platform-param-adjustments":
     get:
@@ -6289,12 +6963,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Variation Platform Param Adjustments
       summary: Create variation platform param adjustment
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6373,12 +7057,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Variation Platform Param Adjustments
       summary: Update variation platform param adjustment
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6435,6 +7127,7 @@ paths:
         - Variation Platform Param Adjustments
       summary: Delete variation platform param adjustment
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6502,12 +7195,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Invariant Platform Param Adjustments
       summary: Create invariant platform param adjustment
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6586,12 +7289,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Invariant Platform Param Adjustments
       summary: Update invariant platform param adjustment
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6648,6 +7359,7 @@ paths:
         - Invariant Platform Param Adjustments
       summary: Delete invariant platform param adjustment
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6726,6 +7438,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
@@ -6734,6 +7453,7 @@ paths:
       description: >-
         Имя конфигурации — kebab-case (строчные латинские буквы и цифры через дефис, например dense-mode); имя не по правилу — 422 appearance_name_invalid.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6790,6 +7510,7 @@ paths:
         - Appearances
       summary: Delete appearance
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -6885,6 +7606,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/appearances/{id}/editor-model":
     get:
@@ -6925,6 +7653,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/appearances/{id}/resolved-properties":
     get:
@@ -6971,6 +7706,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/appearances/{id}/token-references":
     get:
@@ -7017,6 +7759,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/appearances/{id}/axes":
     post:
@@ -7024,6 +7773,7 @@ paths:
         - Appearance editor
       summary: Add an axis with values
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7094,6 +7844,7 @@ paths:
         - Appearance editor
       summary: Remove an axis with dependent values
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7163,6 +7914,7 @@ paths:
         - Appearance editor
       summary: Set the order of axes
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7228,6 +7980,7 @@ paths:
         - Appearance editor
       summary: Add an axis value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7305,6 +8058,7 @@ paths:
         - Appearance editor
       summary: Remove an axis value with dependent values
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7374,6 +8128,7 @@ paths:
         - Appearance editor
       summary: Set the order of axis values
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7443,7 +8198,12 @@ paths:
       tags:
         - Appearance editor
       summary: Set a property value for a scope and a state set
+      description: >-
+        Значение свойства `enum` — только литерал `value` из списка `values` свойства, без `tokenId`, `alpha`,
+        `adjustment` и состояний; иначе 400 с кодом `invalid_enum_value` и допустимыми значениями в
+        `details.allowed`.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7506,6 +8266,7 @@ paths:
         - Appearance editor
       summary: Remove a property value of a scope and a state set
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7575,6 +8336,7 @@ paths:
         - Appearance editor
       summary: Set the order of state values of a property
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7642,6 +8404,7 @@ paths:
       description: >-
         Без имени в запросе конфигурация получает имя new (new-2, new-3 при занятом); первая конфигурация компонента — имя компонента в kebab-case. Имя конфигурации — kebab-case (строчные латинские буквы и цифры через дефис, например dense-mode); имя не по правилу — 422 appearance_name_invalid.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7707,6 +8470,7 @@ paths:
       description: >-
         Без имени в запросе копия получает имя <имя источника в kebab-case>-copy (-copy-2 при занятом). Имя конфигурации — kebab-case (строчные латинские буквы и цифры через дефис); имя не по правилу — 422 appearance_name_invalid.
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7799,12 +8563,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Appearance Variations
       summary: Create appearance variation
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7883,12 +8657,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Appearance Variations
       summary: Update appearance variation
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -7945,6 +8727,7 @@ paths:
         - Appearance Variations
       summary: Delete appearance variation
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8012,12 +8795,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Appearance Variation Values
       summary: Create appearance variation value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8096,12 +8889,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Appearance Variation Values
       summary: Update appearance variation value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8158,6 +8959,7 @@ paths:
         - Appearance Variation Values
       summary: Delete appearance variation value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8225,12 +9027,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Styles
       summary: Create style
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8309,12 +9121,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Styles
       summary: Update style
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8371,6 +9191,7 @@ paths:
         - Styles
       summary: Delete style
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8446,6 +9267,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/variation-property-values":
     get:
@@ -8475,12 +9305,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Variation Property Values
       summary: Create variation property value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8567,12 +9407,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Variation Property Values
       summary: Update variation property value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8637,6 +9485,7 @@ paths:
         - Variation Property Values
       summary: Delete variation property value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8711,6 +9560,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/variation-property-values/by-appearance/{appearanceId}":
     get:
@@ -8747,6 +9605,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/{designSystemId}/invariant-property-values":
     get:
@@ -8776,12 +9643,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Invariant Property Values
       summary: Create invariant property value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8868,12 +9745,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Invariant Property Values
       summary: Update invariant property value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -8938,6 +9823,7 @@ paths:
         - Invariant Property Values
       summary: Delete invariant property value
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -9013,6 +9899,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
   "/api/design-systems/catalog/states":
     get:
@@ -9352,12 +10247,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Style Combinations
       summary: Create style combination
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -9436,12 +10341,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     patch:
       tags:
         - Style Combinations
       summary: Update style combination
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -9498,6 +10411,7 @@ paths:
         - Style Combinations
       summary: Delete style combination
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -9572,12 +10486,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Style Combinations
       summary: Add style to combination
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -9652,12 +10576,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     post:
       tags:
         - Style Combination Members
       summary: Create style combination member
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -9736,12 +10670,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:variations:read
     delete:
       tags:
         - Style Combination Members
       summary: Delete style combination member
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -9882,12 +10824,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
   "/api/design-systems/{designSystemId}/component-config/import":
     post:
       tags:
         - Component Config
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -10173,6 +11123,10 @@ paths:
         Свойства вне глобального слоя здесь не перечисляются: их значения импорт не записывает,
         и о них сообщает отчёт /import.
 
+        Совместимость проверяется в пределах `platform`, `components` и `styles`. Если для запрошенной
+        платформы требуется выбрать Core или в выбранной области есть блокирующие проблемы, частичный
+        пакет не возвращается.
+
         Требует scope components:read, если запрос пришёл с ключом проекта.
       requestBody:
         required: true
@@ -10205,6 +11159,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: |-
+            CORE_SELECTION_REQUIRED, если требуется выбрать Core для запрошенной платформы.
+            CORE_COMPATIBILITY_CONFLICT, если в области экспорта есть блокирующие проблемы.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Имя компонента не восстанавливается обратно
           content:
@@ -10217,8 +11179,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -10276,8 +11244,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
       x-permission: components:read
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -10408,6 +11382,7 @@ paths:
             schema:
               $ref: '#/components/schemas/RevertDraftChanges'
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -10473,6 +11448,7 @@ paths:
             schema:
               $ref: '#/components/schemas/RevertDraftChange'
       parameters:
+        - $ref: '#/components/parameters/OptionalCoreSelectionRevision'
         - name: designSystemId
           in: path
           required: true
@@ -10584,8 +11560,1802 @@ paths:
         '429':
           description: Too many concurrent event streams for this project participant
       x-permission: design-systems:read
+  "/api/design-systems/{designSystemId}/compatibility":
+    {
+      "get": {
+        "summary": "Совместимость настроек с выбранным Core",
+        "description": "Проверяет сохранённые значения до фильтрации экспорта. Собственные настройки скрытых компонентов не учитываются; ссылки на скрытую цель блокируют. Counts всегда относятся ко всей ДС. Курсор связан с draftRevision и Core; устаревший курсор возвращает CORE_CONTEXT_STALE.",
+        "x-permission": "components:variations:read",
+        "parameters": [
+          {
+            "name": "designSystemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionId"
+          },
+          {
+            "$ref": "#/components/parameters/ModelVersion"
+          },
+          {
+            "name": "componentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "blocking",
+                "warning"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreCompatibilityReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Граница или сущность недоступна",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт Core или конкурентной правки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Невалидный состав Core",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  "/api/design-systems/{designSystemId}/compatibility/repair":
+    {
+      "post": {
+        "summary": "Удалить или перенести сохранённое назначение",
+        "description": "Удаление работает и после исчезновения свойства. Перенос дополнительно требует components:variations:write, совместимой свободной цели и отсутствия platform adjustments. Сохраняет журнал и проверяет expectedRevision. CORE_PROBLEM_STALE, CORE_TRANSFER_TARGET_OCCUPIED, CORE_TRANSFER_PLATFORM_ADJUSTMENTS и IDEMPOTENCY_KEY_REUSED дают 409. Опубликованная граница доступна только для чтения.",
+        "x-permission": "components:variations:delete",
+        "parameters": [
+          { "$ref": "#/components/parameters/OptionalCoreSelectionRevision" },
+          {
+            "name": "designSystemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionId"
+          },
+          {
+            "$ref": "#/components/parameters/ModelVersion"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalBaseRevision"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Граница или сущность недоступна",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт Core или конкурентной правки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Невалидный состав Core",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreProblemRepairRequest"
+              }
+            }
+          }
+        }
+      }
+    }
+  "/api/design-systems/{designSystemId}/preview/{platform}":
+    {
+      "get": {
+        "summary": "Preview выбранного Core",
+        "description": "Для черновика выбирает сборку текущего Core, для опубликованной границы — закреплённую. Пустой слот можно заполнить один раз поздней сборкой того же Core. Отсутствие сборки даёт 404 и не запрещает редактирование или публикацию.",
+        "x-permission": "components:read",
+        "parameters": [
+          {
+            "name": "designSystemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionId"
+          },
+          {
+            "$ref": "#/components/parameters/ModelVersion"
+          },
+          {
+            "name": "platform",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "compose",
+                "web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorePreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Граница или сущность недоступна",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт Core или конкурентной правки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Невалидный состав Core",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-ds-public-read": "boundary"
+      }
+    }
+  /api/design-systems/{designSystemId}/components/{id}:
+    get:
+      tags:
+        - Components
+      summary: 'Core выбранной ДС: Get component by ID'
+      parameters:
+        - $ref: '#/components/parameters/VersionId'
+        - schema:
+            type: string
+            format: uuid
+            example: 550e8400-e29b-41d4-a716-446655440000
+          required: true
+          name: id
+          in: path
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/ModelVersion'
+      responses:
+        '200':
+          description: Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
+      x-permission: components:read
+  /api/design-systems/{designSystemId}/properties:
+    get:
+      tags:
+        - Properties
+      summary: 'Core выбранной ДС: List all properties'
+      parameters:
+        - $ref: '#/components/parameters/VersionId'
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/ModelVersion'
+      responses:
+        '200':
+          description: List of items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Property'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
+      x-permission: components:variations:read
+  /api/design-systems/{designSystemId}/property-platform-params:
+    get:
+      tags:
+        - Property Platform Params
+      summary: 'Core выбранной ДС: List all property platform params'
+      parameters:
+        - $ref: '#/components/parameters/VersionId'
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/ModelVersion'
+      responses:
+        '200':
+          description: List of items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PropertyPlatformParam'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
+      x-permission: components:variations:read
+  /api/design-systems/{designSystemId}/component-deps:
+    get:
+      tags:
+        - Component Deps
+      summary: 'Core выбранной ДС: List all component deps'
+      parameters:
+        - $ref: '#/components/parameters/VersionId'
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/ModelVersion'
+      responses:
+        '200':
+          description: List of items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ComponentDep'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
+      x-permission: components:read
+  /api/design-systems/{designSystemId}/states:
+    get:
+      tags:
+        - States
+      summary: 'Core выбранной ДС: List states, optionally filtered by component'
+      parameters:
+        - $ref: '#/components/parameters/VersionId'
+        - schema:
+            anyOf:
+              - type: string
+                format: uuid
+              - type: string
+                enum:
+                  - 'null'
+            example: 'null'
+          required: false
+          name: componentId
+          in: query
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/ModelVersion'
+      responses:
+        '200':
+          description: States
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/State'
+        '400':
+          description: Invalid filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+      x-ds-public-read: boundary
+      x-permission: components:variations:read
+  "/api/design-systems/{designSystemId}/catalog/components":
+    {
+      "get": {
+        "tags": [
+          "Components"
+        ],
+        "summary": "Каталог компонентов выбранного Core",
+        "parameters": [
+          {
+            "name": "designSystemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionId"
+          },
+          {
+            "$ref": "#/components/parameters/ModelVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Component"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-permission": "components:read"
+      }
+    }
+  "/api/design-systems/{designSystemId}/component-templates":
+    {
+      "get": {
+        "tags": [
+          "Design System Components"
+        ],
+        "summary": "Доступные компоненты выбранного Core для добавления",
+        "responses": {
+          "200": {
+            "description": "List of items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComponentTemplate"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-permission": "components:variations:read",
+        "parameters": [
+          {
+            "name": "designSystemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionId"
+          },
+          {
+            "$ref": "#/components/parameters/ModelVersion"
+          }
+        ]
+      }
+    }
+  "/api/design-systems/{designSystemId}/core-settings":
+    {
+      "get": {
+        "summary": "Чтение настроек Core",
+        "x-permission": "design-systems:read",
+        "parameters": [
+          {
+            "name": "designSystemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionId"
+          },
+          {
+            "$ref": "#/components/parameters/ModelVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибка 400"
+          },
+          "403": {
+            "description": "Ошибка 403"
+          },
+          "404": {
+            "description": "Ошибка 404"
+          },
+          "409": {
+            "description": "Ошибка 409"
+          },
+          "500": {
+            "description": "Ошибка 500"
+          }
+        }
+      }
+    }
+  "/api/design-systems/{designSystemId}/core-releases":
+    {
+      "get": {
+        "summary": "Каталог версий Core",
+        "x-permission": "design-systems:read",
+        "parameters": [
+          {
+            "name": "designSystemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionId"
+          },
+          {
+            "$ref": "#/components/parameters/ModelVersion"
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CoreReleaseSnapshot"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибка 400"
+          },
+          "403": {
+            "description": "Ошибка 403"
+          },
+          "404": {
+            "description": "Ошибка 404"
+          },
+          "409": {
+            "description": "Ошибка 409"
+          },
+          "500": {
+            "description": "Ошибка 500"
+          }
+        }
+      }
+    }
+  "/api/design-systems/{designSystemId}/core-settings/{platform}":
+    {
+      "put": {
+        "summary": "Выбор Core платформы",
+        "x-permission": "design-systems:write",
+        "parameters": [
+          {
+            "name": "designSystemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/VersionId"
+          },
+          {
+            "$ref": "#/components/parameters/ModelVersion"
+          },
+          {
+            "name": "platform",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web",
+                "compose",
+                "xml",
+                "ios"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OptionalCoreSelectionRevision"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успех",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибка 400"
+          },
+          "403": {
+            "description": "Ошибка 403"
+          },
+          "404": {
+            "description": "Ошибка 404"
+          },
+          "409": {
+            "description": "Ошибка 409"
+          },
+          "500": {
+            "description": "Ошибка 500"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "channel",
+                  "expectedDraftId",
+                  "expectedCoreSelectionRevision"
+                ],
+                "oneOf": [
+                  { "required": ["releaseId"], "properties": { "selectionMode": { "enum": ["pinned"] } } },
+                  { "required": ["selectionMode"], "properties": { "selectionMode": { "enum": ["latest"] } } }
+                ],
+                "properties": {
+                  "channel": {
+                    "type": "string",
+                    "enum": [
+                      "stable",
+                      "dev"
+                    ]
+                  },
+                  "selectionMode": {
+                    "type": "string",
+                    "enum": ["pinned", "latest"],
+                    "default": "pinned",
+                    "description": "latest разрешается сервером по последнему зарегистрированному релизу канала; пустой канал отклоняется"
+                  },
+                  "releaseId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Обязателен для pinned; не требуется для latest"
+                  },
+                  "expectedDraftId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "expectedCoreSelectionRevision": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  /api/design-systems/{designSystemId}/palette:
+    get:
+      summary: Read definitions used by the selected design system boundary
+      x-permission: tokens:read
+      x-ds-public-read: boundary
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/VersionId'
+        - $ref: '#/components/parameters/ModelVersion'
+      responses:
+        '200':
+          description: Related definitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Palette'
+
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+  /api/design-systems/{designSystemId}/state-sets:
+    get:
+      summary: Read definitions used by the selected design system boundary
+      x-permission: components:variations:read
+      x-ds-public-read: boundary
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/VersionId'
+        - $ref: '#/components/parameters/ModelVersion'
+      responses:
+        '200':
+          description: Related definitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StateSet'
+
+        '401':
+          $ref: '#/components/responses/PublicReadUnauthorized'
+        '403':
+          $ref: '#/components/responses/PublicReadForbidden'
+        '404':
+          $ref: '#/components/responses/PublicReadNotFound'
+        '503':
+          $ref: '#/components/responses/PublicReadUnavailable'
+x-admin-preview-publication:
+  /api/admin/compose-preview/plugin-builds:
+    post:
+      tags: [Preview]
+      summary: Загрузить или заменить dev-preview
+      description: >-
+        Системный администратор может зарегистрировать Core вместе с preview.
+        Роль публикации preview может загрузить сборку только для ранее зарегистрированного Core.
+        Канал обязателен в meta запроса, задаётся CLI --channel, не читается из ZIP и не выводится из URL.
+        Обычная загрузка заменяет изменённый dev-ZIP под прежним build ID без специального флага.
+        Замена разрешена только для dev с прежними Core/метой/протоколом и базовым commit,
+        пока build ID не закреплён исторической версией ДС. Сборки черновиков заменять можно.
+        PREVIEW_BUILD_PINNED, CORE_PREVIEW_META_MISMATCH и DEV_PREVIEW_REPLACEMENT_FORBIDDEN дают 409.
+        Запись атомарно меняет URL полной редакции, сохраняя build ID; старые файлы удаляются после фиксации.
+      parameters:
+        - name: dryRun
+          in: query
+          schema: {type: boolean, default: true}
+          description: Проверить без записи файлов и БД
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [plugin, meta]
+              properties:
+                plugin: {type: string, format: binary, description: ZIP preview-плагина}
+                meta: {type: string, description: JSON нормализованной ImportApiMetaRequest с исходной метой, координатами Core и обязательным channel stable/dev из CLI}
+      responses:
+        '200':
+          description: Результат проверки либо загрузки
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [outcome, dryRun, buildId, metaSha256, pluginUrl, report]
+                properties:
+                  outcome: {type: string, enum: [published, activated, unchanged, replaced]}
+                  dryRun: {type: boolean}
+                  buildId: {type: string}
+                  uikitComposeVersion: {type: string}
+                  libraryVersion: {type: string}
+                  platform: {type: string}
+                  metaSha256: {type: string}
+                  pluginUrl: {type: string, description: URL полной редакции, меняется при замене}
+                  report: {$ref: '#/components/schemas/ImportApiMetaResponse'}
+        '400': {description: Некорректный запрос или архив}
+        '403': {description: Нет права публикации или новый Core требует регистрации администратором}
+        '409': {description: Недопустимая замена, закреплённая сборка или неизменяемый Core}
+        '413': {description: Превышен размер запроса}
+        '422': {description: Ошибка меты}
+        '503': {description: Хранилище недоступно}
+  /api/admin/web-preview/plugin-builds:
+    post:
+      tags: [Preview]
+      summary: Загрузить или заменить dev-preview
+      description: >-
+        Системный администратор может зарегистрировать Core вместе с preview.
+        Роль публикации preview может загрузить сборку только для ранее зарегистрированного Core.
+        Канал обязателен в meta запроса, задаётся CLI --channel, не читается из ZIP и не выводится из URL.
+        Обычная загрузка заменяет изменённый dev-ZIP под прежним build ID без специального флага.
+        Замена разрешена только для dev с прежними Core/метой/протоколом и базовым commit,
+        пока build ID не закреплён исторической версией ДС. Сборки черновиков заменять можно.
+        PREVIEW_BUILD_PINNED, CORE_PREVIEW_META_MISMATCH и DEV_PREVIEW_REPLACEMENT_FORBIDDEN дают 409.
+        Запись атомарно меняет URL полной редакции, сохраняя build ID; старые файлы удаляются после фиксации.
+      parameters:
+        - name: dryRun
+          in: query
+          schema: {type: boolean, default: true}
+          description: Проверить без записи файлов и БД
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [plugin, meta]
+              properties:
+                plugin: {type: string, format: binary, description: ZIP preview-плагина}
+                meta: {type: string, description: JSON нормализованной ImportApiMetaRequest с исходной метой, координатами Core и обязательным channel stable/dev из CLI}
+      responses:
+        '200':
+          description: Результат проверки либо загрузки
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [outcome, dryRun, buildId, metaSha256, pluginUrl, report]
+                properties:
+                  outcome: {type: string, enum: [published, activated, unchanged, replaced]}
+                  dryRun: {type: boolean}
+                  buildId: {type: string}
+                  uikitComposeVersion: {type: string}
+                  libraryVersion: {type: string}
+                  platform: {type: string}
+                  metaSha256: {type: string}
+                  pluginUrl: {type: string, description: URL полной редакции, меняется при замене}
+                  report: {$ref: '#/components/schemas/ImportApiMetaResponse'}
+        '400': {description: Некорректный запрос или архив}
+        '403': {description: Нет права публикации или новый Core требует регистрации администратором}
+        '409': {description: Недопустимая замена, закреплённая сборка или неизменяемый Core}
+        '413': {description: Превышен размер запроса}
+        '422': {description: Ошибка меты}
+        '503': {description: Хранилище недоступно}
 components:
+  responses:
+    PublicReadUnauthorized:
+      description: Supplied credentials are invalid; no anonymous fallback.
+    PublicReadForbidden:
+      description: Accessible public system does not permit draft or the project actor lacks permission.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PublicReadNotFound:
+      description: System or published resource is unavailable; private systems are not disclosed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PublicReadUnavailable:
+      description: Identity verification is unavailable; no anonymous fallback.
   schemas:
+    CreationOperation:
+      type: object
+      required: [id, state]
+      properties:
+        id: {type: string, format: uuid}
+        state: {type: string, enum: [pending, running, succeeded, failed]}
+        status: {type: integer, description: HTTP status of the terminal result}
+        system: {$ref: '#/components/schemas/DesignSystem'}
+        error: {$ref: '#/components/schemas/ErrorResponse'}
+
+    DesignDocumentResponse:
+      type: object
+      required: [documentId, name, content, versionId, readOnly, editToken, updatedAt, updatedBy]
+      properties:
+        documentId: {type: string, format: uuid}
+        name: {type: string, enum: [design.md]}
+        content: {type: string, description: Исходный Markdown до 256 КиБ UTF-8}
+        versionId: {type: string, format: uuid}
+        readOnly: {type: boolean}
+        editToken: {type: string, nullable: true, description: Непрозрачный токен документа и границы; null для публикации}
+        updatedAt: {type: string, format: date-time}
+        updatedBy: {type: string}
+    CreateDesignDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedDraftId]
+      properties:
+        expectedDraftId: {type: string, format: uuid}
+    SaveDesignDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [content, editToken]
+      properties:
+        content: {type: string, description: Пустая строка допустима; предел 256 КиБ UTF-8}
+        editToken: {type: string, minLength: 1}
+    "CoreReleaseRef":
+      {
+        "type": "object",
+        "properties": {
+          "libraryId": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "web",
+              "compose",
+              "xml",
+              "ios"
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "libraryId",
+          "platform",
+          "version"
+        ]
+      }
+    "CoreReleaseSnapshot":
+      {
+        "type": "object",
+        "properties": {
+          "libraryId": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "web",
+              "compose",
+              "xml",
+              "ios"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "releaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metaSha256": {
+            "type": "string",
+            "nullable": true
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "imported",
+              "migration-snapshot"
+            ]
+          },
+          "selectionMode": {
+            "type": "string",
+            "enum": ["pinned", "latest"],
+            "default": "pinned",
+            "description": "Политика выбора черновика; опубликованная граница всегда pinned"
+          },
+          "channel": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "stable",
+              "dev"
+            ],
+            "description": "NULL у наследованных привязок с неизвестным каналом"
+          }
+        },
+        "required": [
+          "libraryId",
+          "platform",
+          "version",
+          "releaseId",
+          "metaSha256",
+          "provenance"
+        ]
+      }
+    "CoreReadContext":
+      {
+        "type": "object",
+        "properties": {
+          "designSystemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "draftId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "draftRevision": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "coreReleases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoreReleaseSnapshot"
+            }
+          },
+          "coreSelectionRevision": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "minimum": 0
+          }
+        },
+        "required": [
+          "designSystemId",
+          "versionId",
+          "draftId",
+          "draftRevision",
+          "coreReleases"
+        ]
+      }
+    "CoreProblemLocation":
+      {
+        "type": "object",
+        "properties": {
+          "appearanceId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "appearanceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "propertyId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "propertyName": {
+            "type": "string",
+            "nullable": true
+          },
+          "valueKind": {
+            "type": "string",
+            "nullable": true
+          },
+          "valueId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "componentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "componentName": {
+            "type": "string"
+          },
+          "platform": { "type": "string", "enum": ["web", "compose", "xml", "ios"] },
+          "styleIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "styleLabels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "states": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "variationId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "ID вариации у проблемы уровня вариации (CORE_VARIATION_PROP_CONFLICT). Проблема строится для каждого оформления, которое экспортирует вариацию с нарушением (issueId appearance:<appearanceId>:variation:<variationId>:CORE_VARIATION_PROP_CONFLICT); вариация вне оформлений с нарушением в каталожных именах — без оформления (appearanceId = null, issueId variation:<variationId>:CORE_VARIATION_PROP_CONFLICT)"
+          },
+          "variationName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Имя вариации у проблемы уровня вариации: имя, которое экспортирует оформление appearanceId (имя в оформлении, а при пустом — каталожное); у проблемы без оформления — каталожное имя"
+          }
+        },
+        "required": [
+          "appearanceId",
+          "appearanceName",
+          "propertyId",
+          "propertyName",
+          "valueKind",
+          "valueId",
+          "componentId",
+          "componentName",
+          "platform",
+          "styleIds",
+          "styleLabels",
+          "states",
+          "revision"
+        ]
+      }
+    "CoreProblemAdjustment":
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "platformParamId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "value": {
+            "type": "string",
+            "nullable": true
+          },
+          "template": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "platformParamId",
+          "revision",
+          "value",
+          "template"
+        ]
+      }
+    "CoreProblemValue":
+      {
+        "type": "object",
+        "properties": {
+          "literal": {
+            "type": "string",
+            "nullable": true
+          },
+          "tokenId": {
+            "type": "string",
+            "nullable": true
+          },
+          "tokenName": {
+            "type": "string",
+            "nullable": true
+          },
+          "alpha": {
+            "type": "string",
+            "nullable": true
+          },
+          "adjustment": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetAppearanceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetStyleIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "platformAdjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoreProblemAdjustment"
+            }
+          }
+        },
+        "required": [
+          "literal",
+          "tokenId",
+          "tokenName",
+          "alpha",
+          "adjustment",
+          "targetAppearanceId",
+          "targetStyleIds",
+          "platformAdjustments"
+        ]
+      }
+    "CoreCompatibilityIssue":
+      {
+        "type": "object",
+        "properties": {
+          "issueId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "warning"
+            ]
+          },
+          "location": {
+            "$ref": "#/components/schemas/CoreProblemLocation"
+          },
+          "storedValue": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CoreProblemValue"
+              }
+            ],
+            "nullable": true
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "remove",
+                "transfer"
+              ]
+            }
+          },
+          "details": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "Подробности причины. У CORE_VARIATION_PROP_CONFLICT: variation, coreProp, kind (reserved, boolean или values), у values — styles вне списка и allowed. Та же форма у отказа записи 422 VARIATION_CORE_PROP_CONFLICT при создании или переименовании вариации и стиля, в том числе в оформлении; у нарушения в именах оформления отказ записи добавляет appearanceId"
+          }
+        },
+        "required": [
+          "issueId",
+          "code",
+          "severity",
+          "location",
+          "storedValue",
+          "allowedActions"
+        ]
+      }
+    "CoreSettings":
+      {
+        "type": "object",
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/CoreReadContext"
+          },
+          "blockingCount": {
+            "type": "integer"
+          },
+          "warningCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "context",
+          "blockingCount",
+          "warningCount"
+        ]
+      }
+    "CoreCompatibilityReport":
+      {
+        "type": "object",
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/CoreReadContext"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoreCompatibilityIssue"
+            }
+          },
+          "blockingCount": {
+            "type": "integer"
+          },
+          "warningCount": {
+            "type": "integer"
+          },
+          "validatorVersion": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "context",
+          "items",
+          "blockingCount",
+          "warningCount",
+          "validatorVersion",
+          "nextCursor"
+        ]
+      }
+    "CoreProblemRepairRequest":
+      {
+        "type": "object",
+        "properties": {
+          "appearanceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "valueId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "valueKind": {
+            "type": "string",
+            "enum": [
+              "invariant",
+              "variation",
+              "combination"
+            ]
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "targetPropertyId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "appearanceId",
+          "valueId",
+          "valueKind",
+          "expectedRevision"
+        ]
+      }
+    "CorePreviewResponse":
+      {
+        "type": "object",
+        "properties": {
+          "buildId": {
+            "type": "string"
+          },
+          "pluginUrl": {
+            "type": "string"
+          },
+          "coreRelease": {
+            "$ref": "#/components/schemas/CoreReleaseSnapshot"
+          },
+          "metaSha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "buildId",
+          "pluginUrl",
+          "coreRelease",
+          "metaSha256"
+        ]
+      }
+    "CoreMetaProperty":
+      {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "platformNames": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "deprecated": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "message": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              ]
+            }
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "defaultValue": {
+            "type": "string",
+            "nullable": true,
+            "description": "Значение по умолчанию, объявленное Core; у свойства `enum` — значение из `values`."
+          },
+          "componentTargets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Допустимые значения свойства `enum` в порядке меты; обязательны только у `enum` и запрещены у остальных типов. Отсутствующий, пустой список, повторы или `defaultValue` вне списка отклоняют весь релиз с `CORE_META_INVALID_PROPERTY`."
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "platformNames"
+        ]
+      }
+    "CoreMetaComponent":
+      {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoreMetaProperty"
+            }
+          },
+          "states": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "component": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "compose"
+                  ]
+                },
+                "order": {
+                  "type": "integer",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "component"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    "ImportCoreMetaRequest":
+      {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "web",
+              "compose",
+              "xml",
+              "ios"
+            ]
+          },
+          "dryRun": {
+            "type": "boolean",
+            "default": true
+          },
+          "coreRelease": {
+            "$ref": "#/components/schemas/CoreReleaseRef"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "dev"
+            ],
+            "description": "Явный канал Core; не выводится из версии или окружения."
+          },
+          "sourceMetaBase64": {
+            "type": "string",
+            "format": "byte",
+            "description": "Исходные байты меты без повторной сериализации: массив Compose/React/SwiftUI, объект Android View с components."
+          },
+          "metaSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoreMetaComponent"
+            }
+          }
+        },
+        "required": [
+          "platform",
+          "coreRelease",
+          "channel",
+          "sourceMetaBase64",
+          "metaSha256",
+          "components"
+        ]
+      }
+    "ImportApiMetaResponse":
+      {
+        "type": "object",
+        "properties": {
+          "releaseId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        }
+      }
     OkResponse:
       type: object
       properties:
@@ -10613,11 +13383,17 @@ components:
           minimum: 0
         details:
           type: object
+          description: >-
+            Подробности отказа. У `invalid_enum_value` — `property`, `value` или `field` (`tokenId`, `alpha`,
+            `adjustment`, `states`) и список допустимых значений `allowed`.
           additionalProperties:
             anyOf:
               - type: array
                 items:
                   type: integer
+              - type: array
+                items:
+                  type: string
               - type: string
         draftId:
           type: string
@@ -10626,6 +13402,13 @@ components:
           type: integer
           format: int64
           minimum: 0
+        coreContext:
+          $ref: '#/components/schemas/CoreReadContext'
+        blockingCount:
+          type: integer
+          minimum: 0
+        compatibilityPath:
+          type: string
       required:
         - error
     ThemePreview:
@@ -10650,6 +13433,10 @@ components:
     DesignSystem:
       type: object
       properties:
+        visibility:
+          type: string
+          enum: [private, public]
+          description: Current publication accessibility, independent of version history.
         id:
           type: string
           format: uuid
@@ -11017,6 +13804,7 @@ components:
             - icon
             - boolean
             - integer
+            - enum
         defaultValue:
           type: string
           nullable: true
@@ -11036,6 +13824,13 @@ components:
             - $ref: '#/components/schemas/PropertyStateSupport'
           nullable: true
           description: Признак поддержки состояний из меты платформы; `null` — признак ещё не задан
+        values:
+          type: array
+          items:
+            type: string
+          description: >-
+            Упорядоченный список допустимых значений; поле есть только у свойства `enum`. Значение по умолчанию
+            свойства `enum` — `defaultValue`, оно входит в список.
       required:
         - id
         - componentId
@@ -11521,7 +14316,12 @@ components:
           items:
             $ref: '#/components/schemas/Appearance'
         export:
-          $ref: '#/components/schemas/ComponentExportPackage'
+          allOf:
+            - $ref: '#/components/schemas/ComponentExportPackage'
+          nullable: true
+        exportConflict:
+          type: boolean
+          description: Сохранённые настройки доступны для диагностики; новый экспорт заблокирован
         properties:
           type: array
           items:
@@ -11559,6 +14359,23 @@ components:
           description: Общие состояния и собственные состояния компонента без «теней» общих, в порядке создания
           items:
             $ref: '#/components/schemas/State'
+        editorConfigurations:
+          type: array
+          items:
+            type: object
+            properties:
+              componentName:
+                type: string
+                description: Имя компонента в написании meta.json
+              styleName:
+                type: string
+                description: Имя стиля, оно же имя appearance
+              config:
+                nullable: true
+                description: Конфигурация в общем формате
+            required:
+              - componentName
+              - styleName
       required:
         - component
         - appearances
@@ -12479,6 +15296,10 @@ components:
     CreateDesignSystem:
       type: object
       properties:
+        composeCoreReleaseId:
+          type: string
+          format: uuid
+          description: Optional release from the configured channel. Omit to use the latest registered release.
         name:
           type: string
           minLength: 1
@@ -12499,6 +15320,10 @@ components:
     UpdateDesignSystem:
       type: object
       properties:
+        visibility:
+          type: string
+          enum: [private, public]
+          description: Current publication accessibility, independent of version history.
         name:
           type: string
           minLength: 1
@@ -12624,11 +15449,21 @@ components:
             - icon
             - boolean
             - integer
+            - enum
         defaultValue:
           type: string
         description:
           type: string
           maxLength: 1000
+        values:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+          description: >-
+            Упорядоченный список допустимых значений: обязателен у `enum`, запрещён у других типов. `defaultValue`
+            свойства `enum` должен входить в список. Нарушение — 400 с кодом `invalid_enum_declaration`.
       required:
         - name
         - type
@@ -12653,11 +15488,22 @@ components:
             - icon
             - boolean
             - integer
+            - enum
         defaultValue:
           type: string
         description:
           type: string
           maxLength: 1000
+        values:
+          type: array
+          nullable: true
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+          description: >-
+            Новый список допустимых значений `enum`; `null` снимает список. Тип свойства, у которого есть значения,
+            не меняется с `enum` или на `enum`. Нарушение — 400 с кодом `invalid_enum_declaration`.
     CreatePropertyPlatformParam:
       type: object
       properties:
@@ -13566,6 +16412,10 @@ components:
             version:
               type: string
               description: Версия последней опубликованной записи
+            coreReleases:
+              type: array
+              items:
+                $ref: '#/components/schemas/CoreReleaseSnapshot'
           required:
             - name
             - version
@@ -14102,12 +16952,34 @@ components:
         - group
         - name
         - members
+    ColorTokenEditOrigin:
+      type: object
+      required: [tokenId, platform, mode]
+      properties:
+        tokenId: {type: string, format: uuid}
+        platform: {type: string, enum: [web, ios, android]}
+        mode: {type: string, enum: [light, dark]}
+    JournalMutationOrigin:
+      type: object
+      required: [tokenId, tenantId, platform, mode]
+      properties:
+        tokenId: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        platform: {type: string, enum: [web, ios, android]}
+        mode: {type: string, enum: [light, dark]}
     UpdateColorTokenValuesRequest:
       type: object
       properties:
         editRevision:
           type: integer
           minimum: 0
+        origins:
+          type: array
+          maxItems: 200
+          default: []
+          description: Исходные поля команды до пересчёта платформ, подтем и состояний. Пустой список означает неизвестный источник.
+          items:
+            $ref: '#/components/schemas/ColorTokenEditOrigin'
         members:
           type: array
           items:
@@ -14613,6 +17485,124 @@ components:
             - editRevision
             - overridden
             - detached
+    JournalAction:
+      type: object
+      required: [actionId, grouped, entityType, entityId, sources, changedAt, operation, subject]
+      properties:
+        actionId: { type: string }
+        grouped: { type: boolean }
+        origins:
+          type: array
+          default: []
+          description: Сохранённые исходные поля команды. У старых пакетов список пуст; источник не восстанавливается по представителю или текущему составу.
+          items:
+            $ref: '#/components/schemas/JournalMutationOrigin'
+        entityType: { type: string }
+        entityId: { type: string, format: uuid }
+        path: { type: string, nullable: true }
+        actorId: { type: string, nullable: true }
+        changedAt: { type: string, format: date-time }
+        operation: {type: string, enum: [created, updated, deleted]}
+        subject:
+          type: object
+          description: Имена и предметные ссылки представительного участника без полного состояния.
+        parameterLabel: {type: string, nullable: true}
+        relatedSubject:
+          type: object
+          nullable: true
+          description: Связанное подключение самостоятельного стиля или вариации в записях без метаданных пакета.
+          required: [entityType, entityId, subject]
+          properties:
+            entityType: {type: string, enum: [appearance-variation, appearance-variation-value]}
+            entityId: {type: string, format: uuid}
+            subject: {type: object}
+        revertPaths:
+          type: array
+          nullable: true
+          items: {type: string}
+        preview:
+          type: object
+          nullable: true
+          properties:
+            path: {type: string}
+            label: {type: string, nullable: true}
+            before: {nullable: true}
+            after: {nullable: true}
+        sources:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [themes, palette, colors, typography, sizes, components, documentation]}
+    RevertJournalActionRequest:
+      type: object
+      additionalProperties: false
+      required: [draftId, fingerprint]
+      properties:
+        draftId: {type: string, format: uuid}
+        fingerprint: {type: string}
+    RevertJournalDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [draftId, draftRevision]
+      properties:
+        draftId: {type: string, format: uuid}
+        draftRevision: {type: integer, format: int64, minimum: 0}
+        source:
+          type: string
+          nullable: true
+          enum: [themes, palette, colors, typography, sizes, components, documentation]
+          description: Отсутствие или null означает полный сброс; значение ограничивает выбор действий разделом.
+    JournalActionPage:
+      type: object
+      required: [items, context, snapshot]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/JournalAction' }
+        context: { type: object }
+        snapshot: { type: string }
+        nextCursor: { type: string, nullable: true }
+        summary:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/JournalActionSummary'
+    JournalActionSummary:
+      type: object
+      required: [total, sources]
+      properties:
+        total: {type: integer, minimum: 0}
+        affectedSources:
+          type: array
+          nullable: true
+          uniqueItems: true
+          items: {type: string, enum: [themes, palette, colors, typography, sizes, components, documentation]}
+          description: >-
+            На первой странице GET /changes/actions с фильтром source перечисляет все разделы видимых
+            участников выбранных действий по всему снимку, включая общие пакеты на незагруженных страницах.
+            Используется в подтверждении отмены раздела. В общем списке, отдельной сводке и продолжении отсутствует или null.
+        sources:
+          type: object
+          description: Группа учитывается в каждом источнике её видимых участников; сумма может превышать total.
+          required: [themes, palette, colors, typography, sizes, components, documentation]
+          properties:
+            themes: {type: integer, minimum: 0}
+            palette: {type: integer, minimum: 0}
+            colors: {type: integer, minimum: 0}
+            typography: {type: integer, minimum: 0}
+            sizes: {type: integer, minimum: 0}
+            components: {type: integer, minimum: 0}
+            documentation: {type: integer, minimum: 0}
+    JournalActionDetails:
+      type: object
+      required: [actionId, items, context, snapshot]
+      properties:
+        actionId: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DraftChange' }
+        context: { type: object }
+        snapshot: { type: string }
+        fingerprint: { type: string, nullable: true }
+        nextCursor: { type: string, nullable: true }
     DraftChange:
       type: object
       properties:
@@ -14739,6 +17729,8 @@ components:
       type: object
       required: [entityType, entityId, expectedRevision, operation]
       properties:
+        actionId: {type: string, nullable: true, description: Группа, которую следует отменять целиком.}
+        actionFingerprint: {type: string, nullable: true, description: Отпечаток полной группы только если все её адреса входят в выбранные tokenIds и tenantId. Отменяется существующей командой группы.}
         entityType: {type: string}
         entityId: {type: string, format: uuid}
         expectedRevision: {type: integer, format: int64, minimum: 0}
@@ -14881,6 +17873,10 @@ components:
     TypographyOverride:
       type: object
       properties:
+        fontFamily:
+          type: string
+          nullable: true
+          description: Font family token name when this platform differs from web
         sizePx:
           type: number
         lineHeightPx:
@@ -15043,14 +18039,19 @@ components:
         platform:
           type: string
           enum:
+            - web
             - ios
             - android
           description: >-
-            Own value of the platform. With it size, line height, letter spacing and weights are written only to
-            this platform; without it they go to web and to platforms whose field is not overridden
+            Write changed fields only to this platform. Mutually exclusive with allPlatforms=true.
+            Font family, size, line height, letter spacing and weights all follow this platform scope.
+        allPlatforms:
+          type: boolean
+          default: false
+          description: Write changed fields to all platforms, including fields previously differing from web
         fontFamily:
           type: string
-          description: Name of a fontFamily token of the design system
+          description: Name of a fontFamily token, written on the selected platform or all platforms on every screen
         baseRevisions:
           type: array
           description: Base revisions of style token values; take precedence over X-DS-Base-Revision
@@ -15435,6 +18436,19 @@ components:
                 - type: integer
                 - $ref: '#/components/schemas/SizeShadowLayersInput'
           additionalProperties: false
+        writePlatforms:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [web, ios, android]
+          description: Write only these platforms; omitted retains the existing full-value update contract
+        preserveAndroidLayers:
+          type: boolean
+          default: false
+          description: Только для тени с android в writePlatforms. Сохраняет фактические слои Android и overridden при правке Elevation, в том числе совместно с правками других платформ.
         baseRevisions:
           $ref: '#/components/schemas/SizeBaseRevisions'
       additionalProperties: false
@@ -15582,7 +18596,7 @@ components:
       name: version
       in: query
       required: false
-      description: draft либо точный major.minor.patch; несовместим с versionId. В истории версий фильтрует номер публикации.
+      description: draft либо точный major.minor.patch; несовместим с versionId. Без выбора публичный запрос открывает последнюю публикацию; участник — живой черновик.
       schema:
         type: string
         pattern: '^(draft|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
@@ -15658,6 +18672,18 @@ components:
       description: Точный оттенок; требует type.
       schema:
         type: string
+    OptionalCoreSelectionRevision:
+      {
+        "name": "X-DS-Core-Selection-Revision",
+        "in": "header",
+        "required": false,
+        "description": "Ревизия выбора Core из прочитанной модели черновика. Устаревшее значение даёт 409 CORE_SELECTION_STALE до записи; этот заголовок не заменяет предметный baseRevision или проверку доступа.",
+        "schema": {
+          "type": "integer",
+          "format": "int64",
+          "minimum": 0
+        }
+      }
     OptionalBaseRevision:
       name: X-DS-Base-Revision
       in: header
@@ -15683,7 +18709,7 @@ components:
       schema:
         type: string
         format: uuid
-      description: Published design-system version. Omit to read the active draft.
+      description: Published design-system version UUID; incompatible with version. Omission selects the latest publication for public access and the active draft for project access.
     BaseRevision:
       name: X-DS-Base-Revision
       in: header
@@ -15705,7 +18731,9 @@ components:
       description: >-
         Безопасный JSON из транзакции данных. Черновик содержит designSystemId, version=draft,
         draftId, draftRevision; публикация — designSystemId, version, versionId;
-        история — только designSystemId. Credentials и внутренние URL исключены.
+        история не содержит единственной версии. Все формы содержат accessMode=project/public;
+        публичное чтение не раскрывает draftId, draftRevision и coreSelectionRevision.
+        coreReleases описывает Core той же выбранной границы. Credentials и внутренние URL исключены.
       schema:
         type: string
       example: '{"designSystemId":"550e8400-e29b-41d4-a716-446655440000","version":"draft","draftId":"550e8400-e29b-41d4-a716-446655440001","draftRevision":42}'

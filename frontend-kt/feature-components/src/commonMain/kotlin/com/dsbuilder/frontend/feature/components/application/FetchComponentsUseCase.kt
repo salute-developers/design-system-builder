@@ -2,6 +2,7 @@ package com.dsbuilder.frontend.feature.components.application
 
 import com.dsbuilder.frontend.core.application.CredentialProvider
 import com.dsbuilder.frontend.core.application.CredentialRequest
+import com.dsbuilder.frontend.core.application.CredentialRequirement
 import com.dsbuilder.frontend.core.application.CredentialResult
 import com.dsbuilder.frontend.core.application.ProjectContextReadResult
 import com.dsbuilder.frontend.core.application.ProjectContextReader
@@ -73,6 +74,7 @@ public class FetchComponentsUseCase internal constructor(
                     context.credentialEnvName,
                     context.credentialPolicy,
                     found.projectEnvironment,
+                    requirement = CredentialRequirement.READ_OPTIONAL,
                 ),
             )
         ) {
@@ -86,6 +88,8 @@ public class FetchComponentsUseCase internal constructor(
             projectId = context.projectId,
             designSystemId = context.designSystemId,
             platform = platform.toApiMetaPlatform(),
+            version = context.selectedVersion,
+            readContext = command.readContext,
         )
         val exported = when (val result = remoteSource.export(remoteCommand)) {
             is ExportComponentsResult.Failed -> return FetchComponentsResult.Failed(result.message)
@@ -103,7 +107,7 @@ public class FetchComponentsUseCase internal constructor(
         )
 
         // Загружается до записи: недоступная ручка не должна оставить пакет без адаптера.
-        val webAdapter = loadWebAdapter(platform, remoteCommand)
+        val webAdapter = loadWebAdapter(platform, remoteCommand.copy(readContext = exported.readContext))
         if (webAdapter is WebAdapterFileResult.Failed) return FetchComponentsResult.Failed(webAdapter.message, source)
         val result = writePackage(exported, source, command, context)
         if (result !is FetchComponentsResult.Fetched) return result
@@ -166,6 +170,7 @@ public class FetchComponentsUseCase internal constructor(
             val built = planBuilder.build(
                 name = exported.name,
                 version = exported.version,
+                coreReleases = exported.coreReleases,
                 configurations = rendered,
                 existing = existing.value,
             )
@@ -237,6 +242,8 @@ public data class FetchComponentsCommand(
     public val apiUrlOverride: String? = null,
     public val designSystemUri: String? = null,
     public val platform: TargetPlatform? = null,
+    /** Граница предыдущей части ds fetch, без дополнительного запроса карточки. */
+    public val readContext: String? = null,
 )
 
 /**

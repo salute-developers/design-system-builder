@@ -89,7 +89,7 @@ internal class ComponentSeedBatchWriter private constructor(
             return ComponentSeedBatchWriter(designSystemId, baseline)
         }
 
-        /** Текущий черновик существующей ДС: записи видны в журнале и откатываются. */
+        /** Граница импорта: базовая в окне новой ДС, иначе черновик с журналом и отменой изменений. */
         fun draft(designSystemId: UUID): ComponentSeedBatchWriter =
             ComponentSeedBatchWriter(designSystemId, componentDraft(designSystemId))
     }

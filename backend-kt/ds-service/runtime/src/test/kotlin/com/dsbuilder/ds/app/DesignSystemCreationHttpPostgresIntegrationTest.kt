@@ -122,7 +122,7 @@ class DesignSystemCreationHttpPostgresIntegrationTest {
             ComponentSeedFixture.seed(postgres.jdbcUrl, postgres.username, postgres.password)
             runTestWithRealTime(timeout = 240.seconds) {
                 runTestApplication {
-                    application { module(configuration(postgres)) }
+                    application { partialCatalogModule(configuration(postgres)) }
                     block(postgres)
                 }
             }

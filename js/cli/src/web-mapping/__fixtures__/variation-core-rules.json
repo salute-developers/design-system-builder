@@ -1,0 +1,94 @@
+{
+    "description": "Общая таблица примеров правила допустимости вариации по пропу корня ядра: js/cli (variationCoreProblem) и ds-service (VariationCoreRules). Копия лежит в тестовых ресурсах ds-service и должна совпадать.",
+    "cases": [
+        {
+            "name": "проп-строка допускает любые стили",
+            "coreProps": [{ "name": "view", "kind": "string" }],
+            "runtimeKeys": [],
+            "variation": { "name": "view", "styles": ["default", "accent"] },
+            "expected": null
+        },
+        {
+            "name": "перечисление со стилями из списка",
+            "coreProps": [{ "name": "orientation", "kind": "literals", "values": ["horizontal", "vertical"] }],
+            "runtimeKeys": [],
+            "variation": { "name": "orientation", "styles": ["horizontal", "vertical"] },
+            "expected": null
+        },
+        {
+            "name": "перечисление со стилем вне списка",
+            "coreProps": [{ "name": "labelPlacement", "kind": "literals", "values": ["top", "left", "none"] }],
+            "runtimeKeys": [],
+            "variation": { "name": "labelPlacement", "styles": ["top", "compact"] },
+            "expected": {
+                "kind": "values",
+                "coreProp": "labelPlacement",
+                "styles": ["compact"],
+                "allowed": ["top", "left", "none"]
+            }
+        },
+        {
+            "name": "ключ runtimeProps допускает любые стили",
+            "coreProps": [{ "name": "labelPlacement", "kind": "literals", "values": ["outer", "inner"] }],
+            "runtimeKeys": ["labelPlacement"],
+            "variation": { "name": "labelPlacement", "styles": ["floating"] },
+            "expected": null
+        },
+        {
+            "name": "булев проп под флаговой вариацией",
+            "coreProps": [{ "name": "readOnly", "kind": "boolean" }],
+            "runtimeKeys": [],
+            "variation": { "name": "readOnly", "styles": ["true"] },
+            "expected": null
+        },
+        {
+            "name": "булев проп под вариацией без стилей",
+            "coreProps": [{ "name": "readOnly", "kind": "boolean" }],
+            "runtimeKeys": [],
+            "variation": { "name": "readOnly", "styles": [] },
+            "expected": null
+        },
+        {
+            "name": "булев проп под обычной вариацией",
+            "coreProps": [{ "name": "readOnly", "kind": "boolean" }],
+            "runtimeKeys": [],
+            "variation": { "name": "readOnly", "styles": ["on", "off"] },
+            "expected": { "kind": "boolean", "coreProp": "readOnly" }
+        },
+        {
+            "name": "атрибут HTML занимает имя",
+            "coreProps": [{ "name": "title", "kind": "other" }],
+            "runtimeKeys": [],
+            "variation": { "name": "title", "styles": ["a"] },
+            "expected": { "kind": "reserved", "coreProp": "title" }
+        },
+        {
+            "name": "занятое имя без стилей",
+            "coreProps": [{ "name": "title", "kind": "other" }],
+            "runtimeKeys": [],
+            "variation": { "name": "title", "styles": [] },
+            "expected": { "kind": "reserved", "coreProp": "title" }
+        },
+        {
+            "name": "имя не совпадает с пропом",
+            "coreProps": [{ "name": "title", "kind": "other" }],
+            "runtimeKeys": [],
+            "variation": { "name": "density", "styles": ["a"] },
+            "expected": null
+        },
+        {
+            "name": "сравнение имени с учётом регистра",
+            "coreProps": [{ "name": "readOnly", "kind": "boolean" }],
+            "runtimeKeys": [],
+            "variation": { "name": "readonly", "styles": ["on"] },
+            "expected": null
+        },
+        {
+            "name": "без описания пропсов проверки нет",
+            "coreProps": null,
+            "runtimeKeys": [],
+            "variation": { "name": "title", "styles": ["a"] },
+            "expected": null
+        }
+    ]
+}

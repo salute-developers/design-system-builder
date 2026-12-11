@@ -5,7 +5,7 @@ import '../../styles/typography.css';
 
 import { WorkspaceLoadError } from '../../components/tokenWorkspace';
 import type { DesignSystem, Theme } from '../../controllers';
-import { TypographyScreen } from './TypographyScreen';
+import { TypographyScreen, type TypographyScreenProps } from './TypographyScreen';
 import { TypographyBoardSkeleton } from './ui/TypographyBoard';
 
 interface TypographyOutletContextProps {
@@ -13,6 +13,7 @@ interface TypographyOutletContextProps {
     theme?: Theme | null;
     rerender: () => void;
     reload: () => void;
+    refreshChanges?: TypographyScreenProps['refreshChanges'];
     changedTokenNames?: Set<string>;
     sectionError?: unknown;
     sectionPending?: boolean;
@@ -54,6 +55,7 @@ export const Typography = () => {
             theme={outlet.theme}
             rerender={outlet.rerender}
             reload={outlet.reload}
+            refreshChanges={outlet.refreshChanges}
             changedTokenNames={outlet.changedTokenNames}
         />
     );

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePreviewLocationStatus } from '../../../../composePreview/ComposePreviewHost';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Config, DesignSystem, Theme } from '../../../../controllers';
 import { isDebugMode } from '../../../../utils/debugMode';
@@ -6,14 +7,15 @@ import { SegmentButtonItem, SelectButton, SelectButtonItem } from '../../../../c
 import {
     COMPOSE_HOST_DEFAULTS,
     ComposePreviewSlot,
+    useComposePreviewHost,
+    useWebPreviewPluginAt,
     DEFAULT_WEB_STORY_ID,
     assembleComposePreviewPayload,
     assembleWebPreviewPayload,
     createComponentPreviewDraft,
-    getComposePreviewPluginUrl,
+    hasConfiguration,
     isComposePreviewEnvironmentSupported,
     loadComposePreviewManifest,
-    useWebPreviewPlugin,
     PreviewComponentDescription,
     PreviewExamplePropertyDescription,
     PreviewPayloadInput,
@@ -34,7 +36,6 @@ import {
 } from './ComponentEditorPreview.styles';
 import { restorePaletteColor } from '../../../../palette/activePalette';
 import { iconPreviewAsset, useIconCatalog } from '../../../../modules/icons';
-import { fetchWebPreviewPluginDescriptor } from '../../../../api/webPreviewPluginRepository';
 import type { StoryArgs, StoryArgValue } from './storyArgs';
 
 interface ComponentEditorPreviewProps {
@@ -57,7 +58,35 @@ interface ComponentEditorPreviewProps {
     relatedConfigs?: Map<string, Config>;
     /** Аргументы story активного рендерера для инспектора; `undefined`, пока плагин их не описал. */
     onStoryArgsChange?: (storyArgs: StoryArgs | undefined) => void;
+    /** Догрузка компонента ДС по маршруту: связанные компоненты из описания web-плагина (`relatedComponents`). */
+    onLoadComponent?: (route: string) => Promise<void>;
 }
+
+/** Связанные компоненты из описания web-плагина относительно данных ДС. */
+interface DescribedRelatedStatus {
+    /** Нет в индексе компонентов ДС. */
+    missing: string[];
+    /** Есть в индексе, но без конфигураций: данные компонента ещё не прочитаны. */
+    unloaded: string[];
+}
+
+/** Чтение связанного компонента: идёт, завершилось или не удалось. */
+type RelatedLoadState = 'loading' | 'loaded' | 'failed';
+
+/** Чтения связанных компонентов, запущенные для компонента редактора `owner`: имя → состояние чтения. */
+interface RelatedLoads {
+    owner: string;
+    states: Record<string, RelatedLoadState>;
+}
+
+/** Причина, по которой web-превью не строится из-за связанных компонентов. */
+const relatedUnavailableReason = (missing: string[], failed: string[]) =>
+    [
+        missing.length ? `для превью нужны компоненты, которых нет в дизайн-системе: ${missing.join(', ')}` : '',
+        failed.length ? `не удалось прочитать компоненты, нужные превью: ${failed.join(', ')}` : '',
+    ]
+        .filter(Boolean)
+        .join('; ');
 
 type ExampleValues = Record<string, string | number | boolean>;
 
@@ -80,6 +109,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         designSystem,
         relatedConfigs,
         onStoryArgsChange,
+        onLoadComponent,
     } = props;
 
     const variations = config.getVariations();
@@ -127,14 +157,19 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
     const [composeDescriptionError, setComposeDescriptionError] = useState<string>();
     const [composeExampleProps, setComposeExampleProps] = useState<ExampleValues>({});
     const [webDescription, setWebDescription] = useState<PreviewComponentDescription>();
-    const [webDescriptionError, setWebDescriptionError] = useState<string>();
+    const [webDescriptionError, setWebDescriptionError] = useState<{ owner: string; message: string }>();
+    const componentNameRef = useRef(componentName);
+    componentNameRef.current = componentName;
     const [webExampleProps, setWebExampleProps] = useState<ExampleValues>({});
     // Story web-плагина, выбранная пользователем; принадлежит компоненту `owner`. Без выбора плагин описывает story
     // по умолчанию.
     const [selectedWebStory, setSelectedWebStory] = useState<{ owner: string; id: string }>();
     const composePreviewMetadata = loadedComposeMetadata?.owner === componentName ? loadedComposeMetadata : undefined;
     const webStoryId = selectedWebStory?.owner === componentName ? selectedWebStory.id : undefined;
-    const composePluginUrl = getComposePreviewPluginUrl();
+    const coreCompose = useComposePreviewHost('compose');
+    const composePluginUrl = coreCompose?.pluginUrl;
+    const composeLocationStatus = usePreviewLocationStatus('compose');
+    const webLocationStatus = usePreviewLocationStatus('web');
     const composeEnvironmentSupported = useMemo(() => isComposePreviewEnvironmentSupported(), []);
     // Compose-компонент существует только в Compose-плагине.
     const isComposeComponent = config.getPlatform() === 'compose';
@@ -143,11 +178,71 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
     const isWebComponent = config.getPlatform() === 'web';
     // Web-компонент рисует только web-плагин: адрес известен (из сборки или от бэкенда), манифест совместим и
     // перечисляет компонент.
-    const webPlugin = useWebPreviewPlugin(
-        isWebComponent ? componentName : undefined,
-        designSystem?.getParameters()?.projectId,
-        fetchWebPreviewPluginDescriptor,
-    );
+    const coreWeb = useComposePreviewHost('web');
+    const webPlugin = useWebPreviewPluginAt(isWebComponent ? componentName : undefined, coreWeb?.pluginUrl);
+    // Связанные компоненты story называет описание web-плагина: связи ДС после выбора Core их не гарантируют.
+    // Payload ждёт описание и чтение этих компонентов, иначе story получила бы компонент без стилей.
+    // Последний полученный список связанных компонентов этого компонента: ошибка описания другой story его не стирает.
+    const [knownRelated, setKnownRelated] = useState<{ owner: string; names: string[] }>();
+    const describedRelated =
+        webDescription?.componentId === componentName
+            ? webDescription.relatedComponents
+            : knownRelated?.owner === componentName
+              ? knownRelated.names
+              : undefined;
+    const describedRelatedStatus = useMemo<DescribedRelatedStatus>(() => {
+        const status: DescribedRelatedStatus = { missing: [], unloaded: [] };
+        if (!describedRelated?.length || !designSystem) return status;
+        const components = designSystem.getComponentsData();
+        for (const name of new Set(describedRelated)) {
+            if (name === componentName) continue;
+            const meta = components.find((item) => item.name === name);
+            if (!meta) status.missing.push(name);
+            else if (!hasConfiguration(meta)) status.unloaded.push(name);
+        }
+        return status;
+    }, [describedRelated, designSystem, componentName]);
+    const [relatedLoads, setRelatedLoads] = useState<RelatedLoads>();
+    const relatedStates = relatedLoads?.owner === componentName ? relatedLoads.states : {};
+    useEffect(() => {
+        if (!onLoadComponent) return;
+        const names = describedRelatedStatus.unloaded.filter((name) => !(name in relatedStates));
+        if (!names.length) return;
+        const owner = componentName;
+        // Состояние относится к компоненту `owner`: чтение, завершившееся после переключения, его не меняет.
+        const update = (name: string, state: RelatedLoadState) =>
+            setRelatedLoads((current) => {
+                const base = current?.owner === owner ? current.states : undefined;
+                if (state !== 'loading' && !base) return current;
+                return { owner, states: { ...base, [name]: state } };
+            });
+        // Каждое имя читается один раз на открытие компонента: без конфигураций и после чтения компонент считается
+        // отсутствующим, а неудавшееся чтение повторяется при следующем открытии компонента.
+        for (const name of names) {
+            update(name, 'loading');
+            onLoadComponent(name).then(
+                () => update(name, 'loaded'),
+                () => update(name, 'failed'),
+            );
+        }
+    }, [onLoadComponent, describedRelatedStatus, relatedStates, componentName]);
+    const relatedPending =
+        Boolean(onLoadComponent) &&
+        describedRelatedStatus.unloaded.some((name) => !relatedStates[name] || relatedStates[name] === 'loading');
+    const relatedMissing = [
+        ...describedRelatedStatus.missing,
+        ...describedRelatedStatus.unloaded.filter((name) => !onLoadComponent || relatedStates[name] === 'loaded'),
+    ];
+    const relatedFailed = onLoadComponent
+        ? describedRelatedStatus.unloaded.filter((name) => relatedStates[name] === 'failed')
+        : [];
+    // Ошибка описания относится к своему компоненту: после переключения она не разрешает payload нового без описания.
+    const currentDescriptionError =
+        webDescriptionError?.owner === componentName ? webDescriptionError.message : undefined;
+    // Описание ещё не пришло: область плагина уже открыта и запрашивает его без payload.
+    const awaitingWebDescription = webDescription?.componentId !== componentName && !currentDescriptionError;
+    const webWaiting = awaitingWebDescription || relatedPending;
+    const relatedReason = relatedUnavailableReason(relatedMissing, relatedFailed);
     // Иконки рисуются из SVG каталога билдера: плагин получает их ресурсами payload и не держит свой набор.
     const iconCatalog = useIconCatalog(designSystem?.getParameters()?.projectId).data;
     const resolveIconAsset = useCallback(
@@ -168,6 +263,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         ? rendererMode
         : (rendererModes.find((item) => item.value === rendererMode.value) ?? rendererModes[0]);
     const activeRenderer = activeRendererItem.value;
+    const locationStatus = activeRenderer === 'compose' ? composeLocationStatus : webLocationStatus;
     const composeAssembly = useMemo(() => {
         // После переключения компонента `args` ещё держат стили предыдущего: payload с ними не собираем,
         // последний актуальный остаётся в превью, пока редактор не принесёт выборы нового компонента.
@@ -286,6 +382,8 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         if (!isWebComponent || activeRenderer !== 'web-plugin' || webPlugin.status !== 'available' || !isResolved) {
             return undefined;
         }
+        if (webWaiting) return undefined;
+        if (relatedReason) return { error: relatedReason };
         const description = webDescription?.componentId === componentName ? webDescription : undefined;
         // Значения по умолчанию в payload не нужны: плагин сам берёт их из story.
         const storyProps = description
@@ -307,6 +405,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
             view,
             designSystem,
             relatedConfigs,
+            describedRelated,
         });
         if (!result.ok) return { error: result.diagnostics[0]?.message ?? 'payload не собран' };
         // Объект меняется только вместе с содержимым: каждый новый объект уходит в плагин отдельным payload.
@@ -332,6 +431,9 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         webStoryId,
         designSystem,
         relatedConfigs,
+        webWaiting,
+        relatedReason,
+        describedRelated,
     ]);
 
     const onComposeDescription = useCallback((description: PreviewComponentDescription) => {
@@ -343,6 +445,30 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
             return description;
         });
     }, []);
+    const onComposeExampleChange = useCallback(
+        (change: import('../../../../composePreview/types').PreviewExampleChange) => {
+            if (!composeDescription) return;
+            const known = new Map(composeDescription.properties.map((property) => [property.name, property]));
+            const changes = Object.fromEntries(
+                Object.entries(change.props).filter(([name, value]) => {
+                    const property = known.get(name);
+                    if (!property) return false;
+                    if (property.type === 'singleChoice')
+                        return typeof value === 'string' && property.variants.includes(value);
+                    return (
+                        typeof value ===
+                        (property.type === 'int' || property.type === 'float' ? 'number' : property.type)
+                    );
+                }),
+            );
+            setComposeExampleProps((current) =>
+                Object.entries(changes).every(([name, value]) => current[name] === value)
+                    ? current
+                    : { ...current, ...changes },
+            );
+        },
+        [composeDescription],
+    );
     const onComposeDescriptionError = useCallback((error: Error) => {
         setComposeDescription(undefined);
         setComposeExampleProps({});
@@ -351,6 +477,10 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
     // Панель аргументов story web-плагина строится по его ответу `describe`, как у Compose.
     const onWebDescription = useCallback((description: PreviewComponentDescription) => {
         setWebDescriptionError(undefined);
+        // Список общий для всех story компонента: он переживает ошибку описания другой story.
+        if (description.relatedComponents) {
+            setKnownRelated({ owner: description.componentId, names: description.relatedComponents });
+        }
         setWebDescription((previousDescription) => {
             setWebExampleProps((previousValues) => describedValues(previousDescription, previousValues, description));
             return description;
@@ -359,7 +489,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
     const onWebDescriptionError = useCallback((error: Error) => {
         setWebDescription(undefined);
         setWebExampleProps({});
-        setWebDescriptionError(error.message);
+        setWebDescriptionError({ owner: componentNameRef.current, message: error.message });
     }, []);
 
     // Выбор story web-плагина: аргументы прежней story в новую не переносятся, панель строится заново по её `describe`.
@@ -416,10 +546,66 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
 
     const webPayload = webAssembly?.payload;
     // Отладочный блок с payload: только в debug-режиме и только для рендереров-плагинов.
-    const debugPayload =
-        activeRenderer === 'compose' ? currentComposePayload : activeRenderer === 'web-plugin' ? webPayload : undefined;
+    const debugPayloads: Record<string, PreviewPayloadInput | undefined> = {
+        compose: currentComposePayload,
+        'web-plugin': webPayload,
+    };
+    const debugPayload = debugPayloads[activeRenderer];
     const webUnavailableReason = webPlugin.status === 'unavailable' ? webPlugin.reason : webAssembly?.error;
     const showPayloadDebug = debugMode && Boolean(debugPayload);
+
+    const previewViews: Record<string, ReactNode> = {
+        compose:
+            composePluginUrl && composeEnvironmentSupported ? (
+                <>
+                    {!missingFromPlugin && (currentComposePayload || (isComposeComponent && !composeDiagnostic)) ? (
+                        // Iframe плагина живёт в хосте раздела: область только показывает его над собой.
+                        <ComposePreviewSlot
+                            pluginUrl={composePluginUrl}
+                            owner={composeOwner}
+                            payload={currentComposePayload}
+                            onExampleChange={onComposeExampleChange}
+                            onDescription={onComposeDescription}
+                            onDescriptionError={onComposeDescriptionError}
+                        />
+                    ) : null}
+                    {composeDiagnostic && <div role="alert">{composeDiagnostic}</div>}
+                </>
+            ) : null,
+        'web-plugin':
+            isWebComponent && webUnavailableReason ? (
+                <StyledPreviewUnavailable role="alert" data-testid="preview-unavailable">
+                    Превью недоступно: {webUnavailableReason}
+                </StyledPreviewUnavailable>
+            ) : webPlugin.status === 'available' ? (
+                <>
+                    {/* Iframe web-плагина живёт в хосте web-платформы раздела, независимо от Compose. Область не
+                        размонтируется, пока нет payload: она показывает загрузку и описывает компонент по
+                        `componentId`, а новая область стала бы новым получателем и повторила бы `describe`. */}
+                    <ComposePreviewSlot
+                        platform="web"
+                        pluginUrl={webPlugin.pluginUrl}
+                        owner={composeOwner}
+                        payload={webPayload}
+                        componentId={componentName}
+                        storyId={webStoryId}
+                        onDescription={onWebDescription}
+                        onDescriptionError={onWebDescriptionError}
+                    />
+                    {currentDescriptionError && <div role="alert">{currentDescriptionError}</div>}
+                    {webStoryItems.length > 1 && (
+                        <StyledStorySelector>
+                            <SelectButton
+                                label="История"
+                                items={webStoryItems}
+                                selected={selectedWebStoryItem ?? webStoryItems[0]}
+                                onItemSelect={onWebStorySelect}
+                            />
+                        </StyledStorySelector>
+                    )}
+                </>
+            ) : null,
+    };
 
     return (
         <Root>
@@ -441,56 +627,19 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
                             : { items: rendererModes, selected: activeRendererItem, onSelect: setRendererMode }
                     }
                 />
-                {composePluginUrl && hasComposeMetadata && !composeEnvironmentSupported && (
+                {hasComposeMetadata && !composeEnvironmentSupported && (
                     <div role="status">Compose-preview недоступен в этом браузере.</div>
                 )}
                 <StyledComponentWrapper background={surfaceColor}>
-                    {activeRenderer === 'compose' && composePluginUrl && composeEnvironmentSupported ? (
-                        <>
-                            {!missingFromPlugin &&
-                            (currentComposePayload || (isComposeComponent && !composeDiagnostic)) ? (
-                                // Iframe плагина живёт в хосте раздела: область только показывает его над собой.
-                                <ComposePreviewSlot
-                                    pluginUrl={composePluginUrl}
-                                    owner={composeOwner}
-                                    payload={currentComposePayload}
-                                    onDescription={onComposeDescription}
-                                    onDescriptionError={onComposeDescriptionError}
-                                />
-                            ) : null}
-                            {composeDiagnostic && <div role="alert">{composeDiagnostic}</div>}
-                        </>
-                    ) : activeRenderer === 'web-plugin' && isWebComponent && webUnavailableReason ? (
+                    {locationStatus.loading ? (
+                        <div role="status">Загрузка preview…</div>
+                    ) : locationStatus.error ? (
                         <StyledPreviewUnavailable role="alert" data-testid="preview-unavailable">
-                            Превью недоступно: {webUnavailableReason}
+                            Превью недоступно: {locationStatus.error}
                         </StyledPreviewUnavailable>
-                    ) : activeRenderer === 'web-plugin' && webPlugin.status === 'available' ? (
-                        <>
-                            {webPayload && (
-                                // Iframe web-плагина живёт в хосте web-платформы раздела, независимо от Compose.
-                                <ComposePreviewSlot
-                                    platform="web"
-                                    pluginUrl={webPlugin.pluginUrl}
-                                    owner={composeOwner}
-                                    payload={webPayload}
-                                    storyId={webStoryId}
-                                    onDescription={onWebDescription}
-                                    onDescriptionError={onWebDescriptionError}
-                                />
-                            )}
-                            {webDescriptionError && <div role="alert">{webDescriptionError}</div>}
-                            {webStoryItems.length > 1 && (
-                                <StyledStorySelector>
-                                    <SelectButton
-                                        label="История"
-                                        items={webStoryItems}
-                                        selected={selectedWebStoryItem ?? webStoryItems[0]}
-                                        onItemSelect={onWebStorySelect}
-                                    />
-                                </StyledStorySelector>
-                            )}
-                        </>
-                    ) : null}
+                    ) : (
+                        previewViews[activeRenderer]
+                    )}
                 </StyledComponentWrapper>
                 {showPayloadDebug && debugPayload && <ComposePayloadDebug payload={debugPayload} />}
             </StyledPreviewShadow>

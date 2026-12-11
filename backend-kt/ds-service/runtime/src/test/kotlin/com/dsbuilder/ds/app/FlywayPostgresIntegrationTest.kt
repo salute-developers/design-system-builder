@@ -234,6 +234,17 @@ class FlywayPostgresIntegrationTest {
 
     private companion object {
         const val BASELINE_SCHEMA_FINGERPRINT = "7770cff86df2e5b81da0e0461da2f2bec1f3bb7e2c1cfc1afc230b5a3368ea55"
-        const val MIGRATION_COUNT = 26
     }
 }
+
+internal const val MIGRATION_COUNT = 48
+
+/**
+ * Последняя миграция перед разовыми переносами данных V46–V47: тесты старых миграций проверяют свои фикстуры без
+ * дописанных токенов подсветки и исправлений сидов (их проверяют `SyntaxTokensMigrationPostgresIntegrationTest` и
+ * `ComponentSeedUpgradesMigrationPostgresIntegrationTest`).
+ */
+internal const val BEFORE_DATA_MIGRATIONS = "45"
+
+/** Число миграций до [BEFORE_DATA_MIGRATIONS] включительно; номера 35, 43 и 44 отсутствуют. */
+internal const val BEFORE_DATA_MIGRATION_COUNT = 42

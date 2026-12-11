@@ -8,7 +8,7 @@ export const COLOR_STATES: readonly ColorState[] = ['hover', 'active', 'brightne
 export const CREATED_STATES: readonly ColorState[] = ['hover', 'active'];
 
 /** Группы, у которых редактор пересчитывает состояния `-hover`, `-active` и `-brightness` формулой. */
-export const STATEFUL_GROUPS = new Set(['text', 'surface', 'outline', 'data']);
+export const STATEFUL_GROUPS = new Set(['text', 'surface', 'outline', 'data', 'syntax']);
 
 /** Названия состояний в дереве и меню «Добавить состояние». */
 export const STATE_LABELS: Record<ColorState, string> = { hover: 'Hover', active: 'Active', brightness: 'Brightness' };

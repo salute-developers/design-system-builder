@@ -19,9 +19,15 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
             assertEquals(6, dev.migrate().migrationsExecuted)
             connection(postgres).use { connection ->
                 seedDev(connection)
-                assertEquals(20, flyway(postgres).migrate().migrationsExecuted)
-                assertEquals(0, flyway(postgres).migrate().migrationsExecuted)
-                assertEquals("26", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
+                assertEquals(
+                    BEFORE_DATA_MIGRATION_COUNT - 6,
+                    flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted,
+                )
+                assertEquals(0, flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted)
+                assertEquals(
+                    BEFORE_DATA_MIGRATION_COUNT.toString(),
+                    scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"),
+                )
                 assertEquals(
                     "custom",
                     scalar(connection, "SELECT label FROM tenant_palette_group_revisions WHERE group_id = '$GROUP'"),
@@ -72,7 +78,7 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
                     )
                 }
                 val before = SchemaFingerprintCalculator().calculate(connection)
-                assertFailsWith<FlywayException> { flyway(postgres).migrate() }
+                assertFailsWith<FlywayException> { flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate() }
                 assertEquals(before, SchemaFingerprintCalculator().calculate(connection))
                 assertEquals(
                     "custom",
@@ -81,7 +87,10 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
                 assertEquals("#123456", scalar(connection, "SELECT value FROM tenant_palette_steps"))
                 assertEquals("6", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
                 connection.createStatement().use { it.execute("DROP FUNCTION enforce_palette_revision_integrity()") }
-                assertEquals(20, flyway(postgres).migrate().migrationsExecuted)
+                assertEquals(
+                    BEFORE_DATA_MIGRATION_COUNT - 6,
+                    flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted,
+                )
                 assertEquals("#123456", scalar(connection, "SELECT value FROM tenant_palette_step_revisions"))
             }
         }

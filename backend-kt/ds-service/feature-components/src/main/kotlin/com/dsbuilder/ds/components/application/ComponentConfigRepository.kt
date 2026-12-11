@@ -43,11 +43,22 @@ interface ComponentConfigRepository {
         data object GlobalForbidden : ImportAttempt
 
         /** Public model for failed. */
-        data class Failed(/** Reason carried by this contract. */ val reason: String) : ImportAttempt
+        data class Failed(
+            /** Причина отказа импортёра. */
+            val reason: String,
+            /** Ошибка совместимости, которую можно показать автору ДС. */
+            val coreIncompatible: Boolean = false,
+        ) : ImportAttempt
     }
 
     /** Public model for export attempt. */
     sealed interface ExportAttempt {
+        /** Блокирующий отчёт: частичный экспорт не возвращается. */
+        data class Conflict(
+            /** Полный отчёт, объясняющий отказ операции. */
+            val report: com.dsbuilder.ds.core.application.CoreCompatibilityReport,
+        ) : ExportAttempt
+
         /** Public model for success. */
         data class Success(/** Value carried by this contract. */ val value: ComponentConfigPackage) : ExportAttempt
 

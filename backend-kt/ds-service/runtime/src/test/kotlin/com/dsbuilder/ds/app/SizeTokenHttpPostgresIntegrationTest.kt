@@ -50,7 +50,7 @@ class SizeTokenHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             runTestWithRealTime(timeout = INTEGRATION_TEST_TIMEOUT) {
                 runTestApplication {
-                    application { module(configuration(postgres)) }
+                    application { partialCatalogModule(configuration(postgres)) }
                     val api = Api(client)
                     // Компоненты дизайн-системы сидятся при её создании из каталога компонентов.
                     ComponentSeedFixture.seed(postgres.jdbcUrl, postgres.username, postgres.password)
@@ -59,6 +59,7 @@ class SizeTokenHttpPostgresIntegrationTest {
                         OWNER,
                         """{"name":"alpha","projectName":"alpha"}""",
                     )
+                    importFixtureCore(postgres)
                     val tenantA = api.createTenant(designSystemId, "a")
                     val tenantB = api.createTenant(designSystemId, "b")
                     val scope = Scope(api, Db(postgres), designSystemId, tenantA, tenantB)
@@ -70,6 +71,7 @@ class SizeTokenHttpPostgresIntegrationTest {
                     renameKeepsUsage(scope)
                     publishedBoundary(scope, section)
                     repeatSpecializedWrites(scope)
+                    mixedPlatformShadowWrites(scope)
                 }
             }
         }
@@ -80,13 +82,14 @@ class SizeTokenHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             runTestWithRealTime(timeout = INTEGRATION_TEST_TIMEOUT) {
                 runTestApplication {
-                    application { module(configuration(postgres)) }
+                    application { partialCatalogModule(configuration(postgres)) }
                     val api = Api(client)
                     val designSystemId = api.create(
                         "/api/design-systems",
                         OWNER,
                         """{"name":"beta","projectName":"beta"}""",
                     )
+                    importFixtureCore(postgres)
                     val tenantA = api.createTenant(designSystemId, "a")
                     val tenantB = api.createTenant(designSystemId, "b")
                     val scope = Scope(api, Db(postgres), designSystemId, tenantA, tenantB)
@@ -299,6 +302,32 @@ class SizeTokenHttpPostgresIntegrationTest {
         assertEquals(softMBefore, db.value(scope.tenantA, softM, "web"))
     }
 
+    /** Elevation вместе с Web-правкой сохраняет реальные слои Android и их признак. */
+    private suspend fun mixedPlatformShadowWrites(scope: Scope) {
+        val tokenId = scope.api.read(scope.base, OWNER).token("shadows", "down.hard.m").text("tokenId")
+        val path = "${scope.base}/$tokenId/value"
+        for (own in listOf(false, true)) {
+            val platforms = if (own) ""","platforms":{"android":{"layers":[$IOS_LAYER]}}""" else ""
+            scope.api.mutate("PUT", path, OWNER, """{"layers":[$LAYER],"fallbackElevation":4$platforms}""")
+            fun layers(): List<JsonObject> = json.parseToJsonElement(
+                requireNotNull(scope.db.value(scope.tenantA, tokenId, "android")),
+            )
+                .jsonArray.map { JsonObject(it.jsonObject.filterKeys { key -> key != "fallbackElevation" }) }
+            val before = layers()
+            val changed = """{"offsetX":0,"offsetY":2,"blur":16,"spread":0,"color":"#000000"}"""
+            val result = scope.api.mutate(
+                "PUT",
+                path,
+                OWNER,
+                """{"layers":[$changed],"fallbackElevation":6,"writePlatforms":["web","android"],"preserveAndroidLayers":true}""",
+            )
+            assertEquals(before, layers())
+            assertEquals(own.toString(), scope.db.overridden(scope.tenantA, tokenId, "android"))
+            assertEquals(16, result.body.obj("token").array("layers").first().number("blur"))
+            assertEquals(6, result.body.obj("token").number("fallbackElevation"))
+        }
+    }
+
     /** Отказы изменения: вид токена и тела, значения, базовые редакции, права, версии; данные не меняются. */
     private suspend fun rejectEdits(scope: Scope, section: JsonObject) {
         val api = scope.api
@@ -418,14 +447,14 @@ class SizeTokenHttpPostgresIntegrationTest {
         val historicalDelete = "${scope.base}/$roundL?versionId=$versionId"
         api.reject("DELETE", historicalDelete, OWNER, null, 400)
 
-        // Откат правки значения Android в журнале возвращает значение и признак опубликованной границы.
+        // Отмена пакетной правки возвращает все платформы к публикации, включая своё значение Android.
         val androidValue = api.valueId(scope.designSystemId, scope.tenantA, roundL, "android")
         val change = api.changes(scope.designSystemId)
             .single { it.text("entityType") == "token-value" && it.text("entityId") == androidValue }
         api.revert(scope.designSystemId, change)
         assertEquals("true", db.overridden(scope.tenantA, roundL, "android"))
         assertEquals("""[{"kind": "round", "cornerRadius": 18}]""", db.value(scope.tenantA, roundL, "android"))
-        assertEquals("""["1.875rem"]""", db.value(scope.tenantA, roundL, "web"))
+        assertEquals("""["1.25rem"]""", db.value(scope.tenantA, roundL, "web"))
         val current = api.read(scope.base, VIEWER).token("radii", "round.l")
         assertEquals(18, current.obj("platforms").number("android"))
     }
@@ -619,9 +648,12 @@ class SizeTokenHttpPostgresIntegrationTest {
             scope.designSystemId,
             change,
             HttpStatusCode.Conflict,
+            wholeAction = false,
         )
-        assertEquals("REVERT_DEPENDENCY_CONFLICT", conflict.text("code"))
+        assertEquals("GROUP_REVERT_REQUIRED", conflict.text("code"))
         assertEquals(rewritten, db.value(scope.tenantA, hardM, "web"))
+        api.revert(scope.designSystemId, change)
+        assertTrue(reference in requireNotNull(db.value(scope.tenantA, hardM, "web")))
     }
 
     /** Тема сценария и её адреса. */
@@ -743,7 +775,12 @@ class SizeTokenHttpPostgresIntegrationTest {
                         """"version":"1.0.0","changelog":"Sizes"}""",
                 )
             }
-            assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
+            val diagnostic = if (response.status == HttpStatusCode.Conflict) {
+                read("/api/design-systems/$designSystemId/compatibility", VIEWER).toString()
+            } else {
+                response.bodyAsText()
+            }
+            assertEquals(HttpStatusCode.Created, response.status, diagnostic)
             return body(response).text("id")
         }
 
@@ -754,13 +791,23 @@ class SizeTokenHttpPostgresIntegrationTest {
             designSystemId: String,
             change: JsonElement,
             status: HttpStatusCode = HttpStatusCode.OK,
+            wholeAction: Boolean = true,
         ): JsonObject {
-            val response = client.request("/api/design-systems/$designSystemId/changes/revert-by-address") {
+            val group = if (wholeAction) {
+                journalGroupRevertCommand(
+                    designSystemId,
+                    change.jsonObject,
+                ) { path -> read(path, VIEWER).jsonObject }
+            } else {
+                null
+            }
+            val path = group?.path ?: "/api/design-systems/$designSystemId/changes/revert-by-address"
+            val response = client.request(path) {
                 method = HttpMethod.Post
                 trusted(OWNER)
                 contentType(ContentType.Application.Json)
                 setBody(
-                    """{"draftId":"${change.text(
+                    group?.body ?: """{"draftId":"${change.text(
                         "versionId",
                     )}","targets":[{"entityType":"${change.text(
                         "entityType",

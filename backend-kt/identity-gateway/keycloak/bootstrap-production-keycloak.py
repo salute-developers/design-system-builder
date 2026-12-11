@@ -94,6 +94,98 @@ class AdminApi:
             "config": {"included.client.audience": audience, "access.token.claim": "true"},
         })
 
+    def ensure_role(self, name, description):
+        role = self.call("GET", "/roles/" + quote(name, safe=""), missing_ok=True)
+        if role is None:
+            self.call("POST", "/roles", {"name": name, "description": description})
+            role = self.call("GET", "/roles/" + quote(name, safe=""))
+        return role
+
+    def ensure_client_scope(self, name):
+        scopes = self.call("GET", "/client-scopes")
+        matches = [scope for scope in scopes if scope["name"] == name]
+        if not matches:
+            self.call("POST", "/client-scopes", {"name": name, "protocol": "openid-connect"})
+            scopes = self.call("GET", "/client-scopes")
+            matches = [scope for scope in scopes if scope["name"] == name]
+        if len(matches) != 1 or matches[0].get("protocol") != "openid-connect":
+            raise BootstrapError("Required OIDC client scope was not found uniquely")
+        return quote(matches[0]["id"], safe="")
+
+    def ensure_plugin_role_mapper(self, client_id, roles_scope):
+        provider = "oidc-usermodel-realm-role-mapper"
+        required = {
+            "claim.name": "realm_access.roles", "multivalued": "true", "jsonType.label": "String",
+            "access.token.claim": "true", "usermodel.realmRoleMapping.rolePrefix": "",
+        }
+
+        def compatible(mapper):
+            config = mapper.get("config", {})
+            return (mapper.get("protocol") == "openid-connect" and mapper.get("protocolMapper") == provider
+                    and all(config.get(key, "") == value for key, value in required.items()))
+
+        shared = self.call("GET", f"/client-scopes/{roles_scope}/protocol-mappers/models")
+        path = f"/clients/{client_id}/protocol-mappers/models"
+        local = self.call("GET", path)
+        name = "dsbuilder-figma-realm-roles"
+        managed = next((mapper for mapper in local if mapper["name"] == name), None)
+        if any(compatible(mapper) for mapper in shared):
+            # Keycloak пропускает весь scope, если у пользователя нет ни одной из разрешающих ролей.
+            restrictions = self.call("GET", f"/client-scopes/{roles_scope}/scope-mappings")
+            if not (restrictions.get("realmMappings") or restrictions.get("clientMappings")):
+                if managed:
+                    self.call("DELETE", path + "/" + quote(managed["id"], safe=""))
+                return
+        if any(compatible(mapper) for mapper in local):
+            return
+        mapper = dict(managed or {}, name=name, protocol="openid-connect", protocolMapper=provider,
+                      config={**(managed or {}).get("config", {}), **required})
+        if managed:
+            self.call("PUT", path + "/" + quote(managed["id"], safe=""), mapper)
+        else:
+            self.call("POST", path, mapper)
+
+    def plugin_roles(self, client_id, roles):
+        roles_scope = self.ensure_client_scope("roles")
+        offline_scope = self.ensure_client_scope("offline_access")
+        self.ensure_plugin_role_mapper(client_id, roles_scope)
+        path = f"/clients/{client_id}"
+        assigned = {
+            group: {quote(scope["id"], safe="") for scope in self.call("GET", f"{path}/{group}-client-scopes")}
+            for group in ("default", "optional")
+        }
+        for scope_id, target, previous in (
+            (roles_scope, "default", "optional"), (offline_scope, "optional", "default"),
+        ):
+            if scope_id in assigned[target]:
+                continue
+            if scope_id in assigned[previous]:
+                self.call("DELETE", f"{path}/{previous}-client-scopes/{scope_id}")
+            self.call("PUT", f"{path}/{target}-client-scopes/{scope_id}")
+        self.call("PUT", f"/clients/{client_id}", {"fullScopeAllowed": False})
+        self.call("POST", f"/clients/{client_id}/scope-mappings/realm", roles)
+
+    def offline_users(self, offline_role):
+        self.call("POST", "/roles/user/composites", [offline_role])
+        realm = self.call("GET")
+        default_role = realm.get("defaultRole")
+        if not default_role or not default_role.get("id"):
+            raise BootstrapError("Realm default role was not found")
+        self.call("POST", "/roles-by-id/" + quote(default_role["id"], safe="") + "/composites", [offline_role])
+        first = 0
+        while True:
+            users = self.call("GET", "/users?" + urlencode({"first": first, "max": 100}))
+            for user in users:
+                if user.get("serviceAccountClientId"):
+                    continue
+                path = "/users/" + quote(user["id"], safe="") + "/role-mappings/realm"
+                effective = self.call("GET", path + "/composite")
+                if not any(role["name"] == "offline_access" for role in effective):
+                    self.call("POST", path, [offline_role])
+            if len(users) < 100:
+                break
+            first += len(users)
+
     def grant_roles(self, client_id, role_names, role_client=None):
         user = self.call("GET", f"/clients/{client_id}/service-account-user")
         user_id = quote(user["id"], safe="")
@@ -168,12 +260,12 @@ def bootstrap(env, sleep=time.sleep):
         env["PROJECTS_IDENTITY_KEYCLOAK_CLIENT_ID"], "Projects Service Lookup",
         env["PROJECTS_IDENTITY_KEYCLOAK_CLIENT_SECRET"],
     ))
-    # Импортированные пользователи с ролью user должны получать offline_access для device login.
-    if api.call("GET", "/roles/user", missing_ok=True) is None:
-        api.call("POST", "/roles", {"name": "user", "description": "Default DS Builder user"})
-    offline_access = api.call("GET", "/roles/offline_access")
-    api.call("POST", "/roles/user/composites", [offline_access])
-    api.grant_roles(projects_id, ["query-users", "view-users"], "realm-management")
+    user_role = api.ensure_role("user", "Default DS Builder user")
+    admin_role = api.ensure_role("system_admin", "Platform administrator")
+    offline_role = api.call("GET", "/roles/offline_access")
+    api.offline_users(offline_role)
+    api.plugin_roles(figma_id, [user_role, offline_role, admin_role])
+    api.grant_roles(projects_id, ["query-users", "view-users", "view-clients"], "realm-management")
     if env.get("PREVIEW_PUBLISHER_CLIENT_SECRET"):
         role = "compose_preview_publisher"
         if api.call("GET", "/roles/" + role, missing_ok=True) is None:

@@ -13,10 +13,12 @@
   "dsbuilder/ds/db/migration/V12__appearance_editor_model.sql": "861d9ef0a045412dad8971689474011781956ce1a312db211ee38f2331641870",
   "dsbuilder/ds/db/migration/V7__version_design_system_state.sql": "e25cd78a81df1260ea84a7ab16c411a6e544f0306e1e44ba045c98e5ea971936",
   "dsbuilder/ds/db/migration/V3__component_platform_split_and_axis_roles.sql": "13157f195d639a432a87cb1d4dd8a3f55abe10cd3b7aa402074bd5f430597c40",
+  "dsbuilder/documentation/db/migration/V3__documentation_upload_reservations.sql": "08748c7dbb6333ec2f0e2f3d6ccde629488693252e446f1ca6d4f0f4d432f7b2",
   "dsbuilder/documentation/db/migration/V2__publication_cleanup_lifecycle.sql": "008004e079bce961e66968b08ff803a6c60875195264c30f1b52efbb422e56c3",
   "dsbuilder/documentation/db/migration/V1__documentation_schema.sql": "5046df4e1b0dff31e6c37c5d809eaa3670f7b97c4a15d86032ceee22b6c462d1",
   "dsbuilder/ds/seeds/token-definitions.json": "a5f490d73f689d48ef8f1f79d8e6c4a7b6dc8844630563a310c7d8d34edcb2fd",
   "dsbuilder/ds/seeds/token-initial-values.json": "3e2c44470d0e11a017312f90496ca9ad37b7bf29c6adbcfb357da8256e91eccd",
-  "dsbuilder/ds/seeds/component-seeds.json": "9af86fd1f2cf25393e7abad574b64d1ed7292cc51fd0546c7c9b408029d44bbf",
-  "dsbuilder/ds/db/migration/V15__color_token_value_kind.sql": "26f655db2b65b6ab01a3a4d79f449a359c059c93f1d743d1fda5828391c0346a"
+  "dsbuilder/ds/seeds/component-seeds.json": "91bfd620844dedf64285924ee7840568f944d52de2d918fb1bd02d651d7269f5",
+  "dsbuilder/ds/db/migration/V15__color_token_value_kind.sql": "26f655db2b65b6ab01a3a4d79f449a359c059c93f1d743d1fda5828391c0346a",
+  "dsbuilder/ds/seeds/web-seed-requirements.json": "f4dad0ca3e4b41b2678e8376cbff78ccd0ee792d0666c588bcc4827447868564"
 }

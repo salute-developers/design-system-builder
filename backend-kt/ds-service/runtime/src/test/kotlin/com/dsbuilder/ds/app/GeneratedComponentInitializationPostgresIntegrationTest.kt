@@ -1,5 +1,9 @@
 package com.dsbuilder.ds.app
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.dsbuilder.ds.components.data.GeneratedDesignSystemComponentInitializer
 import com.dsbuilder.ds.tokens.data.GeneratedTokenDefinitionInitializer
 import kotlinx.coroutines.runBlocking
@@ -15,6 +19,7 @@ import org.jetbrains.exposed.v1.core.statements.StatementInterceptor
 import org.jetbrains.exposed.v1.core.statements.api.PreparedStatementApi
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.slf4j.LoggerFactory
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -84,6 +89,47 @@ class GeneratedComponentInitializationPostgresIntegrationTest {
         assertCounts(database)
     }
 
+    @Test
+    fun `a seed property missing in the database is skipped with a warning and the rest is written`() =
+        withFixture(omit = setOf("TextField" to "height")) { database, id ->
+            val textField = "(SELECT id FROM components WHERE name = 'TextField' AND platform = 'web')"
+            val logger = LoggerFactory.getLogger(GeneratedDesignSystemComponentInitializer::class.java) as Logger
+            val appender = ListAppender<ILoggingEvent>().also { it.start() }
+            logger.addAppender(appender)
+            try {
+                transaction(database) { runBlocking { GeneratedDesignSystemComponentInitializer().initialize(id) } }
+            } finally {
+                logger.detachAppender(appender)
+            }
+
+            fun count(sql: String) = transaction(database) {
+                var result = 0
+                exec(sql) { rows ->
+                    check(rows.next())
+                    result = rows.getInt(1)
+                }
+                result
+            }
+            assertEquals(
+                expected.getValue("design_system_components"),
+                count("SELECT count(*) FROM design_system_components"),
+            )
+            assertEquals(2, count("SELECT count(*) FROM appearances WHERE component_id = $textField"))
+            val textFieldValues = count(
+                "SELECT count(*) FROM variation_property_values v JOIN appearances a ON a.id = v.appearance_id " +
+                    "WHERE a.component_id = $textField",
+            )
+            assertTrue(textFieldValues > 0)
+            assertEquals(
+                0,
+                count(
+                    "SELECT count(*) FROM properties p WHERE p.component_id = $textField AND p.name = 'height'",
+                ),
+            )
+            val warnings = appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
+            assertTrue(warnings.any { "TextField.height" in it }, warnings.toString())
+        }
+
     private fun assertCounts(database: Database, empty: Boolean = false) = transaction(database) {
         expected.forEach { (stable, count) ->
             listOf(stable, revisions.getValue(stable)).forEach { table ->
@@ -95,9 +141,9 @@ class GeneratedComponentInitializationPostgresIntegrationTest {
         }
     }
 
-    private fun withFixture(block: (Database, UUID) -> Unit) {
+    private fun withFixture(omit: Set<Pair<String, String>> = emptySet(), block: (Database, UUID) -> Unit) {
         IsolatedPostgresDatabase.create().use { postgres ->
-            ComponentSeedFixture.seed(postgres.jdbcUrl, postgres.username, postgres.password)
+            ComponentSeedFixture.seed(postgres.jdbcUrl, postgres.username, postgres.password, omit)
             val database = Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
             val id = UUID.randomUUID()
             transaction(database) {
@@ -125,6 +171,10 @@ class GeneratedComponentInitializationPostgresIntegrationTest {
         }
         val invariants = appearances.flatMap { it.items("invariants") }
         val combinations = appearances.flatMap { it.items("combinations") }
+        // Объявленные пересечения: одно на набор стилей конфигурации.
+        val declarations = appearances.flatMap { appearance ->
+            appearance.items("combinations").map { it.getValue("styles").jsonObject }.distinct()
+        }
         val axes = components.flatMap { component ->
             component.items("appearances").flatMap { appearance ->
                 val declared = appearance["variations"]?.jsonArray?.toSet()
@@ -159,6 +209,8 @@ class GeneratedComponentInitializationPostgresIntegrationTest {
             "invariant_platform_param_adjustments" to invariants.sumOf { it.items("adjust").size },
             "style_combinations" to combinations.size,
             "style_combination_members" to combinations.sumOf { it.getValue("styles").jsonObject.size },
+            "appearance_combinations" to declarations.size,
+            "appearance_combination_members" to declarations.sumOf { it.size },
         )
     }
 
@@ -189,5 +241,7 @@ class GeneratedComponentInitializationPostgresIntegrationTest {
         "invariant_platform_param_adjustments" to "invariant_platform_param_adjustment_revisions",
         "style_combinations" to "style_combination_revisions",
         "style_combination_members" to "style_combination_member_revisions",
+        "appearance_combinations" to "appearance_combination_revisions",
+        "appearance_combination_members" to "appearance_combination_member_revisions",
     )
 }

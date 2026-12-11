@@ -59,7 +59,7 @@ class EditorSectionReadsPostgresIntegrationTest {
             }
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, database.jdbcUrl, role, "isolated-test",
                             4, 5_000, null, false, false, null,
@@ -87,7 +87,7 @@ class EditorSectionReadsPostgresIntegrationTest {
                 assertEquals(HttpStatusCode.Forbidden, api(client, "GET", markersPath, role = "none").status)
                 assertEquals(HttpStatusCode.NotFound, api(client, "GET", markersPath, project = "other").status)
                 val summary = read(client, "GET", summaryPath)
-                assertEquals(setOf("total"), summary.jsonObject.keys)
+                assertEquals(setOf("total", "sources"), summary.jsonObject.keys)
                 assertEquals("1", summary.field("total"))
                 assertEquals(HttpStatusCode.NotFound, api(client, "GET", summaryPath, project = "other").status)
                 val definitions = read(client, "GET", "/api/design-systems/$systemId/tokens").jsonArray

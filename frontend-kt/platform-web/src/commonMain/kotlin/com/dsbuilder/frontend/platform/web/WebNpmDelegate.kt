@@ -102,10 +102,11 @@ public class WebNpmDelegate internal constructor(
         }
     }
 
-    /** `--sdds <.sdds> --out <output> <passthrough>`: одинаково для скрипта и глобальной команды. */
+    /** Документация пишется в .sdds/temp/docs. Для генерации пакетов CLI передаёт каталог output. */
     private fun generatorArguments(invocation: DelegateInvocation): List<String> = buildList {
         add("--sdds")
         add(invocation.workspace.sddsDir)
+        if (invocation.capability == Capability.DOCS_AGGREGATE) return@buildList
         add("--out")
         val workspaceDir = invocation.workspace.workspaceDir
         val separator = if (workspaceDir.contains('\\')) "\\" else "/"
@@ -119,6 +120,7 @@ public class WebNpmDelegate internal constructor(
             Capability.THEME to "theme",
             Capability.COMPONENTS to "components",
             Capability.DESIGN_SYSTEM to "ds",
+            Capability.DOCS_AGGREGATE to "docs",
         )
 
         /** Каталог результата в рабочей копии, когда `--output` не задан; совпадает с умолчанием `js/cli`. */

@@ -31,6 +31,9 @@ Format highlights:
   fontFamily (optional `family`: the font family name), typography (optional `fontStyle`: `NORMAL` | `ITALIC`);
 - assets: `TTF`, `OTF`, `WOFF`, `WOFF2`, `SVG`, `PNG`; a plugin that does not support a font format uses the default
   font of the family with `allowFallback: true` and answers with a warning;
+- `component.configuration` (optional) — the name of the component configuration whose values are in
+  `properties` (`default`, `clear`); the web plugin picks the templates of multi-value properties by it, consumers
+  that do not need it ignore it;
 - `styles` entries are `{component, properties}`; an entry may also carry the optional `variation` (variation name),
   `name` (style name within the variation), `default: true` (the default style of its variation) and `invariant: true`
   (the invariants of the component). Such entries describe every style of a related component, so the plugin can build

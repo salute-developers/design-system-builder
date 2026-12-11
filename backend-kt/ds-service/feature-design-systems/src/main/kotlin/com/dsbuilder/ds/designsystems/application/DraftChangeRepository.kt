@@ -1,5 +1,7 @@
 package com.dsbuilder.ds.designsystems.application
 
+import com.dsbuilder.ds.core.application.DsFailure
+import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadItems
 import com.dsbuilder.ds.core.application.ModelReadQuery
 import com.dsbuilder.ds.core.domain.ProjectId
@@ -7,10 +9,92 @@ import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DesignSystemVersionId
 import com.dsbuilder.ds.designsystems.domain.DraftChange
 import com.dsbuilder.ds.designsystems.domain.DraftChangeRevertResult
+import com.dsbuilder.ds.designsystems.domain.JournalPreview
 import java.util.UUID
-
 /** Читает вычисляемые изменения и откатывает редакции активного черновика. */
 interface DraftChangeRepository {
+    /** Читает страницу действий, включая адресное продолжение после курсора. */
+    suspend fun actionPage(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        read: ModelReadQuery,
+        source: String?,
+    ): DsResult<JournalActionPage> =
+        actions(projectId, systemAdmin, designSystemId, versionId)?.page(read, source)
+            ?: DsResult.Failure(DsFailure.NotFound)
+
+    /** Читает точную сводку без построения строк списка на весь журнал. */
+    suspend fun actionSummary(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+    ): JournalActionPage? = actions(projectId, systemAdmin, designSystemId, versionId)?.let {
+        JournalActionPage(emptyList(), it.snapshot, null, it.actions.size, it.counts())
+    }
+
+    /** Читает короткие сравнения только выбранной страницы самостоятельных действий. */
+    suspend fun actionPreviews(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        actionIds: List<String>,
+    ): Map<String, JournalPreview> = emptyMap()
+
+    /** Отменяет подтверждённый актуальный состав атомарного пакета. */
+    suspend fun revertAction(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        actionId: UUID,
+        fingerprint: String,
+    ): DsResult<Unit> = error("Journal action revert is not implemented")
+
+    /** Сбрасывает предметные отличия всей подтверждённой редакции черновика. */
+    suspend fun revertDraft(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+    ): DsResult<Unit> = error("Draft reset is not implemented")
+
+    /** Отменяет все действия раздела и полный состав их пакетов на подтверждённой редакции черновика. */
+    suspend fun revertSource(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        source: String,
+    ): DsResult<Unit> = error("Journal source revert is not implemented")
+
+    /** Читает участников одного действия по индексу предметных адресов. */
+    suspend fun actionDetails(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+        actionId: String,
+        snapshot: String,
+        limit: Int,
+        cursor: String?,
+    ): DsResult<JournalActionDetails> = error(
+        "Journal action details are not implemented",
+    )
+
+    /** Собирает компактные действия выбранной версии без предела прежней полной выдачи. */
+    suspend fun actions(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        versionId: DesignSystemVersionId?,
+    ): JournalActionSnapshot? = error("Journal actions are not implemented")
+
     /** Отменяет переданные адреса без разрешения changeId через общий журнал. */
     suspend fun revertAddressed(
         projectId: ProjectId,
@@ -18,7 +102,7 @@ interface DraftChangeRepository {
         designSystemId: DesignSystemId,
         draftId: UUID,
         targets: List<DraftAddressTarget>,
-    ): com.dsbuilder.ds.core.application.DsResult<Unit>
+    ): DsResult<Unit>
 
     /** Читает цели только выбранных токенов и их значений одной темы. */
     suspend fun tokenTargets(
@@ -29,7 +113,7 @@ interface DraftChangeRepository {
         tenantId: UUID,
         tokenIds: Set<UUID>,
         cursor: String?,
-    ): com.dsbuilder.ds.core.application.DsResult<DraftTokenTargetPage>
+    ): DsResult<DraftTokenTargetPage>
 
     /** Вычисляет журнал активного черновика или указанной публикации. */
     suspend fun list(

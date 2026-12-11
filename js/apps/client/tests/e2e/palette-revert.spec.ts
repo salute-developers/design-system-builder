@@ -7,7 +7,8 @@ const initialHex = '#197844';
 const changedHex = '#3366CC';
 const test = base.extend<{ revertBaseline: ThemePalette }>({
     revertBaseline: [
-        async ({ paletteApi, versionsApi }, use) => {
+        async ({ paletteApi, versionsApi, publicationSystem }, use) => {
+            void publicationSystem;
             const accent = paletteGroup(await paletteApi.prepare(), 'accent');
             // Явное исходное значение нужно для сравнения двух HEX в журнале.
             await paletteApi.seedStep(accent.id, green, 500, initialHex);
@@ -67,8 +68,7 @@ test(
             await expect(journal.list.getByRole('article')).toHaveCount(1);
             await journal.list
                 .getByRole('button', {
-                    name: 'Ступень палитры: Green 500 Цвет · Группа: Accent',
-                    exact: true,
+                    name: /^Ступень палитры: Green 500/u,
                 })
                 .click();
             const details = page.getByRole('complementary', { name: 'Подробности изменения', exact: true });
@@ -84,8 +84,8 @@ test(
             }
             const changes = await versionsApi.changes();
             expect(changes).toHaveLength(1);
-            expect(changes[0]).toMatchObject({ entityType: 'palette-step', changeId: expect.any(String) });
-            const endpoint = new URL(versionsApi.revertByAddressURL());
+            expect(changes[0]).toMatchObject({ entityType: 'palette-step', actionId: expect.any(String), grouped: true });
+            const endpoint = new URL(versionsApi.revertActionURL(changes[0]!.actionId));
             const started = performance.now();
             const response = await pendingMutation.run(
                 (response) => {
@@ -96,11 +96,18 @@ test(
                         actual.pathname === endpoint.pathname
                     );
                 },
-                () => details.getByRole('button', { name: 'Отменить изменение', exact: true }).click(),
+                async () => {
+                    await details.getByRole('button', { name: 'Отменить группу', exact: true }).click();
+                    await page.getByRole('dialog').getByRole('button', { name: 'Отменить изменения', exact: true }).click();
+                },
                 'Откат ступени Accent Green #500',
                 10_000,
             );
             expect(response.status()).toBe(200);
+            expect(response.request().postDataJSON(), 'Атомарный откат проверенного действия ступени').toEqual({
+                draftId: expect.stringMatching(/\S/u),
+                fingerprint: expect.stringMatching(/\S/u),
+            });
             await expect(journal.emptyHeading).toBeVisible({
                 timeout: Math.max(1, 10_000 - (performance.now() - started)),
             });

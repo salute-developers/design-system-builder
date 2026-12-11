@@ -7,8 +7,8 @@ test(
     async ({ page, changedColor, colors, journal, versionsApi, pendingMutation, createdSystem, initialTheme }) => {
         const changes = await versionsApi.changes();
         expect(changes, 'Ровно одна подготовленная правка после 0.1.0').toHaveLength(1);
-        expect(changes[0]).toMatchObject({ changeId: expect.any(String), operation: 'updated' });
-        const endpoint = new URL(versionsApi.revertURL((changes[0] as { changeId: string }).changeId));
+        expect(changes[0]).toMatchObject({ actionId: expect.any(String), grouped: true, operation: 'updated' });
+        const endpoint = new URL(versionsApi.revertActionURL(changes[0]!.actionId));
         const isRevert = (request: Request) => {
             const url = new URL(request.url());
             return request.method() === 'POST' && url.origin === endpoint.origin && url.pathname === endpoint.pathname;
@@ -34,7 +34,10 @@ test(
                 const disabled = expect(undo).toBeDisabled();
                 const reverted = pendingMutation.run(
                     (response) => isRevert(response.request()),
-                    () => undo.click(),
+                    async () => {
+                        await undo.click();
+                        await page.getByRole('dialog').getByRole('button', { name: 'Отменить изменения', exact: true }).click();
+                    },
                     'Отмена изменения из строки журнала',
                     10_000,
                 );
@@ -43,7 +46,9 @@ test(
                 const result = outcomes[0];
                 if (result?.status !== 'fulfilled') throw new Error('Ответ отмены не подтверждён.');
                 expect(result.value.status()).toBe(200);
-                expect(result.value.request().postDataJSON()).toEqual({ paths: ['/value'] });
+                expect(result.value.request().postDataJSON()).toEqual({
+                    draftId: expect.any(String), fingerprint: expect.any(String),
+                });
                 await expect(journal.emptyHeading).toBeVisible({
                     timeout: Math.max(1, 10_000 - (performance.now() - started)),
                 });

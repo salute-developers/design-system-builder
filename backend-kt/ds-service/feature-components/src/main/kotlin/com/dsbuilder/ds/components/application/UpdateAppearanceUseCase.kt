@@ -24,7 +24,7 @@ class UpdateAppearanceUseCase(
         id: UUID,
         command: AppearanceRepository.AppearanceUpdate,
     ): DsResult<Appearance> = policy.read(context, ProjectScope.COMPONENT_VARIATIONS_WRITE) {
-        transactions.required(context) {
+        transactions.required(context.copy(journalBatch = true)) {
             val current = repository.find(context.projectId, context.principal.globalAdmin, id)
                 ?: return@required DsResult.Failure(DsFailure.NotFound)
             if (command.name != null) {

@@ -48,7 +48,9 @@ class CreateTenantUseCase(
         context: DsRequestContext,
         command: CreateTenant,
         idempotencyKey: String?,
-    ): DsResult<Tenant> = transactions.required(context) { createInTransaction(context, command, idempotencyKey) }
+    ): DsResult<Tenant> = transactions.required(context.copy(journalBatch = true)) {
+        createInTransaction(context, command, idempotencyKey)
+    }
 
     /** Создаёт тему в общей транзакции серверного импорта; права проверяет вызывающий сценарий. */
     suspend fun createInTransaction(

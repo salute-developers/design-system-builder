@@ -18,7 +18,7 @@ class ReorderAppearanceStatesUseCase(
         context: DsRequestContext,
         appearanceId: UUID,
         command: AppearanceEditorRepository.StateOrder,
-    ): DsResult<List<EditorPropertyValue>> = modelMutate(policy, transactions, context) {
-        repository.reorderStates(context.projectId, context.principal.globalAdmin, appearanceId, command)
+    ): DsResult<List<EditorPropertyValue>> = modelMutate(policy, transactions, context.copy(journalBatch = true)) {
+        repository.reorderStates(context.projectId, context.globalAdmin, appearanceId, command)
     }
 }

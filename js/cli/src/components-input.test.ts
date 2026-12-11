@@ -46,6 +46,40 @@ describe('web-adapter.json of the generator', () => {
         );
     });
 
+    it('шаблоны конфигурации clear попадают в API рядом с общими, конфигурация без отличий их не получает', async () => {
+        writeJson(join(sdds, 'components', 'meta.json'), {
+            components: [
+                { componentName: 'avatar', styleName: 'default', config: 'avatar_default_config.json' },
+                { componentName: 'avatar', styleName: 'clear', config: 'avatar_default_config.json' },
+                { componentName: 'avatar', styleName: 'transparent', config: 'avatar_default_config.json' },
+            ],
+        });
+        writeJson(join(sdds, 'web', 'web-adapter.json'), [
+            {
+                componentName: 'avatar',
+                name: 'Avatar',
+                styles: {
+                    default: { templates: { badgePadding: { badgePadding: '0 $1' } } },
+                    clear: {
+                        templates: { badgePadding: { badgePadding: '$1 0' } },
+                        variationTemplates: { size: { s: { badgePadding: { badgePadding: '$1 1px' } } } },
+                    },
+                },
+            },
+        ]);
+        const [avatar] = await readComponentsForGeneration({ sddsDirectory: sdds, web: join(sdds, 'web') });
+        const badgePadding = avatar.sources.api.find((item) => item.name === 'badgePadding');
+        assert.deepEqual(badgePadding?.platformMappings.web, [
+            {
+                name: 'badgePadding',
+                adjustment: '0 $1',
+                configurationAdjustments: {
+                    clear: { adjustment: '$1 0', variationAdjustments: { size: { s: '$1 1px' } } },
+                },
+            },
+        ]);
+    });
+
     it('reads the adapter from --web when it is passed', async () => {
         const [avatar] = await readComponentsForGeneration({ sddsDirectory: sdds, web: join(sdds, 'web') });
         assert.equal(avatar.name, 'AvatarFromDatabase');

@@ -9,6 +9,7 @@ import com.dsbuilder.frontend.feature.components.application.ImportApiMetaRemote
 import com.dsbuilder.frontend.feature.components.application.ImportApiMetaRemoteResult
 import com.dsbuilder.frontend.feature.components.data.HttpApiMetaRemoteSource
 import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaComponent
+import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaCoreProp
 import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaDeprecation
 import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaManifest
 import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaProperty
@@ -52,6 +53,79 @@ class HttpApiMetaRemoteSourceTest {
                 .getValue("source").jsonPrimitive.content,
         )
         assertEquals(3, body.getValue("components").jsonArray.size)
+    }
+
+    @Test
+    fun corePropsAreSentOnlyWhenTheMetaHasThem() = runTest {
+        var body = ""
+        val manifest = ApiMetaManifest(
+            listOf(
+                ApiMetaComponent(
+                    name = "Progress",
+                    properties = emptyList(),
+                    states = emptyList(),
+                    coreProps = listOf(ApiMetaCoreProp("labelPlacement", "literals", listOf("top", "left", "none"))),
+                ),
+                ApiMetaComponent(name = "Portal", properties = emptyList(), states = emptyList()),
+            ),
+        )
+        import(
+            manifest = manifest,
+            onPost = { _, requestBody ->
+                body = requestBody
+                AuthenticatedHttpResult.Success(REPORT)
+            },
+        )
+
+        val components = Json.parseToJsonElement(body).jsonObject.getValue("components").jsonArray
+            .associateBy { it.jsonObject.getValue("name").jsonPrimitive.content }
+        val prop = components.getValue("Progress").jsonObject.getValue("coreProps").jsonArray.single().jsonObject
+        assertEquals("literals", prop.getValue("kind").jsonPrimitive.content)
+        assertEquals(listOf("top", "left", "none"), prop.getValue("values").jsonArray.map { it.jsonPrimitive.content })
+        assertTrue("coreProps" !in components.getValue("Portal").jsonObject, body)
+    }
+
+    @Test
+    fun anEnumPropertyCarriesValuesAndDefaultAndOtherPropertiesDoNot() = runTest {
+        var body = ""
+        val manifest = ApiMetaManifest(
+            listOf(
+                ApiMetaComponent(
+                    name = "TextField",
+                    properties = listOf(
+                        ApiMetaProperty("height", "dimension", listOf("textFieldHeight"), null),
+                        ApiMetaProperty(
+                            "labelPlacement",
+                            "enum",
+                            listOf("labelPlacement"),
+                            null,
+                            values = listOf("none", "outer", "inner"),
+                            default = "outer",
+                        ),
+                    ),
+                    states = emptyList(),
+                ),
+            ),
+        )
+        import(
+            manifest = manifest,
+            onPost = { _, requestBody ->
+                body = requestBody
+                AuthenticatedHttpResult.Success(REPORT)
+            },
+        )
+
+        val properties = Json.parseToJsonElement(body).jsonObject.getValue("components").jsonArray.single()
+            .jsonObject.getValue("properties").jsonArray
+            .associateBy { it.jsonObject.getValue("name").jsonPrimitive.content }
+        val enum = properties.getValue("labelPlacement").jsonObject
+        assertEquals(
+            listOf("none", "outer", "inner"),
+            enum.getValue("values").jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals("outer", enum.getValue("defaultValue").jsonPrimitive.content)
+        assertTrue("values" !in properties.getValue("height").jsonObject, body)
+        assertTrue("defaultValue" !in properties.getValue("height").jsonObject, body)
     }
 
     @Test

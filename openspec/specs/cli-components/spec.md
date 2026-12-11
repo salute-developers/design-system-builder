@@ -2,7 +2,9 @@
 
 ## Purpose
 Определяет project-scoped команды `components` CLI `dsbuilder`: загрузку конфигураций компонентов дизайн-системы из локального пакета в backend DS Builder, dry run по умолчанию и требование явного backend API URL.
+
 ## Requirements
+
 ### Requirement: CLI components push command
 
 CLI `dsbuilder` SHALL предоставлять project-scoped команду `components push` для отправки конфигураций компонентов дизайн-системы в backend DS Builder с выбранным credential.
@@ -223,31 +225,31 @@ CLI `components push` SHALL отправлять пакет целиком од�
 
 ### Requirement: CLI components fetch command
 
-CLI `dsbuilder` SHALL предоставлять project-scoped команду `components fetch` для загрузки конфигураций компонентов дизайн-системы из backend DS Builder в локальный component package с выбранным credential.
+CLI `dsbuilder` SHALL предоставлять проектную команду `components fetch` для загрузки конфигураций компонентов дизайн-системы с сервера DS Builder в локальный пакет компонентов с выбранным режимом доступа.
 
 #### Scenario: Components fetch использует project-scoped context
 
-- **WHEN** разработчик запускает `dsbuilder components fetch` внутри initialized project directory
+- **WHEN** разработчик запускает `dsbuilder components fetch` в каталоге настроенного проекта
 - **THEN** CLI MUST разрешить ближайшую `.sdds/config.json`
-- **THEN** CLI MUST разрешить credential через CLI core
-- **THEN** CLI MUST использовать `projectId` и `designSystemId` из config для запроса
-- **THEN** CLI MUST отправить `Authorization: ProjectKey <key>` либо `Authorization: Bearer <token>` согласно policy
-- **THEN** CLI MUST NOT выводить raw credential
+- **THEN** CLI MUST разрешить режим доступа через общую логику CLI
+- **THEN** CLI MUST использовать `projectId` и `designSystemId` из конфигурации для запроса
+- **THEN** CLI MUST отправить выбранный PAT или OAuth через Bearer либо выполнить разрешённое анонимное чтение без `Authorization`
+- **THEN** CLI MUST NOT выводить секретные учётные данные
 
 #### Scenario: Components fetch help не требует project config
 
 - **WHEN** разработчик запускает `dsbuilder components fetch --help`
-- **THEN** CLI MUST показать deterministic help
-- **THEN** CLI MUST NOT требовать `.sdds/config.json`, backend, credential или private URL
+- **THEN** CLI MUST показать однозначную справку
+- **THEN** CLI MUST NOT требовать `.sdds/config.json`, сервер, учётные данные или закрытый URL
 
 #### Scenario: Fetch печатает resolved source перед записью
 
-- **WHEN** `dsbuilder components fetch` получил package от backend
-- **THEN** CLI MUST вывести resolved backend API URL и источник этого URL
+- **WHEN** `dsbuilder components fetch` получил пакет от сервера
+- **THEN** CLI MUST вывести разрешённый API URL сервера и источник этого URL
 - **THEN** CLI MUST вывести `projectId` и `designSystemId`, использованные для запроса
-- **THEN** CLI MUST вывести имя package, его version и число configurations
-- **THEN** CLI MUST вывести target directory
-- **THEN** CLI MUST NOT выводить raw credential
+- **THEN** CLI MUST вывести имя пакета, его версию и число конфигураций
+- **THEN** CLI MUST вывести целевой каталог
+- **THEN** CLI MUST NOT выводить секретные учётные данные
 
 ### Requirement: Components fetch backend contract
 
@@ -914,3 +916,185 @@ CLI SHALL преобразовывать веб-мету (`web-api-meta.json` и
 - **THEN** CLI MUST завершиться ненулевым кодом с сообщением, что файл не веб-мета, и назвать путь файла
 - **THEN** CLI MUST NOT обращаться к backend
 
+### Requirement: Публичный экспорт одной опубликованной версии
+`components fetch` SHALL допускать анонимную загрузку явно выбранной публичной ДС. Экспорт и web-адаптер MUST использовать одну фактическую опубликованную границу через существующие POST-маршруты.
+
+#### Scenario: Согласованный пакет React
+- **WHEN** гость загружает пакет React, а после разрешения версии появляется новая публикация
+- **THEN** экспорт и web-адаптер MUST передавать один закреплённый `versionId`
+- **THEN** данные пакета MUST NOT содержать изменения черновика или другой публикации
+
+#### Scenario: Отказ вспомогательного чтения
+- **WHEN** экспорт успешен, но web-адаптер недоступен после отзыва публичности
+- **THEN** CLI MUST завершиться ошибкой без записи неполного пакета
+
+#### Scenario: PAT только на чтение компонентов
+- **WHEN** участник использует PAT с `components:read`, без `design-systems:read`, и имеет необходимые права на систему
+- **THEN** `components fetch` MUST начать с разрешённого экспорта и сохранить успешное чтение черновика либо явно выбранной публикации
+- **THEN** web-адаптер MUST использовать публикацию, закреплённую по экспорту, либо селектор `draft`, если экспорт прочитал черновик
+- **THEN** команда MUST NOT запрашивать карточку ДС для выбора версии
+
+### Requirement: Мета платформы объявляет общие состояния генератора
+
+Генераторы меты платформ, у которых генератор кода выражает общие состояния у любого компонента, SHALL отдавать поле `stateSupport` вида `{ "interactionStates": [<имя>, ...], "combinations": <bool> }`:  - Compose — `UikitComposeApiMetaTask`, plasma-android; - View — `UikitApiMetaTask`, plasma-android; - SwiftUI — генератор `ios-api-meta.json`, plasma-ios.
+
+#### Scenario: Генератор платформенной меты описывает общие состояния
+
+- **WHEN** генератор платформенной меты описывает общие состояния
+- **THEN** Генераторы меты платформ, у которых генератор кода выражает общие состояния у любого компонента, SHALL отдавать
+поле `stateSupport` вида `{ "interactionStates": [<имя>, ...], "combinations": <bool> }`:
+
+- Compose — `UikitComposeApiMetaTask`, plasma-android;
+- View — `UikitApiMetaTask`, plasma-android;
+- SwiftUI — генератор `ios-api-meta.json`, plasma-ios.
+
+Web поле не отдаёт, и `js/cli` не меняется: у web нет списка общих состояний генератора. Превью применяет любое
+состояние, для которого у свойства есть токен, поэтому список свойства и запрет сочетаний выводятся из формата
+web-меты (требование «API meta normalization reads state support»).
+
+`interactionStates` SHALL перечислять общие состояния, которые генератор кода платформы выражает без привязки к
+компоненту. Имена пишутся так же, как в конфигурациях оформления. Список SHALL строиться из того же кода, которым
+генератор переводит состояния конфигурации в код, а не из отдельной копии. `combinations` SHALL говорить, выражает
+ли генератор сочетание нескольких состояний в одном значении.
+
+Форма корня меты MUST NOT меняться: прежние CLI и другие потребители меты читают корень Compose и SwiftUI как
+массив компонентов. Поэтому поле стоит так:
+
+- View — в корневом объекте, рядом с `components` и `sharedStates`;
+- Compose и SwiftUI — у каждой записи компонента, с одним и тем же значением для всей меты.
+
+Записи с разными значениями нормализатор SHALL считать ошибкой меты (`Invalid`).
+
+#### Scenario: Прежний CLI читает новую мету
+
+- **WHEN** мета собрана генератором с полем `stateSupport`, а нормализует её прежний CLI
+- **THEN** нормализация MUST проходить как раньше: поле неизвестно и пропускается (`ignoreUnknownKeys`)
+
+#### Scenario: Compose
+
+- **WHEN** генератор Compose переводит общие состояния через `InteractiveState`
+- **THEN** `interactionStates` MUST быть `focused`, `pressed`, `hovered`, `activated`, `selected`, а `combinations` MUST быть `true`
+
+#### Scenario: Android View
+
+- **WHEN** генератор View переводит состояния framework через `AndroidState`
+- **THEN** `interactionStates` MUST быть `focused`, `pressed`, `hovered`, `activated`, `checked`, а `combinations` MUST быть `true`
+
+#### Scenario: SwiftUI
+
+- **WHEN** генератор iOS переводит состояния через `InteractiveState` из `SDDSThemeCore`
+- **THEN** `interactionStates` MUST содержать только общий набор из `InteractiveState.interactionStates`: `pressed`, `hovered`, `focused`, `selected`, `activated`
+- **THEN** `checked`, `indeterminate`, `error`, `readonly`, `collapsed`, `inactive`, `text-inlined` MUST NOT объявляться общими; они SHALL приходить из `stateEnum` соответствующих компонентов
+- **THEN** `combinations` MUST быть `true`, а runtime SHALL выбирать подходящий набор с наибольшим числом состояний независимо от порядка конфигурации
+
+### Requirement: API meta normalization reads state support
+
+Нормализатор SHALL выводить признак свойства из `stateSupport` меты и из того, что мета уже описывает о компоненте и параметре.
+
+#### Scenario: Нормализатор читает признак поддержки состояний из API-меты
+
+- **WHEN** нормализатор читает признак поддержки состояний из API-меты
+- **THEN** Нормализатор SHALL выводить признак свойства из `stateSupport` меты и из того, что мета уже описывает о
+компоненте и параметре. Признак уходит в манифест полем `stateSupport` свойства:
+`{ "states": [...], "combinations": <bool> }`. Нормализатор MUST NOT содержать собственных списков состояний,
+которые выражает генератор платформы.
+
+По платформам:
+
+- **Compose.** Перегрузка `StatefulValue` даёт `interactionStates` и состояния `stateEnum` компонента.
+  `InteractiveColor` без `StatefulValue` даёт только `interactionStates`. Без этих перегрузок список пуст.
+- **View.** Тип свойства `color`, `dimension`, `float` или `typography` даёт `interactionStates`, `configName` из
+  `stateSets` компонента и состояния из `stateValues` вхождений. Иной тип даёт пустой список.
+- **SwiftUI.** `paramSimpleType`, начинающийся со `Stateful`, даёт `interactionStates` и состояния `stateEnum`
+  компонента. Без такого типа список составляют состояния из поля `state` вхождений, и `combinations` равен
+  `false`.
+- **Web.** Список составляют состояния токенов свойства, `combinations` равен `false`. Оба вывода следуют из
+  формата меты: у токена одно поле `state`, поэтому значение для сочетания в web-мете описать нельзя. Признак
+  задаётся при любой версии web-меты, поля `stateSupport` для этого не нужно.
+
+У Compose, View и SwiftUI `combinations` берётся из `stateSupport` меты, кроме случая SwiftUI без `Stateful*`. Признак сводится по всем вхождениям
+`(componentName, id)`. Имена канонизируются как имена состояний компонента. Порядок — первое появление, без
+дублей.
+
+#### Scenario: Compose `InteractiveColor`
+
+- **WHEN** у Compose `Slider.thumbColor` есть перегрузка `InteractiveColor`, а `stateEnum` у `Slider` нет
+- **THEN** `states` MUST совпадать с `interactionStates` меты и MUST NOT содержать `disabled` и `readonly`
+
+#### Scenario: Compose `StatefulValue`
+
+- **WHEN** у Compose `DropZone.paddingStart` есть перегрузка `StatefulValue`, а в `stateEnum` есть `dragging-over`
+- **THEN** `states` MUST содержать `interactionStates` и `dragging-over`
+
+#### Scenario: View с пустым `stateValues`
+
+- **WHEN** у View `BasicButton.backgroundColor` тип `color` и пустой `stateValues`
+- **THEN** `states` MUST NOT быть пустым
+
+#### Scenario: SwiftUI `StatefulFillStyle`
+
+- **WHEN** у SwiftUI `CheckBox.toggleIconColor` оба вхождения имеют тип `StatefulFillStyle` без поля `state`
+- **THEN** `states` MUST NOT быть пустым
+
+#### Scenario: Web
+
+- **WHEN** у web-свойства `Button.backgroundColor` есть токены только для `pressed` и `hovered`
+- **THEN** признак MUST быть `{ "states": ["pressed", "hovered"], "combinations": false }`
+- **WHEN** у web-свойства нет токенов с `state`
+- **THEN** признак MUST быть `{ "states": [], "combinations": false }`
+
+#### Scenario: Общие состояния уходят в манифест
+
+- **WHEN** в мете Compose, View или SwiftUI есть `stateSupport`
+- **THEN** манифест MUST содержать на верхнем уровне `interactionStates` из меты, чтобы импорт завёл недостающие общие состояния
+- **WHEN** импортируется web-мета
+- **THEN** манифест MUST NOT содержать `interactionStates`; деление состояний токенов на общие и собственные остаётся прежним
+
+#### Scenario: Мета без поля
+
+- **WHEN** в мете Compose, View или SwiftUI нет `stateSupport` (мета прежнего генератора)
+- **THEN** манифест MUST NOT содержать `interactionStates`, ни одно свойство MUST NOT содержать `stateSupport`, и импорт MUST NOT менять признаки и общий словарь
+
+#### Scenario: Признак уходит в запрос
+
+- **WHEN** CLI формирует тело `import-api-meta` командой `components import-api` или публикацией плагина превью
+- **THEN** свойство с признаком MUST содержать `stateSupport` со списком `states` и флагом `combinations`
+- **THEN** свойство без признака MUST NOT содержать `stateSupport`
+
+#### Scenario: Печать отчёта
+
+- **WHEN** backend вернул ненулевой `stateSupportChanged` или непустой `unresolvedStates`
+- **THEN** CLI MUST напечатать счётчик вместе со счётчиками `deprecated*`, а строки `unresolvedStates` — отдельным разделом
+- **THEN** они MUST NOT влиять на код выхода, в том числе с `--strict`
+- **WHEN** ответ прежней версии backend не содержит этих полей
+- **THEN** CLI MUST считать счётчик равным нулю, а список пустым
+
+### Requirement: Нативная выдача состояний пересечения с наследуемой базой
+
+При преобразовании общего формата в нативный CLI SHALL подставлять наследуемую базу свойства пересечения, содержащего только состояния.
+
+#### Scenario: CLI преобразует состояния пересечения в нативный формат
+
+- **WHEN** CLI преобразует состояния пересечения в нативный формат
+- **THEN** При преобразовании общего формата в нативный CLI SHALL подставлять наследуемую базу свойства
+пересечения, содержащего только состояния. Подстановка SHALL сохранять тип, прозрачность и поправку
+базы и состояния меньших пересечений; состояния с отличающимся типом SHALL сохранять свой тип.
+Преобразование MUST NOT записывать подставленную базу в исходную конфигурацию.
+Если базы нет ни в одном источнике, CLI MUST отклонить выдачу с диагностикой свойства и требованием
+задать или унаследовать базу, вместо выдачи некорректного пакета.
+
+#### Scenario: Размер с наследуемой базой
+
+- **WHEN** размер имеет базу 16 в стиле и состояние `pressed=40` на пересечении без собственной базы
+- **THEN** нативное свойство MUST содержать базу 16 и состояние 40
+- **THEN** исходная общая конфигурация MUST остаться без базовой записи пересечения
+
+#### Scenario: Состояния нескольких уровней пересечения
+
+- **WHEN** базовый стиль задаёт `focused`, меньшее пересечение задаёт `hovered`, а выбранное пересечение задаёт `pressed`
+- **THEN** нативное свойство MUST сохранить все три набора состояний и наследуемую базу
+
+#### Scenario: Отсутствующая база
+
+- **WHEN** у свойства пересечения есть состояния, но базового значения нет ни в одном источнике
+- **THEN** CLI MUST отклонить нативную выдачу с диагностикой отсутствующей базы

@@ -32,6 +32,13 @@ import kotlinx.serialization.json.Json
  *   (`state` в kebab-case), сочетания запрещены, потому что у токена одно поле `state` и значение для сочетания в
  *   web-мете описать нельзя. Поля `stateSupport` у web-меты нет, и `interactionStates` в манифест не идут.
  *
+ * - повторы компонента обязаны нести одинаковые `coreProps` (без учёта порядка пропсов, отсутствие описания и пустой
+ *   список различаются, как в `ds-service`): иначе описание зависело бы от порядка записей, и расхождение попадает
+ *   в `conflicts`;
+ *
+ * - рантайм-проп ядра (`type: 'enum'`) несёт `values` и `default`: они уходят в манифест без изменений, а проверку
+ *   списка делает backend (некорректный параметр отклоняется по одному свойству);
+ *
  * Мета Compose тоже список `{componentName, params}`, поэтому `paramName` обязателен: без него файл
  * Compose, переданный с `--platform react`, разобрался бы в манифест из чужих имён.
  */
@@ -48,7 +55,14 @@ internal class WebApiMetaNormalizer : ApiMetaNormalizer {
         val conflicts = mutableListOf<String>()
         val byName = LinkedHashMap<String, MutableComponent>()
         source.filter { it.componentName.isNotBlank() }.forEach { component ->
-            val target = byName.getOrPut(component.componentName) { MutableComponent() }
+            val coreProps = component.coreProps?.map { ApiMetaCoreProp(it.name, it.kind, it.values) }
+            val known = byName[component.componentName]
+            if (known == null) {
+                byName[component.componentName] = MutableComponent().also { it.coreProps = coreProps }
+            } else if (known.coreProps?.sortedBy(ApiMetaCoreProp::name) != coreProps?.sortedBy(ApiMetaCoreProp::name)) {
+                conflicts += "${component.componentName}: conflicting coreProps"
+            }
+            val target = byName.getValue(component.componentName)
             component.params.filter { it.id.isNotBlank() && it.type.isNotBlank() }.forEach { param ->
                 target.add(component.componentName, param, typeMap, conflicts)
             }
@@ -58,7 +72,7 @@ internal class WebApiMetaNormalizer : ApiMetaNormalizer {
         val components = byName.map { (name, component) ->
             val properties = component.properties.mapNotNull { (id, property) -> property.toManifest(id) }
             stateOnly += component.properties.size - properties.size
-            ApiMetaComponent(name, properties, component.states.toList())
+            ApiMetaComponent(name, properties, component.states.toList(), coreProps = component.coreProps)
         }
         if (components.isEmpty()) {
             return ApiMetaNormalizationResult.Empty
@@ -74,6 +88,7 @@ internal class WebApiMetaNormalizer : ApiMetaNormalizer {
 
     private class MutableComponent {
         val properties = LinkedHashMap<String, MutableProperty>()
+        var coreProps: List<ApiMetaCoreProp>? = null
         val states = LinkedHashSet<String>()
 
         fun add(
@@ -103,7 +118,19 @@ internal class WebApiMetaNormalizer : ApiMetaNormalizer {
         private val deprecations = LinkedHashMap<String, ApiMetaDeprecation>()
         private val states = LinkedHashSet<String>()
 
+        /** Допустимые значения рантайм-пропа `enum` из первого вхождения, которое их несёт. */
+        var values: List<String>? = null
+            private set
+
+        /** Значение по умолчанию рантайм-пропа `enum`. */
+        var default: String? = null
+            private set
+
         fun addToken(param: WebMetaParam) {
+            if (values == null && param.values != null) {
+                values = param.values
+                default = param.default
+            }
             param.state?.toKebabCase()?.takeIf(String::isNotBlank)?.let(states::add)
             if (param.state != null || param.paramName.isBlank()) return
             tokens += param.paramName
@@ -121,6 +148,8 @@ internal class WebApiMetaNormalizer : ApiMetaNormalizer {
                 description = it.joinToString("/", prefix = "token: "),
                 deprecations = deprecations.toMap(),
                 stateSupport = ApiMetaStateSupport.of(states, combinations = false),
+                values = values,
+                default = default,
             )
         }
     }
@@ -141,6 +170,15 @@ private fun String.canonical() = lowercase().filter(Char::isLetterOrDigit)
 private data class WebMetaComponent(
     val componentName: String = "",
     val params: List<WebMetaParam> = emptyList(),
+    // Пропсы корня ядра (`generate-api-meta`); вариации по ним проверяет backend.
+    val coreProps: List<WebMetaCoreProp>? = null,
+)
+
+@Serializable
+private data class WebMetaCoreProp(
+    val name: String,
+    val kind: String,
+    val values: List<String>? = null,
 )
 
 @Serializable
@@ -151,6 +189,9 @@ private data class WebMetaParam(
     val type: String = "",
     val state: String? = null,
     val deprecated: WebMetaDeprecation? = null,
+    // Рантайм-проп `enum`: допустимые значения и значение по умолчанию; backend проверяет их сам.
+    val values: List<String>? = null,
+    val default: String? = null,
 )
 
 @Serializable

@@ -1,13 +1,17 @@
+import { numericPropertyTypes } from '../../../../controllers/componentBuilder/propertyTypes';
 import { upperFirstLetter } from '@salutejs/plasma-tokens-utils';
 
+import { previewSelection } from '../../../../hooks/useComponentData';
 import { humanizeName } from '../../../../utils/text';
 import {
+    EnumProp,
     Props,
     resolveSelectedProps,
     variationOrder,
     type ComponentAPI,
     type Config,
     type PropType,
+    isInvalidEnumValue,
     type PropUnion,
     type SelectedPropOrigin,
 } from '../../../../controllers';
@@ -51,8 +55,12 @@ export const SECTION_TITLES: Record<InspectorSection, string> = {
     Additional: 'Поведение',
 };
 
-/** Секции, чьи свойства показываются только заданными: пустые строки им не строятся. */
-export const isSetOnlySection = (section: InspectorSection) => section === 'Additional' || section === 'Nested styles';
+/**
+ * Секции, чьи свойства показываются только заданными: пустые строки им не строятся. Исключение — рантайм-пропсы
+ * (`enum`) в группе «Поведение»: их пустая строка — список значений, в который можно выбрать значение.
+ */
+export const isSetOnlySection = (section: InspectorSection, type?: PropType) =>
+    (section === 'Additional' && type !== 'enum') || section === 'Nested styles';
 
 export interface InspectorProperty {
     prop: PropUnion;
@@ -69,6 +77,16 @@ export interface InspectorProperty {
     inheritedFrom?: string;
     /** Источники унаследованных состояний по каноническому имени набора. */
     inheritedStateSources?: Record<string, string>;
+    /**
+     * В превью базовое значение свойства пришло из пересечения со стилем, взятым для невыбранной вариации (у строки
+     * инварианта — из стиля или пересечения по умолчанию), и отличается от значения строки: текст для подсказки.
+     */
+    previewWarning?: string;
+    /**
+     * Только у `enum`: значение, которое применится при выбранном сочетании, — сведённое значение источников, иначе
+     * значение одноимённой вариации, если оно в списке, иначе значение по умолчанию из меты.
+     */
+    appliedValue?: string;
 }
 
 export { humanizeName };
@@ -78,20 +96,27 @@ export { humanizeName };
  * не показывается (тип неизвестен). Сырой CSS (`value`) раскладывается по имени: цвета — в Color, ширина и высота —
  * в Size, остальное — в Layout.
  */
+// Порядок правил важен: например, outlineColor относится к обводке, а blurRadius — к эффектам.
+const PROPERTY_SECTION_RULES: { section: InspectorSection; type?: PropType; name: RegExp }[] = [
+    { section: 'Effects', type: 'shadow', name: /(shadow|blur)/i },
+    { section: 'Appearance', type: 'shape', name: /radius/i },
+    { section: 'Border', name: /(border|outline|stroke)/i },
+    { section: 'Color', type: 'color', name: /(opacity|alpha)/i },
+];
+const DEDICATED_SECTIONS = new Map<PropType, InspectorSection>([
+    ['icon', 'Icons'],
+    ['component_style', 'Nested styles'],
+]);
+
 export const sectionOf = (type: PropType | undefined, name: string): InspectorSection | undefined => {
     if (type === undefined) return undefined;
-    // Иконки — отдельная секция, развёрнутая по умолчанию: в свёрнутой группе Behaviour поля легко не заметить.
-    if (type === 'icon') return 'Icons';
-    // Стиль вложенного компонента: ссылка на оформление другого компонента, отдельная секция.
-    if (type === 'component_style') return 'Nested styles';
-    if (type === 'shadow' || /(shadow|blur)/i.test(name)) return 'Effects';
-    if (type === 'shape' || /radius/i.test(name)) return 'Appearance';
-    if (/(border|outline|stroke)/i.test(name)) return 'Border';
-    if (type === 'color' || /(opacity|alpha)/i.test(name) || (type === 'value' && /(color|background)/i.test(name))) {
-        return 'Color';
-    }
+    const dedicated = DEDICATED_SECTIONS.get(type);
+    if (dedicated) return dedicated;
+    const matched = PROPERTY_SECTION_RULES.find((rule) => rule.type === type || rule.name.test(name));
+    if (matched) return matched.section;
+    if (type === 'value' && /(color|background)/i.test(name)) return 'Color';
     if (type === 'typography') return 'Text';
-    if (type !== 'dimension' && type !== 'float' && type !== 'integer' && type !== 'value') return 'Additional';
+    if (!numericPropertyTypes.has(type) && type !== 'value') return 'Additional';
     if (/(width|height)$/i.test(name)) return 'Size';
     return 'Layout';
 };
@@ -197,7 +222,80 @@ export const collectProperties = (
     api: ComponentAPI[] = [],
 ): InspectorProperty[] => {
     const source = editSource(config, selection);
-    if (source.kind === 'combination') return collectCombinationProperties(config, source, api);
+    const rows =
+        source.kind === 'combination'
+            ? collectCombinationProperties(config, source, api)
+            : collectSourceProperties(config, source, api);
+    const preview = previewStyleIDs(config, selection);
+    // Одно сведение превью на весь инспектор: из него берутся и применённые значения `enum`, и предупреждения.
+    const resolved = resolveSelectedProps(config, preview);
+    const explicit = new Set(Object.values(selection).filter((id): id is string => typeof id === 'string'));
+    return rows.map((row) => {
+        const marked = withEnumApplied(config, preview, resolved, row);
+        const warning = previewWarning(config, resolved, explicit, marked);
+        return warning ? { ...marked, previewWarning: warning } : marked;
+    });
+};
+
+/** Стили, которые рисует превью: выбор в «Variants» поверх стилей невыбранных вариаций (`previewSelection`). */
+const previewStyleIDs = (config: Config, selection: Selection) =>
+    Object.values(previewSelection(config, selection)).filter((id): id is string => typeof id === 'string');
+
+/**
+ * Стили, которые превью берёт для невыбранных вариаций, по имени вариации: подписи первых пунктов их списков. Считается
+ * один раз на блок «Вариации».
+ */
+export const previewDefaultStyles = (config: Config) => previewSelection(config, {});
+
+/** Значение для подсказки — как в контроле: размер числом с `px`, остальное — сохранённое значение или имя токена. */
+const displayValue = (prop: PropUnion) => {
+    const value = String(prop.getValue());
+    return prop.getType() === 'dimension' && value.trim() !== '' && Number.isFinite(Number(value))
+        ? `${value}px`
+        : value;
+};
+
+/**
+ * Предупреждение строки: базовое значение в сведении превью поверх инварианта отличается от значения строки и пришло
+ * у строки стиля или пересечения — из пересечения, в которое входит стиль невыбранной вариации (строка может быть
+ * пустой); у строки инварианта с заданным значением — из стиля или пересечения: все они взяты по умолчанию.
+ * [explicit] — стили, выбранные в «Variants» явно.
+ */
+const previewWarning = (
+    config: Config,
+    resolved: ReturnType<typeof resolveSelectedProps>,
+    explicit: ReadonlySet<string>,
+    row: InspectorProperty,
+): string | undefined => {
+    const invariantSource = explicit.size === 0;
+    const entry = resolved.get(row.prop.getID());
+    if (!entry || entry.from.kind === 'invariant' || !hasBase(entry.prop)) return undefined;
+    if (invariantSource && !hasBase(row.prop)) return undefined;
+    const shown = hasBase(row.prop) ? String(row.prop.getValue()) : undefined;
+    if (shown === String(entry.prop.getValue())) return undefined;
+    const value = displayValue(entry.prop);
+    if (entry.from.kind === 'style') {
+        return invariantSource
+            ? `В превью ${value} из стиля ${originLabel(config, entry.from)} (по умолчанию)`
+            : undefined;
+    }
+    const ids = new Set(entry.from.combination.styleIDs);
+    const defaulted = orderedVariations(config).flatMap((variation) =>
+        variation.isFlag()
+            ? []
+            : (variation.getStyles() ?? [])
+                  .filter((style) => ids.has(style.getID()) && !explicit.has(style.getID()))
+                  .map((style) => style.getName()),
+    );
+    if (!defaulted.length) return undefined;
+    return `В превью ${value} из пересечения ${originLabel(config, entry.from)} (${defaulted.join(', ')} - по умолчанию)`;
+};
+
+const collectSourceProperties = (
+    config: Config,
+    source: Exclude<PropertySource, { kind: 'combination' }>,
+    api: ComponentAPI[],
+): InspectorProperty[] => {
     const props = sourceProps(config, source);
     const byId = new Map(api.map((item) => [item.id, item]));
     const set = (props?.getList() ?? []).flatMap((prop): InspectorProperty[] => {
@@ -207,11 +305,53 @@ export const collectProperties = (
     });
     const empty = api.flatMap((item): InspectorProperty[] => {
         const section = sectionOf(item.type, item.name);
-        if (!section || isSetOnlySection(section) || props?.getProp(item.id)) return [];
+        if (!section || isSetOnlySection(section, item.type) || props?.getProp(item.id)) return [];
         const prop = emptyProp(item, api);
         return prop ? [{ prop, source, section, isSet: false, linked: isLinked(item, source) }] : [];
     });
     return [...set, ...empty];
+};
+
+const hasBase = (prop: PropUnion | undefined) =>
+    prop !== undefined && prop.getValue() !== undefined && prop.getValue() !== null && prop.getValue() !== '';
+
+/**
+ * Вариация, чьё имя в оформлении совпадает с ключом рантайм-пропа (`paramName`, например `labelPlacement`): её стиль —
+ * запасное значение пропа. Каталожное имя не учитывается: пакет получает проп с именем вариации в оформлении, а ядро
+ * читает проп с именем ключа.
+ */
+const namesakeStyle = (config: Config, paramName: string, styleIDs: readonly string[]) => {
+    const variation = config.getVariations().find((item) => item.getName() === paramName);
+    if (!variation) return undefined;
+    const styles = variation.getStyles() ?? [];
+    const defaultID = config
+        .getDefaults()
+        .find((item) => item.getVariationID() === variation.getID())
+        ?.getStyleID();
+    return (
+        styles.find((style) => styleIDs.includes(style.getID())) ?? styles.find((style) => style.getID() === defaultID)
+    )?.getName();
+};
+
+/** Значение `enum`, которое применится при выбранных стилях: так же его вычисляют обёртка пакета и плагин превью. */
+const withEnumApplied = (
+    config: Config,
+    styleIDs: readonly string[],
+    resolved: ReturnType<typeof resolveSelectedProps>,
+    row: InspectorProperty,
+): InspectorProperty => {
+    if (!(row.prop instanceof EnumProp)) return row;
+    const values = row.prop.getValues();
+    const entry = resolved.get(row.prop.getID())?.prop;
+    const paramName = row.prop.getWebTokens()?.[0]?.name ?? row.prop.getName();
+    const namesake = namesakeStyle(config, paramName, styleIDs);
+    const applied =
+        entry && hasBase(entry)
+            ? String(entry.getValue())
+            : namesake && values.includes(namesake)
+              ? namesake
+              : row.prop.getDefaultValue();
+    return applied === undefined ? row : { ...row, appliedValue: applied };
 };
 
 /** Подпись источника унаследованного значения: стиль `size: m` или стили пересечения в порядке дерева. */
@@ -240,7 +380,8 @@ const collectCombinationProperties = (
     source: Extract<PropertySource, { kind: 'combination' }>,
     api: ComponentAPI[],
 ): InspectorProperty[] => {
-    const resolved = resolveSelectedProps(config, source.styleIDs);
+    // Строка показывает значение стиля или пересечения — источника, который можно править; инвариант помечается отдельно.
+    const resolved = resolveSelectedProps(config, source.styleIDs, { invariant: false });
     const rows = [...resolved.values()].flatMap(({ prop, from, stateSources }): InspectorProperty[] => {
         const section = propertySection(prop);
         if (!section) return [];
@@ -268,13 +409,20 @@ const collectCombinationProperties = (
             },
         ];
     });
+    // Недопустимое значение `enum` при сведении отброшено, но на самом пересечении оно видно с пометкой: его можно заменить.
+    const invalid = (sourceProps(config, source)?.getList() ?? []).flatMap((prop): InspectorProperty[] => {
+        const section = propertySection(prop);
+        return section && isInvalidEnumValue(prop) ? [{ prop, source, section, isSet: true, linked: true }] : [];
+    });
+    const invalidIDs = new Set(invalid.map(({ prop }) => prop.getID()));
+    const shown = new Set([...resolved.keys(), ...invalidIDs]);
     const empty = api.flatMap((item): InspectorProperty[] => {
         const section = sectionOf(item.type, item.name);
-        if (!section || isSetOnlySection(section) || resolved.has(item.id)) return [];
+        if (!section || isSetOnlySection(section, item.type) || shown.has(item.id)) return [];
         const prop = emptyProp(item, api);
         return prop ? [{ prop, source, section, isSet: false, linked: true }] : [];
     });
-    return [...rows, ...empty];
+    return [...rows.filter(({ prop }) => !invalidIDs.has(prop.getID())), ...invalid, ...empty];
 };
 
 /** Вариации в порядке «Вариаций» — как уровни дерева «Структуры»: порядок модели, цветовая схема последней. */

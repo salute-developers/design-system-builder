@@ -6,7 +6,9 @@ import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
 import com.dsbuilder.ds.designsystems.application.CreateDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.application.CreateDesignSystemVersionUseCase
 import com.dsbuilder.ds.designsystems.application.DeleteDesignSystemUseCase
+import com.dsbuilder.ds.designsystems.application.DesignSystemAccess
 import com.dsbuilder.ds.designsystems.application.DesignSystemAggregateRepository
+import com.dsbuilder.ds.designsystems.application.DesignSystemCatalogCounts
 import com.dsbuilder.ds.designsystems.application.DesignSystemRepository
 import com.dsbuilder.ds.designsystems.application.DesignSystemVersionRepository
 import com.dsbuilder.ds.designsystems.application.DraftChangeRepository
@@ -27,6 +29,7 @@ import com.dsbuilder.ds.designsystems.application.RevertDraftChangesUseCase
 import com.dsbuilder.ds.designsystems.application.UpdateDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.application.VersionBoundaryRepository
 import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemAggregateRepository
+import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemCatalogCounts
 import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemRepository
 import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemVersionRepository
 import com.dsbuilder.ds.designsystems.data.ExposedDraftChangeRepository
@@ -36,23 +39,63 @@ import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import java.util.UUID
-
 /** Dependency bindings owned by the design-systems feature. */
 val designSystemsModule = module {
-    single<com.dsbuilder.ds.designsystems.application.DesignSystemCatalogCounts> {
-        com.dsbuilder.ds.designsystems.data.ExposedDesignSystemCatalogCounts(get())
+    single<com.dsbuilder.ds.designsystems.application.DesignDocumentRepository> {
+        com.dsbuilder.ds.designsystems.data.ExposedDesignDocumentRepository()
+    }
+    single<DraftChangeHandler>(named("design-document")) {
+        com.dsbuilder.ds.designsystems.data.designDocumentDraftChangeHandler()
+    }
+    factory { com.dsbuilder.ds.designsystems.application.ReadDesignDocumentUseCase(get(), get(), get()) }
+    factory { com.dsbuilder.ds.designsystems.application.CreateDesignDocumentUseCase(get(), get(), get(), get()) }
+    factory { com.dsbuilder.ds.designsystems.application.SaveDesignDocumentUseCase(get(), get(), get()) }
+    single<DesignSystemCatalogCounts> {
+        ExposedDesignSystemCatalogCounts(get())
     }
     single<DraftChangeHandler>(named("design-system")) { designSystemDraftChangeHandler() }
+    single<com.dsbuilder.ds.designsystems.application.CreationQueue> {
+        com.dsbuilder.ds.designsystems.data.PostgresCreationQueue(get(named("webSeedCoreChannel")))
+    }
+    factory {
+        com.dsbuilder.ds.designsystems.application.ProcessCreationUseCase(
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+        )
+    }
+    factory {
+        com.dsbuilder.ds.designsystems.application.StartCreationUseCase(
+            get(),
+            get(),
+            get(),
+            get(named("composeSeedCoreChannel")),
+        )
+    }
+    factory { com.dsbuilder.ds.designsystems.application.GetCreationStatusUseCase(get(), get(), get()) }
     single<DesignSystemRepository> { ExposedDesignSystemRepository() }
-    single<DesignSystemVersionRepository> { ExposedDesignSystemVersionRepository(get()) }
+    single<DesignSystemVersionRepository> { ExposedDesignSystemVersionRepository(get(), get()) }
     single<DesignSystemAggregateRepository> { ExposedDesignSystemAggregateRepository() }
     single<VersionBoundaryRepository> { ExposedVersionBoundaryRepository() }
-    single<DraftChangeRepository> { ExposedDraftChangeRepository(getAll(), getAll(), getAll(), getAll(), getAll()) }
+    single<DraftChangeRepository> {
+        ExposedDraftChangeRepository(getAll(), getAll(), getAll(), getAll(), getAll(), getAll())
+    }
+    factory {
+        com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase(
+            get(),
+            get(),
+            get(),
+            get<CreateDesignSystemUseCase>()::probeComposeRelease,
+        )
+    }
     factory { ListDesignSystemsUseCase(get(), get(), get()) }
     factory { GetDesignSystemUseCase(get(), get(), get()) }
-    factory<com.dsbuilder.ds.designsystems.application.DesignSystemAccess> {
+    factory<DesignSystemAccess> {
         val reader = get<GetDesignSystemUseCase>()
-        com.dsbuilder.ds.designsystems.application.DesignSystemAccess { context, id ->
+        DesignSystemAccess { context, id ->
             when (val result = reader.execute(context, DesignSystemId(UUID.fromString(id)))) {
                 is DsResult.Failure -> result
                 is DsResult.Success -> DsResult.Success(Unit)
@@ -61,7 +104,13 @@ val designSystemsModule = module {
     }
     factory { GetDesignSystemDraftCursorUseCase(get(), get(), get()) }
     factory {
-        CreateDesignSystemUseCase(get(), get(), get(), get(), get(), get(), get(), IdempotentCreateExecutor(get()))
+        CreateDesignSystemUseCase(
+            get(), get(), get(), get(), get(), get(), get(),
+            IdempotentCreateExecutor(
+                get(),
+            ),
+            get(), get(), get(),
+        )
     }
     factory { UpdateDesignSystemUseCase(get(), get(), get()) }
     factory { DeleteDesignSystemUseCase(get(), get(), get()) }

@@ -5,6 +5,7 @@ import com.dsbuilder.ds.core.application.DraftChangeHandler
 import com.dsbuilder.ds.core.application.DraftChangePolicy
 import com.dsbuilder.ds.core.application.DraftSubjectChange
 import com.dsbuilder.ds.core.application.JournalCandidateExclusionPolicy
+import com.dsbuilder.ds.core.application.JournalProjectionHandler
 import com.dsbuilder.ds.core.application.LiteralValueBatchContext
 import com.dsbuilder.ds.core.application.LiteralValueBatchParticipant
 import com.dsbuilder.ds.core.data.ExposedDraftChangeHandler
@@ -34,33 +35,37 @@ fun themeDraftChangeHandlers(
     familyTypes: ColorTokenFamilyTypeSync = ColorTokenFamilyTypeSync(ExposedColorTokenRepository()),
 ): List<DraftChangeHandler> = listOf(tenantDraftChangeHandler(familyTypes)) + paletteDraftChangeHandlers()
 
-/** Скрывает технические создания начальных значений новой темы за одной записью tenant. */
-fun themeDraftChangePolicy(): DraftChangePolicy =
-    object : DraftChangePolicy, LiteralValueBatchParticipant, JournalCandidateExclusionPolicy {
-        override fun permits(exclusion: String): Boolean = exclusion == THEME_CREATION_EXCLUSION
-        override fun validLiteralBatch(context: LiteralValueBatchContext): Boolean =
-            context.values.none { it.creationBaseline }
+/** Скрывает сохранённые начальные значения новой темы; значения добавленных позднее токенов остаются видимыми. */
+fun themeDraftChangePolicy(): DraftChangePolicy = ThemeDraftChangePolicy()
 
-        override val preservesNonEmpty: Boolean = true
+internal class ThemeDraftChangePolicy :
+    DraftChangePolicy,
+    LiteralValueBatchParticipant,
+    JournalCandidateExclusionPolicy {
+    override fun permits(exclusion: String): Boolean = exclusion == THEME_CREATION_EXCLUSION
+    override fun validLiteralBatch(context: LiteralValueBatchContext): Boolean =
+        context.values.none { it.creationBaseline }
 
-        override fun visible(versionId: UUID, candidates: List<DraftChangeCandidate>): List<DraftChangeCandidate> =
-            visibleThemeChanges(versionId, candidates)
+    override val preservesNonEmpty: Boolean = true
 
-        override fun visibleEntity(
-            versionId: UUID,
-            candidate: DraftChangeCandidate,
-            related: (String, UUID) -> DraftSubjectChange?,
-        ): DraftChangeCandidate? {
-            val tenant = candidate.change.currentValue?.get("tenant_id")?.jsonPrimitive?.content
-                ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-                ?.takeIf { candidate.change.previousValue == null }
-                ?.let { related(TENANT_ENTITY_TYPE, it) }
-            val context = listOfNotNull(candidate, tenant?.let { DraftChangeCandidate(TENANT_ENTITY_TYPE, it) })
-            return visibleThemeChanges(versionId, context).firstOrNull {
-                it.entityType == candidate.entityType && it.change.entityId == candidate.change.entityId
-            }
+    override fun visible(versionId: UUID, candidates: List<DraftChangeCandidate>): List<DraftChangeCandidate> =
+        visibleThemeChanges(versionId, candidates)
+
+    override fun visibleEntity(
+        versionId: UUID,
+        candidate: DraftChangeCandidate,
+        related: (String, UUID) -> DraftSubjectChange?,
+    ): DraftChangeCandidate? {
+        val tenant = candidate.change.currentValue?.get("tenant_id")?.jsonPrimitive?.content
+            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            ?.takeIf { candidate.change.previousValue == null }
+            ?.let { related(TENANT_ENTITY_TYPE, it) }
+        val context = listOfNotNull(candidate, tenant?.let { DraftChangeCandidate(TENANT_ENTITY_TYPE, it) })
+        return visibleThemeChanges(versionId, context).firstOrNull {
+            it.entityType == candidate.entityType && it.change.entityId == candidate.change.entityId
         }
     }
+}
 
 private fun visibleThemeChanges(versionId: UUID, candidates: List<DraftChangeCandidate>): List<DraftChangeCandidate> {
     val createdTenantIds = candidates.asSequence()
@@ -100,7 +105,7 @@ private fun visibleThemeChanges(versionId: UUID, candidates: List<DraftChangeCan
             return@mapNotNull candidate
         }
         val current = candidate.change.currentValue ?: return@mapNotNull null
-        val baseline = baselines[candidate.change.entityId] ?: return@mapNotNull null
+        val baseline = baselines[candidate.change.entityId] ?: return@mapNotNull candidate
         val previous = JsonObject(
             current + mapOf(
                 "palette_id" to baseline.paletteId.json(),
@@ -145,7 +150,9 @@ internal fun tenantDraftChangeHandler(familyTypes: ColorTokenFamilyTypeSync): Dr
             TenantRevisionsTable.colorConfig,
         ),
     )
-    return object : DraftChangeHandler by delegate {
+    return object : DraftChangeHandler by delegate, JournalProjectionHandler {
+        override val supportsValueSummary = true
+
         override fun revert(versionId: UUID, entityId: UUID, removeStableEntity: Boolean): Boolean {
             val designSystemId = TenantsTable.selectAll().where { TenantsTable.id eq entityId }
                 .singleOrNull()?.get(TenantsTable.designSystemId)

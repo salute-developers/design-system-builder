@@ -37,6 +37,24 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         command: StyleCombinationRepository.Create,
     ): StyleCombination? {
         if (!canWriteReferences(projectId, systemAdmin, command)) return null
+        // Значение `enum` проверяется раньше типа: отказ называет допустимые значения выбранного Core.
+        EnumValueGuard.check(
+            command.propertyId,
+            EnumValueGuard.stored(
+                command.tokenId,
+                command.value,
+                command.alpha,
+                command.adjustment,
+                command.stateSetId,
+            ),
+        )
+        validateCoreAssignment(
+            command.propertyId,
+            command.appearanceId,
+            command.tokenId,
+            command.value,
+            command.stateSetId,
+        )
         IconValueGuard.check(command.propertyId, command.tokenId, command.value, null)
         val designSystemId = ComponentAppearancesTable.selectAll()
             .where { ComponentAppearancesTable.id eq command.appearanceId }
@@ -93,7 +111,7 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
                 ComponentOwnership.writableProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
                 ComponentOwnership.writableAppearance(StyleCombinationsTable.appearanceId, projectId, systemAdmin)
         }.singleOrNull() ?: return null
-        checkIcon(existing, command)
+        validateUpdate(existing, command)
         val designSystemId = existing[StyleCombinationsTable.designSystemId]
         val changedPaths = buildSet {
             if (command.value != null) add("/value")
@@ -128,6 +146,21 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         return find(projectId, systemAdmin, id)
     }
 
+    private fun validateUpdate(existing: ResultRow, command: StyleCombinationRepository.Update) {
+        // Значение `enum` проверяется раньше типа: отказ называет допустимые значения выбранного Core.
+        checkEnum(existing, command)
+        checkIcon(existing, command)
+        validateCoreAssignment(
+            existing[StyleCombinationsTable.propertyId],
+            existing[StyleCombinationsTable.appearanceId],
+
+            if (command.tokenIdPresent) command.tokenId else existing[StyleCombinationsTable.tokenId],
+            command.value ?: existing[StyleCombinationsTable.value],
+            command.stateSetId ?: existing[StyleCombinationsTable.stateSetId],
+            StyleReferenceWriter.Source.Combination(existing[StyleCombinationsTable.id]),
+        )
+    }
+
     /** Значение свойства-иконки проверяется по каталогу; сохранённое значение принимается повторно. */
     private fun checkIcon(existing: ResultRow, command: StyleCombinationRepository.Update) = IconValueGuard.check(
         existing[StyleCombinationsTable.propertyId],
@@ -135,6 +168,21 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         command.value,
         existing[StyleCombinationsTable.value],
     )
+
+    /** Значение свойства `enum` после записи поверх сохранённых полей — только литерал из списка. */
+    private fun checkEnum(existing: ResultRow, command: StyleCombinationRepository.Update) {
+        val token = if (command.tokenIdPresent) command.tokenId else existing[StyleCombinationsTable.tokenId]
+        EnumValueGuard.check(
+            existing[StyleCombinationsTable.propertyId],
+            EnumValueGuard.stored(
+                token,
+                command.value ?: existing[StyleCombinationsTable.value],
+                if (command.alphaPresent) command.alpha else existing[StyleCombinationsTable.alpha],
+                if (command.adjustmentPresent) command.adjustment else existing[StyleCombinationsTable.adjustment],
+                command.stateSetId ?: existing[StyleCombinationsTable.stateSetId],
+            ),
+        )
+    }
 
     override suspend fun delete(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
         if (!lockComponentSubject(

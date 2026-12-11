@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
         getPlatform: () => platform,
         getMeta: () => ({}),
         getConfigurationId: () => undefined,
+        getCoreSelectionRevision: () => undefined,
         getConfigurations: () => [],
         getComponentId: () => undefined,
     });
@@ -55,7 +56,6 @@ vi.mock('../../api/componentRepository', () => ({
         restoreComponent: mocks.restoreComponent,
     },
 }));
-vi.mock('../../api/webPreviewPluginRepository', () => ({ fetchWebPreviewPluginDescriptor: vi.fn() }));
 vi.mock('../../composePreview', async (original) => ({
     ...(await original<typeof import('../../composePreview')>()),
     useWebPreviewPluginLocation: () => ({ status: 'missing' }),
@@ -154,14 +154,29 @@ describe('панель компонентов', () => {
         expect(within(panel()).getByText('Avatar')).toBeTruthy();
     });
 
-    it('сообщает о платформе без компонентов и переключает маршрут на вкладке платформы', () => {
+    it.each(['iOS', 'Android View'])('объясняет недоступность %s и сохраняет выбранную платформу', (name) => {
         renderPage();
+        const button = within(panel()).getByRole('button', { name });
+        const reason = `Превью для ${name} пока недоступно`;
 
-        fireEvent.click(within(panel()).getByRole('button', { name: 'iOS' }));
-        expect(within(panel()).getByText(/Для выбранной платформы компонентов нет/)).toBeTruthy();
+        expect(button).toBeDisabled();
+        expect(button).toHaveAccessibleDescription(reason);
+        expect(within(panel()).getByTitle(reason)).toContainElement(button);
+        fireEvent.click(button);
+        expect(within(panel()).getByRole('button', { name: 'Все платформы' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByTestId('location')).toHaveTextContent('/components/Avatar');
+    });
 
-        fireEvent.click(within(panel()).getByRole('button', { name: 'Compose' }));
+    it('переключает фильтр и маршрут между Compose и Web', () => {
+        renderPage();
+        const filter = (name: string) => within(panel()).getByRole('button', { name });
+
+        fireEvent.click(filter('Compose'));
+        expect(filter('Compose')).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByTestId('location').textContent).toContain('compose');
+        fireEvent.click(filter('Web'));
+        expect(filter('Web')).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByTestId('location').textContent).not.toContain('compose');
     });
 
     it('не скрывает компонент, если пользователь отменил подтверждение', async () => {
@@ -356,7 +371,7 @@ describe('панель компонентов', () => {
 
         fireEvent.keyDown(resizer, { key: 'ArrowRight', shiftKey: true });
         expect(resizer.getAttribute('aria-valuenow')).toBe('296');
-        expect(JSON.parse(localStorage.getItem('ds_components_panel')!)).toEqual({ left: 296 });
+        expect(JSON.parse(localStorage.getItem('ds_components_panel')!)).toMatchObject({ left: 296 });
 
         for (let step = 0; step < 10; step += 1) fireEvent.keyDown(resizer, { key: 'ArrowRight', shiftKey: true });
         expect(resizer.getAttribute('aria-valuenow')).toBe('320');

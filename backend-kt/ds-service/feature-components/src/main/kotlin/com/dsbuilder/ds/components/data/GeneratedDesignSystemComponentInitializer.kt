@@ -1,6 +1,9 @@
 package com.dsbuilder.ds.components.data
 
+import com.dsbuilder.ds.components.domain.EnumPropertyRules
+import com.dsbuilder.ds.components.domain.PropertyDefinition
 import com.dsbuilder.ds.components.domain.RootCandidate
+import com.dsbuilder.ds.components.domain.StoredPropertyValue
 import com.dsbuilder.ds.components.domain.fallbackRoot
 import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
 import kotlinx.serialization.Serializable
@@ -12,22 +15,63 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.jdbc.insertReturning
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import java.util.UUID
 
 /** Заполняет новую дизайн-систему компонентными конфигурациями из ресурса ds-service. */
-class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializer {
-    override suspend fun initialize(designSystemId: UUID) {
+class GeneratedDesignSystemComponentInitializer(
+    private val seedResource: String = "component-seeds.json",
+) : DesignSystemComponentInitializer {
+    override suspend fun initialize(designSystemId: UUID, composeReleaseId: UUID?, channel: String?) {
         if (StableDesignSystemComponentsTable.selectAll().where {
                 StableDesignSystemComponentsTable.designSystemId eq designSystemId
             }.limit(1).any()
         ) {
             return
         }
-        val context = validate(seeds.components, componentSeedTokens(designSystemId)).context ?: return
+        seedBaseline(designSystemId)
+    }
+
+    internal fun checkSeedTokens(available: Map<String, UUID>) {
+        for (component in seeds.components) {
+            component.values().mapNotNull(ValueSeed::token).firstOrNull { it !in available }?.let {
+                throw com.dsbuilder.ds.core.application.DesignSystemInitializationException(
+                    com.dsbuilder.ds.core.application.DsFailure.Unprocessable(
+                        "WEB_SEED_INVALID",
+                        "В стартовом пакете Web компонент ${component.name} ссылается на отсутствующий токен $it.",
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Проверяет полный Web-пакет и записывает стили только после разрешения всех ссылок. */
+    internal fun seedBaseline(
+        designSystemId: UUID,
+        tokens: Map<String, UUID> = componentSeedTokens(designSystemId),
+        saveDependencies: Boolean = false,
+    ): List<String> {
+        val validation = validate(seeds.components, tokens, draftTokens = false)
+        val context = validation.context ?: return validation.missing
         val writer = ComponentSeedBatchWriter.baseline(designSystemId)
-        seeds.components.forEach { seed -> insertComponent(designSystemId, seed, context, writer) }
+        val written = seeds.components.filterNot { it.onlySkippedValues(context) }
+        written.forEach { seed -> insertComponent(designSystemId, seed, context, writer) }
         writer.flush()
-        insertDependencies(context, seeds.components.map(ComponentSeed::name).toSet())
+        if (saveDependencies) {
+            seeds.dependencies.forEach { dependency ->
+                saveWebSeedDependency(
+                    designSystemId,
+                    context.components.getValue(dependency.parent),
+                    context.components.getValue(dependency.child),
+                    dependency.type,
+                    dependency.order,
+                )
+            }
+        } else {
+            insertDependencies(context, written.map(ComponentSeed::name).toSet())
+        }
+        return emptyList()
     }
 
     /** Шаблоны web-компонентов: имя компонента и имена компонентов, от которых он зависит по шаблону. */
@@ -45,41 +89,56 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         // Токены берутся в состоянии текущего черновика: после создания ДС их могли добавить или переименовать.
         val tokens = ComponentTokensTable.selectAll().where { ComponentTokensTable.designSystemId eq designSystemId }
             .associate { it[ComponentTokensTable.name] to it[ComponentTokensTable.id] }
-        val missingTokens = selected.flatMap { seed ->
-            seed.tokens().filterNot(tokens::containsKey).map { "${seed.name} token '$it'" }
-        }
-        if (missingTokens.isNotEmpty()) return missingTokens.distinct().sorted()
-        val validation = validate(selected, tokens)
+        val validation = validate(selected, tokens, draftTokens = true)
         val context = validation.context ?: return validation.missing
         val writer = ComponentSeedBatchWriter.draft(designSystemId)
-        selected.forEach { seed -> insertComponent(designSystemId, seed, context, writer, link = seed.name !in linked) }
+        val written = selected.filterNot { it.onlySkippedValues(context) }
+        written.forEach { seed -> insertComponent(designSystemId, seed, context, writer, link = seed.name !in linked) }
         writer.flush()
-        insertDependencies(context, names.toSet())
+        insertDependencies(context, written.map(ComponentSeed::name).toSet())
         return emptyList()
     }
 
     private class SeedValidation(val context: SeedContext?, val missing: List<String>)
 
-    private fun validate(selected: List<ComponentSeed>, tokens: Map<String, UUID>): SeedValidation {
+    /**
+     * У шаблона есть значения, и все они пропускаются: такой компонент не создаётся пустым. Компонент без значений в
+     * шаблоне создаётся как раньше.
+     */
+    private fun ComponentSeed.onlySkippedValues(context: SeedContext): Boolean {
+        val values = values()
+        val skipped = values.isNotEmpty() && values.all { context.skipReason(name, it) != null }
+        if (skipped) log.warn("Component seed is skipped: {}: every value is skipped", name)
+        return skipped
+    }
+
+    /**
+     * Проверяет шаблоны [selected] по метаданным стенда и токенам [tokens]. Токены проверяются только у значений,
+     * которые будут записаны. При [draftTokens] токены взяты из черновика пользователя: недостающий токен
+     * возвращается списком, а не считается ошибкой ресурса сидов.
+     */
+    private fun validate(
+        selected: List<ComponentSeed>,
+        tokens: Map<String, UUID>,
+        draftTokens: Boolean,
+    ): SeedValidation {
         // Seeds describe the web layer: components of other platforms share names but not identity.
         val components = ComponentsTable.selectAll().where { ComponentsTable.platform eq ComponentPlatformDb.WEB }
             .associate { it[ComponentsTable.name] to it[ComponentsTable.id] }
         val selectedNames = selected.map(ComponentSeed::name).toSet()
-        val requiredComponents = buildSet {
-            addAll(selectedNames)
-            seeds.dependencies.filter { it.parent in selectedNames }.forEach { dependency ->
-                add(dependency.parent)
-                add(dependency.child)
-            }
-        }
+        val requiredComponents = selectedNames + seeds.dependencies.filter { it.parent in selectedNames }
+            .map(DependencySeed::child)
         val missingComponents = requiredComponents.filterNot(components::containsKey)
         if (missingComponents.isNotEmpty()) return SeedValidation(null, missingComponents.sorted())
 
-        val properties = PropertiesTable.selectAll().mapNotNull { row ->
+        val rows = PropertiesTable.selectAll().mapNotNull { row ->
             row[PropertiesTable.componentId]?.let { componentId ->
-                PropertyKey(componentId, row[PropertiesTable.name]) to row[PropertiesTable.id]
+                PropertyKey(componentId, row[PropertiesTable.name]) to row
             }
-        }.toMap()
+        }
+        val properties = rows.associate { (key, row) -> key to row[PropertiesTable.id] }
+        val enums = rows.filter { (_, row) -> row[PropertiesTable.type] == PropertyTypeDb.ENUM }
+            .associate { (key, row) -> key to EnumValueGuard.definition(row) }
         val states = ComponentStatesTable.selectAll().where { ComponentStatesTable.componentId.isNull() }
             .associate { it[ComponentStatesTable.name] to it[ComponentStatesTable.id] }
         val params = PropertyPlatformParamsTable.selectAll().associate { row ->
@@ -90,64 +149,68 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             ) to row[PropertyPlatformParamsTable.id]
         }
 
+        val context = SeedContext(components, properties, tokens, states, params, enums)
         val missingMetadata = mutableListOf<String>()
         val invalidSeedReferences = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
+        val missingTokens = mutableListOf<MissingToken>()
         selected.forEach { seed ->
             val componentId = components.getValue(seed.name)
             validateSeed(
                 seed,
                 componentId,
-                properties,
-                tokens,
-                states,
-                params,
-                missingMetadata,
-                invalidSeedReferences,
+                context,
+                SeedProblems(missingMetadata, invalidSeedReferences, skipped, missingTokens),
             )
         }
-        require(invalidSeedReferences.isEmpty()) {
-            "Component seed resource has invalid references: " +
-                invalidSeedReferences.distinct().sorted().joinToString()
+        // Токен черновика пользователь мог удалить: это недостающие данные, а не ошибка ресурса сидов.
+        val draftMissing = if (draftTokens) missingTokens.map { "${it.component} token '${it.token}'" } else emptyList()
+        if (!draftTokens) {
+            invalidSeedReferences += missingTokens.map { "${it.component}.${it.property} token '${it.token}'" }
         }
-        if (missingMetadata.isNotEmpty()) return SeedValidation(null, missingMetadata.distinct().sorted())
-        return SeedValidation(SeedContext(components, properties, tokens, states, params), emptyList())
+        if (draftMissing.isEmpty() && invalidSeedReferences.isNotEmpty()) {
+            throw com.dsbuilder.ds.core.application.DesignSystemInitializationException(
+                com.dsbuilder.ds.core.application.DsFailure.Unprocessable(
+                    "WEB_SEED_INVALID",
+                    "Некорректная ссылка в стартовом пакете Web: ${invalidSeedReferences.first()}.",
+                ),
+            )
+        }
+        val missing = draftMissing.ifEmpty { missingMetadata }
+        if (missing.isNotEmpty()) return SeedValidation(null, missing.distinct().sorted())
+        // Свойство сидов, которого ещё нет в базе (импорт меты не выполнен), не останавливает инициализацию: его
+        // значения и связи пропускаются, остальное записывается.
+        skipped.distinct().sorted().forEach { log.warn("Component seed value is skipped: {}", it) }
+        return SeedValidation(context, emptyList())
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongParameterList", "NestedBlockDepth")
-    private fun validateSeed(
-        seed: ComponentSeed,
-        componentId: UUID,
-        properties: Map<PropertyKey, UUID>,
-        tokens: Map<String, UUID>,
-        states: Map<String, UUID>,
-        params: Map<ParamKey, UUID>,
-        missingMetadata: MutableList<String>,
-        invalidSeedReferences: MutableList<String>,
-    ) {
+    /**
+     * Списки проблем проверки сидов: недостающие метаданные, ошибки ресурса, пропускаемые значения и недостающие
+     * токены записываемых значений.
+     */
+    private class SeedProblems(
+        val missingMetadata: MutableList<String>,
+        val invalidSeedReferences: MutableList<String>,
+        val skipped: MutableList<String>,
+        val missingTokens: MutableList<MissingToken>,
+    )
+
+    /** Токен [token], на который ссылается записываемое значение свойства [property] шаблона [component]. */
+    private data class MissingToken(val component: String, val property: String, val token: String)
+
+    private fun validateSeed(seed: ComponentSeed, componentId: UUID, context: SeedContext, problems: SeedProblems) {
         val axes = seed.variations.associateBy(VariationSeed::name)
         val styles = seed.variations.flatMap { variation ->
             variation.styles.map { style -> StyleKey(variation.name, style.name) }
         }.toSet()
         seed.propertyVariations.forEach { binding ->
-            if (PropertyKey(componentId, binding.property) !in properties) {
-                missingMetadata += "${seed.name}.${binding.property}"
+            if (PropertyKey(componentId, binding.property) !in context.properties) {
+                problems.skipped += "${seed.name}.${binding.property}: property is not in the database"
             }
-            if (binding.variation !in axes) invalidSeedReferences += "${seed.name}.${binding.variation}"
+            if (binding.variation !in axes) problems.invalidSeedReferences += "${seed.name}.${binding.variation}"
         }
         seed.appearances.forEach { appearance ->
-            validateAppearance(
-                seed,
-                appearance,
-                componentId,
-                axes,
-                styles,
-                properties,
-                tokens,
-                states,
-                params,
-                missingMetadata,
-                invalidSeedReferences,
-            )
+            validateAppearance(seed, appearance, componentId, axes, styles, context, problems)
         }
     }
 
@@ -158,13 +221,10 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         componentId: UUID,
         axes: Map<String, VariationSeed>,
         styles: Set<StyleKey>,
-        properties: Map<PropertyKey, UUID>,
-        tokens: Map<String, UUID>,
-        states: Map<String, UUID>,
-        params: Map<ParamKey, UUID>,
-        missingMetadata: MutableList<String>,
-        invalidSeedReferences: MutableList<String>,
+        context: SeedContext,
+        problems: SeedProblems,
     ) {
+        val invalidSeedReferences = problems.invalidSeedReferences
         val declared = appearance.variations ?: seed.variations.map(VariationSeed::name)
         declared.filterNot(axes::containsKey)
             .forEach { invalidSeedReferences += "${seed.name}.${appearance.name}.$it" }
@@ -178,73 +238,43 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             byStyle.forEach { (style, values) ->
                 if (StyleKey(axis, style) !in styles) invalidSeedReferences += "${seed.name}.$axis.$style"
                 values.forEach {
-                    validateValue(
-                        seed.name,
-                        componentId,
-                        it,
-                        properties,
-                        tokens,
-                        states,
-                        params,
-                        missingMetadata,
-                        invalidSeedReferences,
-                    )
+                    validateValue(seed.name, componentId, it, context, problems)
                 }
             }
         }
         appearance.invariants.forEach {
-            validateValue(
-                seed.name,
-                componentId,
-                it,
-                properties,
-                tokens,
-                states,
-                params,
-                missingMetadata,
-                invalidSeedReferences,
-            )
+            validateValue(seed.name, componentId, it, context, problems)
         }
         appearance.combinations.forEach { combination ->
-            validateValue(
-                seed.name,
-                componentId,
-                combination,
-                properties,
-                tokens,
-                states,
-                params,
-                missingMetadata,
-                invalidSeedReferences,
-            )
+            validateValue(seed.name, componentId, combination, context, problems)
             combination.styles.forEach { (axis, style) ->
                 if (StyleKey(axis, style) !in styles) invalidSeedReferences += "${seed.name}.$axis.$style"
             }
         }
     }
 
-    @Suppress("LongParameterList")
     private fun validateValue(
         component: String,
         componentId: UUID,
         value: ValueSeed,
-        properties: Map<PropertyKey, UUID>,
-        tokens: Map<String, UUID>,
-        states: Map<String, UUID>,
-        params: Map<ParamKey, UUID>,
-        missingMetadata: MutableList<String>,
-        invalidSeedReferences: MutableList<String>,
+        context: SeedContext,
+        problems: SeedProblems,
     ) {
-        val propertyId = properties[PropertyKey(componentId, value.prop)]
-        if (propertyId == null) missingMetadata += "$component.${value.prop}"
-        value.token?.takeUnless(tokens::containsKey)
-            ?.let { invalidSeedReferences += "$component.${value.prop} token '$it'" }
-        value.stateNames().filterNot(states::containsKey)
-            .forEach { invalidSeedReferences += "$component.${value.prop} state '$it'" }
+        val propertyId = context.properties[PropertyKey(componentId, value.prop)]
+        // Пропускаемое значение не записывается: его токен и состояния не проверяются и не блокируют шаблон.
+        context.skipReason(component, value)?.let {
+            problems.skipped += "$component.${value.prop}: $it"
+            return
+        }
+        value.token?.takeUnless(context.tokens::containsKey)
+            ?.let { problems.missingTokens += MissingToken(component, value.prop, it) }
+        value.stateNames().filterNot(context.states::containsKey)
+            .forEach { problems.invalidSeedReferences += "$component.${value.prop} state '$it'" }
         if (propertyId != null) {
             value.adjust.forEach { adjustment ->
-                if (ParamKey(propertyId, adjustment.platform, adjustment.param) !in params) {
-                    missingMetadata += "$component.${value.prop} param '${adjustment.platform}:${adjustment.param}'"
+                if (ParamKey(propertyId, adjustment.platform, adjustment.param) !in context.params) {
+                    problems.missingMetadata +=
+                        "$component.${value.prop} param '${adjustment.platform}:${adjustment.param}'"
                 }
             }
         }
@@ -270,9 +300,6 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             writer.revision(DesignSystemComponentRevisionsTable, DesignSystemComponentRevisionsTable.entityId, linkId)
         }
 
-        check(seed.variations.map { it.name }.distinct().size == seed.variations.size) {
-            "Component seed '${seed.name}' declares variations with duplicate names"
-        }
         val variations = seed.variations.associate { variation ->
             val id = writer.stable(StableVariationsTable, StableVariationsTable.id, StableVariationsTable.createdAt) {
                 it[StableVariationsTable.designSystemId] = designSystemId
@@ -284,8 +311,8 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             }
             variation.name to id
         }
-        seed.propertyVariations.map { binding ->
-            context.property(seed.name, binding.property) to variations.getValue(binding.variation)
+        seed.propertyVariations.mapNotNull { binding ->
+            context.propertyOrNull(seed.name, binding.property)?.let { it to variations.getValue(binding.variation) }
         }.distinct().forEach { (propertyId, variationId) ->
             writer.stable(
                 StablePropertyVariationsTable,
@@ -413,6 +440,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             byStyle.forEach { (style, values) ->
                 val positions = valuePositions(values)
                 values.forEachIndexed { index, value ->
+                    if (context.skipReason(seed.name, value) != null) return@forEachIndexed
                     val valueId = writer.stable(
                         StableVariationPropertyValuesTable,
                         StableVariationPropertyValuesTable.id,
@@ -442,6 +470,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         }
         val invariantPositions = valuePositions(appearance.invariants)
         appearance.invariants.forEachIndexed { index, value ->
+            if (context.skipReason(seed.name, value) != null) return@forEachIndexed
             val valueId = writer.stable(
                 StableInvariantPropertyValuesTable,
                 StableInvariantPropertyValuesTable.id,
@@ -468,6 +497,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
             insertInvariantAdjustments(valueId, designSystemId, seed.name, value, context, writer)
         }
         appearance.combinations.forEach { combination ->
+            if (context.skipReason(seed.name, combination) != null) return@forEach
             val members = combination.styles.map { (axis, style) -> styles.getValue(StyleKey(axis, style)) }
             val rowId = writer.stable(
                 StableStyleCombinationsTable,
@@ -489,7 +519,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
                 statement[alpha] = null
                 statement[adjustment] = null
                 statement[position] = 0
-                statement[stateSetId] = EMPTY_STATE_SET_ID
+                statement[stateSetId] = ComponentStateSetsTable.EMPTY_ID
             }
             members.forEach { styleId ->
                 val memberId = writer.stable(
@@ -505,6 +535,73 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
                     StyleCombinationMemberRevisionsTable.entityId,
                     memberId,
                 ) { statement -> statement[StyleCombinationMemberRevisionsTable.styleId] = styleId }
+            }
+        }
+        declareCombinations(designSystemId, seed, appearance, declared, appearanceId, styles, context, writer)
+    }
+
+    /**
+     * Объявленные пересечения конфигурации, как их записывает импорт конфига: одно на набор стилей, по порядку
+     * вариаций конфигурации и значений в них. Без объявлений выгрузка и повторная загрузка той же конфигурации
+     * досоздавали бы их и меняли данные.
+     */
+    @Suppress("LongParameterList")
+    private fun declareCombinations(
+        designSystemId: UUID,
+        seed: ComponentSeed,
+        appearance: AppearanceSeed,
+        declared: List<String>,
+        appearanceId: UUID,
+        styles: Map<StyleKey, UUID>,
+        context: SeedContext,
+        writer: ComponentSeedBatchWriter,
+    ) {
+        fun rank(axis: String, style: String): Pair<Int, Int> =
+            declared.indexOf(axis) to seed.variations.first { it.name == axis }.styles.indexOfFirst { it.name == style }
+        val ranks = compareBy<Pair<Int, Int>>({ it.first }, { it.second })
+        val sets = appearance.combinations
+            .filter { context.skipReason(seed.name, it) == null }
+            .map { combination -> combination.styles.map { (axis, style) -> rank(axis, style) }.sortedWith(ranks) }
+            .distinct()
+            .sortedWith { left, right ->
+                left.zip(right).firstNotNullOfOrNull { (l, r) -> ranks.compare(l, r).takeIf { it != 0 } }
+                    ?: left.size.compareTo(right.size)
+            }
+        val byRank = appearance.combinations.flatMap { it.styles.entries }.associate { (axis, style) ->
+            rank(axis, style) to styles.getValue(StyleKey(axis, style))
+        }
+        sets.forEachIndexed { position, set ->
+            val members = set.map(byRank::getValue).sorted()
+            val id = writer.stable(
+                StableAppearanceCombinationsTable,
+                StableAppearanceCombinationsTable.id,
+                StableAppearanceCombinationsTable.createdAt,
+            ) {
+                it[StableAppearanceCombinationsTable.appearanceId] = appearanceId
+                it[StableAppearanceCombinationsTable.designSystemId] = designSystemId
+            }
+            writer.revision(AppearanceCombinationRevisionsTable, AppearanceCombinationRevisionsTable.entityId, id) {
+                it[AppearanceCombinationRevisionsTable.combinationKey] = members.joinToString(",")
+                it[AppearanceCombinationRevisionsTable.position] = position
+                it[AppearanceCombinationRevisionsTable.authoredId] = null
+            }
+            members.forEachIndexed { index, styleId ->
+                val memberId = writer.stable(
+                    StableAppearanceCombinationMembersTable,
+                    StableAppearanceCombinationMembersTable.id,
+                    StableAppearanceCombinationMembersTable.createdAt,
+                ) {
+                    it[StableAppearanceCombinationMembersTable.appearanceCombinationId] = id
+                    it[StableAppearanceCombinationMembersTable.designSystemId] = designSystemId
+                }
+                writer.revision(
+                    AppearanceCombinationMemberRevisionsTable,
+                    AppearanceCombinationMemberRevisionsTable.entityId,
+                    memberId,
+                ) {
+                    it[AppearanceCombinationMemberRevisionsTable.styleId] = styleId
+                    it[AppearanceCombinationMemberRevisionsTable.position] = index
+                }
             }
         }
     }
@@ -586,13 +683,11 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
     }
 
     private val seeds: ComponentSeedPackage by lazy {
-        val text = requireNotNull(
-            javaClass.classLoader.getResourceAsStream("dsbuilder/ds/seeds/component-seeds.json"),
-        ) {
-            "Component seed resource is missing"
-        }.bufferedReader().use { it.readText() }
-        val decoded = Json.decodeFromString<ComponentSeedPackage>(text)
-        decoded.copy(components = decoded.components.map(ComponentSeed::withViewAxis))
+        readWebSeed(seedResource) {
+            val decoded = Json.decodeFromString<ComponentSeedPackage>(it)
+            decoded.validate()
+            decoded.copy(components = decoded.components.map(ComponentSeed::withViewAxis))
+        }
     }
 
     private data class SeedContext(
@@ -601,10 +696,32 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
         val tokens: Map<String, UUID>,
         val states: Map<String, UUID>,
         val params: Map<ParamKey, UUID>,
-        val stateSets: MutableMap<List<UUID>, UUID> = mutableMapOf(emptyList<UUID>() to EMPTY_STATE_SET_ID),
+        val enums: Map<PropertyKey, PropertyDefinition>,
+        val stateSets: MutableMap<List<UUID>, UUID> =
+            mutableMapOf(emptyList<UUID>() to ComponentStateSetsTable.EMPTY_ID),
     ) {
         fun property(component: String, property: String): UUID =
             properties.getValue(PropertyKey(components.getValue(component), property))
+
+        fun propertyOrNull(component: String, property: String): UUID? =
+            properties[PropertyKey(components.getValue(component), property)]
+
+        /**
+         * Причина пропустить значение сида: свойства нет в базе или значение `enum` нарушает правила
+         * [EnumPropertyRules] (не из списка стенда, токен, поправка, состояние); `null` — значение записывается.
+         */
+        fun skipReason(component: String, value: ValueSeed): String? {
+            val key = PropertyKey(components.getValue(component), value.prop)
+            if (key !in properties) return "property is not in the database"
+            val definition = enums[key] ?: return null
+            val stored = StoredPropertyValue(
+                value.value.takeIf { value.token == null },
+                tokenReference = value.token != null,
+                adjustment = value.adjust.takeIf { it.isNotEmpty() }?.let { "adjust" },
+                states = value.stateNames().isNotEmpty(),
+            )
+            return EnumPropertyRules.validateValue(definition, stored)?.let(EnumPropertyRules::message)
+        }
 
         fun param(component: String, property: String, adjustment: AdjustmentSeed): UUID = params.getValue(
             ParamKey(property(component, property), adjustment.platform, adjustment.param),
@@ -624,7 +741,7 @@ class GeneratedDesignSystemComponentInitializer : DesignSystemComponentInitializ
     }
 
     private companion object {
-        val EMPTY_STATE_SET_ID: UUID = UUID.fromString("00000000-0000-4000-8000-0000000000ff")
+        val log: Logger = LoggerFactory.getLogger(GeneratedDesignSystemComponentInitializer::class.java)
     }
 }
 
@@ -638,6 +755,23 @@ private data class ComponentSeedPackage(
     val dependencies: List<DependencySeed> = emptyList(),
 )
 
+private fun ComponentSeedPackage.validate() {
+    val names = components.map(ComponentSeed::name).toSet()
+    val pairs = dependencies.map { it.parent to it.child }
+    pairs.firstDuplicate()?.let { (parent, child) -> invalidWebPackage("Повторяется связь $parent → $child") }
+    dependencies.forEach { validateWebSeedDependency(names, it.parent, it.child, it.type) }
+    components.forEach { component ->
+        component.variations.map(VariationSeed::name).firstDuplicate()?.let { axis ->
+            invalidWebPackage("У компонента ${component.name} повторяется ось $axis")
+        }
+    }
+}
+
+private fun <T> List<T>.firstDuplicate(): T? {
+    val seen = mutableSetOf<T>()
+    return firstOrNull { !seen.add(it) }
+}
+
 @Serializable
 private data class ComponentSeed(
     val name: String,
@@ -645,11 +779,11 @@ private data class ComponentSeed(
     val variations: List<VariationSeed> = emptyList(),
     val appearances: List<AppearanceSeed> = emptyList(),
 ) {
-    /** Имена токенов, на которые ссылаются значения шаблона. */
-    fun tokens(): Set<String> = appearances.flatMap { appearance ->
+    /** Все значения шаблона: значения вариаций, инварианты и пересечения. */
+    fun values(): List<ValueSeed> = appearances.flatMap { appearance ->
         appearance.values.values.flatMap { byStyle -> byStyle.values.flatten() } +
             appearance.invariants + appearance.combinations
-    }.mapNotNull(ValueSeed::token).toSet()
+    }
 }
 
 /**

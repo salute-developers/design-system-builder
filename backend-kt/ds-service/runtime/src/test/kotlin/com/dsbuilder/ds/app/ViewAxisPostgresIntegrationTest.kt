@@ -1,8 +1,5 @@
 package com.dsbuilder.ds.app
 
-import com.dsbuilder.ds.components.data.ViewAxisBackfill
-import com.dsbuilder.ds.core.data.ExposedTransactionRunner
-import com.dsbuilder.ds.core.data.PostgresTransactionFailureMapper
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -20,15 +17,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.jetbrains.exposed.v1.jdbc.Database
 import java.sql.DriverManager
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.time.Duration.Companion.seconds
 
-/** Вариация `view` есть у каждой конфигурации: из шаблона, из импорта и у прежних черновиков после старта. */
+/** Вариация `view` есть у каждой конфигурации: из шаблона и из импорта. */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ViewAxisPostgresIntegrationTest {
     @Test
@@ -101,54 +96,6 @@ class ViewAxisPostgresIntegrationTest {
         assertEquals(journal, journalSize(system), "повторный импорт не меняет данные и журнал")
     }
 
-    @Test
-    fun `the backfill adds view to draft configurations once`() = withService {
-        ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
-        val system = createDesignSystem("backfill")
-        val appearance = scalar(
-            "SELECT a.id FROM appearances a JOIN components c ON c.id = a.component_id " +
-                "WHERE a.design_system_id = '$system' AND c.name = 'Heading'",
-        )
-        val viewAxis = scalar(
-            "SELECT av.id FROM appearance_variations av JOIN $RESOLVED_VARIATIONS_TEST_SQL v " +
-                "ON v.id = av.variation_id WHERE av.appearance_id = '$appearance' AND v.name = 'view'",
-        )
-        val removed = api(
-            "DELETE",
-            "/api/design-systems/$system/appearances/$appearance/axes/$viewAxis?confirmCascade=true",
-        )
-        assertEquals(HttpStatusCode.OK, removed.status, removed.bodyAsText())
-        assertEquals(listOf("size"), axes(export(system), "heading", "default").axisNames())
-        // Дизайн-система существовала до обновления: её фиксирует миграция отметки.
-        execute("INSERT INTO view_axis_backfill(design_system_id) VALUES ('$system')")
-
-        val backfill = ViewAxisBackfill(
-            ExposedTransactionRunner(
-                Database.connect(database.jdbcUrl, user = database.username, password = database.password),
-                PostgresTransactionFailureMapper(),
-            ),
-        )
-        assertEquals(1, backfill.run())
-        val exported = export(system)
-        assertEquals(listOf("size", "view"), axes(exported, "heading", "default").axisNames())
-        assertEquals("default", defaults(exported, "heading", "default")["view"])
-        assertNotNull(
-            scalarOrNull("SELECT completed_at FROM view_axis_backfill WHERE design_system_id = '$system'"),
-        )
-        assertEquals(
-            "system",
-            scalar(
-                "SELECT actor_id FROM draft_transaction_markers WHERE design_system_id = '$system' " +
-                    "ORDER BY created_at DESC LIMIT 1",
-            ),
-            "запись вне запроса журналируется от системного автора",
-        )
-
-        val journal = journalSize(system)
-        assertEquals(0, backfill.run())
-        assertEquals(journal, journalSize(system), "повторный запуск не меняет данные и журнал")
-    }
-
     // ── harness ────────────────────────────────────────────────────────────────────────────────────
 
     private lateinit var database: IsolatedPostgresDatabase
@@ -159,7 +106,7 @@ class ViewAxisPostgresIntegrationTest {
             database = postgres
             runTestWithRealTime(timeout = 300.seconds) {
                 runTestApplication {
-                    application { module(configuration(postgres)) }
+                    application { partialCatalogModule(configuration(postgres)) }
                     this@ViewAxisPostgresIntegrationTest.client = client
                     body()
                 }
@@ -170,6 +117,7 @@ class ViewAxisPostgresIntegrationTest {
     private suspend fun createDesignSystem(name: String): String {
         val created = api("POST", "/api/design-systems", """{"name":"$name","projectName":"$name"}""")
         assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        importFixtureCore(database)
         return Json.parseToJsonElement(created.bodyAsText()).field("id")
     }
 
@@ -252,10 +200,4 @@ class ViewAxisPostgresIntegrationTest {
                 statement.executeQuery(sql).use { rows -> if (rows.next()) rows.getString(1) else null }
             }
         }
-
-    private fun execute(sql: String) {
-        DriverManager.getConnection(database.jdbcUrl, database.username, database.password).use { connection ->
-            connection.createStatement().use { it.execute(sql) }
-        }
-    }
 }

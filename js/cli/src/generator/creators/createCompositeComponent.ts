@@ -1,6 +1,8 @@
 import type { ComponentManifest } from '../types/index.ts';
-import { createExtraLines, createReexportLines } from './createComponentIndex.ts';
+import { createExtraLines, createReexportLines, wrapperExportNames } from './createComponentIndex.ts';
 import { lowerFirstLetter, upperFirstLetter } from '../utils/index.ts';
+import type { RuntimeSpecData } from '../componentBuilder/config.ts';
+import { mergedComponentBlock, runtimeImport } from './createRuntimeSpec.ts';
 
 /**
  * Компонент с несколькими appearance (Tabs: horizontal и vertical): у каждого свой базовый конфиг
@@ -25,13 +27,15 @@ export const createAppearanceWrapper = (
     componentDescription: string,
     appearances: { prop: string; default: string },
     names: string[],
+    runtimeSpecs: ReadonlyArray<RuntimeSpecData | null> = [],
 ) => {
-    const parts = names.map((name) => ({
+    const parts = names.map((name, index) => ({
         name,
         Local: `${upperFirstLetter(name)}${componentName}`,
         coreConfig: getAppearanceConfigName(name, componentName),
         themeConfig: `${lowerFirstLetter(name)}Config`,
         file: getAppearanceConfigFile(name, componentName),
+        runtime: runtimeSpecs[index] ?? null,
     }));
 
     const branches = parts
@@ -45,14 +49,21 @@ export const createAppearanceWrapper = (
     const defaultPart = parts.find((part) => part.name === appearances.default) ?? parts[0];
 
     return `import React, { ComponentProps, forwardRef } from 'react';
-import { ${parts.map((part) => part.coreConfig).join(', ')}, component, mergeConfig } from '@salutejs/plasma-new-hope/styled-components';
+import { ${parts.map((part) => part.coreConfig).join(', ')}, component, mergeConfig${runtimeImport(runtimeSpecs)} } from '@salutejs/plasma-new-hope/styled-components';
 
 ${parts.map((part) => `import { config as ${part.themeConfig} } from './${part.file}';`).join('\n')}
 
 ${parts
     .map(
-        (part) => `const merged${part.Local}Config = mergeConfig(${part.coreConfig}, ${part.themeConfig});
-export const ${part.Local} = component(merged${part.Local}Config);`,
+        (part) =>
+            mergedComponentBlock({
+                local: part.Local,
+                merged: `merged${part.Local}Config`,
+                mergeArgs: `${part.coreConfig}, ${part.themeConfig}`,
+                runtime: part.runtime,
+                specName: `runtime${part.Local}`,
+                declare: 'export const',
+            }),
     )
     .join('\n\n')}
 
@@ -74,10 +85,17 @@ export const createCompositeIndex = (
     children: string[],
     extraExports: string[],
     manifest?: ComponentManifest | null,
-) =>
-    [
-        `export { ${[componentName, ...(manifest?.reexports?.local ?? [])].join(', ')} } from './${componentName}';`,
+    childManifests: Readonly<Record<string, ComponentManifest | null | undefined>> = {},
+) => {
+    // Шаблонную обёртку дочернего компонента генератор в папку родителя не копирует: `exports` у него не поддержан.
+    const childWithExports = children.find((name) => childManifests[name]?.exports);
+    if (childWithExports) {
+        throw new Error(`${childWithExports}: "exports" in the manifest of a compose child of ${componentName} is not supported.`);
+    }
+    return [
+        `export { ${wrapperExportNames(componentName, manifest).join(', ')} } from './${componentName}';`,
         ...children.map((name) => `export { ${name} } from './${name}';`),
         ...createExtraLines(extraExports),
         ...createReexportLines(manifest),
     ].join('\n');
+};

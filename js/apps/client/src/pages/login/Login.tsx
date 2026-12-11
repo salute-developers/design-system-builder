@@ -31,7 +31,8 @@ const Login = () => {
             return;
         }
 
-        navigate('/projects');
+        const target = searchParams.get('returnTo');
+        navigate(target && /^\/(?!\/)[^\\\u0000-\u001f\u007f]*$/.test(target) ? target : '/projects');
         setLoading(false);
     };
 
@@ -40,7 +41,9 @@ const Login = () => {
     };
 
     const onResetReason = () => {
-        setSearchParams({}, { replace: true });
+        const next = new URLSearchParams(searchParams);
+        next.delete('reason');
+        setSearchParams(next, { replace: true });
     };
 
     const renderContent = () => {

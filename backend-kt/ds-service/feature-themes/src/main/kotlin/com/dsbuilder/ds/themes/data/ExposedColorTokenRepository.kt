@@ -32,6 +32,12 @@ import java.util.UUID
 class ExposedColorTokenRepository(
     private val referenceCleaners: List<TokenReferenceCleaner> = emptyList(),
 ) : ColorTokenRepository {
+    override fun registerCreation(designSystemId: UUID, tokenIds: Collection<UUID>, ownerTokenId: UUID?) =
+        registerTokenCreation(designSystemId, tokenIds, ownerTokenId)
+
+    override fun preserveCreation(designSystemId: UUID, tokenIds: Collection<UUID>) =
+        preserveTokenCreation(designSystemId, tokenIds)
+
     override suspend fun lock(
         projectId: ProjectId,
         tenantId: UUID,

@@ -7,6 +7,9 @@ import com.dsbuilder.authorization.ProjectActorType
 import com.dsbuilder.authorization.ProjectPrincipal
 import com.dsbuilder.ds.app.DsServiceConfiguration
 import com.dsbuilder.ds.app.module
+import com.dsbuilder.ds.components.data.GeneratedDesignSystemComponentInitializer
+import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
+import com.dsbuilder.ds.designsystems.application.CreationProjectRole
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -46,13 +49,30 @@ class InProcessChatToolsIntegrationTest {
             testApplication {
                 lateinit var koin: Koin
                 application {
-                    module(dsConfiguration(postgres))
+                    // This tool-contract fixture deliberately provides only a small Web catalog.
+                    module(
+                        dsConfiguration(postgres),
+                        dependencyOverrides = listOf(
+                            org.koin.dsl.module {
+                                single {
+                                    CreationProjectRole { actor, project, _, _ ->
+                                        listOf(OWNER, VIEWER)
+                                            .find { it.actorId == actor && project == PROJECT }?.projectRole
+                                    }
+                                }
+                                single<DesignSystemComponentInitializer> {
+                                    GeneratedDesignSystemComponentInitializer()
+                                }
+                            },
+                        ),
+                    )
                     koin = getKoin()
                 }
                 call(client, "GET", ROOT)
                 ChatToolsComponentSeed.seed(postgres)
                 val system = id(call(client, "POST", ROOT, """{"name":"chat-tools","projectName":"chat"}"""))
                 val tenant = id(call(client, "POST", "$ROOT/$system/tenants", """{"name":"chat-theme"}"""))
+                ChatToolsCoreSeed.capture(postgres, system)
                 val tools = inProcessChatTools(koin)
                 val run = Runner(tools, system)
                 assertEquals(ChatToolCatalog.names, tools.supportedTools, "Every catalog tool needs a handler")

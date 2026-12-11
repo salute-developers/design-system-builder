@@ -106,9 +106,7 @@ it('метаданные холодного журнала читаются па
 
 it('оставляет раздел компонентов, когда все компоненты скрыты, но у них есть оформления', async () => {
     const reads = http.get.getMockImplementation()!;
-    http.get.mockImplementation(async (url: string) =>
-        url.endsWith('/design-system-components') ? { data: [] } : reads(url),
-    );
+    http.get.mockImplementation(async (url: string) => (url.endsWith('/components') ? { data: [] } : reads(url)));
 
     const shell = await loadThemeShell(context);
 
@@ -121,9 +119,7 @@ it('оставляет раздел компонентов, когда все к
 it('убирает раздел компонентов, когда у дизайн-системы нет ни связей, ни оформлений, ни шаблонов', async () => {
     const reads = http.get.getMockImplementation()!;
     http.get.mockImplementation(async (url: string) =>
-        url.endsWith('/design-system-components') ||
-        url.endsWith('/appearances') ||
-        url.endsWith('/component-templates')
+        url.endsWith('/components') || url.endsWith('/appearances') || url.endsWith('/component-templates')
             ? { data: [] }
             : reads(url),
     );
@@ -136,7 +132,7 @@ it('убирает раздел компонентов, когда у дизай
 it('оставляет раздел компонентов в пустой дизайн-системе, если есть шаблоны', async () => {
     const reads = http.get.getMockImplementation()!;
     http.get.mockImplementation(async (url: string) =>
-        url.endsWith('/design-system-components') || url.endsWith('/appearances')
+        url.endsWith('/components') || url.endsWith('/appearances')
             ? { data: [] }
             : url.endsWith('/component-templates')
               ? { data: [{ componentId: 'card', name: 'Card', platform: 'web', dependsOn: [] }] }
@@ -153,14 +149,29 @@ it('оболочка читает только метаданные, не зна
     expect(shell.parameters).toMatchObject(context);
     expect(shell.hasComponents).toBe(true);
     expect(shell.componentsData).toEqual([]);
+    expect(shell.hasComposeComponents).toBe(false);
     expect(http.get.mock.calls.map(([url]) => url)).toEqual(
         expect.arrayContaining([
             '/api/projects/project',
             '/api/projects/project/design-systems/system',
             '/api/projects/project/design-systems/system/tenants/theme',
-            '/api/projects/project/design-systems/system/design-system-components',
+            '/api/projects/project/design-systems/system/components',
         ]),
     );
+    expect(http.get).toHaveBeenCalledTimes(4);
+    expect(http.post).not.toHaveBeenCalled();
+});
+
+it('обнаруживает привязанный Compose-компонент до загрузки конфигураций', async () => {
+    const reads = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (url: string, request) =>
+        url.endsWith('/system/components')
+            ? { data: [...catalog, { id: 'button', platform: 'compose' }] }
+            : reads(url, request),
+    );
+    const shell = await loadThemeShell(context);
+    expect(shell.hasComposeComponents).toBe(true);
+    expect(shell.composeComponentsData).toEqual([]);
     expect(http.get).toHaveBeenCalledTimes(4);
     expect(http.post).not.toHaveBeenCalled();
 });
@@ -259,3 +270,20 @@ it.each([
         expect(http.post.mock.calls[0][1].components).toEqual([exportedName]);
     },
 );
+
+it('деталь опубликованной версии использует селектор только в пути, остальные чтения закреплены query', async () => {
+    const reads = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (url: string, request) =>
+        url.endsWith('/versions/published')
+            ? { data: { id: 'published', designSystemId: 'system', version: '1.0.0' } }
+            : reads(url, request),
+    );
+    const signal = new AbortController().signal;
+    const shell = await loadThemeShell({ ...context, versionId: 'published' }, signal);
+    expect(shell.publicationVersion).toBe('1.0.0');
+    expect(http.get).toHaveBeenCalledWith('/api/projects/project/design-systems/system/versions/published', { signal });
+    expect(http.get).toHaveBeenCalledWith(
+        '/api/projects/project/design-systems/system/tenants/theme',
+        expect.objectContaining({ params: { versionId: 'published' }, signal }),
+    );
+});

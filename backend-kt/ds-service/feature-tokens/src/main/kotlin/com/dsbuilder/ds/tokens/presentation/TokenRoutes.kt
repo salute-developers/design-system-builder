@@ -8,7 +8,7 @@ import com.dsbuilder.ds.core.presentation.OkResponse
 import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.repeatableMutation
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
@@ -49,7 +49,7 @@ fun Route.tokenRoutes(
 ) {
     route(dsRoutePath("/api/design-systems/{designSystemId}/tokens")) {
         get("/{id}") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = call.parameters["id"]?.tokenUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             when (val result = get.execute(context, id)) {
@@ -58,7 +58,7 @@ fun Route.tokenRoutes(
             }
         }
         get("/{id}/values") {
-            val context = call.modelReadContext(evaluator) ?: return@get
+            val context = call.modelRequestContext(evaluator) ?: return@get
             val id = call.parameters["id"]?.tokenUuid()
                 ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_id"))
             val tenantId = call.request.queryParameters["tenantId"]?.tokenUuid()

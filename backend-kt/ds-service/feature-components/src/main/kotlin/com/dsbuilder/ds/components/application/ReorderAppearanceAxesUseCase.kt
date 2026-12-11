@@ -18,7 +18,7 @@ class ReorderAppearanceAxesUseCase(
         context: DsRequestContext,
         appearanceId: UUID,
         axisIds: List<UUID>,
-    ): DsResult<List<EditorAxis>> = modelMutate(policy, transactions, context) {
-        repository.reorderAxes(context.projectId, context.principal.globalAdmin, appearanceId, axisIds)
+    ): DsResult<List<EditorAxis>> = modelMutate(policy, transactions, context.copy(journalBatch = true)) {
+        repository.reorderAxes(context.projectId, context.globalAdmin, appearanceId, axisIds)
     }
 }

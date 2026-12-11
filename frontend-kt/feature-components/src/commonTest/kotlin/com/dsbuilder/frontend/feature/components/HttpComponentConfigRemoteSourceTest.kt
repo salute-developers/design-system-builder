@@ -11,7 +11,9 @@ import com.dsbuilder.frontend.feature.components.application.ExportComponentsCom
 import com.dsbuilder.frontend.feature.components.application.ExportComponentsResult
 import com.dsbuilder.frontend.feature.components.application.ImportComponentsCommand
 import com.dsbuilder.frontend.feature.components.application.ImportComponentsResult
+import com.dsbuilder.frontend.feature.components.application.WebAdapterFileResult
 import com.dsbuilder.frontend.feature.components.data.HttpComponentConfigRemoteSource
+import com.dsbuilder.frontend.feature.components.data.HttpWebAdapterFileSource
 import com.dsbuilder.frontend.feature.components.domain.ConvertedComponentConfig
 import com.dsbuilder.frontend.feature.components.domain.codec.CommonConfig
 import com.dsbuilder.frontend.feature.components.domain.codec.ConfigCodec
@@ -166,6 +168,22 @@ class HttpComponentConfigRemoteSourceTest {
     }
 
     @Test
+    fun exportUsesTheSelectedVersionAndEscapesItsBuildSuffix() = runTest {
+        var requested = ""
+        export(
+            onPost = { path, _ ->
+                requested = path
+                AuthenticatedHttpResult.Success(PACKAGE)
+            },
+            version = "1.0.0+build",
+        )
+        assertEquals(
+            "/api/projects/project-a/design-systems/ds-a/component-config/export?version=1.0.0%2Bbuild",
+            requested,
+        )
+    }
+
+    @Test
     fun exportSendsSinglePostAddressedByIdentifier() = runTest {
         val requests = mutableListOf<Pair<String, String>>()
         val result = export(
@@ -216,8 +234,75 @@ class HttpComponentConfigRemoteSourceTest {
         assertEquals("Error: 403 Forbidden.", (result as ExportComponentsResult.Failed).message)
     }
 
+    @Test
+    fun webAdapterRejectsAChangedOrMissingSnapshotContext() = runTest {
+        val contextA =
+            """{"designSystemId":"ds-a","version":"1.0.0","versionId":"550e8400-e29b-41d4-a716-446655440001"}"""
+        val contextB =
+            """{"designSystemId":"ds-a","version":"1.0.1","versionId":"550e8400-e29b-41d4-a716-446655440002"}"""
+        val command = ExportComponentsCommand(
+            ProjectApiUrl("http://localhost"),
+            BackendCredential.PersonalAccessToken("key"),
+            ProjectId("project"),
+            DesignSystemId("ds-a"),
+            "web",
+            readContext = contextA,
+        )
+        for (actual in listOf(contextA, contextB, null)) {
+            val factory = FakeHttpClientFactory(
+                { _, _ -> },
+                {},
+                { _, _ ->
+                    AuthenticatedHttpResult.Success("[]", actual?.let { mapOf("x-ds-read-context" to it) }.orEmpty())
+                },
+            )
+            val result = HttpWebAdapterFileSource(factory).fetch(command)
+            assertEquals(
+                actual == contextA,
+                result is WebAdapterFileResult.Loaded,
+            )
+        }
+        val exported = export(
+            onPost = { _, _ ->
+                AuthenticatedHttpResult.Success(PACKAGE, mapOf("x-ds-read-context" to contextA))
+            },
+        ) as ExportComponentsResult.Exported
+        assertEquals(contextA, exported.value.readContext)
+    }
+
+    @Test
+    fun webAdapterContinuesWithLiveDraftAfterItsIdentityChanges() = runTest {
+        val before = """{"designSystemId":"ds-a","version":"draft","draftId":"old","draftRevision":1}"""
+        val after = """{"designSystemId":"ds-a","version":"draft","draftId":"new","draftRevision":0}"""
+        val paths = mutableListOf<String>()
+        val factory = FakeHttpClientFactory(
+            { _, _ -> },
+            {},
+            { path, _ ->
+                paths += path
+                AuthenticatedHttpResult.Success("[]", mapOf("x-ds-read-context" to after))
+            },
+        )
+        val result = HttpWebAdapterFileSource(factory).fetch(
+            ExportComponentsCommand(
+                ProjectApiUrl("http://localhost"),
+                BackendCredential.PersonalAccessToken("key"),
+                ProjectId("project"),
+                DesignSystemId("ds-a"),
+                "web",
+                readContext = before,
+            ),
+        )
+        assertTrue(result is WebAdapterFileResult.Loaded)
+        assertEquals(
+            listOf("/api/projects/project/design-systems/ds-a/component-config/web-adapter?version=draft"),
+            paths,
+        )
+    }
+
     private suspend fun export(
         onPost: (String, String) -> AuthenticatedHttpResult,
+        version: String? = null,
     ): ExportComponentsResult =
         HttpComponentConfigRemoteSource(FakeHttpClientFactory({ _, _ -> }, {}, onPost)).export(
             ExportComponentsCommand(
@@ -226,6 +311,7 @@ class HttpComponentConfigRemoteSourceTest {
                 projectId = ProjectId("project-a"),
                 designSystemId = DesignSystemId("ds-a"),
                 platform = "compose",
+                version = version,
             ),
         )
 

@@ -57,6 +57,7 @@ private fun TypographyStyleView.toDto() = TypographyStyleDto(
             lineHeightPx = override.lineHeightPx,
             letterSpacingEm = override.letterSpacingEm,
             weights = override.weights.mapKeys { (variant, _) -> variant.wireValue },
+            fontFamily = override.fontFamily,
         )
     },
 )

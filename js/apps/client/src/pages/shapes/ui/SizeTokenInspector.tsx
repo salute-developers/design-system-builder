@@ -1,10 +1,12 @@
-import { useState } from 'react';
-import { CloseOutline, TrashOutline } from '@salutejs/sdds-icons/16';
+import { useState, useId } from 'react';
+import { TrashOutline } from '@salutejs/sdds-icons/16';
 
 import {
     FieldMessage,
     fieldClass,
     InspectorHeader,
+    TokenPlatformTabs,
+    platformPanelAttributes,
     instancesLabel,
     SectionHeader,
     TokenEnabledButton,
@@ -13,7 +15,7 @@ import {
     type TokenPlatform,
 } from '../../../components/tokenWorkspace';
 import {
-    differingPlatforms,
+    withAllPlatformLayers,
     parsePx,
     PLATFORM_LABELS,
     RANGES,
@@ -69,11 +71,11 @@ interface InspectorProps {
     onRetry: () => void;
     onOpenComponent: (name: string) => void;
     /** Платформа предпросмотра: поля показывают и правят значения этой платформы. */
-    platform: TokenPlatform;
+    platform: Exclude<TokenPlatform, 'all'>;
+    allPlatforms?: boolean;
+    editingPlatform?: TokenPlatform;
+    onSelectPlatform?: (platform: TokenPlatform) => void;
 }
-
-const platformsOf = <T,>(platforms: Partial<Record<NativePlatform, T>>) =>
-    PLATFORM_ORDER.filter((platform) => platforms[platform] !== undefined);
 
 /** Статус сохранения под шапкой инспектора: у раздела нет шапки рабочей области (осознанное отступление). */
 /** Строка статуса сохранения по состоянию очереди: подпись и класс; «Сохранено» с ошибкой другой операции — своя. */
@@ -161,53 +163,22 @@ const knownField = (token: SizeToken, field: string | null) =>
         : /^(valuePx|platforms\.(ios|android))$/.test(field));
 
 /** Предупреждение о значениях платформ, которые отличаются от веба без своего значения. */
-const PlatformsWarning = ({
-    token,
-    saved,
-    editable,
-    onKeep,
-}: {
-    token: SizeToken;
-    saved: SizeToken;
-    editable: boolean;
-    onKeep: () => void;
-}) => {
-    const differ = saved.platformsDiffer ? differingPlatforms(token) : [];
-    if (!differ.length) return null;
-    const labels = differ.map((platform) => PLATFORM_LABELS[platform]).join(' и ');
-    const text =
-        token.kind === 'shadow'
-            ? `Сейчас слои ${differ.map((platform) => PLATFORM_LABELS[platform]).join(', ')} отличаются от веба.`
-            : `Сейчас ${differ.map((platform) => `${PLATFORM_LABELS[platform]} ${token.native[platform]} px`).join(', ')}, на вебе ${token.valuePx} px.`;
-    return (
-        <div className="st-warning" role="note" data-testid="platforms-differ">
-            {text} Значения платформ строятся из веба: правка выровняет их.
-            {editable && (
-                <>
-                    <br />
-                    <button type="button" onClick={onKeep}>
-                        Оставить как свои значения {labels}
-                    </button>
-                </>
-            )}
-        </div>
-    );
-};
-
 const DimensionBody = ({
     token,
     saved,
     editable,
     save,
     platform,
+    allPlatforms,
     onChange,
 }: {
     token: DimensionToken;
     saved: DimensionToken;
     editable: boolean;
     save: SaveStatus;
-    platform: TokenPlatform;
+    platform: Exclude<TokenPlatform, 'all'>;
     onChange: InspectorProps['onChange'];
+    allPlatforms?: boolean;
 }) => {
     const [errors, setErrors] = useState<Record<string, string | null>>({});
     const setError = (key: string, message: string | null) => setErrors((current) => ({ ...current, [key]: message }));
@@ -216,125 +187,67 @@ const DimensionBody = ({
     const validate = (raw: string) => validatePx(raw, range);
     // Поле показывает значение платформы предпросмотра: Web, своё значение iOS или Android или значение Web, из
     // которого платформа строится. Правка такого значения делает его своим значением платформы.
-    const overridden = platformsOf(token.platforms).filter((item) => item === platform);
-    // Без своего значения поле показывает Web; на iOS и Android правка записывает своё значение платформы.
-    const showWeb = !overridden.length;
-    const fromWeb = showWeb && platform !== 'web';
+    const fieldPath = platform === 'web' ? 'valuePx' : `platforms.${platform}`;
+    const mixed = Boolean(
+        allPlatforms &&
+        PLATFORM_ORDER.some((item) => (token.platforms[item] ?? token.native[item] ?? token.valuePx) !== token.valuePx),
+    );
     const setDimension = (change: (value: Extract<SizeTokenValue, { kind: 'dimension' }>) => SizeTokenValue) =>
         onChange((value) => (value.kind === 'dimension' ? change(value) : value));
-    const valueError = errors.valuePx ?? serverError('valuePx');
+    const valueError = errors[fieldPath] ?? serverError(fieldPath);
     return (
         <>
             <section className="st-section tw-section">
                 <SectionHeader title={token.kind === 'radius' ? 'Радиус' : 'Отступ'} />
                 <div className="st-field-block tw-field-block">
-                    {showWeb && (
-                        <label className="st-field-label tw-field-label" htmlFor={`size-value-${token.tokenId}`}>
-                            Значение, px
-                        </label>
-                    )}
-                    {showWeb && (
-                        <div className="st-field-row tw-field-line">
-                            {token.fullRounding ? (
-                                <input
-                                    id={`size-value-${token.tokenId}`}
-                                    className={`st-input ${fieldClass()}`}
-                                    value="Full"
-                                    aria-label="Значение, px"
-                                    disabled
-                                    readOnly
-                                />
-                            ) : (
-                                <CommitInput
-                                    id={`size-value-${token.tokenId}`}
-                                    className={`st-input ${fieldClass(valueError ? 'error' : null)}`}
-                                    aria-label="Значение, px"
-                                    aria-invalid={Boolean(valueError)}
-                                    value={String(token.valuePx ?? '')}
-                                    disabled={!editable}
-                                    validate={validate}
-                                    onIssue={(message) => setError('valuePx', message)}
-                                    onCommit={(raw) =>
-                                        setDimension((value) =>
-                                            fromWeb
-                                                ? {
-                                                      ...value,
-                                                      platforms: { ...value.platforms, [platform]: parsePx(raw) },
-                                                  }
-                                                : { ...value, valuePx: parsePx(raw) },
-                                        )
-                                    }
-                                />
-                            )}
-                        </div>
-                    )}
+                    <label className="st-field-label tw-field-label" htmlFor={`size-value-${token.tokenId}`}>
+                        Значение, px
+                    </label>
+                    <div className="st-field-row tw-field-line">
+                        {token.fullRounding ? (
+                            <input
+                                id={`size-value-${token.tokenId}`}
+                                className={`st-input ${fieldClass()}`}
+                                value="Full"
+                                aria-label="Значение, px"
+                                disabled
+                                readOnly
+                            />
+                        ) : (
+                            <CommitInput
+                                id={`size-value-${token.tokenId}`}
+                                className={`st-input ${fieldClass(valueError ? 'error' : null)}`}
+                                aria-label="Значение, px"
+                                mixed={mixed}
+                                aria-invalid={Boolean(valueError)}
+                                value={String(
+                                    (platform === 'web'
+                                        ? token.valuePx
+                                        : (token.platforms[platform] ?? token.native[platform] ?? token.valuePx)) ?? '',
+                                )}
+                                disabled={!editable}
+                                validate={validate}
+                                onIssue={(message) => setError(fieldPath, message)}
+                                onCommit={(raw) =>
+                                    setDimension((value) =>
+                                        platform !== 'web'
+                                            ? {
+                                                  ...value,
+                                                  platforms: { ...value.platforms, [platform]: parsePx(raw) },
+                                              }
+                                            : { ...value, valuePx: parsePx(raw) },
+                                    )
+                                }
+                            />
+                        )}
+                    </div>
                     {valueError && <FieldMessage>{valueError}</FieldMessage>}
                 </div>
-                {overridden.map((platform) => {
-                    const message = errors[`platforms.${platform}`] ?? serverError(`platforms.${platform}`);
-                    return (
-                        <div key={platform} className="st-override-block">
-                            <div className="st-override tw-field-inline" data-testid={`override-${platform}`}>
-                                <span className="tw-field-label">↳ {PLATFORM_LABELS[platform]}</span>
-                                <span className="tw-field-line">
-                                    <CommitInput
-                                        className={`st-input ${fieldClass(message ? 'error' : null)}`}
-                                        aria-label={`Значение ${PLATFORM_LABELS[platform]}, px`}
-                                        aria-invalid={Boolean(message)}
-                                        value={String(token.platforms[platform])}
-                                        disabled={!editable}
-                                        validate={validate}
-                                        onIssue={(error) => setError(`platforms.${platform}`, error)}
-                                        onCommit={(raw) =>
-                                            setDimension((value) => ({
-                                                ...value,
-                                                platforms: { ...value.platforms, [platform]: parsePx(raw) },
-                                            }))
-                                        }
-                                    />
-                                    {editable && (
-                                        <button
-                                            type="button"
-                                            className="tw-icon-button"
-                                            title={`Убрать своё значение ${PLATFORM_LABELS[platform]}`}
-                                            aria-label={`Убрать своё значение ${PLATFORM_LABELS[platform]}`}
-                                            onClick={() => {
-                                                setError(`platforms.${platform}`, null);
-                                                setDimension((value) => {
-                                                    const platforms = { ...value.platforms };
-                                                    delete platforms[platform];
-                                                    return { ...value, platforms };
-                                                });
-                                            }}
-                                        >
-                                            <CloseOutline />
-                                        </button>
-                                    )}
-                                </span>
-                            </div>
-                            {message && <FieldMessage>{message}</FieldMessage>}
-                        </div>
-                    );
-                })}
                 {token.fullRounding && (
                     <p className="st-note">Полное скругление: форма пилюли при любой высоте. Значение не задаётся.</p>
                 )}
             </section>
-            <PlatformsWarning
-                token={token}
-                saved={saved}
-                editable={editable}
-                onKeep={() =>
-                    setDimension((value) => {
-                        const platforms = { ...value.platforms };
-                        differingPlatforms(token).forEach((platform) => {
-                            const native = token.native[platform];
-                            if (native !== null) platforms[platform] = native;
-                        });
-                        return { ...value, platforms };
-                    })
-                }
-            />
+
             {token.kind === 'radius' && token.derived.length > 0 && (
                 <section className="st-section tw-section" data-testid="derived-section">
                     <SectionHeader title="Вычисляемые" />
@@ -370,6 +283,7 @@ const ShadowBody = ({
     editable,
     save,
     platform,
+    allPlatforms,
     onChange,
     colorLabel,
     picker,
@@ -379,8 +293,9 @@ const ShadowBody = ({
     saved: ShadowToken;
     editable: boolean;
     save: SaveStatus;
-    platform: TokenPlatform;
+    platform: Exclude<TokenPlatform, 'all'>;
     onChange: InspectorProps['onChange'];
+    allPlatforms?: boolean;
 } & Pick<InspectorProps, 'colorLabel' | 'picker' | 'onOpenPicker'>) => {
     /** Свойства выбора цвета для слоёв набора [scope]. */
     const colorProps = (scope: LayerScope) => ({
@@ -391,16 +306,21 @@ const ShadowBody = ({
     const [elevationIssue, setElevationIssue] = useState<string | null>(null);
     const serverError = serverErrorOf(save);
     // Слои платформы предпросмотра: свои слои iOS или Android или слои Web, из которых платформа строится.
-    const overridden = platformsOf(token.platforms).filter((item) => item === platform);
-    const showWeb = !overridden.length;
-    const fromWeb = showWeb && platform !== 'web';
+    const layersOf = (selected: NativePlatform) =>
+        token.platforms[selected]?.layers ?? token.native[selected]?.layers ?? token.layers;
+    const comparison = allPlatforms ? [token.layers, ...PLATFORM_ORDER.map(layersOf)] : undefined;
+    const shownLayers = comparison
+        ? Array.from(
+              { length: Math.max(...comparison.map((layers) => layers.length)) },
+              (_, index) => comparison.find((layers) => layers[index])![index],
+          )
+        : undefined;
     const setShadow = (change: (value: Extract<SizeTokenValue, { kind: 'shadow' }>) => SizeTokenValue) =>
         onChange((value) => (value.kind === 'shadow' ? change(value) : value));
-    const setPlatformLayers = (platform: NativePlatform, layers: ShadowLayer[] | null) =>
+    const setPlatformLayers = (platform: NativePlatform, layers: ShadowLayer[]) =>
         setShadow((value) => {
             const platforms = { ...value.platforms };
-            if (layers) platforms[platform] = layers;
-            else delete platforms[platform];
+            platforms[platform] = layers;
             return { ...value, platforms };
         });
     const elevationMessage = elevationIssue ?? serverError('fallbackElevation');
@@ -408,84 +328,42 @@ const ShadowBody = ({
         <>
             <section className="st-section tw-section">
                 <SectionHeader title="Слои" />
-                {showWeb && (
-                    // На iOS и Android без своих слоёв показываются слои Web; правка делает их своими слоями платформы.
-                    <ShadowLayers
-                        layers={token.layers}
-                        editable={editable}
-                        scope="Веб"
-                        fieldPrefix="layers"
-                        serverError={serverError}
-                        {...colorProps(fromWeb ? (platform as NativePlatform) : 'web')}
-                        onChange={(layers) =>
-                            fromWeb
-                                ? setPlatformLayers(platform as NativePlatform, layers)
-                                : setShadow((value) => ({ ...value, layers }))
-                        }
-                    />
-                )}
+                <ShadowLayers
+                    layers={shownLayers ?? (platform === 'web' ? token.layers : layersOf(platform))}
+                    comparisonLayers={comparison}
+                    editable={editable}
+                    scope={allPlatforms ? 'Все платформы' : platform === 'web' ? 'Web' : PLATFORM_LABELS[platform]}
+                    fieldPrefix={platform === 'web' ? 'layers' : `platforms.${platform}.layers`}
+                    serverError={serverError}
+                    {...colorProps(platform)}
+                    onChange={(layers, change) =>
+                        allPlatforms && change
+                            ? onChange((value) => withAllPlatformLayers(value, token, change))
+                            : platform !== 'web'
+                              ? setPlatformLayers(platform, layers)
+                              : setShadow((value) => ({ ...value, layers }))
+                    }
+                />
             </section>
-            {overridden.map((platform) => (
-                <section key={platform} className="st-section tw-section" data-testid={`override-layers-${platform}`}>
-                    <SectionHeader
-                        title={`↳ ${PLATFORM_LABELS[platform]} · свои слои`}
-                        actions={
-                            editable && (
-                                <button
-                                    type="button"
-                                    className="tw-icon-button"
-                                    title={`Убрать свои слои ${PLATFORM_LABELS[platform]}`}
-                                    aria-label={`Убрать свои слои ${PLATFORM_LABELS[platform]}`}
-                                    onClick={() => setPlatformLayers(platform, null)}
-                                >
-                                    <CloseOutline />
-                                </button>
-                            )
-                        }
-                    />
-                    <ShadowLayers
-                        layers={token.platforms[platform]!.layers}
-                        editable={editable}
-                        scope={PLATFORM_LABELS[platform]}
-                        fieldPrefix={`platforms.${platform}.layers`}
-                        serverError={serverError}
-                        {...colorProps(platform)}
-                        onChange={(layers) => setPlatformLayers(platform, layers)}
-                    />
+            {(allPlatforms || platform === 'android') && (
+                <section className="st-section tw-section">
+                    <SectionHeader title="Android" />
+                    <label className="st-override tw-field-inline">
+                        <span className="tw-field-label">Elevation</span>
+                        <CommitInput
+                            className={`st-input ${fieldClass(elevationMessage ? 'error' : null)}`}
+                            aria-label="Запасная высота Android"
+                            value={String(token.fallbackElevation)}
+                            disabled={!editable}
+                            validate={(raw) => validatePx(raw, RANGES.elevation)}
+                            onIssue={setElevationIssue}
+                            onCommit={(raw) => setShadow((value) => ({ ...value, fallbackElevation: parsePx(raw) }))}
+                        />
+                    </label>
+                    {elevationMessage && <FieldMessage>{elevationMessage}</FieldMessage>}
+                    <p className="st-note">Запасная высота тени для Android.</p>
                 </section>
-            ))}
-            <PlatformsWarning
-                token={token}
-                saved={saved}
-                editable={editable}
-                onKeep={() =>
-                    setShadow((value) => {
-                        const platforms = { ...value.platforms };
-                        differingPlatforms(token).forEach((platform) => {
-                            const native = token.native[platform];
-                            if (native) platforms[platform] = native.layers;
-                        });
-                        return { ...value, platforms };
-                    })
-                }
-            />
-            <section className="st-section tw-section">
-                <SectionHeader title="Android" />
-                <label className="st-override tw-field-inline">
-                    <span className="tw-field-label">Elevation</span>
-                    <CommitInput
-                        className={`st-input ${fieldClass(elevationMessage ? 'error' : null)}`}
-                        aria-label="Запасная высота Android"
-                        value={String(token.fallbackElevation)}
-                        disabled={!editable}
-                        validate={(raw) => validatePx(raw, RANGES.elevation)}
-                        onIssue={setElevationIssue}
-                        onCommit={(raw) => setShadow((value) => ({ ...value, fallbackElevation: parsePx(raw) }))}
-                    />
-                </label>
-                {elevationMessage && <FieldMessage>{elevationMessage}</FieldMessage>}
-                <p className="st-note">Запасная высота тени для Android.</p>
-            </section>
+            )}
         </>
     );
 };
@@ -493,6 +371,7 @@ const ShadowBody = ({
 /** Инспектор радиуса, отступа или тени: шапка `Inspector/Header`, секции `Panel/SectionHeader`, поля `ValueField`. */
 export const SizeTokenInspector = (props: InspectorProps) => {
     const { token, saved, editable, canDelete, save } = props;
+    const platformPanelId = useId();
     const unmatched = save.state === 'error' && save.error && !knownField(token, save.error.field) ? save.error : null;
     const enabledToggle = useTokenEnabled({
         subject: token.tokenId,
@@ -527,13 +406,22 @@ export const SizeTokenInspector = (props: InspectorProps) => {
                     </>
                 }
             />
+            {props.onSelectPlatform && (
+                <TokenPlatformTabs
+                    platform={props.editingPlatform ?? props.platform}
+                    onSelect={props.onSelectPlatform}
+                    panelId={platformPanelId}
+                />
+            )}
             <TokenEnabledNotice toggle={enabledToggle} name={token.name} />
-            <div className="st-inspector-body">
-                {!editable && (
-                    <div className="viewer-banner" role="status" data-testid="size-tokens-viewer">
-                        <span>Только просмотр</span>
-                    </div>
+            <div
+                className="st-inspector-body"
+                {...platformPanelAttributes(
+                    platformPanelId,
+                    props.editingPlatform ?? props.platform,
+                    Boolean(props.onSelectPlatform),
                 )}
+            >
                 {!props.published && <SaveLine save={save} otherError={props.otherError} onRetry={props.onRetry} />}
                 {unmatched && (
                     <div className="st-warning is-error" role="alert">
@@ -547,6 +435,7 @@ export const SizeTokenInspector = (props: InspectorProps) => {
                         editable={editable}
                         save={save}
                         platform={props.platform}
+                        allPlatforms={props.allPlatforms}
                         onChange={props.onChange}
                         colorLabel={props.colorLabel}
                         picker={props.picker}
@@ -559,6 +448,7 @@ export const SizeTokenInspector = (props: InspectorProps) => {
                         editable={editable}
                         save={save}
                         platform={props.platform}
+                        allPlatforms={props.allPlatforms}
                         onChange={props.onChange}
                     />
                 ) : null}

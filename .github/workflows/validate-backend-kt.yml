@@ -4,21 +4,41 @@ on:
   pull_request:
     paths:
       - 'backend-kt/**'
+      - 'e2e/**'
+      - 'local-dev/web-preview/**'
+      - 'tools/e2e'
       - '.github/workflows/validate-backend-kt.yml'
+      - '.github/workflows/validate-strictacode.yml'
+      - 'tools/strictacode'
+      - 'tools/strictacode-requirements.txt'
+      - '.verification/strictacode-baseline/backend.json'
   push:
     branches:
       - dev
       - master
     paths:
       - 'backend-kt/**'
+      - 'e2e/**'
+      - 'local-dev/web-preview/**'
+      - 'tools/e2e'
       - '.github/workflows/validate-backend-kt.yml'
+      - '.github/workflows/validate-strictacode.yml'
+      - 'tools/strictacode'
+      - 'tools/strictacode-requirements.txt'
+      - '.verification/strictacode-baseline/backend.json'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  strictacode:
+    uses: ./.github/workflows/validate-strictacode.yml
+    with:
+      contour: backend
+
   validation:
+    needs: strictacode
     name: Backend validation
     runs-on: ubuntu-22.04
     steps:

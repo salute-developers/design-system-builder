@@ -28,7 +28,7 @@ class SpecializedMutationReplayHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             var prepared: Fixture? = null
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val fixture = prepare(client)
                 prepared = fixture
                 val before = snapshot(database)
@@ -42,13 +42,13 @@ class SpecializedMutationReplayHttpPostgresIntegrationTest {
             }
             val fixture = requireNotNull(prepared)
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 replayWithoutWrites(client, database, fixture)
                 val deleted = call(client, "DELETE", "$ROOT/${fixture.system}")
                 assertEquals(HttpStatusCode.OK, deleted.status, deleted.bodyAsText())
             }
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 replayWithoutWrites(client, database, fixture)
             }
         }

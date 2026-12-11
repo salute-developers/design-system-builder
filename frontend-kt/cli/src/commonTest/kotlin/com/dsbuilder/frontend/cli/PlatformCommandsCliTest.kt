@@ -24,6 +24,39 @@ import kotlin.test.assertTrue
  */
 class PlatformCommandsCliTest {
     @Test
+    fun localGenerationUsesSavedCoreAWithUnreleasedCoreBAndNeverCallsTheServer() = runTest {
+        val snapshot = """{"coreReleases":[{"libraryId":"uikit-compose","version":"A"}]}"""
+        val files = RecordingFileSystem(
+            mapOf(
+                "/repo/.sdds/config.json" to CONFIG_JSON.replace("swiftui", "compose"),
+                "/repo/.sdds/components/core-context.json" to snapshot,
+                "/repo/.sdds/components/button_config.json" to "{}",
+                "/repo/gradlew" to "",
+                "/repo/gradle/libs.versions.toml" to "core = \"B-SNAPSHOT\"",
+            ),
+        )
+        val started = mutableListOf<ProcessRequest>()
+        var requests = 0
+        val result = cli(
+            files,
+            ProcessRunner {
+                started += it
+                if ("generateComposeComponents" in it.args) {
+                    assertEquals(snapshot, files.readText("/repo/.sdds/components/core-context.json"))
+                }
+                ProcessResult(0, "")
+            },
+            environment = mapOf("DSBUILDER_API_URL" to "https://unavailable.invalid"),
+            onHttpRequest = { requests++ },
+        ).execute(listOf("components", "generate"))
+        assertEquals(0, result.exitCode, result.output)
+        assertEquals(1, started.count { "generateComposeComponents" in it.args })
+        assertEquals(0, requests)
+        assertTrue(files.writes.isEmpty(), "generation must not refresh the saved snapshot")
+        assertEquals("core = \"B-SNAPSHOT\"", files.readText("/repo/gradle/libs.versions.toml"))
+    }
+
+    @Test
     fun rootHelpListsToolchain() = runTest {
         val result = cli().execute(listOf("--help"))
 
@@ -63,8 +96,25 @@ class PlatformCommandsCliTest {
         val result = cli().execute(listOf("docs", "generate", "--help"))
 
         assertEquals(0, result.exitCode, result.output)
-        listOf("--docs-dir", "--no-aggregate", "--platform", "--tool")
+        listOf(
+            "--docs-dir",
+            "--no-aggregate",
+            "--platform",
+            "--tool",
+            "--design-core",
+            "--design-layer",
+            "--artifact-version",
+        )
             .forEach { assertTrue(result.output.contains(it), "$it отсутствует в help:\n${result.output}") }
+    }
+
+    @Test
+    fun docsGenerateRejectsDesignOptionsForCompose() = runTest {
+        for (option in listOf("--design-core", "--design-layer", "--artifact-version")) {
+            val result = cli().execute(listOf("docs", "generate", "--platform", "compose", option, "value"))
+            assertEquals(1, result.exitCode, result.output)
+            assertTrue(result.output.contains("$option requires --platform design"), result.output)
+        }
     }
 
     @Test
@@ -310,6 +360,7 @@ class PlatformCommandsCliTest {
         processRunner: ProcessRunner = ProcessRunner { ProcessResult(exitCode = 0, output = "") },
         environment: Map<String, String> = emptyMap(),
         supportsIos: Boolean = true,
+        onHttpRequest: () -> Unit = {},
     ) = DsBuilderCli(
         ClientRuntime(
             fileSystem = fileSystem,
@@ -321,10 +372,10 @@ class PlatformCommandsCliTest {
                 override fun create(apiUrl: String, apiKey: String): AuthenticatedHttpClient =
                     object : AuthenticatedHttpClient {
                         override suspend fun get(path: String): AuthenticatedHttpResult =
-                            AuthenticatedHttpResult.Failure("unexpected")
+                            AuthenticatedHttpResult.Failure("unexpected").also { onHttpRequest() }
 
                         override suspend fun post(path: String, body: String): AuthenticatedHttpResult =
-                            AuthenticatedHttpResult.Failure("unexpected")
+                            AuthenticatedHttpResult.Failure("unexpected").also { onHttpRequest() }
                     }
             },
             processRunner = processRunner,
@@ -348,6 +399,7 @@ private class RecordingFileSystem(
     private val files: Map<String, String> = emptyMap(),
 ) : WorkspaceFileSystem {
     val reads: MutableList<String> = mutableListOf()
+    val writes: MutableList<String> = mutableListOf()
 
     override fun currentWorkingDirectory(): String = "/repo"
 
@@ -376,9 +428,9 @@ private class RecordingFileSystem(
 
     override fun readBytes(path: String): ByteArray = byteArrayOf()
 
-    override fun writeText(path: String, text: String) = Unit
+    override fun writeText(path: String, text: String) { writes += path }
 
-    override fun writeBytes(path: String, bytes: ByteArray) = Unit
+    override fun writeBytes(path: String, bytes: ByteArray) { writes += path }
 
     override fun sink(path: String): BufferedSink = okio.Buffer()
 

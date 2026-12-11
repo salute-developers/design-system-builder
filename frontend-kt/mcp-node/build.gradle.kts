@@ -179,7 +179,7 @@ tasks.register("npmPackMcpNodeSmoke") {
             .redirectErrorStream(true)
         serveBuilder.environment()["HOME"] = homeDir.absolutePath
         serveBuilder.environment().remove("DSBUILDER_API_KEY")
-        serveBuilder.environment().remove("DSBUILDER_API_URL")
+        serveBuilder.environment()["DSBUILDER_API_URL"] = "http://localhost:9"
         val serveProcess = serveBuilder.start()
         val reader = serveProcess.inputStream.bufferedReader()
         serveProcess.outputStream.bufferedWriter().use { writer ->
@@ -227,13 +227,14 @@ tasks.register("npmPackMcpNodeSmoke") {
             }
             val modelToolNames = Regex(""""name":"([a-z_]+)"""")
                 .findAll(toolsResponse).map { it.groupValues[1] }.toList()
-            check(modelToolNames.size == 61 && modelToolNames.toSet().size == 61) {
-                "Expected exactly 61 distinct tools: $modelToolNames"
+            check(modelToolNames.size == 64 && modelToolNames.toSet().size == 64) {
+                "Expected exactly 64 distinct tools: $modelToolNames"
             }
             listOf(
                 "design_system_versions_list", "design_system_version_get", "design_system_changes_list",
                 "projects_list", "design_systems_list",
                 "tenants_list", "token_groups_list", "palette_get",
+                "design_document_get", "design_document_create", "design_document_update",
                 "documentation_publications_list", "component_configurations_list", "component_tokens_get",
                 "color_token_values_update", "component_property_set", "token_edit_data_get",
             ).forEach { name -> check(name in modelToolNames) { "Missing tool: $name" } }
@@ -272,8 +273,8 @@ tasks.register("npmPackMcpNodeSmoke") {
             check(!unknownToolResponse.contains(""""result"""")) {
                 "unknown tool response returned tool result instead of protocol error: $unknownToolResponse"
             }
-            check(explicitContextResponse.contains("AUTH_REQUIRED")) {
-                "Explicit context must require authentication: $explicitContextResponse"
+            check(explicitContextResponse.contains("BACKEND_UNAVAILABLE")) {
+                "Explicit public context must attempt the unavailable backend without requiring login: $explicitContextResponse"
             }
             check(missingContextResponse.contains("CONTEXT_REQUIRED")) {
                 "Missing context did not return CONTEXT_REQUIRED: $missingContextResponse"

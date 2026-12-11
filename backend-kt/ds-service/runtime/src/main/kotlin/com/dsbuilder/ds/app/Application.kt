@@ -53,6 +53,8 @@ import com.dsbuilder.ds.components.application.GetComponentReuseConfigUseCase
 import com.dsbuilder.ds.components.application.GetComponentTokenReferencesUseCase
 import com.dsbuilder.ds.components.application.GetComponentUseCase
 import com.dsbuilder.ds.components.application.GetComponentWebAdapterUseCase
+import com.dsbuilder.ds.components.application.GetCoreCompatibilityUseCase
+import com.dsbuilder.ds.components.application.GetCorePreviewUseCase
 import com.dsbuilder.ds.components.application.GetDesignSystemComponentUseCase
 import com.dsbuilder.ds.components.application.GetIconCatalogUseCase
 import com.dsbuilder.ds.components.application.GetInvariantPlatformParamAdjustmentUseCase
@@ -116,6 +118,7 @@ import com.dsbuilder.ds.components.application.RemoveAppearancePropertyValueUseC
 import com.dsbuilder.ds.components.application.ReorderAppearanceAxesUseCase
 import com.dsbuilder.ds.components.application.ReorderAppearanceAxisValuesUseCase
 import com.dsbuilder.ds.components.application.ReorderAppearanceStatesUseCase
+import com.dsbuilder.ds.components.application.RepairCoreProblemUseCase
 import com.dsbuilder.ds.components.application.ResolveStateSetUseCase
 import com.dsbuilder.ds.components.application.SetAppearancePropertyValueUseCase
 import com.dsbuilder.ds.components.application.UpdateAppearanceUseCase
@@ -149,6 +152,16 @@ import com.dsbuilder.ds.components.presentation.componentEditorBundleRoutes
 import com.dsbuilder.ds.components.presentation.componentReuseConfigRoutes
 import com.dsbuilder.ds.components.presentation.componentRoutes
 import com.dsbuilder.ds.components.presentation.componentTemplateRoutes
+import com.dsbuilder.ds.components.presentation.coreCompatibilityRoutes
+import com.dsbuilder.ds.components.presentation.coreComponentCatalogRoutes
+import com.dsbuilder.ds.components.presentation.coreComponentReadRoutes
+import com.dsbuilder.ds.components.presentation.coreDependencyReadRoutes
+import com.dsbuilder.ds.components.presentation.corePlatformParamReadRoutes
+import com.dsbuilder.ds.components.presentation.corePreviewRoutes
+import com.dsbuilder.ds.components.presentation.coreProblemRepairRoutes
+import com.dsbuilder.ds.components.presentation.corePropertyReadRoutes
+import com.dsbuilder.ds.components.presentation.coreSettingsRoutes
+import com.dsbuilder.ds.components.presentation.coreStateReadRoutes
 import com.dsbuilder.ds.components.presentation.designSystemComponentRoutes
 import com.dsbuilder.ds.components.presentation.iconCatalogPublishRoutes
 import com.dsbuilder.ds.components.presentation.iconCatalogReadRoutes
@@ -207,6 +220,7 @@ import com.dsbuilder.ds.designsystems.application.RevertDraftChangeUseCase
 import com.dsbuilder.ds.designsystems.application.RevertDraftChangesUseCase
 import com.dsbuilder.ds.designsystems.application.UpdateDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.di.designSystemsModule
+import com.dsbuilder.ds.designsystems.presentation.designDocumentRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemChangeRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemVersionRoutes
@@ -298,6 +312,7 @@ fun Application.module(
     configuration: DsServiceConfiguration = DsServiceConfiguration.fromEnvironment(),
     pluginStorages: Map<PreviewPluginPlatform, PluginBuildStorage> = emptyMap(),
     iconStorage: IconAssetStorage? = null,
+    dependencyOverrides: List<org.koin.core.module.Module> = emptyList(),
 ) {
     com.dsbuilder.ds.core.presentation.configureDsServiceEntry(this)
     val runtime = createDsRuntime(configuration)
@@ -308,10 +323,9 @@ fun Application.module(
         ignoreUnknownKeys = false
         explicitNulls = true
     }
-    installDependencyGraph(configuration, runtime, pluginStorages, iconStorage)
+    installDependencyGraph(configuration, runtime, pluginStorages, iconStorage, dependencyOverrides)
     installDsHttpPlugins(json, runtime.metrics)
     installDsRoutes(runtime, json)
-    launchViewAxisBackfill(runtime)
 }
 
 /** Возвращает модули зависимостей без создания глобального Koin. */
@@ -324,11 +338,18 @@ fun dsDependencyModules(
 ): List<org.koin.core.module.Module> = listOf(
     module {
         single { configuration }
+        single(org.koin.core.qualifier.named("composeSeedCoreChannel")) { configuration.composeSeedCoreChannel }
+        single(org.koin.core.qualifier.named("webSeedCoreChannel")) { configuration.webSeedCoreChannel }
         single<PluginBuildStorages> { configuration.composePreviewPlugin.createStorages(pluginStorages) }
         single<IconAssetStorage> { iconStorage ?: configuration.composePreviewPlugin.createIconStorage() }
         single { configuration.composePreviewPlugin.iconSettings() }
         single { runtime.database }
-        if (registerSharedPolicy) single { runtime.evaluator }
+        if (registerSharedPolicy) {
+            single { runtime.evaluator }
+            single<com.dsbuilder.ds.designsystems.application.CreationProjectRole> {
+                HttpCreationProjectRole(configuration.projectsServiceUrl, configuration.projectsInternalApiKey)
+            }
+        }
         single { runtime.accessPolicy }
         single<DraftInvalidationStream> { runtime.draftInvalidations }
         single<TransactionRunner> {
@@ -336,6 +357,7 @@ fun dsDependencyModules(
                 runtime.database,
                 PostgresTransactionFailureMapper(),
                 runtime.databasePool::diagnosticState,
+                runtime.publicReads,
             )
         }
         single<PublicationTransactionRunner> {
@@ -362,10 +384,12 @@ private fun Application.installDependencyGraph(
     runtime: DsRuntime,
     pluginStorages: Map<PreviewPluginPlatform, PluginBuildStorage>,
     iconStorage: IconAssetStorage?,
+    dependencyOverrides: List<org.koin.core.module.Module>,
 ) {
+    val dependencies = dsDependencyModules(configuration, runtime, pluginStorages, iconStorage = iconStorage)
     install(Koin) {
         slf4jLogger()
-        modules(dsDependencyModules(configuration, runtime, pluginStorages, iconStorage = iconStorage))
+        modules(dependencies + dependencyOverrides)
     }
 }
 
@@ -454,6 +478,7 @@ private fun Application.installDsErrorPages(json: Json, validationErrors: Legacy
 
 /** Регистрирует маршруты DS с необязательной закрытой диагностикой. */
 fun Application.installDsRoutes(runtime: DsRuntime, json: Json, diagnostics: Boolean = true) {
+    startCreationWorker(json)
     routing {
         if (diagnostics) registerHealthRoutes(runtime)
         if (diagnostics) get("/openapi.json") { call.respond(OpenApiDocumentResource(json).create()) }
@@ -472,6 +497,16 @@ fun Application.installDsRoutes(runtime: DsRuntime, json: Json, diagnostics: Boo
 
 @Suppress("LongMethod")
 private fun Route.registerComponentsFeature(runtime: DsRuntime, json: Json, koin: Koin) {
+    coreSettingsRoutes(
+        runtime.evaluator,
+        koin.get<com.dsbuilder.ds.components.application.ListCoreReleasesUseCase>(),
+        koin.get<com.dsbuilder.ds.components.application.SelectCoreReleaseUseCase>(),
+        koin.get<com.dsbuilder.ds.components.application.ReadCoreSettingsUseCase>(),
+        json,
+    )
+    coreCompatibilityRoutes(runtime.evaluator, koin.get<GetCoreCompatibilityUseCase>())
+    corePreviewRoutes(runtime.evaluator, koin.get<GetCorePreviewUseCase>())
+    coreProblemRepairRoutes(runtime.evaluator, koin.get<RepairCoreProblemUseCase>(), json)
     apiMetaImportRoutes(runtime.evaluator, koin.get<ImportApiMetaUseCase>(), json)
     pluginBuildPublishRoutes(
         runtime.evaluator,
@@ -489,6 +524,12 @@ private fun Route.registerComponentsFeature(runtime: DsRuntime, json: Json, koin
         koin.get<GetComponentWebAdapterUseCase>(),
         json,
     )
+    coreComponentCatalogRoutes(runtime.evaluator, koin.get<ListComponentsUseCase>())
+    coreComponentReadRoutes(runtime.evaluator, koin.get<GetComponentUseCase>())
+    corePropertyReadRoutes(runtime.evaluator, koin.get<ListPropertiesUseCase>())
+    corePlatformParamReadRoutes(runtime.evaluator, koin.get<ListPropertyPlatformParamsUseCase>())
+    coreDependencyReadRoutes(runtime.evaluator, koin.get<ListComponentDependenciesUseCase>())
+    coreStateReadRoutes(runtime.evaluator, koin.get<ListStatesUseCase>())
     componentRoutes(
         runtime.evaluator,
         koin.get<ListComponentsUseCase>(),
@@ -719,12 +760,16 @@ private fun Route.registerHealthRoutes(runtime: DsRuntime) {
 }
 
 private fun Route.registerDesignSystemFeature(runtime: DsRuntime, json: Json, koin: Koin) {
+    designDocumentRoutes(runtime.evaluator, koin.get(), koin.get(), koin.get(), json)
     themeImportRoutes(runtime.evaluator, koin.get(), json)
     designSystemRoutes(
         runtime.evaluator,
         koin.get<ListDesignSystemsUseCase>(),
         koin.get<GetDesignSystemUseCase>(),
         koin.get<CreateDesignSystemUseCase>(),
+        koin.get<com.dsbuilder.ds.designsystems.application.StartCreationUseCase>(),
+        koin.get<com.dsbuilder.ds.designsystems.application.GetCreationStatusUseCase>(),
+        koin.get<com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase>(),
         koin.get<UpdateDesignSystemUseCase>(),
         koin.get<DeleteDesignSystemUseCase>(),
         koin.get<ListDesignSystemComponentsUseCase>(),

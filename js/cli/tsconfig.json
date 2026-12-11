@@ -10,6 +10,6 @@
         "noEmit": true,
         "skipLibCheck": true
     },
-    "include": ["src/**/*.ts"],
+    "include": ["src/**/*.ts", "local/**/*.ts"],
     "exclude": [".sdds", "output", "result-*", "src/generator/templates", "src/generator/constants"]
 }

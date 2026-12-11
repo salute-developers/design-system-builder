@@ -6,6 +6,132 @@
   "defaultErrorStatuses": [400, 403, 404, 409, 422, 500],
   "groups": [
     {
+      "name": "design-system-documents",
+      "origin": "ds-service",
+      "router": "",
+      "included": true,
+      "ownership": "via-design-system",
+      "operations": [
+        [
+          "GET",
+          "/{designSystemId}/documents/design",
+          null,
+          "DesignDocumentResponse",
+          200,
+          "design-systems:read",
+          null
+        ],
+        [
+          "POST",
+          "/{designSystemId}/documents/design",
+          "CreateDesignDocumentRequest",
+          "DesignDocumentResponse",
+          201,
+          "design-systems:write",
+          null
+        ],
+        [
+          "PUT",
+          "/{designSystemId}/documents/design",
+          "SaveDesignDocumentRequest",
+          "DesignDocumentResponse",
+          200,
+          "design-systems:write",
+          null
+        ]
+      ]
+    },
+    {
+      "name": "core-catalog-reads",
+      "origin": "ds-service",
+      "router": "",
+      "included": true,
+      "ownership": "via-design-system",
+      "operations": [
+        [
+          "GET",
+          "/{designSystemId}/components/{id}",
+          null,
+          "Component",
+          200,
+          "components:read",
+          null
+        ],
+        [
+          "GET",
+          "/{designSystemId}/properties",
+          null,
+          "Property[]",
+          200,
+          "components:variations:read",
+          null
+        ],
+        [
+          "GET",
+          "/{designSystemId}/property-platform-params",
+          null,
+          "PropertyPlatformParam[]",
+          200,
+          "components:variations:read",
+          null
+        ],
+        [
+          "GET",
+          "/{designSystemId}/component-deps",
+          null,
+          "ComponentDep[]",
+          200,
+          "components:read",
+          null
+        ],
+        [
+          "GET",
+          "/{designSystemId}/states",
+          "StatesQuery",
+          "State[]",
+          200,
+          "components:variations:read",
+          null
+        ]
+      ]
+    },
+    {
+      "name": "core-compatibility",
+      "origin": "ds-service",
+      "router": "",
+      "included": true,
+      "ownership": "via-design-system",
+      "operations": [
+        [
+          "GET",
+          "/{designSystemId}/compatibility",
+          null,
+          "CoreCompatibilityReport",
+          200,
+          "components:variations:read",
+          null
+        ],
+        [
+          "POST",
+          "/{designSystemId}/compatibility/repair",
+          "CoreProblemRepairRequest",
+          "OkResponse",
+          200,
+          "components:variations:delete",
+          null
+        ],
+        [
+          "GET",
+          "/{designSystemId}/preview/{platform}",
+          null,
+          "CorePreviewResponse",
+          200,
+          "components:read",
+          null
+        ]
+      ]
+    },
+    {
       "name": "design-systems",
       "router": "src/routes/api/design-systems.ts",
       "included": true,
@@ -23,6 +149,10 @@
         ["GET", "/{designSystemId}/tenants", null, "Tenant[]", 200, "tenants:read", null],
         ["GET", "/{designSystemId}/appearances", null, "Appearance[]", 200, "components:variations:read", null],
         ["GET", "/{designSystemId}/changes", null, "DesignSystemChange[]", 200, "design-systems:read", null],
+        ["GET", "/{designSystemId}/changes/actions", "JournalActionQuery", "JournalActionPageResponse", 200, "design-systems:read", null],
+        ["GET", "/{designSystemId}/changes/actions/{actionId}", "JournalActionDetailQuery", "JournalActionDetailResponse", 200, "design-systems:read", null],
+        ["POST", "/{designSystemId}/changes/actions/{actionId}/revert", "RevertJournalActionRequest", "OkResponse", 200, "design-systems:write", null],
+        ["POST", "/{designSystemId}/changes/revert-draft", "RevertJournalDraftRequest", "OkResponse", 200, "design-systems:write", null],
         ["GET", "/{designSystemId}/changes/token-ids", "ChangedTokenIdsQuery", "ChangedTokenIdsResponse", 200, "design-systems:read", null],
         ["POST", "/{designSystemId}/changes/revert", "RevertDraftChangesRequest", "OkResponse", 200, "design-systems:write", null],
         ["POST", "/{designSystemId}/changes/revert-by-address", "AddressedRevertRequest", "OkResponse", 200, "design-systems:write", null],
@@ -549,6 +679,96 @@
       "ownership": "via-design-system",
       "operations": [
         ["POST", "/{designSystemId}/changes/{changeId}/revert", null, null, 200, "design-systems:write", null]
+      ]
+    },
+    {
+      "name": "core-settings",
+      "origin": "ds-service",
+      "router": "",
+      "included": true,
+      "ownership": "via-design-system",
+      "operations": [
+        [
+          "GET",
+          "/{designSystemId}/core-settings",
+          null,
+          "CoreSettings",
+          200,
+          "design-systems:read",
+          null
+        ],
+        [
+          "GET",
+          "/{designSystemId}/core-releases",
+          null,
+          "CoreReleaseSnapshot[]",
+          200,
+          "design-systems:read",
+          null
+        ],
+        [
+          "PUT",
+          "/{designSystemId}/core-settings/{platform}",
+          "SelectCoreRequest",
+          "CoreSettings",
+          200,
+          "design-systems:write",
+          null
+        ]
+      ]
+    },
+    {
+      "name": "selected-core-catalog",
+      "origin": "ds-service",
+      "router": "",
+      "included": true,
+      "ownership": "via-design-system",
+      "operations": [
+        [
+          "GET",
+          "/{designSystemId}/catalog/components",
+          null,
+          "Component[]",
+          200,
+          "components:read",
+          null
+        ],
+        [
+          "GET",
+          "/{designSystemId}/component-templates",
+          null,
+          "ComponentTemplate[]",
+          200,
+          "components:variations:read",
+          null
+        ]
+      ]
+    },
+    {
+      "name": "public-boundary-definitions",
+      "origin": "ds-service",
+      "router": "",
+      "included": true,
+      "ownership": "via-design-system",
+      "operations": [
+        [
+          "GET",
+          "/{designSystemId}/palette",
+          null,
+          "PaletteEntry[]",
+          200,
+          "tokens:read",
+          null
+        ],
+        [
+          "GET",
+          "/{designSystemId}/state-sets",
+          null,
+          "StateSet[]",
+          200,
+          "components:variations:read",
+          null
+        ]
       ]
     }
   ]

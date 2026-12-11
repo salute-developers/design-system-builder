@@ -98,12 +98,13 @@ export const CountBadge = styled.span`
         sans-serif;
 `;
 
-export const Page = styled.section`
+export const Page = styled.section<{ $withoutInspector?: boolean }>`
     display: grid;
     width: 100%;
     min-width: 0;
     min-height: 0;
-    grid-template-columns: 280px minmax(0, 1fr) 320px;
+    grid-template-columns: ${({ $withoutInspector }) =>
+        $withoutInspector ? '280px minmax(0, 1fr)' : '280px minmax(0, 1fr) 320px'};
     overflow: hidden;
     color: ${text};
     font:
@@ -112,7 +113,8 @@ export const Page = styled.section`
         sans-serif;
 
     @media (max-width: 1100px) {
-        grid-template-columns: 240px minmax(0, 1fr) 280px;
+        grid-template-columns: ${({ $withoutInspector }) =>
+            $withoutInspector ? '240px minmax(0, 1fr)' : '240px minmax(0, 1fr) 280px'};
     }
 
     @media (max-width: 820px) {
@@ -583,6 +585,7 @@ export const Button = styled.button`
 `;
 
 export const SecondaryButton = styled(Button)`
+    gap: 6px;
     border: 1px solid ${outline};
     background: transparent;
     color: ${text};
@@ -590,6 +593,28 @@ export const SecondaryButton = styled(Button)`
     &:hover:not(:disabled) {
         background: ${control};
         filter: none;
+    }
+`;
+
+export const ColorChangeTree = styled.section`
+    margin: 12px 12px 0;
+    h3 {
+        margin: 0 0 10px;
+        font-size: 13px;
+    }
+    article {
+        padding-left: 12px;
+        border-left: 1px solid ${outline};
+    }
+    h4 {
+        margin: 12px 0 8px;
+        font-size: 12px;
+    }
+    h5 {
+        margin: 12px 0 6px;
+        color: ${secondaryText};
+        font-size: 12px;
+        font-weight: 400;
     }
 `;
 
@@ -805,4 +830,43 @@ export const ValueChip = styled.span<{ $truncate?: boolean }>`
         border: 1px solid ${subtleOutline};
         border-radius: 3px;
     }
+`;
+
+export const PlatformTabs = styled.div`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 12px;
+    border-bottom: 1px solid ${outline};
+`;
+
+export const PlatformTab = styled.button<{ $selected: boolean }>`
+    border: 0;
+    border-bottom: 2px solid ${({ $selected }) => ($selected ? accent : 'transparent')};
+    padding: 8px 12px;
+    background: transparent;
+    color: ${({ $selected }) => ($selected ? text : mutedText)};
+    font: inherit;
+    cursor: pointer;
+    &:hover {
+        background: ${control};
+    }
+    &:focus-visible {
+        outline: 1px solid ${accent};
+        outline-offset: -2px;
+    }
+`;
+
+export const RelatedChanges = styled.details`
+    margin-top: 16px;
+    > summary {
+        padding: 8px 12px;
+        color: ${text};
+        cursor: pointer;
+    }
+`;
+
+/** Отделяет продолжение журнала от последней строки и нижнего края области прокрутки. */
+export const LoadMoreButton = styled(SecondaryButton)`
+    margin: 16px 12px 24px;
 `;

@@ -13,6 +13,8 @@ import kotlin.test.assertTrue
 
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class FlywayAdoptionIntegrationTest {
+    private var referenceFingerprint = ""
+
     @Test
     fun `transition works on PostgreSQL 16`() = verifyTransition("postgres:16-alpine")
 
@@ -22,6 +24,9 @@ class FlywayAdoptionIntegrationTest {
     private fun verifyTransition(image: String) {
         PostgreSQLContainer<Nothing>(image).use { postgres ->
             postgres.start()
+            val referenceUrl = createDatabase(postgres, "clean_current_schema")
+            flyway(referenceUrl, postgres).migrate()
+            referenceFingerprint = connection(referenceUrl, postgres).use(::fingerprint)
             verifyLegacyUpgrade(postgres)
             verifyFullBaseline(postgres)
             verifyUnsupportedHistory(postgres)
@@ -40,8 +45,8 @@ class FlywayAdoptionIntegrationTest {
             assertEquals(BASELINE_FINGERPRINT, fingerprint(connection))
             insertThemes(connection)
             val flyway = flyway(url, postgres)
-            assertEquals(25, adoptAndMigrate(connection, flyway))
-            assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
+            assertEquals(MIGRATION_COUNT - 1, adoptAndMigrate(connection, flyway))
+            assertEquals(referenceFingerprint, fingerprint(connection))
             assertEquals(
                 "Alpha Theme",
                 scalar(connection, "SELECT name FROM tenant_revisions WHERE tenant_id = '$FIRST_THEME'"),
@@ -60,7 +65,10 @@ class FlywayAdoptionIntegrationTest {
                 scalar(connection, "SELECT count(*) FROM tenants WHERE design_system_id = '$DESIGN_SYSTEM'"),
             )
             assertEquals("2", scalar(connection, "SELECT count(*) FROM token_values WHERE token_id = '$TOKEN'"))
-            assertEquals("26", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
+            assertEquals(
+                MIGRATION_COUNT.toString(),
+                scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"),
+            )
             assertEquals(0, adoptAndMigrate(connection, flyway))
             assertEquals("2", scalar(connection, "SELECT count(*) FROM token_values WHERE token_id = '$TOKEN'"))
             connection.createStatement().use {
@@ -78,7 +86,7 @@ class FlywayAdoptionIntegrationTest {
             applySchema(connection)
             assertEquals(BASELINE_FINGERPRINT, fingerprint(connection))
             // Represents a restart before baseline adoption.
-            assertEquals(25, adoptAndMigrate(connection, flyway(url, postgres)))
+            assertEquals(MIGRATION_COUNT - 1, adoptAndMigrate(connection, flyway(url, postgres)))
             assertEquals(0, adoptAndMigrate(connection, flyway(url, postgres)))
         }
         val pendingUrl = createDatabase(postgres, "baseline_pending")
@@ -90,7 +98,7 @@ class FlywayAdoptionIntegrationTest {
                 flyway,
                 BASELINE_FINGERPRINT,
             )
-            assertEquals(25, adoptAndMigrate(connection, flyway))
+            assertEquals(MIGRATION_COUNT - 1, adoptAndMigrate(connection, flyway))
         }
     }
 
@@ -113,7 +121,7 @@ class FlywayAdoptionIntegrationTest {
         }
         val url = createDatabase(postgres, "future_history")
         val flyway = flyway(url, postgres)
-        assertEquals(26, flyway.migrate().migrationsExecuted)
+        assertEquals(MIGRATION_COUNT, flyway.migrate().migrationsExecuted)
         connection(url, postgres).use { connection ->
             assertEquals(0, adoptAndMigrate(connection, flyway))
             connection.createStatement().use {
@@ -177,8 +185,8 @@ class FlywayAdoptionIntegrationTest {
             connection.createStatement().use {
                 it.execute("UPDATE tenants SET name = 'Gamma' WHERE id = '$SECOND_THEME'")
             }
-            assertEquals(25, adoptAndMigrate(connection, flyway(url, postgres)))
-            assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
+            assertEquals(MIGRATION_COUNT - 1, adoptAndMigrate(connection, flyway(url, postgres)))
+            assertEquals(referenceFingerprint, fingerprint(connection))
             assertEquals(
                 "Alpha Theme",
                 scalar(connection, "SELECT name FROM tenant_revisions WHERE tenant_id = '$FIRST_THEME'"),
@@ -233,9 +241,9 @@ class FlywayAdoptionIntegrationTest {
                         "DROP FUNCTION attach_test_backfill_guard(); DROP FUNCTION reject_test_backfill();",
                 )
             }
-            assertEquals(20, adoptAndMigrate(connection, flyway))
-            assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
-            assertEquals("2", scalar(connection, "SELECT count(*) FROM token_value_revisions"))
+            assertEquals(MIGRATION_COUNT - 6, adoptAndMigrate(connection, flyway))
+            assertEquals(referenceFingerprint, fingerprint(connection))
+            assertEquals("2", scalar(connection, FIXTURE_VALUE_REVISIONS))
         }
     }
 
@@ -244,10 +252,13 @@ class FlywayAdoptionIntegrationTest {
         connection(url, postgres).use { connection ->
             applySchema(connection)
             insertThemes(connection)
-            assertEquals(25, adoptAndMigrate(connection, flyway(url, postgres)))
-            assertEquals("26", scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"))
+            assertEquals(MIGRATION_COUNT - 1, adoptAndMigrate(connection, flyway(url, postgres)))
+            assertEquals(
+                MIGRATION_COUNT.toString(),
+                scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"),
+            )
             assertEquals("2", scalar(connection, "SELECT count(*) FROM tenant_revisions"))
-            assertEquals("2", scalar(connection, "SELECT count(*) FROM token_value_revisions"))
+            assertEquals("2", scalar(connection, FIXTURE_VALUE_REVISIONS))
             assertEquals(
                 "1",
                 scalar(connection, "SELECT count(*) FROM design_system_versions WHERE status = 'baseline'"),
@@ -259,7 +270,7 @@ class FlywayAdoptionIntegrationTest {
         }
         connection(url, postgres).use { connection ->
             assertEquals(0, adoptAndMigrate(connection, flyway(url, postgres)))
-            assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
+            assertEquals(referenceFingerprint, fingerprint(connection))
             assertEquals(
                 "Alpha Theme",
                 scalar(connection, "SELECT name FROM tenant_revisions WHERE tenant_id = '$FIRST_THEME'"),
@@ -286,8 +297,8 @@ class FlywayAdoptionIntegrationTest {
                 it.execute("RESET search_path")
             }
             assertEquals(BASELINE_FINGERPRINT, fingerprint(connection))
-            assertEquals(25, adoptAndMigrate(connection, flyway(restoredUrl, postgres)))
-            assertEquals(FINAL_FINGERPRINT, fingerprint(connection))
+            assertEquals(MIGRATION_COUNT - 1, adoptAndMigrate(connection, flyway(restoredUrl, postgres)))
+            assertEquals(referenceFingerprint, fingerprint(connection))
         }
     }
 
@@ -372,7 +383,12 @@ class FlywayAdoptionIntegrationTest {
 
     private companion object {
         const val BASELINE_FINGERPRINT = "7770cff86df2e5b81da0e0461da2f2bec1f3bb7e2c1cfc1afc230b5a3368ea55"
-        const val FINAL_FINGERPRINT = "31f7b6a050abcc86b59afbac088f5d6211ea14f1413bb908c82cf7714a7ffe3a"
+
+        /** Редакции значений фикстуры: V46 дописывает в её темы значения токенов подсветки `syntax.*`. */
+        const val FIXTURE_VALUE_REVISIONS =
+            "SELECT count(*) FROM token_value_revisions r JOIN token_values v ON v.id = r.token_value_id " +
+                "WHERE NOT EXISTS (SELECT 1 FROM token_revisions t " +
+                "WHERE t.token_id = v.token_id AND t.name LIKE 'syntax.%')"
         const val DESIGN_SYSTEM = "11111111-1111-4111-8111-111111111111"
         const val FIRST_THEME = "22222222-2222-4222-8222-222222222222"
         const val SECOND_THEME = "33333333-3333-4333-8333-333333333333"

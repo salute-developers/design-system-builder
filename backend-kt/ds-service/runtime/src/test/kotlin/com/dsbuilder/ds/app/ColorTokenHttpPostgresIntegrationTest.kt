@@ -36,7 +36,7 @@ class ColorTokenHttpPostgresIntegrationTest {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
             postgres.start()
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 startApplication()
                 ComponentSeedFixture.seed(postgres)
                 val api = Api(client)

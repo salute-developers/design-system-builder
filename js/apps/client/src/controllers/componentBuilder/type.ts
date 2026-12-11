@@ -6,6 +6,7 @@ import type {
     IntegerProp,
     ShadowProp,
     ShapeProp,
+    EnumProp,
     StyleReferenceProp,
     TypographyProp,
     ValueProp,
@@ -42,7 +43,9 @@ export type PropType =
     | 'typography'
     | 'value'
     /** Ссылка на стиль другого компонента: `<конфигурация>.<стиль>.<стиль>`. */
-    | 'component_style';
+    | 'component_style'
+    /** Рантайм-проп ядра: строка из закрытого списка `values`, передаётся в компонент пропом, а не CSS-переменной. */
+    | 'enum';
 
 /** Имя состояния в форме конфигураций (`hovered`, `dragging-over`); набор имён приходит из бандла компонента. */
 export type PropState = string;
@@ -68,7 +71,8 @@ export type PropUnion =
     | DimensionProp
     | TypographyProp
     | ValueProp
-    | StyleReferenceProp;
+    | StyleReferenceProp
+    | EnumProp;
 
 export interface WebToken {
     name: string;
@@ -82,6 +86,8 @@ export interface PlatformTokens {
 }
 
 export interface ComponentAPI {
+    valueOptions?: string[];
+    deprecated?: { message?: string };
     id: string;
     name: string;
     type: PropType;
@@ -89,6 +95,10 @@ export interface ComponentAPI {
     variations: string[] | null;
     platformMappings: PlatformTokens;
     stateSupport?: StateSupport | null;
+    /** Только у `enum`: допустимые значения в порядке ядра. */
+    values?: string[];
+    /** Только у `enum`: значение по умолчанию из API-меты ядра. */
+    defaultValue?: string;
 }
 
 export interface ComponentVariation {
@@ -133,6 +143,7 @@ export interface VariationConfig {
 
 /** Значения свойств под сочетанием стилей нескольких вариаций. */
 export interface CombinationConfig {
+    authoredId?: string;
     styleIDs: string[];
     props: PropConfig[];
 }
@@ -142,6 +153,11 @@ export interface ComponentConfig {
     invariantProps: PropConfig[];
     variations: VariationConfig[];
     combinations?: CombinationConfig[];
+    /**
+     * Вариация с ролью цветовой схемы оформления: её стили перекрывают остальные вариации. `null` — роль не назначена;
+     * без поля (прежние данные) роль узнаётся по имени вариации `view`.
+     */
+    colorSchemeVariationID?: string | null;
 }
 
 export interface ComponentDep {
@@ -184,6 +200,9 @@ export interface Meta {
     sources: Sources;
     /** Устойчивые идентификаторы серверной конфигурации, необходимые для предметного автосохранения. */
     serverBinding?: {
+        /** Core, фактически использованный сервером для этой модели. */
+        coreReleaseId?: string;
+        coreSelectionRevision?: number;
         componentId: string;
         appearanceId: string;
         /** Краткие имена оформлений для разрешения вложенного компонента без чтения всего каталога. */

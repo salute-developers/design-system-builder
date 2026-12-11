@@ -3,6 +3,7 @@
 package com.dsbuilder.ds.app
 
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -12,9 +13,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -115,6 +118,29 @@ class ComponentConfigImportEquivalenceIntegrationTest {
     }
 
     @Test
+    fun `stale configuration property and type reject atomically`() = withService {
+        seedGlobalLayer()
+        val system = designSystem()
+        val before = exportPackage(system)
+        for (entry in listOf(
+            buttonDefault(gap = "[1]").replace("\"ghost\"", "\"absentProperty\""),
+            buttonDefault(gap = "[1]").replace("\"type\":\"value\"", "\"type\":\"shape\""),
+        )) {
+            val response = service.builder.client.post("/api/design-systems/$system/component-config/import") {
+                actor(administrator = false)
+                contentType(ContentType.Application.Json)
+                setBody(packageBody(listOf(entry), false))
+            }
+            assertEquals(HttpStatusCode.UnprocessableEntity, response.status, response.bodyAsText())
+            val error = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+            assertEquals(setOf("error", "message"), error.keys)
+            assertEquals("Import failed", error.getValue("error").jsonPrimitive.content)
+            assertTrue(error.getValue("message").jsonPrimitive.content.isNotBlank())
+            assertEquals(before, exportPackage(system))
+        }
+    }
+
+    @Test
     fun `a dry run reports what an applied import reports and stores nothing`() = withService {
         seedGlobalLayer()
         val system = designSystem()
@@ -185,8 +211,41 @@ class ComponentConfigImportEquivalenceIntegrationTest {
                 """"targets":[{"properties":[{"id":"size","value":"l"}]}],"properties":{"gap":{"type":"value","value":1,""" +
                 """"states":[{"state":["hovered"],"value":$base},{"state":["HOVERED"],"value":${base + 1}}]}}}]}]}}"""
 
-        importPackage(system, listOf(entry(10)))
+        QueryCounter.withMemberReads(0) { importPackage(system, listOf(entry(10))) }
+        QueryCounter.withMemberReads(1) { importPackage(system, listOf(entry(10))) }
         importPackage(system, listOf(entry(20)))
+    }
+
+    @Test
+    fun `removing combinations preserves the published members and the other design system`() = withService {
+        seedGlobalLayer()
+        val system = designSystem()
+        val other = designSystem("other")
+        val entries = listOf(buttonDefault(gap = "[1]"), icon)
+        importPackage(system, entries)
+        importPackage(other, entries)
+        val original = exportPackage(system).jsonObject.getValue("components")
+        val otherBefore = exportPackage(other)
+        val path = "/api/design-systems/$system"
+        val draft = service.builder.client.get(path) { actor(false) }
+        val fields = json.parseToJsonElement(draft.bodyAsText()).jsonObject
+        val published = service.builder.client.post("$path/versions") {
+            actor(false)
+            header("Idempotency-Key", java.util.UUID.randomUUID().toString())
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"version":"1.0.0","draftId":${fields.getValue(
+                    "draftId",
+                )},"draftRevision":${fields.getValue("draftRevision")}}""",
+            )
+        }
+        assertEquals(HttpStatusCode.Created, published.status, published.bodyAsText())
+
+        importPackage(system, listOf(buttonDefault(gap = "[1]", views = listOf("plain")), icon))
+        assertTrue(rows("style_combination_member_revisions WHERE design_system_id='$system' AND deleted") > 0)
+        assertTrue(original != exportPackage(system).jsonObject.getValue("components"))
+        assertEquals(original, exportPackage(system, "?version=1.0.0").jsonObject.getValue("components"))
+        assertEquals(otherBefore, exportPackage(other))
     }
 
     /** Ссылка на стиль компонента у состояний, совпавших после нормализации: одна ссылка на значение. */
@@ -203,6 +262,24 @@ class ComponentConfigImportEquivalenceIntegrationTest {
         importPackage(system, listOf(icon, entry("large", "small")))
     }
 
+    @Test
+    fun `component style import reuses an existing Core composition pair`() = withService {
+        seedGlobalLayer()
+        val system = designSystem()
+        execute(
+            "INSERT INTO component_deps(parent_id, child_id, type) " +
+                "SELECT parent.id, child.id, 'compose' FROM components parent, components child " +
+                "WHERE parent.name = 'Button' AND child.name = 'Icon' " +
+                "AND parent.platform = 'compose' AND child.platform = 'compose'",
+        )
+        val parent = """{"componentName":"button","styleName":"refs","config":{"invariants":{"content":{"type":"component_style","value":"icon.small"}}}}"""
+        importPackage(system, listOf(icon, parent))
+        importPackage(system, listOf(icon, parent))
+        assertEquals(1, rows("component_deps"))
+        assertEquals(1, rows("component_deps WHERE type = 'compose'"))
+        assertEquals(0, rows("component_deps WHERE type = 'reuse'"))
+    }
+
     // ── corpus ─────────────────────────────────────────────────────────────────────────────────────
 
     private fun property(values: String) =
@@ -212,7 +289,7 @@ class ComponentConfigImportEquivalenceIntegrationTest {
         gap: String,
         views: List<String> = listOf("default", "plain"),
         withMediumSize: Boolean = true,
-        withFocus: Boolean = true,
+        withFocus: Boolean = false,
         hover: Int = 3,
     ): String {
         fun prop(values: String) =
@@ -236,8 +313,8 @@ class ComponentConfigImportEquivalenceIntegrationTest {
             ""
         }
         return """{"componentName":"button","styleName":"default","config":{"invariants":{"gap":${prop(gap)},""" +
-            """"content":{"type":"component_style","value":"icon.small"},"ghost":{"type":"shape","value":1},"nosuch":{"type":"value","value":1},""" +
-            focus + """"fill":{"type":"gradient","value":"missing.token"}},""" +
+            """"content":{"type":"component_style","value":"icon.small"},"ghost":{"type":"value","value":1},""" +
+            focus + """"fill":{"type":"color","value":"#ff0000"}},""" +
             """"variations":[{"id":"size","name":"size","values":[$sizes]},""" +
             """{"id":"view","name":"view","values":[$viewValues]}]}}"""
     }
@@ -278,21 +355,22 @@ class ComponentConfigImportEquivalenceIntegrationTest {
             actor(administrator = true)
             contentType(ContentType.Application.Json)
             setBody(
-                """{"platform":"compose","meta":{"source":"equivalence.json"},"dryRun":false,""" +
-                    """"components":[${components.joinToString(",")}]}""",
+                coreReleasePayload("equivalence", "[${components.joinToString(",")}]"),
             )
         }
         assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
     }
 
-    private suspend fun designSystem(): String {
+    private suspend fun designSystem(name: String = "equivalence"): String {
         val created = service.builder.client.post("/api/design-systems") {
             actor(administrator = false)
             contentType(ContentType.Application.Json)
-            setBody("""{"name":"equivalence","projectName":"equivalence"}""")
+            setBody("""{"name":"$name","projectName":"equivalence"}""")
         }
         assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
-        return json.parseToJsonElement(created.bodyAsText()).jsonObject.getValue("id").jsonPrimitive.content
+        val system = json.parseToJsonElement(created.bodyAsText()).jsonObject.getValue("id").jsonPrimitive.content
+        selectImportedFixtureCore(service.postgres, system, "equivalence")
+        return system
     }
 
     private fun packageBody(entries: List<String>, dryRun: Boolean) =
@@ -331,16 +409,21 @@ class ComponentConfigImportEquivalenceIntegrationTest {
         ).use { connection -> connection.createStatement().use { it.execute(sql) } }
     }
 
-    private suspend fun exportPackage(system: String): JsonElement {
-        val response = service.builder.client.post("/api/design-systems/$system/component-config/export") {
+    private suspend fun exportPackage(system: String, query: String = ""): JsonElement {
+        val response = service.builder.client.post("/api/design-systems/$system/component-config/export$query") {
             actor(administrator = false)
             contentType(ContentType.Application.Json)
             setBody("""{"platform":"compose"}""")
         }
         assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
         val exported = json.parseToJsonElement(response.bodyAsText()).jsonObject
-        // Время выгрузки и источник не относятся к результату импорта.
-        return JsonObject(exported.filterKeys { it != "exportedAt" && it != "generatedAt" })
+        // Время и выданный БД releaseId не относятся к эквивалентности результата импорта.
+        val meta = exported.getValue("meta").jsonObject
+        val releases = meta.getValue("coreReleases").jsonArray.map { release ->
+            JsonObject(release.jsonObject.filterKeys { it != "releaseId" })
+        }
+        val stableMeta = JsonObject(meta + ("coreReleases" to JsonArray(releases)))
+        return JsonObject(exported.filterKeys { it != "exportedAt" && it != "generatedAt" } + ("meta" to stableMeta))
     }
 
     // ── harness ────────────────────────────────────────────────────────────────────────────────────
@@ -352,7 +435,7 @@ class ComponentConfigImportEquivalenceIntegrationTest {
     private fun withService(body: suspend ComponentConfigImportEquivalenceIntegrationTest.() -> Unit) {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 service = Service(postgres, this)
                 kotlinx.coroutines.runBlocking { body() }
             }

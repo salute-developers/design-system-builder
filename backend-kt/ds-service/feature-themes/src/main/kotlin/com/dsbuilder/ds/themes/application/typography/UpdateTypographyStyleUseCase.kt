@@ -42,8 +42,8 @@ class UpdateTypographyStyleUseCase(
         if (command.isEmpty) {
             return DsResult.Failure(DsFailure.InvalidRequest("invalid_body", message = "Нет изменений стиля"))
         }
-        if (command.platform == ThemeTokenPlatform.WEB || (command.platform != null && command.fontFamily != null)) {
-            val message = "Своё значение задаётся для iOS или Android, кроме семейства шрифта"
+        if (command.platform != null && command.allPlatforms) {
+            val message = "Выберите одну платформу или все платформы"
             return DsResult.Failure(DsFailure.InvalidRequest("invalid_body", message = message))
         }
         if (command.baseRevisions.any { it.baseRevision < 0 }) {
@@ -51,7 +51,7 @@ class UpdateTypographyStyleUseCase(
         }
         TypographyValueRules.validate(command.size, command.lineHeight, command.letterSpacing, command.weights)
             ?.let { return DsResult.Failure(invalidTypographyValue(it)) }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = repository.lock(context.projectId, tenantId)) {
                 is TypographyStyleLock.Locked -> update(tenantId, tokenId, lock.designSystemId, command)
                 TypographyStyleLock.NotFound -> DsResult.Failure(DsFailure.NotFound)
@@ -146,8 +146,14 @@ class UpdateTypographyStyleUseCase(
             .mapNotNull { (platform, current) ->
                 val platformChange = when {
                     command.platform != null -> change.takeIf { platform == command.platform }
-                    platform == ThemeTokenPlatform.WEB -> change
-                    else -> change.without(TypographyOverrides.differing(token.values, platform))
+                    command.allPlatforms || platform == ThemeTokenPlatform.WEB -> change
+                    else -> change.without(TypographyOverrides.differing(token.values, platform)).let { inherited ->
+                        if (TypographyOverrides.fontFamily(token.values, platform) != null) {
+                            inherited.copy(fontFamily = null)
+                        } else {
+                            inherited
+                        }
+                    }
                 }
                 platformChange?.takeUnless { it.isEmpty }
                     ?.let { platform to TypographyPlatformValues.write(current, platform, it) }

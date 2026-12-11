@@ -54,6 +54,27 @@ describe('assembleComposePreviewPayload', () => {
         expect(Object.keys(result.payload.theme).some((id) => id.endsWith('-hover'))).toBe(false);
     });
 
+    it('passes the configuration name only in the WEB payload', () => {
+        const web = draft();
+        web.rendererPlatform = 'WEB';
+        web.themeValuePlatform = 'web';
+        for (const property of [...web.invariantProperties, ...web.selectedStyleProperties]) {
+            property.webParameters = property.composeParameters;
+        }
+        web.configurationName = 'clear';
+        const result = assembleComposePreviewPayload(web);
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.payload.component.configuration).toBe('clear');
+
+        const compose = draft();
+        compose.configurationName = 'clear';
+        const composeResult = assembleComposePreviewPayload(compose);
+        expect(composeResult.ok).toBe(true);
+        if (!composeResult.ok) return;
+        expect(composeResult.payload.component).not.toHaveProperty('configuration');
+    });
+
     it('passes an integer property as a numeric literal, also when the value is stored as a string', () => {
         const integer = draft();
         integer.invariantProperties.push({
@@ -167,6 +188,24 @@ describe('assembleComposePreviewPayload', () => {
             },
         });
         if (result.ok) expect(result.payload.theme['shape.size']).toBeUndefined();
+    });
+
+    it('applies a selected variation over the root invariant', () => {
+        const input = draft();
+        const shape = input.invariantProperties.find((property) => property.id === 'shape')!;
+        input.selectedStyleProperties.push({ ...shape, value: 'shape.selected' });
+        input.themeTokens.push({ id: 'shape.selected', type: 'shape', enabled: true, values: { web: 99 } });
+        const result = assembleComposePreviewPayload(input);
+        expect(result).toMatchObject({
+            ok: true,
+            payload: {
+                component: {
+                    properties: {
+                        shape: { base: { type: 'tokenRef', tokenId: 'shape.selected' } },
+                    },
+                },
+            },
+        });
     });
 
     it('applies the adjustment of a shape token through a derived theme token', () => {
@@ -632,5 +671,26 @@ describe('assembleComposePreviewPayload', () => {
                 });
             }
         });
+    });
+});
+
+describe('Compose literal colours', () => {
+    it('does not resolve a valid hex colour as a token', () => {
+        const draft = createPreviewDraftFixture();
+        draft.invariantProperties = [
+            {
+                id: 'progress',
+                name: 'progressColor',
+                type: 'color',
+                composeParameters: ['progressColor'],
+                value: '#213E7D',
+                states: [],
+            },
+        ];
+        draft.selectedStyleProperties = [];
+        const result = assembleComposePreviewPayload(draft);
+        expect(result.ok).toBe(true);
+        if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+        expect(result.payload.component.properties.progressColor.base).toEqual({ type: 'literal', value: '#213E7DFF' });
     });
 });
