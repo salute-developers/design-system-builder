@@ -60,7 +60,8 @@ Frontend использует группы `jvm`, `js`, `metadata`, `native-maco
 `native-macos-x64`, `native-mingw-x64`, `ide`. Экспорт Gradle раскрывает lifecycle-
 агрегаторы до отдельных задач, сохраняя integrationTest и все платформенные проверки.
 CI запускает только непустые группы параллельно; один общий Native worker не
-сериализует JVM/JS. Группы остаются на macOS, XML публикуется раздельно, итоговый
+сериализует JVM/JS. JVM/JS/IDE и JVM-only frontend CodeQL работают на Linux;
+Native/метаданные остаются на macOS. XML публикуется раздельно, итоговый
 статус требует успеха всей матрицы. Устаревший снимок использует `fallback`.
 Для диагностики группы: `python3 tools/verification/run.py --plan <plan.json>
 --contour frontend-kt --mode ci --shard jvm --dry-run`.
