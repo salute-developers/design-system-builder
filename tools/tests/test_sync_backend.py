@@ -83,6 +83,15 @@ class SyncBackendTest(unittest.TestCase):
         self.assertEqual(before, (self.destination / ".backend-sync.json").stat().st_mtime_ns)
         self.sync("--check")
 
+    def test_export_excludes_monorepo_local_core_tests_only(self):
+        self.write("backend-kt/scripts/test_local_core_scripts.py", "requires monorepo root\n")
+        self.write("backend-kt/scripts/test_normalize_web_api_meta.py", "self-contained\n")
+        self.commit()
+        self.sync("--apply")
+        self.assertFalse((self.destination / "scripts/test_local_core_scripts.py").exists())
+        self.assertTrue((self.destination / "scripts/test_normalize_web_api_meta.py").is_file())
+        self.sync("--check")
+
     def test_preview_and_check_do_not_write(self):
         self.sync("--dry-run")
         self.sync("--check", expected=1)

@@ -17,6 +17,7 @@ object AdoptExistingDatabase {
         credentials.run("public") {
             val flyway = Flyway.configure()
                 .dataSource(configuration.databaseUrl, credentials.username, credentials.password)
+                .schemas("public").defaultSchema("public")
                 .locations("classpath:dsbuilder/ds/db/migration")
                 .baselineVersion("1")
                 .baselineDescription("verified db-service schema")

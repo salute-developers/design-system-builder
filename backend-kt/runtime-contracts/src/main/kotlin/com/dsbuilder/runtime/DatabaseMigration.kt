@@ -1,5 +1,6 @@
 package com.dsbuilder.runtime
 
+import java.sql.Connection
 import java.sql.DriverManager
 
 /** Отдельные учётные данные для изменения схемы PostgreSQL с совместимостью старой конфигурации. */
@@ -32,32 +33,94 @@ class DatabaseMigration(
             connection.createStatement().use { statement ->
                 statement.execute("SELECT pg_advisory_lock(174823901, 1)")
             }
+            resetDefaultPrivileges(connection, schema)
             val result = migrate()
             connection.autoCommit = false
-            val quotedSchema = quote(schema)
-            val role = quote(runtimeUser)
-            connection.createStatement().use { statement ->
-                statement.execute("GRANT USAGE ON SCHEMA $quotedSchema TO $role")
-                statement.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA $quotedSchema TO $role")
-                // История миграций остаётся доступной только владельцу схемы.
-                connection.prepareStatement(
-                    "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = ? " +
-                        "AND tablename NOT IN ('flyway_schema_history', 'user_settings_schema_history', " +
-                        "'projects_schema_history')",
-                ).use { query ->
-                    query.setString(1, schema)
-                    query.executeQuery().use { tables ->
-                        while (tables.next()) {
-                            val table = "$quotedSchema.${quote(tables.getString(1))}"
-                            statement.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE $table TO $role")
-                        }
-                    }
-                }
-            }
+            grantRuntimePrivileges(connection, schema)
             connection.commit()
             return result
         }
     }
 
+    private fun grantRuntimePrivileges(connection: Connection, schema: String) {
+        val quotedSchema = quote(schema)
+        val role = quote(runtimeUser)
+        val privileges = if (schema == "consent") "SELECT, INSERT" else "SELECT, INSERT, UPDATE, DELETE"
+        connection.createStatement().use { statement ->
+            statement.execute("GRANT USAGE ON SCHEMA $quotedSchema TO $role")
+            for ((name, owner) in sequences(connection, schema)) {
+                val sequence = "$quotedSchema.${quote(name)}"
+                statement.execute("REVOKE ALL ON SEQUENCE $sequence FROM $role, PUBLIC")
+                if (owner !in migrationTables) {
+                    statement.execute("GRANT USAGE, SELECT ON SEQUENCE $sequence TO $role")
+                }
+            }
+            for (name in tables(connection, schema)) {
+                val table = "$quotedSchema.${quote(name)}"
+                statement.execute("REVOKE ALL ON TABLE $table FROM $role, PUBLIC")
+                if (name !in migrationTables) {
+                    statement.execute("GRANT $privileges ON TABLE $table TO $role")
+                }
+            }
+        }
+    }
+
+    // Global defaults cannot be cancelled by a schema-specific REVOKE.
+    private fun resetDefaultPrivileges(connection: Connection, schema: String) {
+        val role = quote(runtimeUser)
+        val schemaExists = connection.prepareStatement("SELECT to_regnamespace(?) IS NOT NULL").use { query ->
+            query.setString(1, quote(schema))
+            query.executeQuery().use { rows ->
+                rows.next()
+                rows.getBoolean(1)
+            }
+        }
+        val scopes = listOf("") + if (schemaExists) listOf(" IN SCHEMA ${quote(schema)}") else emptyList()
+        connection.createStatement().use { statement ->
+            for (scope in scopes) {
+                statement.execute("ALTER DEFAULT PRIVILEGES$scope REVOKE ALL ON TABLES FROM $role, PUBLIC")
+                statement.execute("ALTER DEFAULT PRIVILEGES$scope REVOKE ALL ON SEQUENCES FROM $role, PUBLIC")
+            }
+        }
+    }
+
+    private fun sequences(connection: Connection, schema: String): List<Pair<String, String?>> =
+        connection.prepareStatement(
+            """
+            SELECT sequence.relname, owner.relname
+            FROM pg_catalog.pg_class sequence
+            JOIN pg_catalog.pg_namespace namespace ON namespace.oid = sequence.relnamespace
+            LEFT JOIN pg_catalog.pg_depend dependency ON dependency.classid = 'pg_class'::regclass
+                AND dependency.objid = sequence.oid AND dependency.deptype IN ('a', 'i')
+                AND dependency.refclassid = 'pg_class'::regclass AND dependency.refobjsubid > 0
+            LEFT JOIN pg_catalog.pg_class owner ON owner.oid = dependency.refobjid
+            WHERE sequence.relkind = 'S' AND namespace.nspname = ?
+            """.trimIndent(),
+        ).use { query ->
+            query.setString(1, schema)
+            query.executeQuery().use { rows ->
+                buildList { while (rows.next()) add(rows.getString(1) to rows.getString(2)) }
+            }
+        }
+
+    private fun tables(connection: Connection, schema: String): List<String> = connection.prepareStatement(
+        "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = ?",
+    ).use { query ->
+        query.setString(1, schema)
+        query.executeQuery().use { rows ->
+            buildList { while (rows.next()) add(rows.getString(1)) }
+        }
+    }
+
     private fun quote(identifier: String): String = "\"${identifier.replace("\"", "\"\"")}\""
+
+    private companion object {
+        val migrationTables = setOf(
+            "flyway_schema_history",
+            "user_settings_schema_history",
+            "projects_schema_history",
+            "v15_color_token_backup",
+            "v25_typography_backup",
+        )
+    }
 }

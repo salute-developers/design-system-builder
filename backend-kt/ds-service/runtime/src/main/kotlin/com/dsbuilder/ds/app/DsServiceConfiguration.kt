@@ -17,6 +17,8 @@ package com.dsbuilder.ds.app
  * @property webSeedCoreChannel канал библиотеки plasma-new-hope для новых дизайн-систем
  * @property projectsServiceUrl адрес standalone projects-service для повторной проверки прав.
  * @property projectsInternalApiKey ключ внутреннего access-check standalone сервиса.
+ * @property migrationUser отдельный пользователь для миграций PostgreSQL
+ * @property migrationPassword пароль отдельного пользователя миграций
  * @property composePreviewPlugin storages and limits of Compose and web preview plugin publication
  */
 data class DsServiceConfiguration(
@@ -49,7 +51,11 @@ data class DsServiceConfiguration(
 
     /** Учётные данные для миграций, если отличаются от runtime. */
     fun migration() = com.dsbuilder.runtime.DatabaseMigration(
-        databaseUrl, databaseUser, databasePassword, migrationUser, migrationPassword,
+        databaseUrl,
+        databaseUser,
+        databasePassword,
+        migrationUser,
+        migrationPassword,
     )
 
     companion object {
