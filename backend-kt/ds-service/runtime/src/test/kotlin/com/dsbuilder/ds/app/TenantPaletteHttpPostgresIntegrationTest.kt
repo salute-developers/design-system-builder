@@ -480,6 +480,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
                     val changed = selectedValues()
                     assertTrue(before != changed)
                     val filter = source?.let { "&source=$it" }.orEmpty()
+                    postgres.analyze()
                     val page = journal.get("$root/changes/actions?limit=10$filter").jsonObject
                     val summary = page.getValue("summary").jsonObject
                     assertEquals(if (source == null) "1" else "2", summary.getValue("total").jsonPrimitive.content)
