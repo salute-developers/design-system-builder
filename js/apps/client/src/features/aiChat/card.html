@@ -145,11 +145,18 @@ function xmlReferences(context) {
 function tokenFormat(container, context) {
   const fields = [];
   const xml = xmlReferences(context);
-  const label = el('label', 'Имена токенов', container);
-  label.className = 'token-format';
-  const select = el('select', '', label);
-  for (const [key, name] of Object.entries({raw:'Исходные', swift:'Swift', kotlin:'Kotlin (Compose)', xml:'Android XML', react:'React'})) {
-    el('option', name, select).value = key;
+  const formats = {raw:'Исходные', swift:'Swift', kotlin:'Kotlin (Compose)', xml:'Android XML', react:'React'};
+  const explicit = Object.hasOwn(formats, input.tokenFormat);
+  let format = explicit ? input.tokenFormat : 'raw';
+  if (!explicit) {
+    const label = el('label', 'Имена токенов', container);
+    label.className = 'token-format';
+    const select = el('select', '', label);
+    for (const [key, name] of Object.entries(formats)) el('option', name, select).value = key;
+    select.onchange = () => {
+      format = select.value;
+      selectFormat();
+    };
   }
   const hints = {swift:'Имя из модуля темы Swift.', kotlin:'Путь от объекта темы Compose.', react:'Имя экспорта из пакета темы React.'};
   const note = el('p', '', container);
@@ -163,9 +170,9 @@ function tokenFormat(container, context) {
     const current = ++revision;
     release = undefined;
     examples = false;
-    note.hidden = select.value === 'raw';
-    if (select.value !== 'xml') {
-      note.textContent = note.hidden ? '' : hints[select.value] + ' Формат по правилам SDDS.';
+    note.hidden = format === 'raw';
+    if (format !== 'xml') {
+      note.textContent = note.hidden ? '' : hints[format] + ' Формат по правилам SDDS.';
       refreshFields();
       return;
     }
@@ -198,17 +205,13 @@ function tokenFormat(container, context) {
       el('button', 'Повторить', note).onclick = selectFormat;
     }
   }
-  select.onchange = selectFormat;
-  if (Array.from(select.options).some(option => option.value === input.tokenFormat)) {
-    select.value = input.tokenFormat;
-    selectFormat();
-  }
+  if (explicit) selectFormat();
   return (cell, name, type, description) => {
     const names = tokenNames(name, type);
     const example = servExample(name, type);
     async function update() {
       cell.replaceChildren();
-      if (select.value === 'xml') {
+      if (format === 'xml') {
         el('code', name, cell);
         if (!release && !examples) return;
         const current = revision;
@@ -223,9 +226,9 @@ function tokenFormat(container, context) {
         }
         return;
       }
-      const platformName = names?.[select.value];
+      const platformName = names?.[format];
       copyable('code', platformName ?? name, cell, description);
-      if (select.value !== 'raw' && !platformName) el('small', 'Исходное имя', cell);
+      if (format !== 'raw' && !platformName) el('small', 'Исходное имя', cell);
     }
     update.hasExample = Boolean(example);
     fields.push(update);

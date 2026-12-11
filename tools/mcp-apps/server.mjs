@@ -43,7 +43,7 @@ const discovery = new Set([
 ]);
 const resources = [...new Set(views.values())].map(uri => ({ uri, name: uri.split('/').pop(), mimeType: 'text/html;profile=mcp-app' }));
 const tokenFormats = ['raw', 'swift', 'kotlin', 'xml', 'react'];
-const formatInput = {type:'string', enum:tokenFormats, description:'Initial token name format in the card.'};
+const formatInput = {type:'string', enum:tokenFormats, description:'Set swift for iOS/SwiftUI, kotlin for Compose, xml for Android XML, or react for React. An explicit format hides the picker. Omit for a general request.'};
 const schema = {type:'object',properties:{operation:{type:'string'},payload:{}},required:['operation','payload']};
 const componentSchema = {...schema, properties:{...schema.properties, preview:{type:'object'}}};
 const pending = new Map();

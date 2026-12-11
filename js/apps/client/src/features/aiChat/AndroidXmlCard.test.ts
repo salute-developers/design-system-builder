@@ -7,7 +7,7 @@ type Args = Record<string, string>;
 type Call = { name: string; arguments: Args };
 type Packet = { id?: number; method?: string; params?: unknown; result?: unknown };
 
-function mountCard(handle: (call: Call) => unknown) {
+function mountCard(handle: (call: Call) => unknown, tokenFormat?: string) {
     const doc = document;
     doc.body.innerHTML = template;
     const context = { designSystemId: 'my-ds', version: '2.0.0' };
@@ -30,7 +30,7 @@ function mountCard(handle: (call: Call) => unknown) {
     }
     const script = doc.querySelector('script[type="module"]')!.textContent;
     runInNewContext('(async () => {' + script + '})()', frame);
-    deliver({ method: 'ui/notifications/tool-input', params: { arguments: { tokenFormat: 'xml' } } });
+    deliver({ method: 'ui/notifications/tool-input', params: { arguments: { tokenFormat } } });
     deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: {
         operation: 'component_config_get', payload: { context, data: { propertyValues: [
             { propertyName: 'shape', tokenName: 'round.m' }, { propertyName: 'labelStyle', value: 'body.m.bold' },
@@ -55,7 +55,8 @@ it('copies the exact XML resources of the selected design-system release', async
         if (name === 'code_binding_search') return { items: [binding] };
         expect(name).toBe('code_binding_get');
         return { ...binding, platformPayload: { themeReference: refs[subject] } };
-    });
+    }, 'xml');
+    expect(ui.queryByRole('combobox')).toBeNull();
     for (const [label, ref] of [['shape', '?attr/myShape'], ['labelStyle', '@style/MyTheme.BodyM']]) {
         await waitFor(() => expect(ui.getByText(ref)).toBeTruthy());
         fireEvent.click(ui.getByRole('button', { name: 'Копировать ' + label }));
@@ -66,6 +67,7 @@ it('copies the exact XML resources of the selected design-system release', async
 
 it('requires explicit selection of the example SDK for an unpublished theme', async () => {
     const { ui, writeText } = mountCard(() => ({ items: [] }));
+    fireEvent.change(ui.getByRole('combobox'), { target: { value: 'xml' } });
     const example = await ui.findByRole('button', { name: 'Показать пример из sdds.serv' });
     expect(ui.queryByText('?serv_shapeRoundM')).toBeNull();
     expect(ui.queryByRole('button', { name: 'Копировать shape' })).toBeNull();
@@ -76,4 +78,14 @@ it('requires explicit selection of the example SDK for an unpublished theme', as
     expect(writeText).toHaveBeenLastCalledWith('@style/Serv.Sdds.TextAppearance.BodyMBold');
     fireEvent.change(ui.getByRole('combobox'), { target: { value: 'kotlin' } });
     expect(ui.getByText('shapes.roundM')).toBeTruthy();
+});
+
+it('shows copyable Swift names immediately for an iOS request', () => {
+    const { ui, writeText } = mountCard(() => { throw Error('Unexpected XML lookup'); }, 'swift');
+    expect(ui.queryByRole('combobox')).toBeNull();
+    for (const [property, name] of [['shape', 'ShapeToken.roundM'], ['labelStyle', 'AdaptiveTypographyToken.bodyMBold']]) {
+        expect(ui.getByText(name)).toBeTruthy();
+        fireEvent.click(ui.getByRole('button', { name: 'Копировать ' + property }));
+        expect(writeText).toHaveBeenLastCalledWith(name);
+    }
 });

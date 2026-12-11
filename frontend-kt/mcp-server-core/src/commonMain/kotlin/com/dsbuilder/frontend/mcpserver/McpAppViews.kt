@@ -32,7 +32,8 @@ internal val appReadTools = appViews.keys + setOf(
 )
 
 private val formatInput = McpToolInputDefinition(
-    description = "Initial token name format in the card.",
+    description = "Set swift for iOS/SwiftUI, kotlin for Compose, xml for Android XML, or react for React. " +
+        "An explicit format hides the picker. Omit for a general request.",
     allowedValues = listOf("raw", "swift", "kotlin", "xml", "react"),
 )
 private val componentInputs = mapOf(
