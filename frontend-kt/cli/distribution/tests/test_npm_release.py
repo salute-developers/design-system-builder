@@ -140,18 +140,20 @@ class NpmReleaseTest(unittest.TestCase):
             reads += 1
             return stale if reads < 4 else metadata(registry, name)
 
-        with patch.object(npm_release, 'metadata', side_effect=cached), patch.object(npm_release.time, 'sleep') as sleep:
+        # Replace only the publisher's reference: patching time.sleep globally
+        # also intercepts subprocess timeout polling on Linux.
+        with patch.object(npm_release, 'metadata', side_effect=cached), patch.object(npm_release, 'time') as clock:
             self.publish(archive, 'cli')
         self.assertEqual(4, reads)
-        self.assertEqual([1, 2], [call.args[0] for call in sleep.call_args_list])
+        self.assertEqual([1, 2], [call.args[0] for call in clock.sleep.call_args_list])
         self.assertEqual([npm_release.PACKAGES['cli']], self.server.writes)
 
     def test_success_with_permanently_stale_metadata_fails_after_bounded_retries(self):
         archive = self.archive('cli', '1.2.3')
         with patch.object(npm_release, 'metadata', return_value={'versions': {}}), \
-                patch.object(npm_release.time, 'sleep') as sleep, self.assertRaisesRegex(RuntimeError, 'not confirmed'):
+                patch.object(npm_release, 'time') as clock, self.assertRaisesRegex(RuntimeError, 'not confirmed'):
             self.publish(archive, 'cli')
-        self.assertEqual(6, sleep.call_count)
+        self.assertEqual(6, clock.sleep.call_count)
         self.assertEqual([npm_release.PACKAGES['cli']], self.server.writes)
 
     def test_partial_failure_can_resume_without_republishing_generator(self):

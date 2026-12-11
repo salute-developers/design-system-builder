@@ -82,6 +82,7 @@ jobs:
           key: ${{ steps.sdk.outputs.key }}
 
       - name: Bound the reusable task cache
+        if: always()
         run: python3 tools/verification/cache_budget.py --max-mib 256
 
   cli-windows-installers:
