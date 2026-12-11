@@ -11,14 +11,16 @@ runs:
   using: composite
   steps:
     - uses: actions/setup-java@v4
-      with:
-        distribution: temurin
-        java-version: '17'
-    - uses: actions/setup-java@v4
       if: inputs.frontend == 'true'
       with:
         distribution: corretto
         java-version: '21'
+    # Keep Java 17 as the default for backend builds in mixed jobs. Frontend
+    # daemon criteria select the separately provisioned Corretto 21 explicitly.
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
     - uses: gradle/actions/setup-gradle@v4
     - name: Bound JVM resources to the runner
       shell: bash
