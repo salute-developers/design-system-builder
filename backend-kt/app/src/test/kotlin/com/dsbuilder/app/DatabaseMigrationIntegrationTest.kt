@@ -33,6 +33,8 @@ class DatabaseMigrationIntegrationTest {
                     statement.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO app_runtime")
                     statement.execute("CREATE SEQUENCE application_sequence")
                     statement.execute("CREATE TABLE application_table (id INT)")
+                    statement.execute("GRANT CREATE ON SCHEMA public TO app_runtime, PUBLIC")
+                    statement.execute("GRANT REFERENCES (id) ON application_table TO app_runtime, PUBLIC")
                 }
             }
             val configuration = MapApplicationConfig(
@@ -47,6 +49,13 @@ class DatabaseMigrationIntegrationTest {
                 "projects.identity.keycloak.clientSecret" to "test",
             )
             val evaluator = PolicyEvaluator(AuthorizationPolicyLoader.load(null))
+            com.dsbuilder.consent.di.ConsentRuntime(configuration).use { }
+            DriverManager.getConnection(postgres.jdbcUrl, "app_admin", "admin-test-password").use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute("GRANT UPDATE (revision) ON consent.consent_history TO app_runtime")
+                    statement.execute("GRANT CREATE ON SCHEMA consent TO app_runtime")
+                }
+            }
             val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
             val barrier = java.util.concurrent.CyclicBarrier(2)
             try {
@@ -86,6 +95,16 @@ class DatabaseMigrationIntegrationTest {
                     )
                     statement.execute("SELECT nextval('application_sequence')")
                     statement.execute("INSERT INTO application_table VALUES (1)")
+                    statement.executeQuery("SELECT has_column_privilege('application_table', 'id', 'REFERENCES')")
+                        .use { rows ->
+                            rows.next()
+                            assertEquals(false, rows.getBoolean(1))
+                        }
+                    statement.executeQuery("SELECT has_schema_privilege('consent', 'CREATE')")
+                        .use { rows ->
+                            rows.next()
+                            assertEquals(false, rows.getBoolean(1))
+                        }
                     assertFailsWith<SQLException> { statement.execute("TRUNCATE application_table") }
                     assertFailsWith<SQLException> { statement.execute("SELECT setval('application_sequence', 1)") }
                     assertFailsWith<SQLException> { statement.execute("SELECT nextval('future_sequence')") }

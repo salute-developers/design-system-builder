@@ -47,6 +47,8 @@ class DatabaseMigration(
         val role = quote(runtimeUser)
         val privileges = if (schema == "consent") "SELECT, INSERT" else "SELECT, INSERT, UPDATE, DELETE"
         connection.createStatement().use { statement ->
+            statement.execute("REVOKE ALL ON SCHEMA $quotedSchema FROM $role")
+            statement.execute("REVOKE CREATE ON SCHEMA $quotedSchema FROM PUBLIC")
             statement.execute("GRANT USAGE ON SCHEMA $quotedSchema TO $role")
             for ((name, owner) in sequences(connection, schema)) {
                 val sequence = "$quotedSchema.${quote(name)}"
@@ -55,9 +57,13 @@ class DatabaseMigration(
                     statement.execute("GRANT USAGE, SELECT ON SEQUENCE $sequence TO $role")
                 }
             }
-            for (name in tables(connection, schema)) {
+            for ((name, columns) in tables(connection, schema)) {
                 val table = "$quotedSchema.${quote(name)}"
                 statement.execute("REVOKE ALL ON TABLE $table FROM $role, PUBLIC")
+                if (columns.isNotEmpty()) {
+                    val identifiers = columns.joinToString(", ", transform = ::quote)
+                    statement.execute("REVOKE ALL ($identifiers) ON TABLE $table FROM $role, PUBLIC")
+                }
                 if (name !in migrationTables) {
                     statement.execute("GRANT $privileges ON TABLE $table TO $role")
                 }
@@ -103,14 +109,27 @@ class DatabaseMigration(
             }
         }
 
-    private fun tables(connection: Connection, schema: String): List<String> = connection.prepareStatement(
-        "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = ?",
-    ).use { query ->
-        query.setString(1, schema)
-        query.executeQuery().use { rows ->
-            buildList { while (rows.next()) add(rows.getString(1)) }
+    private fun tables(connection: Connection, schema: String): Map<String, List<String>> =
+        connection.prepareStatement(
+            """
+            SELECT relation.relname, attribute.attname
+            FROM pg_catalog.pg_class relation
+            JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace
+            LEFT JOIN pg_catalog.pg_attribute attribute ON attribute.attrelid = relation.oid
+                AND attribute.attnum > 0 AND NOT attribute.attisdropped AND attribute.attacl IS NOT NULL
+            WHERE namespace.nspname = ? AND relation.relkind IN ('r', 'p')
+            """.trimIndent(),
+        ).use { query ->
+            query.setString(1, schema)
+            query.executeQuery().use { rows ->
+                val tables = mutableMapOf<String, MutableList<String>>()
+                while (rows.next()) {
+                    val columns = tables.getOrPut(rows.getString(1)) { mutableListOf() }
+                    rows.getString(2)?.let(columns::add)
+                }
+                tables
+            }
         }
-    }
 
     private fun quote(identifier: String): String = "\"${identifier.replace("\"", "\"\"")}\""
 

@@ -135,6 +135,7 @@ for project in json.load(sys.stdin):
 
 prepare_web_import() {
     local source="${WEB_API_META:-$WEB_PLUGIN_ARCHIVE}"
+    [[ -n "$source" ]] || fail "Set WEB_PREVIEW_PLUGIN_ZIP or DSBUILDER_WEB_API_META"
     local args=("$source" --channel "${DSBUILDER_WEB_CORE_CHANNEL:-dev}")
     if [[ -z "$WEB_API_META" ]]; then args+=(--archive); fi
     if [[ -n "${DSBUILDER_WEB_CORE_VERSION:-}" ]]; then args+=(--core-version "$DSBUILDER_WEB_CORE_VERSION"); fi

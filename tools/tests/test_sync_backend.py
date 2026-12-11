@@ -92,6 +92,18 @@ class SyncBackendTest(unittest.TestCase):
         self.assertTrue((self.destination / "scripts/test_normalize_web_api_meta.py").is_file())
         self.sync("--check")
 
+    def test_export_bootstrap_requires_explicit_preview_source(self):
+        self.write("backend-kt/bootstrap-base.sh",
+                   'WEB_PLUGIN_ARCHIVE="${WEB_PREVIEW_PLUGIN_ZIP:-$ROOT_DIR/local-dev/web-preview/preview-web-plugin.zip}"\n'
+                   'python3 "$ROOT_DIR/backend-kt/scripts/normalize_web_api_meta.py"\n')
+        self.commit()
+        self.sync("--apply")
+        bootstrap = (self.destination / "bootstrap-base.sh").read_text()
+        self.assertIn('WEB_PLUGIN_ARCHIVE="${WEB_PREVIEW_PLUGIN_ZIP:-}"', bootstrap)
+        self.assertIn('$ROOT_DIR/dsbuilder-api/scripts/normalize_web_api_meta.py', bootstrap)
+        self.assertNotIn('local-dev/', bootstrap)
+        self.sync("--check")
+
     def test_preview_and_check_do_not_write(self):
         self.sync("--dry-run")
         self.sync("--check", expected=1)

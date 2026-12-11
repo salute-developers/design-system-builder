@@ -23,6 +23,9 @@ def main():
     parser.add_argument("meta", type=Path)
     parser.add_argument("--plasma-commit", required=True)
     parser.add_argument("--core-version", required=True)
+    default_overrides = Path(__file__).resolve().parents[2] / "js/cli/local/data/seed-overrides.json"
+    parser.add_argument("--seed-overrides", type=Path, default=default_overrides,
+                        help="Seed overrides JSON from the CLI source checkout")
     args = parser.parse_args()
     resources = Path(__file__).resolve().parents[1] / "ds-service/feature-components/src/main/resources"
     package = (resources / "component-seeds.json").read_bytes()
@@ -30,7 +33,9 @@ def main():
     components = {component["componentName"]: component for component in json.loads(meta)}
     # Runtime enum overrides also support releases older than the property.
     # Only the sdds-serv Style API properties are mandatory on every candidate.
-    overrides_file = resources.parents[5] / "js/cli/local/data/seed-overrides.json"
+    overrides_file = args.seed_overrides
+    if not overrides_file.is_file():
+        parser.error("Provide the CLI seed overrides file using --seed-overrides")
     optional = {}
     for override in json.loads(overrides_file.read_bytes())["components"]:
         for combination in override["combinations"]:

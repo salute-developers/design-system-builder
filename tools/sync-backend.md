@@ -41,6 +41,10 @@ CI использует отдельный Dockerfile в корне сервис
 `ds-service/feature-components/src/test/resources/` и является копией эталона
 `js/cli/src/web-mapping/__fixtures__/variation-core-rules.json`. При изменении
 правил вариаций обновляйте обе копии. Для этих тестов исходники `js` не требуются.
+В экспортированном `bootstrap-base.sh` укажите `WEB_PREVIEW_PLUGIN_ZIP` или
+`DSBUILDER_WEB_API_META` явно (либо передайте `--import-core-request`). Скрипт
+разработки `scripts/web_seed_requirements.py` принимает исходный JSON дополнений
+сидов CLI через `--seed-overrides`, если он запускается вне монорепозитория.
 
 Исключаются `.git`, `.idea`, `.gradle`, `.kotlin`, `build`, `node_modules`, `.sdds`
 и локальные `.env*`. Тест `scripts/test_local_core_scripts.py` исключается,
@@ -48,7 +52,7 @@ CI использует отдельный Dockerfile в корне сервис
 Инструмент не сканирует произвольные секреты в отслеживаемых исходниках.
 
 В каждом из `services/dsbuilder-api` и `services/dsbuilder-auth` создаётся `.backend-sync.json`.
-В нём сохраняются версия формата 2, версия правил 8,
+В нём сохраняются версия формата 2, версия правил 9,
 SHA коммита, контрольные суммы и исполняемые биты файлов относительно корня проекта.
 Манифесты сохраняются в Git вместе с копиями. При переходе с правил 4 управляемая
 вложенная копия Keycloak удаляется после проверки контрольных сумм. Конфликт

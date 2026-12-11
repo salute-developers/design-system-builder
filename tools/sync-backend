@@ -116,7 +116,10 @@ def split_keycloak(backend, keycloak):
     bootstrap = backend / "bootstrap-base.sh"
     if bootstrap.exists():
         bootstrap.write_text(bootstrap.read_text().replace("$ROOT_DIR/backend-kt/", "$ROOT_DIR/dsbuilder-api/")
-                             .replace("cd backend-kt", "cd dsbuilder-api"))
+                             .replace("cd backend-kt", "cd dsbuilder-api")
+                             .replace("${WEB_PREVIEW_PLUGIN_ZIP:-$ROOT_DIR/local-dev/web-preview/preview-web-plugin.zip}",
+                                      "${WEB_PREVIEW_PLUGIN_ZIP:-}")
+                             .replace("(по умолчанию комплектный ZIP)", "(указать явно)"))
     bundle = backend / "build-deploy-bundle.sh"
     if bundle.exists():
         text = bundle.read_text().replace('"$IDENTITY_DIR/keycloak/', '"$ROOT_DIR/../dsbuilder-auth/')
@@ -258,7 +261,7 @@ def main():
         changes = 0
         for destination, source in ((target, staged), (keycloak, staged_keycloak)):
             files = inventory(source)
-            manifest_text = json.dumps({"schemaVersion": 2, "exportRulesVersion": 8,
+            manifest_text = json.dumps({"schemaVersion": 2, "exportRulesVersion": 9,
                                         "sourceCommit": commit, "files": files},
                                        ensure_ascii=False, indent=2, sort_keys=True) + "\n"
             previous = verify_previous(destination, files)
