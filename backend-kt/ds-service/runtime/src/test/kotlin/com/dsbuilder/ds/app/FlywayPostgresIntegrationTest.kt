@@ -89,7 +89,7 @@ class FlywayPostgresIntegrationTest {
     }
 
     @Test
-    fun `runtime starts with non superuser migration owner and limited role`() {
+    fun `runtime migrates nonempty schema with non superuser owner and limited role`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
             postgres.start()
             connection(postgres.jdbcUrl, postgres).use { connection ->
@@ -112,10 +112,37 @@ class FlywayPostgresIntegrationTest {
                 connection.createStatement().use { statement ->
                     statement.execute("ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO ds_runtime")
                     statement.execute("ALTER DEFAULT PRIVILEGES GRANT ALL ON SEQUENCES TO ds_runtime")
+                    statement.execute(
+                        "CREATE FUNCTION public.infra_probe() RETURNS integer LANGUAGE sql AS 'SELECT 42'",
+                    )
                 }
             }
             repeat(2) {
                 createDsRuntime(config).use { runtime -> assertTrue(runtime.flywayValidated) }
+                connection(postgres.jdbcUrl, postgres).use { connection ->
+                    connection.createStatement().use { statement ->
+                        statement.executeQuery(
+                            "SELECT version, type, success FROM flyway_schema_history ORDER BY installed_rank",
+                        ).use { rows ->
+                            assertTrue(rows.next())
+                            assertEquals("0", rows.getString(1))
+                            assertEquals("BASELINE", rows.getString(2))
+                            assertTrue(rows.getBoolean(3))
+                            val versions = buildList {
+                                while (rows.next()) {
+                                    assertTrue(rows.getBoolean(3))
+                                    add(rows.getString(1))
+                                }
+                            }
+                            assertEquals(MIGRATION_COUNT, versions.size)
+                            assertEquals("1", versions.first())
+                        }
+                        statement.executeQuery("SELECT public.infra_probe()").use { rows ->
+                            assertTrue(rows.next())
+                            assertEquals(42, rows.getInt(1))
+                        }
+                    }
+                }
             }
             DriverManager.getConnection(
                 postgres.jdbcUrl,

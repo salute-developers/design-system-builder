@@ -903,6 +903,8 @@ private fun migrateDsSchema(
             .schemas("public").defaultSchema("public")
             .locations("classpath:dsbuilder/ds/db/migration")
             .validateMigrationNaming(true)
+            .baselineOnMigrate(!configuration.adoptExistingSchema)
+            .baselineVersion(if (configuration.adoptExistingSchema) "1" else "0")
             .load()
         if (configuration.adoptExistingSchema) {
             val expectedFingerprint = requireNotNull(configuration.expectedSchemaFingerprint) {

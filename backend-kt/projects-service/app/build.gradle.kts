@@ -12,4 +12,7 @@ dependencies {
     implementation(libs.ktor.server.config.yaml)
     implementation(libs.logback.classic)
 }
-tasks.shadowJar { mergeServiceFiles() }
+tasks.shadowJar {
+    mergeServiceFiles()
+    filesMatching("META-INF/services/**") { duplicatesStrategy = DuplicatesStrategy.INCLUDE }
+}

@@ -408,6 +408,8 @@ internal fun createDatabase(environment: EnvironmentConfiguration): Pair<Databas
             .sqlMigrationSeparator(FLYWAY_SEPARATOR)
             .sqlMigrationSuffixes(FLYWAY_SQL_SUFFIX)
             .validateMigrationNaming(true)
+            .baselineOnMigrate(true)
+            .baselineVersion("0")
             .load()
             .migrate()
     }
