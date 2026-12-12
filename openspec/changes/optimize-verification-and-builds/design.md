@@ -270,13 +270,24 @@ RSS принадлежащих задаче JVM/Gradle/PostgreSQL в заран�
 запуск; диагностический режим не подменяет обязательную backend-проверку и не меняет профили ресурсов.
 
 
-### SDK-кеш: передача пути без потери в shell
+### SDK-кеш: распакованная IDE отдельно от sandbox
 
-Путь `org.jetbrains.intellij.platform.intellijPlatformCache` записывается в
-явный `$GRADLE_USER_HOME/gradle.properties`, сохраняя параметры ресурсов.
-Передача через dotted `ORG_GRADLE_PROJECT_*` больше не используется: реальные
-Linux jobs не создали заданный каталог и cache/save предупреждал об отсутствии
-пути. Ключ SDK-кеша получает новый формат `props-v2`. Запись манифеста теперь
-отказывает, если выбранный каталог не создан или пуст, вместо успешного no-op.
-Gradle отдельно кеширует версии dependency artifacts/распакованных SDK; этот
-каталог содержит метаданные проекта и sandbox. Новые профили памяти/GC не вводятся.
+Пути передаются через явный `$GRADLE_USER_HOME/gradle.properties`, сохраняя
+параметры ресурсов: `intellijPlatformCache` указывает на `ide-platform/metadata`,
+`intellijPlatformIdesCache` — на `ide-platform/ides`,
+`intellijPlatformIdesCacheEnabled=true` включает штатный кеш распакованных IDE
+закреплённого IntelliJ Platform Gradle Plugin 2.17.0.
+`intellijPlatformCache` сам по себе сохраняет sandbox, а не SDK.
+Ключ `props-v3` исключает старые записи `props-v2` с одним sandbox.
+В actions/cache передаются только `ides` и manifest SHA256; restore/save используют
+одинаковый список путей из output composite action. Метаданные и sandbox не
+передаются между jobs. Запись манифеста отказывает, если SDK отсутствует, пуст или
+не содержит `product-info.json` и JAR. Повреждение очищает только собственный
+временный каталог; Gradle получает зависимости заново. Неизменяемую повреждённую
+запись GitHub нельзя перезаписать тем же ключом, поэтому такой hit потребует
+повторного получения SDK до вытеснения записи или смены формата ключа.
+
+Отдельный кеш распакованного SDK используется только базовыми build/test/CodeQL
+jobs. Пять verifier-ячеек сохраняют штатные версионные dependency archives через
+Gradle cache, без пяти дополнительных копий распакованных IDE. Проверки JCEF,
+workers, профили памяти/GC и release-политика сохраняются.

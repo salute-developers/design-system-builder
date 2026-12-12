@@ -32,10 +32,6 @@ jobs:
       - uses: ./.github/actions/setup-verification-gradle
         with:
           frontend: 'true'
-      - uses: ./.github/actions/cache-ide-sdk
-        id: sdk
-        with:
-          identity: android-${{ matrix.android-studio }}-gradle-plugin-2.17.0-v1
       - uses: actions/download-artifact@v4
         with:
           name: ${{ inputs.artifact-name }}
@@ -55,6 +51,7 @@ jobs:
           IDE_PLUGIN_ARCHIVE: ${{ steps.archive.outputs.path }}
         run: >-
           ./gradlew :plugins:android-studio:verifyPlugin
+          -Porg.jetbrains.intellij.platform.intellijPlatformIdesCacheEnabled=false
           "-PidePluginArchive=$IDE_PLUGIN_ARCHIVE"
           "-PidePluginVersion=$IDE_PLUGIN_VERSION"
           "-PidePluginVerificationVersion=$IDE_VERIFICATION_VERSION"
@@ -64,11 +61,3 @@ jobs:
           name: ide-plugin-verification-${{ matrix.android-studio }}
           path: frontend-kt/plugins/android-studio/build/reports/pluginVerifier/
           if-no-files-found: error
-
-      - name: Record verified SDK cache
-        run: python3 tools/verification/sdk_cache.py record "$RUNNER_TEMP/ide-platform"
-      - uses: actions/cache/save@v4
-        if: steps.sdk.outputs.hit != 'true'
-        with:
-          path: ${{ runner.temp }}/ide-platform
-          key: ${{ steps.sdk.outputs.key }}

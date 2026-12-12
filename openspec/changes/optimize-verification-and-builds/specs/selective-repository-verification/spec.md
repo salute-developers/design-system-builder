@@ -344,7 +344,9 @@ SHALL оставаться в выбранных платформенных пр
 
 IDE cache action SHALL передавать путь через явный Gradle user-home properties
 file без изменения ресурсных параметров. Запись cache manifest SHALL завершаться
-ошибкой при отсутствии или пустом содержимом выбранного SDK metadata directory.
+ошибкой при отсутствии распакованного SDK, `product-info.json` или JAR. Кеш SHALL
+содержать только распакованную IDE и manifest; sandbox и служебные метаданные
+SHALL NOT переноситься между jobs. Пути restore/save SHALL совпадать.
 
 #### Scenario: Gradle не создал настроенный каталог
 

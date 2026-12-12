@@ -220,7 +220,9 @@ class SdkCacheTest(unittest.TestCase):
             sdk_cache.configure(target, home)
             text = (home / 'gradle.properties').read_text()
             self.assertIn('org.gradle.jvmargs=-Xmx3g', text)
-            self.assertIn('org.jetbrains.intellij.platform.intellijPlatformCache=' + str(target.resolve()), text)
+            self.assertIn('org.jetbrains.intellij.platform.intellijPlatformCache=' + str(target.resolve() / 'metadata'), text)
+            self.assertIn('org.jetbrains.intellij.platform.intellijPlatformIdesCache=' + str(target.resolve() / 'ides'), text)
+            self.assertIn('org.jetbrains.intellij.platform.intellijPlatformIdesCacheEnabled=true', text)
 
     def test_record_rejects_missing_or_empty_cache_instead_of_succeeding_silently(self):
         import sdk_cache
@@ -233,7 +235,15 @@ class SdkCacheTest(unittest.TestCase):
                 sdk_cache.record(root)
             (root / sdk_cache.MARKER).write_text('{}')
             self.assertFalse(sdk_cache.valid(root))
-            (root / 'sdk.xml').write_text('metadata')
+            (root / 'metadata').mkdir()
+            (root / 'metadata' / 'sandbox.jar').write_text('not an SDK')
+            with self.assertRaisesRegex(ValueError, 'empty'):
+                sdk_cache.record(root)
+            (root / 'ides' / 'AS').mkdir(parents=True)
+            (root / 'ides' / 'AS' / 'product-info.json').write_text('{}')
+            with self.assertRaisesRegex(ValueError, 'extracted SDK'):
+                sdk_cache.record(root)
+            (root / 'ides' / 'AS' / 'sdk.jar').write_bytes(b'correct')
             sdk_cache.record(root)
             self.assertTrue(sdk_cache.valid(root))
 
@@ -241,13 +251,44 @@ class SdkCacheTest(unittest.TestCase):
         import sdk_cache
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root/'sdk.jar').write_bytes(b'correct')
+            (root/'ides').mkdir()
+            (root/'ides'/'sdk.jar').write_bytes(b'correct')
             (root/sdk_cache.MARKER).write_text(json.dumps(sdk_cache.contents(root)))
             self.assertTrue(sdk_cache.valid(root))
-            (root/'sdk.jar').write_bytes(b'corrupted')
+            (root/'ides'/'sdk.jar').write_bytes(b'corrupted')
             self.assertFalse(sdk_cache.valid(root))
-            (root/'sdk.jar').unlink()
+            (root/'ides'/'sdk.jar').unlink()
             self.assertFalse(sdk_cache.valid(root))
+
+    def test_sandbox_changes_do_not_invalidate_the_sdk(self):
+        import sdk_cache
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'ides' / 'AS').mkdir(parents=True)
+            (root / 'ides' / 'AS' / 'product-info.json').write_text('{}')
+            (root / 'ides' / 'AS' / 'sdk.jar').write_bytes(b'correct')
+            sdk_cache.record(root)
+            (root / 'metadata' / 'sandbox').mkdir(parents=True)
+            (root / 'metadata' / 'sandbox' / 'plugin.jar').write_bytes(b'new plugin')
+            self.assertTrue(sdk_cache.valid(root))
+            self.assertTrue(all(key.startswith('ides/') for key in sdk_cache.contents(root)))
+
+    def test_external_sdk_symlinks_are_rejected(self):
+        import sdk_cache
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'cache'
+            (root / 'ides').mkdir(parents=True)
+            outside = Path(tmp) / 'external.jar'
+            outside.write_bytes(b'outside')
+            (root / 'ides' / 'sdk.jar').symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, 'External symlink'):
+                sdk_cache.record(root)
+            (root / 'ides' / 'sdk.jar').unlink()
+            (root / 'metadata').mkdir()
+            (root / 'metadata' / 'sandbox.jar').write_bytes(b'not cached')
+            (root / 'ides' / 'sdk.jar').symlink_to(root / 'metadata' / 'sandbox.jar')
+            with self.assertRaisesRegex(ValueError, 'External symlink'):
+                sdk_cache.record(root)
 
 
 class ArchiveTest(unittest.TestCase):

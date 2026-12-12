@@ -80,7 +80,7 @@ jobs:
       - uses: actions/cache/save@v4
         if: (matrix.shard == 'ide' || (matrix.shard == 'fallback' && needs.plan.outputs.ide == 'true')) && steps.sdk.outputs.hit != 'true'
         with:
-          path: ${{ runner.temp }}/ide-platform
+          path: ${{ steps.sdk.outputs.paths }}
           key: ${{ steps.sdk.outputs.key }}
 
       - name: Bound the reusable task cache

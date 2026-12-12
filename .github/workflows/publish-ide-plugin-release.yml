@@ -66,7 +66,7 @@ jobs:
       - uses: actions/cache/save@v4
         if: steps.sdk.outputs.hit != 'true'
         with:
-          path: ${{ runner.temp }}/ide-platform
+          path: ${{ steps.sdk.outputs.paths }}
           key: ${{ steps.sdk.outputs.key }}
 
   compatibility:

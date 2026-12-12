@@ -178,7 +178,10 @@ Native `linkDebugTest*` и release executable сохраняются. Ручна
 существующий бюджет 8 GiB и артефакт с JSON/логами/XML. Это отдельная диагностика,
 обычные backend-гейты выполняются и при включённой диагностике.
 
-SDK metadata path на CI задаётся в `$GRADLE_USER_HOME/gradle.properties`;
-`cache-ide-sdk` использует формат ключа `props-v2`. Отсутствующий/пустой каталог
-после IDE-задачи теперь считается ошибкой подготовки кеша. SDK dependency
-artifacts по-прежнему восстанавливает Gradle cache.
+Пути IDE cache задаются в `$GRADLE_USER_HOME/gradle.properties`.
+`cache-ide-sdk` включает штатный кеш распакованных IDE плагина 2.17.0 и использует
+ключ `props-v3`. Переносятся только `ides` и manifest SHA256, без sandbox.
+Отсутствие настоящего SDK (`product-info.json` и JAR) после IDE-задачи — ошибка.
+Повреждённая неизменяемая запись требует повторного получения SDK до её
+вытеснения или смены формата ключа. Пять verifier-ячеек используют штатные
+версионные Gradle dependency archives без отдельного кеша распакованных IDE.

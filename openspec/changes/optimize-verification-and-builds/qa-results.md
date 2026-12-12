@@ -82,5 +82,14 @@ QA base обновлена до реализации `c00ff197` (исправл�
 зафиксированы `Injected QA planner failure`, exit 42 и `plan did not succeed`.
 [Push-контроль](https://github.com/salute-developers/design-system-builder/actions/runs/48717044895)
 при этом прошёл. Ветка дефекта, заголовок PR и QA hook позволяют отличить
-намеренную ошибку планировщика от ошибки самой реализации. Отмена пока остаётся
-отдельной незавершённой фазой; повторный набор не является парным benchmark.
+намеренную ошибку планировщика от ошибки самой реализации. Повторный набор
+не является парным benchmark.
+
+## Завершённый контроль отмены
+
+[Ручной QA-запуск 48729490196](https://github.com/salute-developers/design-system-builder/actions/runs/48729490196)
+на `9f72ffea032c1a9a7a31782526ebcf926372e3b7` отменён после старта выбранного
+Strictacode job. План завершился успешно; Strictacode и Backend checks — cancelled,
+итоговый Backend validation — failure, workflow — cancelled. Ложного зелёного
+статуса нет. Контроль выполнен в существующей QA-ветке без новых продуктовых
+изменений; все тестовые PR #232–#238 закрыты, hooks/дефекты не входят в PR #229.
