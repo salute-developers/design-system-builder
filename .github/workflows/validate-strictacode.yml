@@ -40,8 +40,8 @@ jobs:
           STRICTACODE_CONTOUR: ${{ inputs.contour }}
         run: |
           case "$STRICTACODE_CONTOUR" in
-            backend) tools/strictacode compare backend backend-kt ;;
-            frontend) tools/strictacode compare frontend frontend-kt ;;
+            backend) python3 tools/verification/kotlin_metrics.py backend ;;
+            frontend) python3 tools/verification/kotlin_metrics.py frontend ;;
             javascript)
               tools/strictacode compare-set javascript-client:js/apps/client javascript-cli:js/cli
               ;;

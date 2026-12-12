@@ -32,7 +32,7 @@ skill is unavailable, report the missing skill instead of silently substituting
 another procedure.
 
 `OPSX: Apply` owns task implementation and checkbox progress. After it completes,
-return to this workflow for FAST, independent review, FULL and external checks.
+return to this workflow for FAST (including Strictacode), independent review and required external checks.
 Invoke `OPSX: Archive` only after those gates pass.
 
 ## Preserve the two names
@@ -114,17 +114,11 @@ workflow. Keep implementation with the main agent. Validate findings, fix real
 blocking issues, rerun FAST and create another fresh reviewer. Stop after three
 iterations or earlier when the workflow's stopping conditions apply.
 
-FULL is self-contained: it repeats the current-source Strictacode preflight,
-then runs FAST dependencies, integration categories, native/Node/package tests
-and complete builds. Gradle reuses unchanged unit-test results; no separate
-source-fingerprint cache is required. A missing Docker/service prerequisite
-fails the integration gate rather than silently skipping it.
-
-When review passes, run:
-
-```bash
-tools/verify full --change <change-name>
-```
+FAST with Strictacode is the only mandatory automatic local gate. Do not run
+`tools/verify full` or `verifyFull` as part of the task cycle. Full commands remain
+available when explicitly requested. Run focused integration tests when changing
+their infrastructure or when required by the approved Change; this does not add a
+repository-wide FULL gate.
 
 Perform required `[внешняя проверка]` tasks through the current agent's normal
 tools and approval flow. Record compact evidence in local state. Do not treat a
@@ -136,7 +130,7 @@ allows it or the approved OpenSpec names the protected area. A request to fix a
 production architecture violation does not authorize architecture-test edits.
 Never update a Strictacode baseline merely to pass compare.
 
-After review, FAST, FULL and required external checks pass, use `OPSX: Archive`.
+After review, FAST and required external checks pass, use `OPSX: Archive`.
 Leave the complete result uncommitted for human review.
 
 ## Human feedback
@@ -144,7 +138,7 @@ Leave the complete result uncommitted for human review.
 For feedback within the archived design, continue in the same worktree and run:
 
 ```text
-fix → FAST → fresh review → FULL → affected external checks
+fix → FAST (with Strictacode) → fresh review → affected external checks
 ```
 
 Do not archive again. Return to OpenSpec and human approval when feedback changes

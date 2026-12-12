@@ -9,7 +9,10 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Отдельная БД сценария: схема копируется из неизменяемого шаблона, данные никогда не разделяются. */
-class IsolatedPostgresDatabase private constructor(private val databaseName: String) : AutoCloseable {
+class IsolatedPostgresDatabase private constructor(
+    private val server: PostgreSQLContainer<Nothing>,
+    private val databaseName: String,
+) : AutoCloseable {
     /** Адрес только этой временной БД. */
     val jdbcUrl: String = databaseUrl(server, databaseName)
 
@@ -30,19 +33,19 @@ class IsolatedPostgresDatabase private constructor(private val databaseName: Str
             username,
             "-Fc",
             "-f",
-            "/tmp/query-fixture.dump",
+            "/tmp/$databaseName.dump",
             databaseName,
         )
         check(result.exitCode == 0) { result.stderr }
-        server.copyFileFromContainer("/tmp/query-fixture.dump", path)
+        server.copyFileFromContainer("/tmp/$databaseName.dump", path)
     }
 
     /** Восстанавливает снимок в собственной временной БД; исходная версия не получает индексы V18/V19. */
     fun importFixture(path: String, legacy: Boolean) {
-        server.copyFileToContainer(MountableFile.forHostPath(path), "/tmp/query-fixture.dump")
+        server.copyFileToContainer(MountableFile.forHostPath(path), "/tmp/$databaseName.dump")
         val result = server.execInContainer(
             "pg_restore", "-U", username, "-d", databaseName, "--clean", "--if-exists",
-            "--no-owner", "--exit-on-error", "/tmp/query-fixture.dump",
+            "--no-owner", "--exit-on-error", "/tmp/$databaseName.dump",
         )
         check(result.exitCode == 0) { result.stderr }
         if (legacy) {
@@ -63,43 +66,75 @@ class IsolatedPostgresDatabase private constructor(private val databaseName: Str
         }
     }
 
+    /** Обновляет статистику после массовой подготовки данных только собственной тестовой БД. */
+    fun analyze() {
+        DriverManager.getConnection(jdbcUrl, username, password).use { connection ->
+            connection.createStatement().use { it.execute("ANALYZE") }
+        }
+    }
+
     /** Удаляет только БД этого сценария, в том числе при незакрытом диагностическом соединении. */
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
+        if (closed.get()) return
         DriverManager.getConnection(server.jdbcUrl, username, password).use { connection ->
-            connection.createStatement().use { it.execute("DROP DATABASE \"$databaseName\" WITH (FORCE)") }
+            connection.createStatement().use { it.execute("DROP DATABASE IF EXISTS \"$databaseName\" WITH (FORCE)") }
         }
+        closed.set(true)
     }
 
     companion object {
         private const val TEMPLATE = "ds_test_template"
-        private val server by lazy(::startServer)
+        private val servers = mutableMapOf<Int, PostgreSQLContainer<Nothing>>()
+        private val templates = mutableSetOf<Int>()
+        private val planLogs = mutableSetOf<String>()
 
-        /** Создаёт независимую копию полностью мигрированной схемы с пустыми предметными данными. */
-        fun create(): IsolatedPostgresDatabase {
-            val databaseName = "ds_test_${UUID.randomUUID().toString().replace("-", "")}"
-            DriverManager.getConnection(server.jdbcUrl, server.username, server.password).use { connection ->
-                connection.createStatement().use {
-                    it.execute("CREATE DATABASE \"$databaseName\" TEMPLATE $TEMPLATE")
-                }
+        /** Создаёт независимую копию мигрированной схемы на явно выбранной основной версии PostgreSQL. */
+        @Synchronized
+        fun create(version: Int = 17): IsolatedPostgresDatabase {
+            val server = server(version)
+            if (version !in templates) {
+                prepareTemplate(server)
+                templates += version
             }
-            return IsolatedPostgresDatabase(databaseName)
+            return database(server, TEMPLATE)
         }
 
-        private fun startServer(): PostgreSQLContainer<Nothing> {
-            val postgres = PostgreSQLContainer<Nothing>("postgres:17-alpine")
+        /** Пустая БД для реального перехода миграций: последняя схема не подставляется. */
+        @Synchronized
+        fun empty(version: Int = 16): IsolatedPostgresDatabase = database(server(version), "template0")
+
+        private fun database(server: PostgreSQLContainer<Nothing>, template: String): IsolatedPostgresDatabase {
+            val name = "ds_test_${UUID.randomUUID().toString().replace("-", "")}"
+            DriverManager.getConnection(server.jdbcUrl, server.username, server.password).use { connection ->
+                connection.createStatement().use { it.execute("CREATE DATABASE \"$name\" TEMPLATE $template") }
+            }
+            return IsolatedPostgresDatabase(server, name)
+        }
+
+        private fun server(version: Int): PostgreSQLContainer<Nothing> = servers.getOrPut(version) {
+            require(version in setOf(16, 17)) { "Unsupported test PostgreSQL version: $version" }
+            val postgres = PostgreSQLContainer<Nothing>("postgres:$version-alpine")
             val statistics = System.getenv("DS_QUERY_PERFORMANCE_STATS") == "true"
             if (statistics) postgres.withCommand("postgres", "-c", "shared_preload_libraries=pg_stat_statements")
             val planLog = System.getenv("DS_EDITOR_BUNDLE_PLAN_LOG").orEmpty()
             if (statistics && planLog.isNotBlank()) {
                 val destination = File(planLog).absoluteFile
                 destination.parentFile.mkdirs()
-                destination.writeText("")
+                if (planLogs.add(destination.path)) destination.writeText("")
                 postgres.withLogConsumer { frame -> destination.appendText(frame.utf8String) }
             }
-            var initialized = false
             try {
                 postgres.start()
+                Runtime.getRuntime().addShutdownHook(Thread({ postgres.stop() }, "ds-test-postgres-$version-cleanup"))
+                postgres
+            } catch (failure: Throwable) {
+                postgres.stop()
+                throw failure
+            }
+        }
+
+        private fun prepareTemplate(postgres: PostgreSQLContainer<Nothing>) {
+            try {
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                     connection.createStatement().use { it.execute("CREATE DATABASE $TEMPLATE") }
                 }
@@ -107,7 +142,7 @@ class IsolatedPostgresDatabase private constructor(private val databaseName: Str
                     .locations("classpath:dsbuilder/ds/db/migration")
                     .dataSource(databaseUrl(postgres, TEMPLATE), postgres.username, postgres.password)
                     .load().migrate()
-                if (statistics) {
+                if (System.getenv("DS_QUERY_PERFORMANCE_STATS") == "true") {
                     DriverManager.getConnection(databaseUrl(postgres, TEMPLATE), postgres.username, postgres.password)
                         .use { connection ->
                             connection.createStatement().use { it.execute("CREATE EXTENSION pg_stat_statements") }
@@ -116,11 +151,11 @@ class IsolatedPostgresDatabase private constructor(private val databaseName: Str
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                     connection.createStatement().use { it.execute("ALTER DATABASE $TEMPLATE ALLOW_CONNECTIONS false") }
                 }
-                Runtime.getRuntime().addShutdownHook(Thread({ postgres.stop() }, "ds-test-postgres-cleanup"))
-                initialized = true
-                return postgres
-            } finally {
-                if (!initialized) postgres.stop()
+            } catch (failure: Throwable) {
+                DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
+                    connection.createStatement().use { it.execute("DROP DATABASE IF EXISTS $TEMPLATE WITH (FORCE)") }
+                }
+                throw failure
             }
         }
 

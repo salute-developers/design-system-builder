@@ -47,9 +47,13 @@ def generate(run, manifest):
         catalog = (checkout / 'gradle/libs.versions.toml').read_text()
         require(f'sdds-uikit-compose = "{version}"' in catalog, 'Библиотека Core в каталоге не совпадает')
         prefix = ':' + Path(generator['module']).name
-        command = ['./gradlew', '--no-daemon', '-Pkotlin.compiler.execution.strategy=in-process', '-p', 'tokens', prefix + ':generateComposeTheme',
-                   prefix + ':generateComposeComponents', '--stacktrace']
-        compile_command = ['./gradlew', '--no-daemon', '-Pkotlin.compiler.execution.strategy=in-process', '-p', 'tokens', prefix + ':compileKotlinJvm', '--stacktrace']
+        # Kotlin runs inside Gradle here. Override the CI user-home JVM-only
+        # 1 GiB limit for this external build, without changing other contours.
+        gradle = ['./gradlew', '--no-daemon', '--max-workers=1',
+                  '-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8',
+                  '-Pkotlin.compiler.execution.strategy=in-process', '-p', 'tokens']
+        command = gradle + [prefix + ':generateComposeTheme', prefix + ':generateComposeComponents', '--stacktrace']
+        compile_command = gradle + [prefix + ':compileKotlinJvm', '--stacktrace']
         env = dict(run.env)
         default_sdk = Path.home() / 'Library/Android/sdk'
         if not env.get('ANDROID_HOME') and default_sdk.is_dir():

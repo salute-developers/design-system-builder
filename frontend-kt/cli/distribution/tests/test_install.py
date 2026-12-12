@@ -21,6 +21,9 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
             status, location = redirect
             self.send_response(status)
             self.send_header('Location', location)
+            # Delimit the empty response: OpenSSL 3 rejects an abrupt TLS EOF
+            # when an HTTP/1.0 redirect otherwise requires reading to close.
+            self.send_header('Content-Length', '0')
             self.end_headers()
             return
         super().do_GET()

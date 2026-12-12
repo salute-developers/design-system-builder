@@ -1,3 +1,4 @@
+import org.gradle.jvm.toolchain.JavaLanguageVersion
 import tasks.VerifyOsrApiAction
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
@@ -47,7 +48,16 @@ dependencies {
     intellijPlatform {
         androidStudio("2024.3.2.15")
         // В bundled JBR Android Studio нет JCEF, необходимого превью в песочнице.
-        jetbrainsRuntime("21.0.6b895.109", variant = "jcef")
+        val needsJcef = providers.gradleProperty("idePluginUseJcefRuntime").map(String::toBooleanStrict)
+            .getOrElse(gradle.startParameter.taskNames.any { requested ->
+                val owner = requested.substringBeforeLast(':', "")
+                val pluginTask = owner == project.path || owner == project.path.removePrefix(":")
+                (owner.isEmpty() || pluginTask) && requested.substringAfterLast(':') in setOf(
+                    "test", "jvmTest", "integrationTest", "jvmIntegrationTest", "allTests", "testAll",
+                    "unitTestAll", "build", "buildAll", "check", "verifyFast", "verifyFull", "runIde",
+                )
+            })
+        if (needsJcef) jetbrainsRuntime("21.0.6b895.109", variant = "jcef")
     }
 }
 
@@ -96,6 +106,11 @@ tasks.named("check") { dependsOn("releaseToolsTest") }
 
 // Plugin Verifier cannot see reflected method calls, so also check their exact target ABI.
 tasks.named<VerifyPluginTask>("verifyPlugin") {
+    providers.gradleProperty("idePluginArchive").orNull?.let { archive ->
+        // Explicit file input removes the inferred buildPlugin dependency in every verifier cell.
+        archiveFile.set(layout.file(providers.provider { file(archive) }))
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+    }
     val verifierScript = layout.projectDirectory.file("distribution/verify_osr_api.py").asFile
     inputs.file(verifierScript)
     doFirst(

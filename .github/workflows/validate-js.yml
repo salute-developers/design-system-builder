@@ -1,62 +1,26 @@
 name: Validate JavaScript
-
 on:
   pull_request:
-    paths:
-      - 'js/**'
-      - 'frontend-kt/core-*/**'
-      - 'frontend-kt/feature-*/**'
-      - 'frontend-kt/plugins/figma-core/**'
-      - 'frontend-kt/build-system/**'
-      - 'frontend-kt/gradle/**'
-      - 'frontend-kt/kotlin-js-store/**'
-      - 'frontend-kt/*.kts'
-      - 'frontend-kt/gradle.properties'
-      - 'frontend-kt/gradlew'
-      - 'backend-kt/preview/contract/**'
-      - '.github/actions/prepare-environment/**'
-      - '.github/workflows/validate-js.yml'
-      - '.github/workflows/validate-strictacode.yml'
-      - 'tools/strictacode'
-      - 'tools/strictacode-requirements.txt'
-      - '.verification/strictacode-baseline/javascript-client.json'
-      - '.verification/strictacode-baseline/javascript-cli.json'
   push:
-    branches:
-      - dev
-      - master
-    paths:
-      - 'js/**'
-      - 'frontend-kt/core-*/**'
-      - 'frontend-kt/feature-*/**'
-      - 'frontend-kt/plugins/figma-core/**'
-      - 'frontend-kt/build-system/**'
-      - 'frontend-kt/gradle/**'
-      - 'frontend-kt/kotlin-js-store/**'
-      - 'frontend-kt/*.kts'
-      - 'frontend-kt/gradle.properties'
-      - 'frontend-kt/gradlew'
-      - 'backend-kt/preview/contract/**'
-      - '.github/actions/prepare-environment/**'
-      - '.github/workflows/validate-js.yml'
-      - '.github/workflows/validate-strictacode.yml'
-      - 'tools/strictacode'
-      - 'tools/strictacode-requirements.txt'
-      - '.verification/strictacode-baseline/javascript-client.json'
-      - '.verification/strictacode-baseline/javascript-cli.json'
+    branches: [dev, master]
   workflow_dispatch:
-
 permissions:
   contents: read
-
+concurrency:
+  group: validate-js-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
+  plan:
+    uses: ./.github/workflows/verification-plan.yml
   strictacode:
+    needs: plan
+    if: needs.plan.outputs.client == 'true' || needs.plan.outputs.cli == 'true' || needs.plan.outputs.figma == 'true'
     uses: ./.github/workflows/validate-strictacode.yml
     with:
       contour: javascript
 
   analysis:
-    needs: strictacode
+    needs: [plan, strictacode]
     name: Analysis
     if: ${{ false }} # Temporarily disabled until the JS analysis configuration is fixed.
     runs-on: ubuntu-22.04
@@ -77,7 +41,8 @@ jobs:
           "apps/client/src/**/*.{ts,tsx}"
 
   cli:
-    needs: strictacode
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.cli == 'true' && needs.strictacode.result == 'success'
+    needs: [plan, strictacode]
     name: Typecheck and tests (cli)
     runs-on: ubuntu-22.04
     defaults:
@@ -95,7 +60,8 @@ jobs:
       - run: npm test
 
   tests-client:
-    needs: strictacode
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.client == 'true' && needs.strictacode.result == 'success'
+    needs: [plan, strictacode]
     name: Tests (client)
     runs-on: ubuntu-22.04
     steps:
@@ -115,7 +81,8 @@ jobs:
         working-directory: js/apps/client
 
   contract-fingerprint:
-    needs: strictacode
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.contract == 'true' && needs.strictacode.result == 'success'
+    needs: [plan, strictacode]
     name: Contract fingerprint
     runs-on: ubuntu-22.04
     steps:
@@ -124,7 +91,8 @@ jobs:
       - run: backend-kt/preview/contract/fingerprint.sh --check
 
   figma-plugin:
-    needs: strictacode
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.figma == 'true' && needs.strictacode.result == 'success'
+    needs: [plan, strictacode]
     name: Tests and build (figma-plugin)
     runs-on: ubuntu-22.04
     defaults:
@@ -138,18 +106,17 @@ jobs:
           cache: npm
           cache-dependency-path: js/apps/figma-plugin/package-lock.json
       # Окно плагина встраивает Kotlin/JS из frontend-kt.
-      - uses: actions/setup-java@v4
+      - uses: ./.github/actions/setup-verification-gradle
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+          frontend: 'true'
       - run: npm ci --no-progress
       - run: npm run core:build
       - run: npm test
       - run: npm run build:pixso
 
   build:
-    needs: strictacode
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.client == 'true' && needs.strictacode.result == 'success'
+    needs: [plan, strictacode]
     name: Build (${{ matrix.project.name }})
     runs-on: ubuntu-22.04
     strategy:
@@ -169,3 +136,15 @@ jobs:
         working-directory: ${{ matrix.project.directory }}
       - run: npm run build
         working-directory: ${{ matrix.project.directory }}
+  result:
+    name: JavaScript validation
+    if: always()
+    needs: [plan, strictacode, cli, tests-client, contract-fingerprint, figma-plugin, build]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require every selected check
+        env:
+          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
+          VERIFICATION_NEEDS: ${{ toJSON(needs) }}
+        run: python3 tools/verification/status.py strictacode=javascript cli=cli tests-client=client contract-fingerprint=contract figma-plugin=figma build=client

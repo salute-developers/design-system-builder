@@ -46,6 +46,13 @@ tasks.processResources {
 
 dependencies { implementation("com.dsbuilder.runtime:runtime-contracts") }
 
+// Отдельные JVM сохраняют изоляцию глобального Koin/Exposed между классами.
+val integrationForks = providers.gradleProperty("integrationForks").map(String::toInt).getOrElse(2)
+require(integrationForks in 1..2) { "integrationForks must be 1 or 2" }
+tasks.withType<Test>().matching { it.name == "integrationTest" }.configureEach {
+    maxParallelForks = minOf(integrationForks, gradle.startParameter.maxWorkerCount)
+}
+
 // Отдельная компиляция стенда; обычные тесты не зависят от его классов и CIO.
 val performance by sourceSets.creating
 configurations[performance.implementationConfigurationName].extendsFrom(configurations.testImplementation.get())

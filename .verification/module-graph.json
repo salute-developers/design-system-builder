@@ -1,0 +1,2311 @@
+{
+  "version": 3,
+  "inputs": {
+    "backend-kt": {
+      "backend-kt/ai-assistant/build.gradle.kts": "484a29d80cc2be248417c3ecd3e0b11e20c4ded754267b56ec393c74cb75e263",
+      "backend-kt/ai-assistant/feature-chat/build.gradle.kts": "c3409b7b812fb32355aca33d3305f4c058afd54dd542721ce7d30848038d672c",
+      "backend-kt/ai-assistant/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/ai-assistant/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "backend-kt/ai-assistant/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "backend-kt/ai-assistant/gradlew": "f96a757581fe5292465e3f3393380bd11fd8086d450b92e7c693da6513f583fe",
+      "backend-kt/ai-assistant/gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
+      "backend-kt/ai-assistant/runtime/build.gradle.kts": "9a2547ec439104620c4d83fbb663613550a2f550bb74444e9ecbc297d1dac1f2",
+      "backend-kt/ai-assistant/settings.gradle.kts": "7fedd95953089974e447e702a210660b01c242af2f17a563ad916960425f6324",
+      "backend-kt/app/build.gradle.kts": "46c77c041f906416a833e7761a1d93e439f0a43b8a642e18576bb12d90229273",
+      "backend-kt/app/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/app/settings.gradle.kts": "b780d7450f77265b127c944e528abd265ee4321426d5c00862f79cb24fbdce32",
+      "backend-kt/architecture-tests/build.gradle.kts": "3640cdea36a7bd4836ac47cfe3441494ab9011bde9859ca0c95cb6fe33472ecf",
+      "backend-kt/authorization-core/build.gradle.kts": "29cab0e4fd0bf15af36c3a5140536025f376c21ceba6dab4444646264997ff14",
+      "backend-kt/authorization-core/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/authorization-core/settings.gradle.kts": "1ed48080a6c5207f349e1b6c7580b75effa5ed2c1875b83cf78467478da66de8",
+      "backend-kt/build-system/build.gradle.kts": "3e49c23ae6994d5d31cd71b5f90413e19291e47312cb80a14d4cf168fef3703b",
+      "backend-kt/build-system/conventions/build.gradle.kts": "991f8a5f01a9059c06980f9f220429c68de60d2060b02a2067592824c32b1a74",
+      "backend-kt/build-system/conventions/src/main/kotlin/convention.core-module.gradle.kts": "7048994cf044a043fe616b86001ff15b0fa3237ce752dba3c5612a5971e9d8fe",
+      "backend-kt/build-system/conventions/src/main/kotlin/convention.detekt.gradle.kts": "8ca992a1ef397f9252387ca6f57ea244ca5e388ebf2304f558e3ea503519dc4d",
+      "backend-kt/build-system/conventions/src/main/kotlin/convention.feature-module.gradle.kts": "67d487dc3b1096f246aa0fe1598d7d8bee3a1dda521f60fc4d555508b7e0e1e4",
+      "backend-kt/build-system/conventions/src/main/kotlin/convention.kotlin-multiplatform-module.gradle.kts": "5eb96b83840be4cd5218d4bde8e279a10edce4acd96e3a539423881251e2ede9",
+      "backend-kt/build-system/conventions/src/main/kotlin/convention.root-project.gradle.kts": "9a783649cbeef3b40a6a6ddbe82f0a5f9a347704235197059205e2ee279d5a9e",
+      "backend-kt/build-system/conventions/src/main/kotlin/convention.spotless.gradle.kts": "783c4bd71dd868131914a6261f292c07b92afc88e4db51a57d94f3c638e2c73b",
+      "backend-kt/build-system/conventions/src/main/kotlin/convention.test-tiers.gradle.kts": "6f30b42ff4b07a44723400456364a6b6222054b27945e7cb39f18acc916da7df",
+      "backend-kt/build-system/conventions/src/main/kotlin/utils/BuildUtils.kt": "3e942844f491570f62e100c6a42845b089e08e01abc6622ef7f3f0d8189de68b",
+      "backend-kt/build-system/detekt-rules/build.gradle.kts": "552360866013b1d5dc24be466bf811cd2733b8e26f41747c7cb1f56be516faad",
+      "backend-kt/build-system/detekt-rules/src/main/kotlin/com/nova/detekt/rules/CompanionObjectInEndRule.kt": "3ae84afceed8fb6ff968a50609c7a3acf8c14080d92332522fab42a654bfb777",
+      "backend-kt/build-system/detekt-rules/src/main/kotlin/com/nova/detekt/rules/CustomRulesProvider.kt": "771747678d8be8f95a6803f09e6111a22157e1b29ed08cccd4ad1a87b39f8907",
+      "backend-kt/build-system/detekt-rules/src/main/kotlin/com/nova/detekt/rules/TodoPatternRule.kt": "badb3747c59d8ef77c5705db3eb676a9380d999f228288869b1d7471c15a89e6",
+      "backend-kt/build-system/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/build-system/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "backend-kt/build-system/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "backend-kt/build-system/gradlew": "63135287117a1e6d12c84580f1f49c61d1ba02218ecd28660605e97f976e7d65",
+      "backend-kt/build-system/gradlew.bat": "af835f98787e9269af5a046edcb821a592fed372139df7b947b471a63cfc236b",
+      "backend-kt/build-system/settings.gradle.kts": "0e38fc1129be3e0abc865d7b2462dfb305aabe1d3442f70414c850f7bd1fb810",
+      "backend-kt/build-system/src/testFixtures/kotlin/com/dsbuilder/testing/IntegrationTest.kt": "47e5095f1856210ba92ad5ae0059201c566cdcd5f938f6d99082b3fc6e22386b",
+      "backend-kt/build.gradle.kts": "b686bed58ed8aee642e6fb5988ebc0ce5c2f1a9ba0d084d0b29e9e2d1ebb2532",
+      "backend-kt/ci/test-logging.init.gradle": "a2212c5c7afae43920c3cdd54d343a8707e43e97084b359d90e589830aaca6b2",
+      "backend-kt/consent-history/build.gradle.kts": "b86929adc09d638f68a478bbb524a34f200a580304f022cc86637da6135d41e6",
+      "backend-kt/consent-history/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/consent-history/settings.gradle.kts": "571ab9208b1158578b53b7a1722265fa650698547dce8aa3bea1048823485137",
+      "backend-kt/documentation-service/app/build.gradle.kts": "9d3da32c4b610c893b1c289e7dc3c046e0160037f677f7df3ae99a773e4c555a",
+      "backend-kt/documentation-service/build.gradle.kts": "a87870e086dc3ae9efccb27aaa70b7792af616bdc4909cc0884908612b3fb2cc",
+      "backend-kt/documentation-service/feature-ingestion/build.gradle.kts": "8db38d3585aa34280a90179a0143a693c209f15c13eea80f16517bcf203626eb",
+      "backend-kt/documentation-service/feature-processing/build.gradle.kts": "e8bedf0cbe2c0b7a88183c4363b9264fafdb51a94242ff957cfeda220107e7fe",
+      "backend-kt/documentation-service/feature-publication/build.gradle.kts": "9e4521beaf3653d232d60aed03c33be020bfc0e8ae131e5d1add46a11989f7cf",
+      "backend-kt/documentation-service/feature-search/build.gradle.kts": "e25a581694031f164d5ae44eeeea52d495a03e2503f4e82e968aa2c15b9a3be8",
+      "backend-kt/documentation-service/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/documentation-service/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "backend-kt/documentation-service/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "backend-kt/documentation-service/gradlew": "f96a757581fe5292465e3f3393380bd11fd8086d450b92e7c693da6513f583fe",
+      "backend-kt/documentation-service/gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
+      "backend-kt/documentation-service/runtime/build.gradle.kts": "2706c08f7e86a9cd43d5af8c4dc75746f66f5c2ae559c466aa7950117284b715",
+      "backend-kt/documentation-service/settings.gradle.kts": "f9f505674af4e8347586de420b561cf5a784c31c29e256d8201f0503b8e13067",
+      "backend-kt/ds-service/app/build.gradle.kts": "5b82acb59534b37b17334382b6d6088d408d31abf59a16fc8bb8001e27407d10",
+      "backend-kt/ds-service/build.gradle.kts": "f2225836cdfe7f4a9466a1afcb1685c193c218fb00cc3489ce319b1dc9f99309",
+      "backend-kt/ds-service/core/build.gradle.kts": "00bb24e1f4988c04eeb10f1aba19829f19fbdb5d6c34655118776963aafff300",
+      "backend-kt/ds-service/feature-components/build.gradle.kts": "860e9796fa874c74693d18bb23d16f39854865e364ed884f0cd54652f5437f3f",
+      "backend-kt/ds-service/feature-design-systems/build.gradle.kts": "a5c4e27af7be07c207161e8b6a881568e0f3384a953a97bf7994e3c261c075fd",
+      "backend-kt/ds-service/feature-themes/build.gradle.kts": "186a57e0e6b341053514c8728948b86aa4f17231c1554785a9b7f4d547a9c4ba",
+      "backend-kt/ds-service/feature-tokens/build.gradle.kts": "0647b3810081b5a086dbd14b9a3e78f3a467cdf7dc5b2cfccfd56f7789d78e38",
+      "backend-kt/ds-service/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/ds-service/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "backend-kt/ds-service/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "backend-kt/ds-service/gradlew": "f96a757581fe5292465e3f3393380bd11fd8086d450b92e7c693da6513f583fe",
+      "backend-kt/ds-service/gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
+      "backend-kt/ds-service/runtime/build.gradle.kts": "73b7e69388bc1c2fe456d894adcfd4bb2840d2547cac2379104c5e975f12a08c",
+      "backend-kt/ds-service/settings.gradle.kts": "5325ea6ee2afd872309e5d7f6ee478f3443f175107786e2eac176e107a48ad30",
+      "backend-kt/feature-user-settings/build.gradle.kts": "3248bfc62a0910f89b2ed3925a55ebfc20bbdef8e1d270a67e9bf8af9c8a6f3a",
+      "backend-kt/feature-user-settings/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/feature-user-settings/settings.gradle.kts": "694b47162dbb026717f60944bb76893e1f828143f755a5975ee6c658090d4f88",
+      "backend-kt/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/gradle/libs.versions.toml": "f5c220ca640804bba6be6bc64b2f83d928b4a3f7480880e27a8bde55c54c2750",
+      "backend-kt/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "backend-kt/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "backend-kt/gradlew": "b187b4c52e749f5760afdd6fadc31b2a98ad35fb249bf0dff03b72650f320409",
+      "backend-kt/gradlew.bat": "1d297e00bd21de3ace22b4d7f2de1f9dfa858883d66bbf7c1ccbecccec8f4f3b",
+      "backend-kt/identity-gateway/app/build.gradle.kts": "06afcf45622f48b4999ea17dab6426e11c6766cadcb5d36a749b4a089e966041",
+      "backend-kt/identity-gateway/build.gradle.kts": "a758648af65752479258a19cf3ce31f8496b354d67b9dc8ee08e28721d55b20a",
+      "backend-kt/identity-gateway/feature-auth/build.gradle.kts": "b08f5c7bd68ba293a7e6eda1bfbd844472aa7cb5f31e5acdd42e11497d0fec7e",
+      "backend-kt/identity-gateway/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/identity-gateway/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "backend-kt/identity-gateway/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "backend-kt/identity-gateway/gradlew": "f96a757581fe5292465e3f3393380bd11fd8086d450b92e7c693da6513f583fe",
+      "backend-kt/identity-gateway/gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
+      "backend-kt/identity-gateway/runtime/build.gradle.kts": "9388862fda806453afd2d7a70a0db311a7d3acef853aaa0013102d0712ffc439",
+      "backend-kt/identity-gateway/settings.gradle.kts": "1586aa14559bb0ae3b8ca09044b840a92158f50c4fc478402ba47e181898e66d",
+      "backend-kt/project-publisher/app/build.gradle.kts": "1afa29ac016fa41a34224f1b1df9f49fb24b29be9378e0e46e163102b9f1d37b",
+      "backend-kt/project-publisher/build.gradle.kts": "d54093cbb46d2058a28c59984d14ee1bae859a7fb4854c0f133fba05835736fa",
+      "backend-kt/project-publisher/core/build.gradle.kts": "0d36efeeaaa4c1f87b72a703dba73c4a0a0f51f4cbed30fad2156897222fc349",
+      "backend-kt/project-publisher/feature-publish/build.gradle.kts": "e9e512aad1983b111f1d94266770617fd1947ab37ad15986d7814331e836cc14",
+      "backend-kt/project-publisher/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/project-publisher/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "backend-kt/project-publisher/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "backend-kt/project-publisher/gradlew": "f96a757581fe5292465e3f3393380bd11fd8086d450b92e7c693da6513f583fe",
+      "backend-kt/project-publisher/gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
+      "backend-kt/project-publisher/settings.gradle.kts": "51c4b3b5d624317eae018b1e097b8d51a47212f38b6b9ed379bbb726fb9bab2d",
+      "backend-kt/projects-service/app/build.gradle.kts": "a7d638d1594c068c3bcb98f217ccc8f626e38f31fba7edad8207ad5d983d6c01",
+      "backend-kt/projects-service/build.gradle.kts": "37cf29a80e85e1019056d79bd878c2726618f947923b344b0936ad2da1ce1458",
+      "backend-kt/projects-service/core/build.gradle.kts": "983b63ff6aabd11639084b3fb3983921daad5fad56995bd422a89847b074e439",
+      "backend-kt/projects-service/feature-projects/build.gradle.kts": "b1ff1a7eafae93965db2c2e7ffdf5f01139bb7f437b1d1c2f08298ead03e2d39",
+      "backend-kt/projects-service/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/projects-service/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "backend-kt/projects-service/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "backend-kt/projects-service/gradlew": "f96a757581fe5292465e3f3393380bd11fd8086d450b92e7c693da6513f583fe",
+      "backend-kt/projects-service/gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
+      "backend-kt/projects-service/runtime/build.gradle.kts": "7b6d71e1a8cc95b6427b983d570f85621d6687353b0a03a3e98a2a77a4284377",
+      "backend-kt/projects-service/settings.gradle.kts": "c4787c1b91e71370a41b62ae79134bb5dbefba2c53e547abcdb6e785487b99f3",
+      "backend-kt/runtime-contracts/build.gradle.kts": "974a3952464a142601777e6769de242b5bc3a408d8aca1dc5696a274108a4b48",
+      "backend-kt/runtime-contracts/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "backend-kt/runtime-contracts/settings.gradle.kts": "2924ca10620ddc1e90e5e4917ee241ce499321313e53ed4ce5074ffbeccbbf44",
+      "backend-kt/settings.gradle.kts": "78c2c0d1e13c89a0468b57ff21de2bababf81ba77536c3ddf53c0956c7c75571"
+    },
+    "frontend-kt": {
+      "frontend-kt/analytics-metrica/build.gradle.kts": "a39c08f0c370b67b3d621e7d82adbb8d5e165da72566263f928ec279f214a633",
+      "frontend-kt/architecture-tests/build.gradle.kts": "3640cdea36a7bd4836ac47cfe3441494ab9011bde9859ca0c95cb6fe33472ecf",
+      "frontend-kt/build-system/build.gradle.kts": "3e49c23ae6994d5d31cd71b5f90413e19291e47312cb80a14d4cf168fef3703b",
+      "frontend-kt/build-system/conventions/build.gradle.kts": "9b47a005bc6bb9a3a891205ce874e4b71e4bff83e80742d0c2274bf80d5d5942",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.core-module.gradle.kts": "7048994cf044a043fe616b86001ff15b0fa3237ce752dba3c5612a5971e9d8fe",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.detekt.gradle.kts": "8ca992a1ef397f9252387ca6f57ea244ca5e388ebf2304f558e3ea503519dc4d",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.feature-module.gradle.kts": "67d487dc3b1096f246aa0fe1598d7d8bee3a1dda521f60fc4d555508b7e0e1e4",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.intellij-platform-module.gradle.kts": "322b78d82a819ef5e6d3959db0fcf5c33391105960049934d824070cc2971707",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.kotlin-multiplatform-module.gradle.kts": "5eb96b83840be4cd5218d4bde8e279a10edce4acd96e3a539423881251e2ede9",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.kotlin-multiplatform-node-library.gradle.kts": "d0738105fbb0390f4abc2c9ef2b5ffbb8e806076bf3913507431efbe7b0f6a32",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.root-project.gradle.kts": "16bf0034ace6d5303a3eb39c47a09c443ef001e81679c952c76cd9bb86e1e974",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.spotless.gradle.kts": "f80f4e7f6f7a7df456157cf5899f2decf771817af2949a32f5818611b024afd9",
+      "frontend-kt/build-system/conventions/src/main/kotlin/convention.test-tiers.gradle.kts": "6f30b42ff4b07a44723400456364a6b6222054b27945e7cb39f18acc916da7df",
+      "frontend-kt/build-system/conventions/src/main/kotlin/tasks/VerifyOsrApiAction.kt": "774c74ced74ae09e8d0194375970f9cf6c744a608e92a3e19ea02ff093dd1b21",
+      "frontend-kt/build-system/conventions/src/main/kotlin/utils/BuildUtils.kt": "3e942844f491570f62e100c6a42845b089e08e01abc6622ef7f3f0d8189de68b",
+      "frontend-kt/build-system/detekt-rules/build.gradle.kts": "552360866013b1d5dc24be466bf811cd2733b8e26f41747c7cb1f56be516faad",
+      "frontend-kt/build-system/detekt-rules/src/main/kotlin/com/nova/detekt/rules/CompanionObjectInEndRule.kt": "3ae84afceed8fb6ff968a50609c7a3acf8c14080d92332522fab42a654bfb777",
+      "frontend-kt/build-system/detekt-rules/src/main/kotlin/com/nova/detekt/rules/CustomRulesProvider.kt": "771747678d8be8f95a6803f09e6111a22157e1b29ed08cccd4ad1a87b39f8907",
+      "frontend-kt/build-system/detekt-rules/src/main/kotlin/com/nova/detekt/rules/TodoPatternRule.kt": "badb3747c59d8ef77c5705db3eb676a9380d999f228288869b1d7471c15a89e6",
+      "frontend-kt/build-system/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",
+      "frontend-kt/build-system/gradle/wrapper/gradle-wrapper.jar": "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172",
+      "frontend-kt/build-system/gradle/wrapper/gradle-wrapper.properties": "6009cea91ce8dbcc62cb2ea6dec6ddd4c87b65fc326872f5abfc7e77fd24aa36",
+      "frontend-kt/build-system/gradlew": "63135287117a1e6d12c84580f1f49c61d1ba02218ecd28660605e97f976e7d65",
+      "frontend-kt/build-system/gradlew.bat": "c46a27c79007746de5922b17abb6230d64ad8b1ba3ad1585ee5c6543c2a9b129",
+      "frontend-kt/build-system/settings.gradle.kts": "0e38fc1129be3e0abc865d7b2462dfb305aabe1d3442f70414c850f7bd1fb810",
+      "frontend-kt/build-system/src/testFixtures/kotlin/com/dsbuilder/testing/IntegrationTest.kt": "47e5095f1856210ba92ad5ae0059201c566cdcd5f938f6d99082b3fc6e22386b",
+      "frontend-kt/build.gradle.kts": "65f2283528895fa55995015cf6816b4c1ff3c775881e8d5208360d8a01ce87b0",
+      "frontend-kt/cli/build.gradle.kts": "fdc3f2e64bff05f0dcc793754a3f59f3b9fd6ee069f92dadd9139e539d6e2b3c",
+      "frontend-kt/core-analytics/build.gradle.kts": "427f1ce0120e6e1220bd8fecba8c626b7bd7a6f5937340efd5fd9e06332ce233",
+      "frontend-kt/core-application/build.gradle.kts": "654a35476a5aef69883e80c2cd49590a271c367f70889c1e30d7ad4232f43bbb",
+      "frontend-kt/core-auth/build.gradle.kts": "030277888ef44a2fc5daebb737c3f3d9e3655aec05226d48fa64d3bd3022fcf6",
+      "frontend-kt/core-domain/build.gradle.kts": "31ecd475f9b8c4f184511935c0e460b1b08cadc0f436beed85c57840349a8246",
+      "frontend-kt/core-network/build.gradle.kts": "c9f26b4693d95c4cd47f7b19e8a725a511847a89cebcef2e18249e062137ab53",
+      "frontend-kt/core-platform/build.gradle.kts": "59b7e23a1dbc2b6c07016635a954e371648cab7a4d337106bd08d874a3b5c582",
+      "frontend-kt/core-process/build.gradle.kts": "400126df6e6cce8d646396b892790c1066be5fec2edac3d321a0611992f0d4c8",
+      "frontend-kt/core-workspace/build.gradle.kts": "228ddf41d0b3e22324c81ad14088831d520ee2cdd0844fc895f7bca705263d2b",
+      "frontend-kt/feature-auth/build.gradle.kts": "f07f95cbeefb6a99a76a3edffdb746211e4c678190d3877e1c5c857a3de0ab18",
+      "frontend-kt/feature-components/build.gradle.kts": "632288608b01962b9835d69fc03484db5033dfd6d710678de60ba6012826baa1",
+      "frontend-kt/feature-docs/build.gradle.kts": "e18aba95f4ab95a194a2158cca69b003764dd22e8b90c5494891406a546f1bed",
+      "frontend-kt/feature-ds/build.gradle.kts": "e30d47b1c93c6c4f974e4a4b0be688125a178016f47284751db697c301a71c50",
+      "frontend-kt/feature-init/build.gradle.kts": "7a2c300cfe0d9e3c54543971ad07c498b749ec9df3f99916dfb7f9c8c77809f1",
+      "frontend-kt/feature-projects/build.gradle.kts": "3bad2fe3ddf8730870483d7048caa38f26bc58be88b70a18a29be4e27dadeef6",
+      "frontend-kt/feature-status/build.gradle.kts": "fde15ddfe3ba934f3146538710abefd198e16b9d1111497b7ebb9e3c126cb640",
+      "frontend-kt/feature-theme/build.gradle.kts": "37d15cedb94685635295d5d23bcaf2dd51e1f719a7491d7bb1c09e530fdf3de8",
+      "frontend-kt/feature-toolchain/build.gradle.kts": "efa59b0afa95a4486cc4b6ecb89c4aec71728204ecb82f3beb2b7c796283cfee",
+      "frontend-kt/gradle.properties": "71d8601418b31783673bb30aa2c70933fab2c4e662c33bb24ba814c59767b613",
+      "frontend-kt/gradle/gradle-daemon-jvm.properties": "981942e8046b98d0a5dfc1a80a4ab62b870548ef1ab31cd9969f5ca89099cf9b",
+      "frontend-kt/gradle/libs.versions.toml": "9055a461e6400d4ca71956e96e80df09d8ea68cd48695d5f8f2532084802ab03",
+      "frontend-kt/gradle/wrapper/gradle-wrapper.jar": "76805e32c009c0cf0dd5d206bddc9fb22ea42e84db904b764f3047de095493f3",
+      "frontend-kt/gradle/wrapper/gradle-wrapper.properties": "478f02397cd4dc16c7b668555734e37e1dbc57ee5766a6cce4313571f59e918e",
+      "frontend-kt/gradlew": "fb68debc1b1acf8ec55dc0d5e5495e1dedd0bd6b61f304bee61613eeb2bd9b92",
+      "frontend-kt/gradlew.bat": "fedad02c18e266ec094995a5751b7fe1eb6e74f66bf75db64fae2e50eb22c234",
+      "frontend-kt/mcp-node/build.gradle.kts": "c9893b52ec430e3220e29ce65e9b92a35006d43691896d19ddf464f8a969027f",
+      "frontend-kt/mcp-server-core/build.gradle.kts": "d6633c399ba4eac8297ca5dbf407c6ea61a9f42d4f19ff8100da36f0dfc909fd",
+      "frontend-kt/platform-android/build.gradle.kts": "8c1d6168699450c8d198e2b153ec03faee5fce0f686953b2ba178e2933ec1bf2",
+      "frontend-kt/platform-ios/build.gradle.kts": "d48805f78fa9205e545246ef8500fd785ff72c8517846385629de68cb3a9affb",
+      "frontend-kt/platform-web/build.gradle.kts": "652bcb0c7addb10491a7d7cef7c186b62dc7fe1a381c559a9ef5b09a03020c27",
+      "frontend-kt/plugins/android-studio/build.gradle.kts": "6b7d9939163efa49a7bf6145d5a1c4c27580fe3e24e3a3e1b13e420aa761f9a7",
+      "frontend-kt/plugins/figma-core/build.gradle.kts": "ca83ec459c30fbfc4da5569a73a78dbd21cd5f62bc80b326d9fc8c97728183be",
+      "frontend-kt/runtime-node/build.gradle.kts": "a48260b01fc8edd08d3e53bd2ea5020273c09cab6bec70bae35f1066e201b3a4",
+      "frontend-kt/settings.gradle.kts": "a5366f164d81321e29fc78e08b3d480bd6c0d2bf5085f296dddc9f7014650ef5"
+    }
+  },
+  "nodes": {
+    "backend-kt": {
+      "path": ":",
+      "directory": "backend-kt",
+      "coordinate": ":design-system-builder-backend",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "testLocalInfrastructure"
+      ],
+      "build": "backend-kt"
+    },
+    "backend-kt/ai-assistant": {
+      "path": ":",
+      "directory": "backend-kt/ai-assistant",
+      "coordinate": "com.dsbuilder.ai:ai-assistant",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [],
+      "tasks": [
+        "build"
+      ],
+      "build": "backend-kt/ai-assistant"
+    },
+    "backend-kt/ai-assistant/feature-chat": {
+      "path": ":feature-chat",
+      "directory": "backend-kt/ai-assistant/feature-chat",
+      "coordinate": "com.dsbuilder.ai:feature-chat",
+      "dependencies": [
+        "backend-kt/authorization-core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ai-assistant"
+    },
+    "backend-kt/ai-assistant/runtime": {
+      "path": ":runtime",
+      "directory": "backend-kt/ai-assistant/runtime",
+      "coordinate": "com.dsbuilder.ai:runtime",
+      "dependencies": [
+        "backend-kt/ai-assistant/feature-chat",
+        "backend-kt/authorization-core",
+        "backend-kt/runtime-contracts"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ai-assistant"
+    },
+    "backend-kt/app": {
+      "path": ":",
+      "directory": "backend-kt/app",
+      "coordinate": "com.dsbuilder.app:backend-app",
+      "dependencies": [
+        "backend-kt/ai-assistant/runtime",
+        "backend-kt/authorization-core",
+        "backend-kt/consent-history",
+        "backend-kt/documentation-service/feature-ingestion",
+        "backend-kt/documentation-service/feature-publication",
+        "backend-kt/documentation-service/feature-search",
+        "backend-kt/documentation-service/runtime",
+        "backend-kt/ds-service/core",
+        "backend-kt/ds-service/feature-components",
+        "backend-kt/ds-service/feature-design-systems",
+        "backend-kt/ds-service/feature-themes",
+        "backend-kt/ds-service/feature-tokens",
+        "backend-kt/ds-service/runtime",
+        "backend-kt/feature-user-settings",
+        "backend-kt/identity-gateway/feature-auth",
+        "backend-kt/identity-gateway/runtime",
+        "backend-kt/projects-service/core",
+        "backend-kt/projects-service/feature-projects",
+        "backend-kt/projects-service/runtime",
+        "backend-kt/runtime-contracts"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/app"
+    },
+    "backend-kt/architecture-tests": {
+      "path": ":architecture-tests",
+      "directory": "backend-kt/architecture-tests",
+      "coordinate": "design-system-builder-backend:architecture-tests",
+      "dependencies": [],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt"
+    },
+    "backend-kt/authorization-core": {
+      "path": ":",
+      "directory": "backend-kt/authorization-core",
+      "coordinate": "com.dsbuilder.authorization:authorization-core",
+      "dependencies": [],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/authorization-core"
+    },
+    "backend-kt/consent-history": {
+      "path": ":",
+      "directory": "backend-kt/consent-history",
+      "coordinate": "com.dsbuilder.consent:consent-history",
+      "dependencies": [],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/consent-history"
+    },
+    "backend-kt/documentation-service": {
+      "path": ":",
+      "directory": "backend-kt/documentation-service",
+      "coordinate": "com.dsbuilder.documentation:documentation-service",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [],
+      "tasks": [
+        "build"
+      ],
+      "build": "backend-kt/documentation-service"
+    },
+    "backend-kt/documentation-service/app": {
+      "path": ":app",
+      "directory": "backend-kt/documentation-service/app",
+      "coordinate": "com.dsbuilder.documentation:app",
+      "dependencies": [
+        "backend-kt/documentation-service/runtime"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/documentation-service"
+    },
+    "backend-kt/documentation-service/feature-ingestion": {
+      "path": ":feature-ingestion",
+      "directory": "backend-kt/documentation-service/feature-ingestion",
+      "coordinate": "com.dsbuilder.documentation:feature-ingestion",
+      "dependencies": [
+        "backend-kt/authorization-core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/documentation-service"
+    },
+    "backend-kt/documentation-service/feature-processing": {
+      "path": ":feature-processing",
+      "directory": "backend-kt/documentation-service/feature-processing",
+      "coordinate": "com.dsbuilder.documentation:feature-processing",
+      "dependencies": [
+        "backend-kt/documentation-service/feature-ingestion",
+        "backend-kt/documentation-service/feature-publication"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/documentation-service"
+    },
+    "backend-kt/documentation-service/feature-publication": {
+      "path": ":feature-publication",
+      "directory": "backend-kt/documentation-service/feature-publication",
+      "coordinate": "com.dsbuilder.documentation:feature-publication",
+      "dependencies": [
+        "backend-kt/authorization-core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/documentation-service"
+    },
+    "backend-kt/documentation-service/feature-search": {
+      "path": ":feature-search",
+      "directory": "backend-kt/documentation-service/feature-search",
+      "coordinate": "com.dsbuilder.documentation:feature-search",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/documentation-service/feature-publication"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/documentation-service"
+    },
+    "backend-kt/documentation-service/runtime": {
+      "path": ":runtime",
+      "directory": "backend-kt/documentation-service/runtime",
+      "coordinate": "com.dsbuilder.documentation:runtime",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/documentation-service/feature-ingestion",
+        "backend-kt/documentation-service/feature-processing",
+        "backend-kt/documentation-service/feature-publication",
+        "backend-kt/documentation-service/feature-search",
+        "backend-kt/runtime-contracts"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/documentation-service"
+    },
+    "backend-kt/ds-service": {
+      "path": ":",
+      "directory": "backend-kt/ds-service",
+      "coordinate": "com.dsbuilder.ds:ds-service",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [],
+      "tasks": [
+        "build"
+      ],
+      "build": "backend-kt/ds-service"
+    },
+    "backend-kt/ds-service/app": {
+      "path": ":app",
+      "directory": "backend-kt/ds-service/app",
+      "coordinate": "com.dsbuilder.ds:app",
+      "dependencies": [
+        "backend-kt/ds-service/runtime"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ds-service"
+    },
+    "backend-kt/ds-service/core": {
+      "path": ":core",
+      "directory": "backend-kt/ds-service/core",
+      "coordinate": "com.dsbuilder.ds:core",
+      "dependencies": [
+        "backend-kt/authorization-core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ds-service"
+    },
+    "backend-kt/ds-service/feature-components": {
+      "path": ":feature-components",
+      "directory": "backend-kt/ds-service/feature-components",
+      "coordinate": "com.dsbuilder.ds:feature-components",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/ds-service/core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ds-service"
+    },
+    "backend-kt/ds-service/feature-design-systems": {
+      "path": ":feature-design-systems",
+      "directory": "backend-kt/ds-service/feature-design-systems",
+      "coordinate": "com.dsbuilder.ds:feature-design-systems",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/ds-service/core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ds-service"
+    },
+    "backend-kt/ds-service/feature-themes": {
+      "path": ":feature-themes",
+      "directory": "backend-kt/ds-service/feature-themes",
+      "coordinate": "com.dsbuilder.ds:feature-themes",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/ds-service/core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ds-service"
+    },
+    "backend-kt/ds-service/feature-tokens": {
+      "path": ":feature-tokens",
+      "directory": "backend-kt/ds-service/feature-tokens",
+      "coordinate": "com.dsbuilder.ds:feature-tokens",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/ds-service/core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ds-service"
+    },
+    "backend-kt/ds-service/runtime": {
+      "path": ":runtime",
+      "directory": "backend-kt/ds-service/runtime",
+      "coordinate": "com.dsbuilder.ds:runtime",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/ds-service/core",
+        "backend-kt/ds-service/feature-components",
+        "backend-kt/ds-service/feature-design-systems",
+        "backend-kt/ds-service/feature-themes",
+        "backend-kt/ds-service/feature-tokens",
+        "backend-kt/runtime-contracts"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/ds-service"
+    },
+    "backend-kt/feature-user-settings": {
+      "path": ":",
+      "directory": "backend-kt/feature-user-settings",
+      "coordinate": "com.dsbuilder.settings:feature-user-settings",
+      "dependencies": [
+        "backend-kt/authorization-core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/feature-user-settings"
+    },
+    "backend-kt/identity-gateway": {
+      "path": ":",
+      "directory": "backend-kt/identity-gateway",
+      "coordinate": "com.dsbuilder.identity:identity-gateway",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [],
+      "tasks": [
+        "build"
+      ],
+      "build": "backend-kt/identity-gateway"
+    },
+    "backend-kt/identity-gateway/app": {
+      "path": ":app",
+      "directory": "backend-kt/identity-gateway/app",
+      "coordinate": "com.dsbuilder.identity:app",
+      "dependencies": [
+        "backend-kt/identity-gateway/runtime"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/identity-gateway"
+    },
+    "backend-kt/identity-gateway/feature-auth": {
+      "path": ":feature-auth",
+      "directory": "backend-kt/identity-gateway/feature-auth",
+      "coordinate": "com.dsbuilder.identity:feature-auth",
+      "dependencies": [],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/identity-gateway"
+    },
+    "backend-kt/identity-gateway/runtime": {
+      "path": ":runtime",
+      "directory": "backend-kt/identity-gateway/runtime",
+      "coordinate": "com.dsbuilder.identity:runtime",
+      "dependencies": [
+        "backend-kt/identity-gateway/feature-auth",
+        "backend-kt/runtime-contracts"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/identity-gateway"
+    },
+    "backend-kt/project-publisher": {
+      "path": ":",
+      "directory": "backend-kt/project-publisher",
+      "coordinate": ":project-publisher",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [],
+      "tasks": [
+        "build"
+      ],
+      "build": "backend-kt/project-publisher"
+    },
+    "backend-kt/project-publisher/app": {
+      "path": ":app",
+      "directory": "backend-kt/project-publisher/app",
+      "coordinate": "project-publisher:app",
+      "dependencies": [
+        "backend-kt/project-publisher/core",
+        "backend-kt/project-publisher/feature-publish"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "integrationTest",
+        "test"
+      ],
+      "build": "backend-kt/project-publisher"
+    },
+    "backend-kt/project-publisher/core": {
+      "path": ":core",
+      "directory": "backend-kt/project-publisher/core",
+      "coordinate": "project-publisher:core",
+      "dependencies": [],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "integrationTest",
+        "test"
+      ],
+      "build": "backend-kt/project-publisher"
+    },
+    "backend-kt/project-publisher/feature-publish": {
+      "path": ":feature-publish",
+      "directory": "backend-kt/project-publisher/feature-publish",
+      "coordinate": "project-publisher:feature-publish",
+      "dependencies": [
+        "backend-kt/project-publisher/core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "integrationTest",
+        "test"
+      ],
+      "build": "backend-kt/project-publisher"
+    },
+    "backend-kt/projects-service": {
+      "path": ":",
+      "directory": "backend-kt/projects-service",
+      "coordinate": "com.dsbuilder.projects:projects-service",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [],
+      "tasks": [
+        "build"
+      ],
+      "build": "backend-kt/projects-service"
+    },
+    "backend-kt/projects-service/app": {
+      "path": ":app",
+      "directory": "backend-kt/projects-service/app",
+      "coordinate": "com.dsbuilder.projects:app",
+      "dependencies": [
+        "backend-kt/projects-service/runtime"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/projects-service"
+    },
+    "backend-kt/projects-service/core": {
+      "path": ":core",
+      "directory": "backend-kt/projects-service/core",
+      "coordinate": "com.dsbuilder.projects:core",
+      "dependencies": [],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/projects-service"
+    },
+    "backend-kt/projects-service/feature-projects": {
+      "path": ":feature-projects",
+      "directory": "backend-kt/projects-service/feature-projects",
+      "coordinate": "com.dsbuilder.projects:feature-projects",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/projects-service/core"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/projects-service"
+    },
+    "backend-kt/projects-service/runtime": {
+      "path": ":runtime",
+      "directory": "backend-kt/projects-service/runtime",
+      "coordinate": "com.dsbuilder.projects:runtime",
+      "dependencies": [
+        "backend-kt/authorization-core",
+        "backend-kt/projects-service/core",
+        "backend-kt/projects-service/feature-projects",
+        "backend-kt/runtime-contracts"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/projects-service"
+    },
+    "backend-kt/runtime-contracts": {
+      "path": ":",
+      "directory": "backend-kt/runtime-contracts",
+      "coordinate": "com.dsbuilder.runtime:runtime-contracts",
+      "dependencies": [],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "backend-kt/runtime-contracts"
+    },
+    "frontend-kt": {
+      "path": ":",
+      "directory": "frontend-kt",
+      "coordinate": ":design-system-builder-frontend",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [
+        ":core-application:compileKotlinJs",
+        ":core-application:compileKotlinJvm",
+        ":core-application:compileKotlinMacosArm64",
+        ":core-application:compileKotlinMacosX64",
+        ":core-auth:compileKotlinJs",
+        ":core-auth:compileKotlinJvm",
+        ":core-auth:compileKotlinMacosArm64",
+        ":core-auth:compileKotlinMacosX64",
+        ":core-domain:compileKotlinJs",
+        ":core-domain:compileKotlinJvm",
+        ":core-domain:compileKotlinMacosArm64",
+        ":core-domain:compileKotlinMacosX64",
+        ":core-network:compileKotlinJs",
+        ":core-network:compileKotlinJvm",
+        ":core-network:compileKotlinMacosArm64",
+        ":core-network:compileKotlinMacosX64",
+        ":core-workspace:compileKotlinJs",
+        ":core-workspace:compileKotlinJvm",
+        ":core-workspace:compileKotlinMacosArm64",
+        ":core-workspace:compileKotlinMacosX64",
+        ":detekt",
+        ":feature-auth:compileKotlinJs",
+        ":feature-auth:compileKotlinJvm",
+        ":feature-auth:compileKotlinMacosArm64",
+        ":feature-auth:compileKotlinMacosX64",
+        ":feature-status:compileKotlinJs",
+        ":feature-status:compileKotlinJvm",
+        ":feature-status:compileKotlinMacosArm64",
+        ":feature-status:compileKotlinMacosX64",
+        ":mcp-server-core:compileKotlinJs",
+        ":mcp-server-core:compileKotlinJvm",
+        ":mcp-server-core:compileKotlinMacosArm64",
+        ":mcp-server-core:compileKotlinMacosX64",
+        ":spotlessCheck"
+      ],
+      "tasks": [
+        "build",
+        "detekt",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/analytics-metrica": {
+      "path": ":analytics-metrica",
+      "directory": "frontend-kt/analytics-metrica",
+      "coordinate": "design-system-builder-frontend:analytics-metrica",
+      "dependencies": [
+        "frontend-kt/core-analytics"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":analytics-metrica:allMetadataJar",
+        ":analytics-metrica:compileKotlinMacosArm64",
+        ":analytics-metrica:compileKotlinMacosX64",
+        ":analytics-metrica:compileKotlinMingwX64",
+        ":analytics-metrica:compileProductionLibraryKotlinJs",
+        ":analytics-metrica:compileTestKotlinMacosArm64",
+        ":analytics-metrica:compileTestKotlinMacosX64",
+        ":analytics-metrica:compileTestKotlinMingwX64",
+        ":analytics-metrica:detekt",
+        ":analytics-metrica:jsJar",
+        ":analytics-metrica:jsNodeProductionLibraryDistribution",
+        ":analytics-metrica:jsNodeTest",
+        ":analytics-metrica:jvmIntegrationTest",
+        ":analytics-metrica:jvmJar",
+        ":analytics-metrica:jvmTest",
+        ":analytics-metrica:macosArm64MetadataElements",
+        ":analytics-metrica:macosArm64Test",
+        ":analytics-metrica:macosX64MetadataElements",
+        ":analytics-metrica:macosX64Test",
+        ":analytics-metrica:mingwX64MetadataElements",
+        ":analytics-metrica:mingwX64Test",
+        ":analytics-metrica:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/architecture-tests": {
+      "path": ":architecture-tests",
+      "directory": "frontend-kt/architecture-tests",
+      "coordinate": "design-system-builder-frontend:architecture-tests",
+      "dependencies": [],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [
+        ":architecture-tests:integrationTest",
+        ":architecture-tests:jar",
+        ":architecture-tests:spotlessCheck",
+        ":architecture-tests:test"
+      ],
+      "tasks": [
+        "build",
+        "compileJava",
+        "compileKotlin",
+        "integrationTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/cli": {
+      "path": ":cli",
+      "directory": "frontend-kt/cli",
+      "coordinate": "design-system-builder-frontend:cli",
+      "dependencies": [
+        "frontend-kt/analytics-metrica",
+        "frontend-kt/core-analytics",
+        "frontend-kt/core-application",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-network",
+        "frontend-kt/core-platform",
+        "frontend-kt/core-process",
+        "frontend-kt/core-workspace",
+        "frontend-kt/feature-auth",
+        "frontend-kt/feature-components",
+        "frontend-kt/feature-docs",
+        "frontend-kt/feature-ds",
+        "frontend-kt/feature-init",
+        "frontend-kt/feature-projects",
+        "frontend-kt/feature-status",
+        "frontend-kt/feature-theme",
+        "frontend-kt/feature-toolchain",
+        "frontend-kt/mcp-server-core",
+        "frontend-kt/platform-android",
+        "frontend-kt/platform-ios",
+        "frontend-kt/platform-web",
+        "frontend-kt/runtime-node"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":cli:allMetadataJar",
+        ":cli:compileKotlinMacosArm64",
+        ":cli:compileKotlinMacosX64",
+        ":cli:compileKotlinMingwX64",
+        ":cli:compileMacosMainKotlinMetadata",
+        ":cli:compileProductionExecutableKotlinJs",
+        ":cli:compileTestKotlinMacosArm64",
+        ":cli:compileTestKotlinMacosX64",
+        ":cli:compileTestKotlinMingwX64",
+        ":cli:detekt",
+        ":cli:distTar",
+        ":cli:distZip",
+        ":cli:distributionTests",
+        ":cli:jsJar",
+        ":cli:jsNodeTest",
+        ":cli:jsProductionExecutableCompileSync",
+        ":cli:jvmDistTar",
+        ":cli:jvmDistZip",
+        ":cli:jvmIntegrationTest",
+        ":cli:jvmJar",
+        ":cli:jvmTest",
+        ":cli:linkDebugExecutableMacosArm64",
+        ":cli:linkDebugExecutableMacosX64",
+        ":cli:linkDebugExecutableMingwX64",
+        ":cli:linkReleaseExecutableMacosArm64",
+        ":cli:linkReleaseExecutableMacosX64",
+        ":cli:linkReleaseExecutableMingwX64",
+        ":cli:macosArm64MetadataElements",
+        ":cli:macosArm64Test",
+        ":cli:macosX64MetadataElements",
+        ":cli:macosX64Test",
+        ":cli:mingwX64MetadataElements",
+        ":cli:mingwX64Test",
+        ":cli:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "linkReleaseExecutableMingwX64",
+        "npmPackCliNodeSmoke",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/core-analytics": {
+      "path": ":core-analytics",
+      "directory": "frontend-kt/core-analytics",
+      "coordinate": "design-system-builder-frontend:core-analytics",
+      "dependencies": [],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-analytics:allMetadataJar",
+        ":core-analytics:compileKotlinMacosArm64",
+        ":core-analytics:compileKotlinMacosX64",
+        ":core-analytics:compileKotlinMingwX64",
+        ":core-analytics:compileProductionLibraryKotlinJs",
+        ":core-analytics:compileTestKotlinMacosArm64",
+        ":core-analytics:compileTestKotlinMacosX64",
+        ":core-analytics:compileTestKotlinMingwX64",
+        ":core-analytics:detekt",
+        ":core-analytics:jsJar",
+        ":core-analytics:jsNodeProductionLibraryDistribution",
+        ":core-analytics:jsNodeTest",
+        ":core-analytics:jvmIntegrationTest",
+        ":core-analytics:jvmJar",
+        ":core-analytics:jvmTest",
+        ":core-analytics:macosArm64MetadataElements",
+        ":core-analytics:macosArm64Test",
+        ":core-analytics:macosX64MetadataElements",
+        ":core-analytics:macosX64Test",
+        ":core-analytics:mingwX64MetadataElements",
+        ":core-analytics:mingwX64Test",
+        ":core-analytics:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/core-application": {
+      "path": ":core-application",
+      "directory": "frontend-kt/core-application",
+      "coordinate": "design-system-builder-frontend:core-application",
+      "dependencies": [
+        "frontend-kt/core-analytics",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-network",
+        "frontend-kt/core-process",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-application:allMetadataJar",
+        ":core-application:compileKotlinMacosArm64",
+        ":core-application:compileKotlinMacosX64",
+        ":core-application:compileKotlinMingwX64",
+        ":core-application:compileProductionLibraryKotlinJs",
+        ":core-application:compileTestKotlinMacosArm64",
+        ":core-application:compileTestKotlinMacosX64",
+        ":core-application:compileTestKotlinMingwX64",
+        ":core-application:detekt",
+        ":core-application:jsJar",
+        ":core-application:jsNodeProductionLibraryDistribution",
+        ":core-application:jsNodeTest",
+        ":core-application:jvmIntegrationTest",
+        ":core-application:jvmJar",
+        ":core-application:jvmTest",
+        ":core-application:macosArm64MetadataElements",
+        ":core-application:macosArm64Test",
+        ":core-application:macosX64MetadataElements",
+        ":core-application:macosX64Test",
+        ":core-application:mingwX64MetadataElements",
+        ":core-application:mingwX64Test",
+        ":core-application:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/core-auth": {
+      "path": ":core-auth",
+      "directory": "frontend-kt/core-auth",
+      "coordinate": "design-system-builder-frontend:core-auth",
+      "dependencies": [],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-auth:allMetadataJar",
+        ":core-auth:compileKotlinMacosArm64",
+        ":core-auth:compileKotlinMacosX64",
+        ":core-auth:compileKotlinMingwX64",
+        ":core-auth:compileProductionLibraryKotlinJs",
+        ":core-auth:compileTestKotlinMacosArm64",
+        ":core-auth:compileTestKotlinMacosX64",
+        ":core-auth:compileTestKotlinMingwX64",
+        ":core-auth:detekt",
+        ":core-auth:jsJar",
+        ":core-auth:jsNodeProductionLibraryDistribution",
+        ":core-auth:jsNodeTest",
+        ":core-auth:jvmIntegrationTest",
+        ":core-auth:jvmJar",
+        ":core-auth:jvmTest",
+        ":core-auth:macosArm64MetadataElements",
+        ":core-auth:macosArm64Test",
+        ":core-auth:macosX64MetadataElements",
+        ":core-auth:macosX64Test",
+        ":core-auth:mingwX64MetadataElements",
+        ":core-auth:mingwX64Test",
+        ":core-auth:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/core-domain": {
+      "path": ":core-domain",
+      "directory": "frontend-kt/core-domain",
+      "coordinate": "design-system-builder-frontend:core-domain",
+      "dependencies": [],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-domain:allMetadataJar",
+        ":core-domain:compileKotlinMacosArm64",
+        ":core-domain:compileKotlinMacosX64",
+        ":core-domain:compileKotlinMingwX64",
+        ":core-domain:compileProductionLibraryKotlinJs",
+        ":core-domain:compileTestKotlinMacosArm64",
+        ":core-domain:compileTestKotlinMacosX64",
+        ":core-domain:compileTestKotlinMingwX64",
+        ":core-domain:detekt",
+        ":core-domain:jsJar",
+        ":core-domain:jsNodeProductionLibraryDistribution",
+        ":core-domain:jsNodeTest",
+        ":core-domain:jvmIntegrationTest",
+        ":core-domain:jvmJar",
+        ":core-domain:jvmTest",
+        ":core-domain:macosArm64MetadataElements",
+        ":core-domain:macosArm64Test",
+        ":core-domain:macosX64MetadataElements",
+        ":core-domain:macosX64Test",
+        ":core-domain:mingwX64MetadataElements",
+        ":core-domain:mingwX64Test",
+        ":core-domain:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/core-network": {
+      "path": ":core-network",
+      "directory": "frontend-kt/core-network",
+      "coordinate": "design-system-builder-frontend:core-network",
+      "dependencies": [
+        "frontend-kt/core-auth"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-network:allMetadataJar",
+        ":core-network:compileKotlinMacosArm64",
+        ":core-network:compileKotlinMacosX64",
+        ":core-network:compileKotlinMingwX64",
+        ":core-network:compileProductionLibraryKotlinJs",
+        ":core-network:compileTestKotlinMacosArm64",
+        ":core-network:compileTestKotlinMacosX64",
+        ":core-network:compileTestKotlinMingwX64",
+        ":core-network:detekt",
+        ":core-network:jsJar",
+        ":core-network:jsNodeProductionLibraryDistribution",
+        ":core-network:jsNodeTest",
+        ":core-network:jvmIntegrationTest",
+        ":core-network:jvmJar",
+        ":core-network:jvmTest",
+        ":core-network:macosArm64MetadataElements",
+        ":core-network:macosArm64Test",
+        ":core-network:macosX64MetadataElements",
+        ":core-network:macosX64Test",
+        ":core-network:mingwX64MetadataElements",
+        ":core-network:mingwX64Test",
+        ":core-network:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/core-platform": {
+      "path": ":core-platform",
+      "directory": "frontend-kt/core-platform",
+      "coordinate": "design-system-builder-frontend:core-platform",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-process"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-platform:allMetadataJar",
+        ":core-platform:compileKotlinMacosArm64",
+        ":core-platform:compileKotlinMacosX64",
+        ":core-platform:compileKotlinMingwX64",
+        ":core-platform:compileProductionLibraryKotlinJs",
+        ":core-platform:compileTestKotlinMacosArm64",
+        ":core-platform:compileTestKotlinMacosX64",
+        ":core-platform:compileTestKotlinMingwX64",
+        ":core-platform:detekt",
+        ":core-platform:jsJar",
+        ":core-platform:jsNodeProductionLibraryDistribution",
+        ":core-platform:jsNodeTest",
+        ":core-platform:jvmIntegrationTest",
+        ":core-platform:jvmJar",
+        ":core-platform:jvmTest",
+        ":core-platform:macosArm64MetadataElements",
+        ":core-platform:macosArm64Test",
+        ":core-platform:macosX64MetadataElements",
+        ":core-platform:macosX64Test",
+        ":core-platform:mingwX64MetadataElements",
+        ":core-platform:mingwX64Test",
+        ":core-platform:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/core-process": {
+      "path": ":core-process",
+      "directory": "frontend-kt/core-process",
+      "coordinate": "design-system-builder-frontend:core-process",
+      "dependencies": [],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-process:allMetadataJar",
+        ":core-process:compileKotlinMacosArm64",
+        ":core-process:compileKotlinMacosX64",
+        ":core-process:compileKotlinMingwX64",
+        ":core-process:compileProductionLibraryKotlinJs",
+        ":core-process:compileTestKotlinMacosArm64",
+        ":core-process:compileTestKotlinMacosX64",
+        ":core-process:compileTestKotlinMingwX64",
+        ":core-process:detekt",
+        ":core-process:jsJar",
+        ":core-process:jsNodeProductionLibraryDistribution",
+        ":core-process:jsNodeTest",
+        ":core-process:jvmIntegrationTest",
+        ":core-process:jvmJar",
+        ":core-process:jvmTest",
+        ":core-process:macosArm64MetadataElements",
+        ":core-process:macosArm64Test",
+        ":core-process:macosX64MetadataElements",
+        ":core-process:macosX64Test",
+        ":core-process:mingwX64MetadataElements",
+        ":core-process:mingwX64Test",
+        ":core-process:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/core-workspace": {
+      "path": ":core-workspace",
+      "directory": "frontend-kt/core-workspace",
+      "coordinate": "design-system-builder-frontend:core-workspace",
+      "dependencies": [],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":core-workspace:allMetadataJar",
+        ":core-workspace:compileKotlinMacosArm64",
+        ":core-workspace:compileKotlinMacosX64",
+        ":core-workspace:compileKotlinMingwX64",
+        ":core-workspace:compileProductionLibraryKotlinJs",
+        ":core-workspace:compileTestKotlinMacosArm64",
+        ":core-workspace:compileTestKotlinMacosX64",
+        ":core-workspace:compileTestKotlinMingwX64",
+        ":core-workspace:detekt",
+        ":core-workspace:jsJar",
+        ":core-workspace:jsNodeProductionLibraryDistribution",
+        ":core-workspace:jsNodeTest",
+        ":core-workspace:jvmIntegrationTest",
+        ":core-workspace:jvmJar",
+        ":core-workspace:jvmTest",
+        ":core-workspace:macosArm64MetadataElements",
+        ":core-workspace:macosArm64Test",
+        ":core-workspace:macosX64MetadataElements",
+        ":core-workspace:macosX64Test",
+        ":core-workspace:mingwX64MetadataElements",
+        ":core-workspace:mingwX64Test",
+        ":core-workspace:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-auth": {
+      "path": ":feature-auth",
+      "directory": "frontend-kt/feature-auth",
+      "coordinate": "design-system-builder-frontend:feature-auth",
+      "dependencies": [
+        "frontend-kt/core-auth",
+        "frontend-kt/core-network"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-auth:allMetadataJar",
+        ":feature-auth:compileKotlinMacosArm64",
+        ":feature-auth:compileKotlinMacosX64",
+        ":feature-auth:compileKotlinMingwX64",
+        ":feature-auth:compileProductionLibraryKotlinJs",
+        ":feature-auth:compileTestKotlinMacosArm64",
+        ":feature-auth:compileTestKotlinMacosX64",
+        ":feature-auth:compileTestKotlinMingwX64",
+        ":feature-auth:detekt",
+        ":feature-auth:jsJar",
+        ":feature-auth:jsNodeProductionLibraryDistribution",
+        ":feature-auth:jsNodeTest",
+        ":feature-auth:jvmIntegrationTest",
+        ":feature-auth:jvmJar",
+        ":feature-auth:jvmTest",
+        ":feature-auth:macosArm64MetadataElements",
+        ":feature-auth:macosArm64Test",
+        ":feature-auth:macosX64MetadataElements",
+        ":feature-auth:macosX64Test",
+        ":feature-auth:mingwX64MetadataElements",
+        ":feature-auth:mingwX64Test",
+        ":feature-auth:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-components": {
+      "path": ":feature-components",
+      "directory": "frontend-kt/feature-components",
+      "coordinate": "design-system-builder-frontend:feature-components",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-network",
+        "frontend-kt/core-platform",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-components:allMetadataJar",
+        ":feature-components:compileKotlinMacosArm64",
+        ":feature-components:compileKotlinMacosX64",
+        ":feature-components:compileKotlinMingwX64",
+        ":feature-components:compileNativeMainKotlinMetadata",
+        ":feature-components:compileProductionLibraryKotlinJs",
+        ":feature-components:compileTestKotlinMacosArm64",
+        ":feature-components:compileTestKotlinMacosX64",
+        ":feature-components:compileTestKotlinMingwX64",
+        ":feature-components:detekt",
+        ":feature-components:jsJar",
+        ":feature-components:jsNodeProductionLibraryDistribution",
+        ":feature-components:jsNodeTest",
+        ":feature-components:jvmIntegrationTest",
+        ":feature-components:jvmJar",
+        ":feature-components:jvmTest",
+        ":feature-components:macosArm64MetadataElements",
+        ":feature-components:macosArm64Test",
+        ":feature-components:macosX64MetadataElements",
+        ":feature-components:macosX64Test",
+        ":feature-components:mingwX64MetadataElements",
+        ":feature-components:mingwX64Test",
+        ":feature-components:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-docs": {
+      "path": ":feature-docs",
+      "directory": "frontend-kt/feature-docs",
+      "coordinate": "design-system-builder-frontend:feature-docs",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-network",
+        "frontend-kt/core-platform",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-docs:allMetadataJar",
+        ":feature-docs:compileKotlinMacosArm64",
+        ":feature-docs:compileKotlinMacosX64",
+        ":feature-docs:compileKotlinMingwX64",
+        ":feature-docs:compileNativeMainKotlinMetadata",
+        ":feature-docs:compileProductionLibraryKotlinJs",
+        ":feature-docs:compileTestKotlinMacosArm64",
+        ":feature-docs:compileTestKotlinMacosX64",
+        ":feature-docs:compileTestKotlinMingwX64",
+        ":feature-docs:detekt",
+        ":feature-docs:jsJar",
+        ":feature-docs:jsNodeProductionLibraryDistribution",
+        ":feature-docs:jsNodeTest",
+        ":feature-docs:jvmIntegrationTest",
+        ":feature-docs:jvmJar",
+        ":feature-docs:jvmTest",
+        ":feature-docs:macosArm64MetadataElements",
+        ":feature-docs:macosArm64Test",
+        ":feature-docs:macosX64MetadataElements",
+        ":feature-docs:macosX64Test",
+        ":feature-docs:mingwX64MetadataElements",
+        ":feature-docs:mingwX64Test",
+        ":feature-docs:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-ds": {
+      "path": ":feature-ds",
+      "directory": "frontend-kt/feature-ds",
+      "coordinate": "design-system-builder-frontend:feature-ds",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-network",
+        "frontend-kt/core-platform"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-ds:allMetadataJar",
+        ":feature-ds:compileKotlinMacosArm64",
+        ":feature-ds:compileKotlinMacosX64",
+        ":feature-ds:compileKotlinMingwX64",
+        ":feature-ds:compileProductionLibraryKotlinJs",
+        ":feature-ds:compileTestKotlinMacosArm64",
+        ":feature-ds:compileTestKotlinMacosX64",
+        ":feature-ds:compileTestKotlinMingwX64",
+        ":feature-ds:detekt",
+        ":feature-ds:jsJar",
+        ":feature-ds:jsNodeProductionLibraryDistribution",
+        ":feature-ds:jsNodeTest",
+        ":feature-ds:jvmIntegrationTest",
+        ":feature-ds:jvmJar",
+        ":feature-ds:jvmTest",
+        ":feature-ds:macosArm64MetadataElements",
+        ":feature-ds:macosArm64Test",
+        ":feature-ds:macosX64MetadataElements",
+        ":feature-ds:macosX64Test",
+        ":feature-ds:mingwX64MetadataElements",
+        ":feature-ds:mingwX64Test",
+        ":feature-ds:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-init": {
+      "path": ":feature-init",
+      "directory": "frontend-kt/feature-init",
+      "coordinate": "design-system-builder-frontend:feature-init",
+      "dependencies": [
+        "frontend-kt/core-domain",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-init:allMetadataJar",
+        ":feature-init:compileKotlinMacosArm64",
+        ":feature-init:compileKotlinMacosX64",
+        ":feature-init:compileKotlinMingwX64",
+        ":feature-init:compileProductionLibraryKotlinJs",
+        ":feature-init:compileTestKotlinMacosArm64",
+        ":feature-init:compileTestKotlinMacosX64",
+        ":feature-init:compileTestKotlinMingwX64",
+        ":feature-init:detekt",
+        ":feature-init:jsJar",
+        ":feature-init:jsNodeProductionLibraryDistribution",
+        ":feature-init:jsNodeTest",
+        ":feature-init:jvmIntegrationTest",
+        ":feature-init:jvmJar",
+        ":feature-init:jvmTest",
+        ":feature-init:macosArm64MetadataElements",
+        ":feature-init:macosArm64Test",
+        ":feature-init:macosX64MetadataElements",
+        ":feature-init:macosX64Test",
+        ":feature-init:mingwX64MetadataElements",
+        ":feature-init:mingwX64Test",
+        ":feature-init:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-projects": {
+      "path": ":feature-projects",
+      "directory": "frontend-kt/feature-projects",
+      "coordinate": "design-system-builder-frontend:feature-projects",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-network"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-projects:allMetadataJar",
+        ":feature-projects:compileKotlinMacosArm64",
+        ":feature-projects:compileKotlinMacosX64",
+        ":feature-projects:compileKotlinMingwX64",
+        ":feature-projects:compileProductionLibraryKotlinJs",
+        ":feature-projects:compileTestKotlinMacosArm64",
+        ":feature-projects:compileTestKotlinMacosX64",
+        ":feature-projects:compileTestKotlinMingwX64",
+        ":feature-projects:detekt",
+        ":feature-projects:jsJar",
+        ":feature-projects:jsNodeProductionLibraryDistribution",
+        ":feature-projects:jsNodeTest",
+        ":feature-projects:jvmIntegrationTest",
+        ":feature-projects:jvmJar",
+        ":feature-projects:jvmTest",
+        ":feature-projects:macosArm64MetadataElements",
+        ":feature-projects:macosArm64Test",
+        ":feature-projects:macosX64MetadataElements",
+        ":feature-projects:macosX64Test",
+        ":feature-projects:mingwX64MetadataElements",
+        ":feature-projects:mingwX64Test",
+        ":feature-projects:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-status": {
+      "path": ":feature-status",
+      "directory": "frontend-kt/feature-status",
+      "coordinate": "design-system-builder-frontend:feature-status",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-network"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-status:allMetadataJar",
+        ":feature-status:compileKotlinMacosArm64",
+        ":feature-status:compileKotlinMacosX64",
+        ":feature-status:compileKotlinMingwX64",
+        ":feature-status:compileProductionLibraryKotlinJs",
+        ":feature-status:compileTestKotlinMacosArm64",
+        ":feature-status:compileTestKotlinMacosX64",
+        ":feature-status:compileTestKotlinMingwX64",
+        ":feature-status:detekt",
+        ":feature-status:jsJar",
+        ":feature-status:jsNodeProductionLibraryDistribution",
+        ":feature-status:jsNodeTest",
+        ":feature-status:jvmIntegrationTest",
+        ":feature-status:jvmJar",
+        ":feature-status:jvmTest",
+        ":feature-status:macosArm64MetadataElements",
+        ":feature-status:macosArm64Test",
+        ":feature-status:macosX64MetadataElements",
+        ":feature-status:macosX64Test",
+        ":feature-status:mingwX64MetadataElements",
+        ":feature-status:mingwX64Test",
+        ":feature-status:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-theme": {
+      "path": ":feature-theme",
+      "directory": "frontend-kt/feature-theme",
+      "coordinate": "design-system-builder-frontend:feature-theme",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-network",
+        "frontend-kt/core-platform",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-theme:allMetadataJar",
+        ":feature-theme:compileKotlinMacosArm64",
+        ":feature-theme:compileKotlinMacosX64",
+        ":feature-theme:compileKotlinMingwX64",
+        ":feature-theme:compileProductionLibraryKotlinJs",
+        ":feature-theme:compileTestKotlinMacosArm64",
+        ":feature-theme:compileTestKotlinMacosX64",
+        ":feature-theme:compileTestKotlinMingwX64",
+        ":feature-theme:detekt",
+        ":feature-theme:jsJar",
+        ":feature-theme:jsNodeProductionLibraryDistribution",
+        ":feature-theme:jsNodeTest",
+        ":feature-theme:jvmIntegrationTest",
+        ":feature-theme:jvmJar",
+        ":feature-theme:jvmTest",
+        ":feature-theme:macosArm64MetadataElements",
+        ":feature-theme:macosArm64Test",
+        ":feature-theme:macosX64MetadataElements",
+        ":feature-theme:macosX64Test",
+        ":feature-theme:mingwX64MetadataElements",
+        ":feature-theme:mingwX64Test",
+        ":feature-theme:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/feature-toolchain": {
+      "path": ":feature-toolchain",
+      "directory": "frontend-kt/feature-toolchain",
+      "coordinate": "design-system-builder-frontend:feature-toolchain",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-platform"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":feature-toolchain:allMetadataJar",
+        ":feature-toolchain:compileKotlinMacosArm64",
+        ":feature-toolchain:compileKotlinMacosX64",
+        ":feature-toolchain:compileKotlinMingwX64",
+        ":feature-toolchain:compileProductionLibraryKotlinJs",
+        ":feature-toolchain:compileTestKotlinMacosArm64",
+        ":feature-toolchain:compileTestKotlinMacosX64",
+        ":feature-toolchain:compileTestKotlinMingwX64",
+        ":feature-toolchain:detekt",
+        ":feature-toolchain:jsJar",
+        ":feature-toolchain:jsNodeProductionLibraryDistribution",
+        ":feature-toolchain:jsNodeTest",
+        ":feature-toolchain:jvmIntegrationTest",
+        ":feature-toolchain:jvmJar",
+        ":feature-toolchain:jvmTest",
+        ":feature-toolchain:macosArm64MetadataElements",
+        ":feature-toolchain:macosArm64Test",
+        ":feature-toolchain:macosX64MetadataElements",
+        ":feature-toolchain:macosX64Test",
+        ":feature-toolchain:mingwX64MetadataElements",
+        ":feature-toolchain:mingwX64Test",
+        ":feature-toolchain:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/mcp-node": {
+      "path": ":mcp-node",
+      "directory": "frontend-kt/mcp-node",
+      "coordinate": "design-system-builder-frontend:mcp-node",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-network",
+        "frontend-kt/core-workspace",
+        "frontend-kt/feature-auth",
+        "frontend-kt/feature-components",
+        "frontend-kt/feature-docs",
+        "frontend-kt/feature-ds",
+        "frontend-kt/feature-projects",
+        "frontend-kt/feature-status",
+        "frontend-kt/feature-theme",
+        "frontend-kt/mcp-server-core",
+        "frontend-kt/runtime-node"
+      ],
+      "unit_tasks": [],
+      "ci_tasks": [
+        ":mcp-node:allMetadataJar",
+        ":mcp-node:compileProductionExecutableKotlinJs",
+        ":mcp-node:detekt",
+        ":mcp-node:jsJar",
+        ":mcp-node:jsNodeTest",
+        ":mcp-node:jsProductionExecutableCompileSync",
+        ":mcp-node:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "detekt",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/mcp-server-core": {
+      "path": ":mcp-server-core",
+      "directory": "frontend-kt/mcp-server-core",
+      "coordinate": "design-system-builder-frontend:mcp-server-core",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-network",
+        "frontend-kt/feature-components",
+        "frontend-kt/feature-docs",
+        "frontend-kt/feature-ds",
+        "frontend-kt/feature-projects",
+        "frontend-kt/feature-status",
+        "frontend-kt/feature-theme"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":mcp-server-core:allMetadataJar",
+        ":mcp-server-core:compileKotlinMacosArm64",
+        ":mcp-server-core:compileKotlinMacosX64",
+        ":mcp-server-core:compileKotlinMingwX64",
+        ":mcp-server-core:compileMacosMainKotlinMetadata",
+        ":mcp-server-core:compileProductionLibraryKotlinJs",
+        ":mcp-server-core:compileTestKotlinMacosArm64",
+        ":mcp-server-core:compileTestKotlinMacosX64",
+        ":mcp-server-core:compileTestKotlinMingwX64",
+        ":mcp-server-core:detekt",
+        ":mcp-server-core:jsJar",
+        ":mcp-server-core:jsNodeProductionLibraryDistribution",
+        ":mcp-server-core:jsNodeTest",
+        ":mcp-server-core:jvmIntegrationTest",
+        ":mcp-server-core:jvmJar",
+        ":mcp-server-core:jvmTest",
+        ":mcp-server-core:macosArm64MetadataElements",
+        ":mcp-server-core:macosArm64Test",
+        ":mcp-server-core:macosX64MetadataElements",
+        ":mcp-server-core:macosX64Test",
+        ":mcp-server-core:mingwX64MetadataElements",
+        ":mcp-server-core:mingwX64Test",
+        ":mcp-server-core:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/platform-android": {
+      "path": ":platform-android",
+      "directory": "frontend-kt/platform-android",
+      "coordinate": "design-system-builder-frontend:platform-android",
+      "dependencies": [
+        "frontend-kt/core-domain",
+        "frontend-kt/core-platform",
+        "frontend-kt/core-process",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":platform-android:allMetadataJar",
+        ":platform-android:compileKotlinMacosArm64",
+        ":platform-android:compileKotlinMacosX64",
+        ":platform-android:compileKotlinMingwX64",
+        ":platform-android:compileProductionLibraryKotlinJs",
+        ":platform-android:compileTestKotlinMacosArm64",
+        ":platform-android:compileTestKotlinMacosX64",
+        ":platform-android:compileTestKotlinMingwX64",
+        ":platform-android:detekt",
+        ":platform-android:jsJar",
+        ":platform-android:jsNodeProductionLibraryDistribution",
+        ":platform-android:jsNodeTest",
+        ":platform-android:jvmIntegrationTest",
+        ":platform-android:jvmJar",
+        ":platform-android:jvmTest",
+        ":platform-android:macosArm64MetadataElements",
+        ":platform-android:macosArm64Test",
+        ":platform-android:macosX64MetadataElements",
+        ":platform-android:macosX64Test",
+        ":platform-android:mingwX64MetadataElements",
+        ":platform-android:mingwX64Test",
+        ":platform-android:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/platform-ios": {
+      "path": ":platform-ios",
+      "directory": "frontend-kt/platform-ios",
+      "coordinate": "design-system-builder-frontend:platform-ios",
+      "dependencies": [
+        "frontend-kt/core-auth",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-platform",
+        "frontend-kt/core-process",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":platform-ios:allMetadataJar",
+        ":platform-ios:compileKotlinMacosArm64",
+        ":platform-ios:compileKotlinMacosX64",
+        ":platform-ios:compileKotlinMingwX64",
+        ":platform-ios:compileProductionLibraryKotlinJs",
+        ":platform-ios:compileTestKotlinMacosArm64",
+        ":platform-ios:compileTestKotlinMacosX64",
+        ":platform-ios:compileTestKotlinMingwX64",
+        ":platform-ios:detekt",
+        ":platform-ios:jsJar",
+        ":platform-ios:jsNodeProductionLibraryDistribution",
+        ":platform-ios:jsNodeTest",
+        ":platform-ios:jvmIntegrationTest",
+        ":platform-ios:jvmJar",
+        ":platform-ios:jvmTest",
+        ":platform-ios:macosArm64MetadataElements",
+        ":platform-ios:macosArm64Test",
+        ":platform-ios:macosX64MetadataElements",
+        ":platform-ios:macosX64Test",
+        ":platform-ios:mingwX64MetadataElements",
+        ":platform-ios:mingwX64Test",
+        ":platform-ios:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/platform-web": {
+      "path": ":platform-web",
+      "directory": "frontend-kt/platform-web",
+      "coordinate": "design-system-builder-frontend:platform-web",
+      "dependencies": [
+        "frontend-kt/core-auth",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-platform",
+        "frontend-kt/core-process",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [
+        "jvmTest"
+      ],
+      "ci_tasks": [
+        ":platform-web:allMetadataJar",
+        ":platform-web:compileKotlinMacosArm64",
+        ":platform-web:compileKotlinMacosX64",
+        ":platform-web:compileKotlinMingwX64",
+        ":platform-web:compileProductionLibraryKotlinJs",
+        ":platform-web:compileTestKotlinMacosArm64",
+        ":platform-web:compileTestKotlinMacosX64",
+        ":platform-web:compileTestKotlinMingwX64",
+        ":platform-web:detekt",
+        ":platform-web:jsJar",
+        ":platform-web:jsNodeProductionLibraryDistribution",
+        ":platform-web:jsNodeTest",
+        ":platform-web:jvmIntegrationTest",
+        ":platform-web:jvmJar",
+        ":platform-web:jvmTest",
+        ":platform-web:macosArm64MetadataElements",
+        ":platform-web:macosArm64Test",
+        ":platform-web:macosX64MetadataElements",
+        ":platform-web:macosX64Test",
+        ":platform-web:mingwX64MetadataElements",
+        ":platform-web:mingwX64Test",
+        ":platform-web:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "compileKotlinJvm",
+        "detekt",
+        "jvmIntegrationTest",
+        "jvmTest",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/plugins": {
+      "path": ":plugins",
+      "directory": "frontend-kt/plugins",
+      "coordinate": "design-system-builder-frontend:plugins",
+      "dependencies": [],
+      "unit_tasks": [],
+      "ci_tasks": [],
+      "tasks": [],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/plugins/android-studio": {
+      "path": ":plugins:android-studio",
+      "directory": "frontend-kt/plugins/android-studio",
+      "coordinate": "design-system-builder-frontend.plugins:android-studio",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-domain",
+        "frontend-kt/core-network",
+        "frontend-kt/feature-auth",
+        "frontend-kt/feature-ds",
+        "frontend-kt/feature-projects",
+        "frontend-kt/feature-theme"
+      ],
+      "unit_tasks": [
+        "test"
+      ],
+      "ci_tasks": [
+        ":plugins:android-studio:composedJar",
+        ":plugins:android-studio:detekt",
+        ":plugins:android-studio:integrationTest",
+        ":plugins:android-studio:jar",
+        ":plugins:android-studio:releaseToolsTest",
+        ":plugins:android-studio:spotlessCheck",
+        ":plugins:android-studio:test"
+      ],
+      "tasks": [
+        "build",
+        "buildPlugin",
+        "compileJava",
+        "compileKotlin",
+        "detekt",
+        "integrationTest",
+        "releaseToolsTest",
+        "spotlessCheck",
+        "test"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/plugins/figma-core": {
+      "path": ":plugins:figma-core",
+      "directory": "frontend-kt/plugins/figma-core",
+      "coordinate": "design-system-builder-frontend.plugins:figma-core",
+      "dependencies": [
+        "frontend-kt/core-auth",
+        "frontend-kt/core-network",
+        "frontend-kt/feature-auth",
+        "frontend-kt/feature-ds",
+        "frontend-kt/feature-projects",
+        "frontend-kt/feature-theme"
+      ],
+      "unit_tasks": [],
+      "ci_tasks": [
+        ":plugins:figma-core:allMetadataJar",
+        ":plugins:figma-core:compileProductionExecutableKotlinJs",
+        ":plugins:figma-core:detekt",
+        ":plugins:figma-core:jsBrowserDistribution",
+        ":plugins:figma-core:jsBrowserTest",
+        ":plugins:figma-core:jsJar",
+        ":plugins:figma-core:jsNodeTest",
+        ":plugins:figma-core:jsProductionExecutableCompileSync",
+        ":plugins:figma-core:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "detekt",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    },
+    "frontend-kt/runtime-node": {
+      "path": ":runtime-node",
+      "directory": "frontend-kt/runtime-node",
+      "coordinate": "design-system-builder-frontend:runtime-node",
+      "dependencies": [
+        "frontend-kt/core-application",
+        "frontend-kt/core-auth",
+        "frontend-kt/core-network",
+        "frontend-kt/core-process",
+        "frontend-kt/core-workspace"
+      ],
+      "unit_tasks": [],
+      "ci_tasks": [
+        ":runtime-node:allMetadataJar",
+        ":runtime-node:compileProductionLibraryKotlinJs",
+        ":runtime-node:detekt",
+        ":runtime-node:jsJar",
+        ":runtime-node:jsNodeProductionLibraryDistribution",
+        ":runtime-node:jsNodeTest",
+        ":runtime-node:spotlessCheck"
+      ],
+      "tasks": [
+        "allTests",
+        "build",
+        "detekt",
+        "spotlessCheck"
+      ],
+      "build": "frontend-kt"
+    }
+  }
+}
