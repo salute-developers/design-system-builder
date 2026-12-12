@@ -466,3 +466,37 @@ workflows и OpenSpec strict PASS; FAST со Strictacode всех выбранн
 Два свежих независимых read-only review не нашли blocking findings. После
 уточнения symlink boundary до `ides` повторный FAST/Strictacode прошёл;
 реальный SDK manifest остался валидным. GitHub-приёмка нового ключа ещё открыта.
+
+
+## Настоящий SDK cache: GitHub-подтверждение на `923df2e7`
+
+[Frontend IDE job](https://github.com/salute-developers/design-system-builder/actions/runs/49012938834/job/150756495260)
+успешен: пропуск нового `ide-sdk-props-v3-Linux-X64-android-2024.3.2.15-gradle-plugin-2.17.0-v1-7cd25ef593125ceb2cb1701a5bece912fa2cc218f3b62f05f81831382f0371cf`,
+реальная сборка за 56 s, успешная запись manifest/SDK. GitHub API показывает
+1298462807 bytes сжатого кеша в `refs/pull/229/merge`.
+После полного успеха CodeQL повторён только его IDE job на том же SHA:
+[150758449648](https://github.com/salute-developers/design-system-builder/actions/runs/49012938777/job/150758449648).
+Он восстановил точный ключ, прошёл checksum-проверку без `Invalid cache removed`
+или `Path Validation Error` и реальную компиляцию под CodeQL; job успешен.
+Шаг восстановления с проверкой содержимого — 25 s. Это подтверждает повторное
+использование SDK, а не ускорение всего CI. Два jobs выполняют разные задачи,
+их полные времена не сравниваются как ускорение. Порча/repair проверены локально
+на настоящем SDK; повреждённая неизменяемая GitHub-запись по-прежнему потребует
+повторного получения SDK до вытеснения или смены формата ключа.
+
+[Backend того же SHA](https://github.com/salute-developers/design-system-builder/actions/runs/49012938783)
+успешен: Backend checks 2m09s, основной Gradle 1m14s. Все выбранные интеграционные
+задачи, включая ds-service/runtime, восстановлены `FROM-CACHE`. Это подтверждает
+работу кеша и не является новым реальным исполнением тестов. Ранее измеренный
+часовой backend при промахе кеша тестов остаётся открытой проблемой.
+
+
+Все обязательные PR-checks реализации `923df2e7` завершились успешно.
+Frontend `49012938834`: 21m51s критического пути без очереди, 54.80 job-min;
+ARM64 job 21m14s, x64 16m54s. Это обычный запуск с частичным восстановлением
+кешей, не новый `cold=true`. x64 восстановил fallback кеш группы metadata,
+а не собственный платформенный. Ранее успешно записанный Native ARM cache
+отсутствует в текущем API-списке кешей; причина удаления не установлена.
+Показатель 21m51s не объявляется гарантией холодного бюджета для каждого PR.
+После этой приёмки меняются только OpenSpec tasks/verification; новый CI
+документационного SHA ещё должен завершиться. Change остаётся активным.
