@@ -236,6 +236,8 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
                 ide='frontend-kt/plugins/android-studio' in selected,
                 client='js/apps/client' in packages, cli='js/cli' in packages,
                 figma='js/apps/figma-plugin' in packages)
+    jobs['backend_runtime'] = ('backend-kt/ds-service/runtime' in selected and
+                               'integrationTest' in nodes['backend-kt/ds-service/runtime']['tasks'])
     tasks = {c: {m: tasks_for({p for p in selected if p.startswith(c + '/') or p == c}, nodes, m)
                  for m in ('fast', 'ci', 'compile')} for c in CONTOURS}
     for c in CONTOURS:

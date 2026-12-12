@@ -5,6 +5,14 @@ on:
     branches: [dev, master]
   workflow_dispatch:
     inputs:
+      cold:
+        description: Run backend without restoring Gradle state and measure real runtime tests
+        type: boolean
+        default: false
+      execute-runtime-tests:
+        description: Execute every runtime shard without cached test results and measure resources
+        type: boolean
+        default: false
       measure-http-db:
         description: Also run the bounded HTTP/PostgreSQL resource acceptance probe
         type: boolean
@@ -31,12 +39,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-verification-gradle
+        with:
+          cache-write-only: ${{ inputs.cold || false }}
       - name: Keycloak bootstrap contract
         run: python3 -m unittest discover -s backend-kt/identity-gateway/keycloak -p 'test_bootstrap.py' -v
       - name: Check and build selected backend modules
         env:
           VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
-        run: python3 tools/verification/run.py --contour backend-kt --mode ci
+        run: python3 tools/verification/run.py --contour backend-kt --mode ci --split-runtime
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -46,10 +56,58 @@ jobs:
             backend-kt/**/build/reports/tests/**
           if-no-files-found: warn
           retention-days: 7
+  runtime-integration:
+    name: Backend runtime / ${{ matrix.shard }}
+    needs: [plan, strictacode]
+    if: needs.plan.outputs.backend_runtime == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-verification-gradle
+        with:
+          cache-write-only: ${{ inputs.cold || false }}
+      - name: Execute the selected runtime group
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          EXECUTE_TESTS: ${{ inputs.execute-runtime-tests || inputs.cold || false }}
+        run: |
+          args=()
+          if [[ "$EXECUTE_TESTS" == true ]]; then args+=(--execute-tests); fi
+          python3 tools/verification/runtime_ci.py --shard "$SHARD_INDEX" "${args[@]}" \
+            --output "$RUNNER_TEMP/runtime-shard-$SHARD_INDEX/acceptance"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-runtime-${{ matrix.shard }}
+          overwrite: true
+          path: |
+            backend-kt/ds-service/runtime/build/test-results/integrationTest/*.xml
+            backend-kt/ds-service/runtime/build/reports/verification/*.json
+            ${{ runner.temp }}/runtime-shard-${{ matrix.shard }}/
+          if-no-files-found: error
+          retention-days: 7
+  runtime-coverage:
+    name: Runtime test coverage
+    needs: [plan, runtime-integration]
+    if: needs.plan.outputs.backend_runtime == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backend-runtime-*
+          path: runtime-reports
+      - name: Require disjoint complete runtime groups
+        run: python3 tools/verification/runtime_coverage.py runtime-reports
   result:
     name: Backend validation
     if: always()
-    needs: [plan, strictacode, validation]
+    needs: [plan, strictacode, validation, runtime-integration, runtime-coverage]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +115,7 @@ jobs:
         env:
           VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
           VERIFICATION_NEEDS: ${{ toJSON(needs) }}
-        run: python3 tools/verification/status.py strictacode=backend validation=backend
+        run: python3 tools/verification/status.py strictacode=backend validation=backend runtime-integration=backend_runtime runtime-coverage=backend_runtime
 
   http-db-resources:
     name: HTTP/PostgreSQL resource acceptance

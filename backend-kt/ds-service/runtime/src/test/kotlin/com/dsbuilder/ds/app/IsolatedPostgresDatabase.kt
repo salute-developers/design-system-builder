@@ -104,10 +104,12 @@ class IsolatedPostgresDatabase private constructor(
         fun empty(version: Int = 16): IsolatedPostgresDatabase = database(server(version), "template0")
 
         private fun database(server: PostgreSQLContainer<Nothing>, template: String): IsolatedPostgresDatabase {
+            val started = System.nanoTime()
             val name = "ds_test_${UUID.randomUUID().toString().replace("-", "")}"
             DriverManager.getConnection(server.jdbcUrl, server.username, server.password).use { connection ->
                 connection.createStatement().use { it.execute("CREATE DATABASE \"$name\" TEMPLATE $template") }
             }
+            recordPreparation("database", started)
             return IsolatedPostgresDatabase(server, name)
         }
 
@@ -124,7 +126,9 @@ class IsolatedPostgresDatabase private constructor(
                 postgres.withLogConsumer { frame -> destination.appendText(frame.utf8String) }
             }
             try {
+                val started = System.nanoTime()
                 postgres.start()
+                recordPreparation("server", started)
                 Runtime.getRuntime().addShutdownHook(Thread({ postgres.stop() }, "ds-test-postgres-$version-cleanup"))
                 postgres
             } catch (failure: Throwable) {
@@ -134,6 +138,7 @@ class IsolatedPostgresDatabase private constructor(
         }
 
         private fun prepareTemplate(postgres: PostgreSQLContainer<Nothing>) {
+            val started = System.nanoTime()
             try {
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                     connection.createStatement().use { it.execute("CREATE DATABASE $TEMPLATE") }
@@ -151,11 +156,18 @@ class IsolatedPostgresDatabase private constructor(
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                     connection.createStatement().use { it.execute("ALTER DATABASE $TEMPLATE ALLOW_CONNECTIONS false") }
                 }
+                recordPreparation("template", started)
             } catch (failure: Throwable) {
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                     connection.createStatement().use { it.execute("DROP DATABASE IF EXISTS $TEMPLATE WITH (FORCE)") }
                 }
                 throw failure
+            }
+        }
+
+        private fun recordPreparation(phase: String, started: Long) {
+            if (System.getenv("DS_VERIFY_DB_TIMINGS") == "true") {
+                println("DS_DB_PREPARE $phase ${System.nanoTime() - started}")
             }
         }
 

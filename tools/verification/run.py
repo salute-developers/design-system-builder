@@ -9,7 +9,9 @@ from graph import ROOT
 from plan import CLI_DEBUG_EXECUTABLE_TASKS
 
 
-def execute(plan, contour, mode, dry_run=False, shard=None):
+def execute(plan, contour, mode, dry_run=False, shard=None, split_runtime=False):
+    if split_runtime and (contour != 'backend-kt' or mode != 'ci'):
+        raise ValueError('Runtime splitting applies only to backend CI')
     if contour in ('backend-kt', 'frontend-kt'):
         if mode == 'compile' and contour in plan.get('unverified', []):
             raise ValueError('Refresh the Gradle graph before CodeQL; model inputs changed')
@@ -27,6 +29,8 @@ def execute(plan, contour, mode, dry_run=False, shard=None):
         command = ['./gradlew', *tasks, '--stacktrace']
         if contour == 'backend-kt' and mode == 'ci':
             command.extend(['--init-script', 'ci/test-logging.init.gradle', '--continue'])
+            if split_runtime and plan['jobs'].get('backend_runtime'):
+                command.extend(['--exclude-task', ':ds-service:runtime:integrationTest'])
         if contour == 'frontend-kt':
             needs_jcef = mode != 'compile' and plan['jobs']['ide'] and shard in (None, 'ide', 'fallback')
             command.append('-PidePluginUseJcefRuntime=' + str(needs_jcef).lower())
@@ -60,6 +64,7 @@ if __name__ == '__main__':
     parser.add_argument('--mode', choices=['fast', 'ci', 'compile'], default='fast')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--shard')
+    parser.add_argument('--split-runtime', action='store_true')
     args = parser.parse_args()
     plan = json.loads(open(args.plan).read()) if args.plan else json.loads(os.environ['VERIFICATION_PLAN'])
-    execute(plan, args.contour, args.mode, args.dry_run, args.shard)
+    execute(plan, args.contour, args.mode, args.dry_run, args.shard, args.split_runtime)

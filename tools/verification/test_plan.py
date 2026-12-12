@@ -42,6 +42,14 @@ class SelectionTest(unittest.TestCase):
                          'backend-kt/projects-service/feature-projects'}.issubset(selected['selected']))
         self.assertFalse(selected['jobs']['frontend'])
 
+    def test_runtime_groups_follow_real_selection_and_fallback(self):
+        selected = self.select('backend-kt/authorization-core/src/main/kotlin/Authorization.kt')
+        self.assertTrue(selected['jobs']['backend_runtime'])
+        self.assertFalse(self.select('openspec/specs/example/spec.md')['jobs']['backend_runtime'])
+        self.assertFalse(self.select('frontend-kt/feature-status/src/commonMain/kotlin/Status.kt')['jobs']['backend_runtime'])
+        full = plan.select([], self.snapshot, full=True, validate=False)
+        self.assertTrue(full['jobs']['backend_runtime'])
+
     def test_client_does_not_select_cli_or_figma(self):
         selected = self.select('js/apps/client/src/Page.tsx')
         self.assertEqual(selected['packages'], ['js/apps/client'])
@@ -308,3 +316,47 @@ class ArchiveTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RuntimePartitionTest(unittest.TestCase):
+    def test_automatic_partition_covers_new_nested_and_nonstandard_classes(self):
+        from runtime_ci import bucket
+        classes = ['com/dsbuilder/' + name + '.class' for name in
+                   ['NewScenario', 'NewScenario$Nested', 'FooTest', 'FooTest$Companion', 'Unrelated']]
+        groups = [{path for path in classes if bucket(path) == index} for index in range(4)]
+        self.assertEqual(set.union(*groups), set(classes))
+        self.assertEqual(sum(map(len, groups)), len(classes))
+        self.assertEqual(bucket(classes[0]), bucket(classes[1]))
+        self.assertEqual(bucket(classes[2]), bucket(classes[3]))
+        self.assertEqual(bucket('com/dsbuilder/NewScenario'), bucket(classes[0]))
+
+    def test_inventory_rejects_missing_or_duplicated_class(self):
+        from runtime_ci import bucket, validate_inventory
+        paths = ['pkg/NewScenario.class', 'pkg/Foo$Nested.class']
+        index = bucket(paths[0])
+        inventory = dict(index=index, count=4, all=paths,
+                         selected=sorted(p for p in paths if bucket(p) == index))
+        validate_inventory(inventory, index)
+        inventory['selected'] = []
+        with self.assertRaises(ValueError):
+            validate_inventory(inventory, index)
+
+    def test_main_excludes_only_runtime_when_groups_are_selected(self):
+        from run import execute
+        candidate = dict(jobs={'backend_runtime': True},
+                         tasks={'backend-kt': {'ci': [':ds-service:runtime:build']}})
+        with patch('run.subprocess.run') as run:
+            execute(candidate, 'backend-kt', 'ci', split_runtime=True)
+            argv = run.call_args.args[0]
+            self.assertEqual(argv[-2:], ['--exclude-task', ':ds-service:runtime:integrationTest'])
+        with patch('run.subprocess.run') as run:
+            execute(candidate, 'backend-kt', 'ci')
+            self.assertNotIn('--exclude-task', run.call_args.args[0])
+        with self.assertRaises(ValueError):
+            execute(candidate, 'backend-kt', 'fast', split_runtime=True)
+
+    def test_failed_cancelled_or_skipped_runtime_group_cannot_pass_gate(self):
+        for result in ('failure', 'cancelled', 'skipped', 'missing'):
+            needs = {'plan': {'result': 'success'}, 'runtime-integration': {'result': result}}
+            self.assertTrue(status.validate(needs, {'backend_runtime': True},
+                                            {'runtime-integration': 'backend_runtime'}))
