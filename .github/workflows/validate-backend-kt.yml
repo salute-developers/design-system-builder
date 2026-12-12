@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       measure-http-db:
-        description: Run only the bounded HTTP/PostgreSQL resource acceptance probe
+        description: Also run the bounded HTTP/PostgreSQL resource acceptance probe
         type: boolean
         default: false
 permissions:
@@ -16,7 +16,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   plan:
-    if: inputs.measure-http-db != true
     uses: ./.github/workflows/verification-plan.yml
   strictacode:
     needs: plan
@@ -49,7 +48,7 @@ jobs:
           retention-days: 7
   result:
     name: Backend validation
-    if: always() && inputs.measure-http-db != true
+    if: always()
     needs: [plan, strictacode, validation]
     runs-on: ubuntu-22.04
     steps:
