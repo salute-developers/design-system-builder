@@ -23,8 +23,8 @@ runs:
         CACHE_IDENTITY: ${{ inputs.identity }}
         CACHE_MODEL: ${{ hashFiles('frontend-kt/gradle/libs.versions.toml', 'frontend-kt/gradle/wrapper/gradle-wrapper.properties', 'frontend-kt/plugins/android-studio/build.gradle.kts') }}
       run: |
-        echo "value=ide-sdk-${{ runner.os }}-${{ runner.arch }}-$CACHE_IDENTITY-$CACHE_MODEL" >> "$GITHUB_OUTPUT"
-        echo "ORG_GRADLE_PROJECT_org.jetbrains.intellij.platform.intellijPlatformCache=$RUNNER_TEMP/ide-platform" >> "$GITHUB_ENV"
+        echo "value=ide-sdk-props-v2-${{ runner.os }}-${{ runner.arch }}-$CACHE_IDENTITY-$CACHE_MODEL" >> "$GITHUB_OUTPUT"
+        python3 tools/verification/sdk_cache.py configure "$RUNNER_TEMP/ide-platform"
     - uses: actions/cache/restore@v4
       id: restore
       if: inputs.disabled != 'true'

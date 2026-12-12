@@ -171,3 +171,14 @@ CI пропускает только самостоятельные `:cli:linkDe
 Native `linkDebugTest*` и release executable сохраняются. Ручная debug-сборка
 доступна по прежним именам Gradle-задач. Экспорт графа не урезается; независимая
 проверка полноты отдельно учитывает эти три намеренных пропуска.
+
+
+Для приёмки RSS на GitHub доступен ручной `validate-backend-kt.yml` с
+`measure-http-db=true`: только два тяжёлых HTTP/DB класса, два реальных forks,
+существующий бюджет 8 GiB и артефакт с JSON/логами/XML. Это отдельная диагностика,
+обычный PR и запуск workflow без флага сохраняют обязательные backend проверки.
+
+SDK metadata path на CI задаётся в `$GRADLE_USER_HOME/gradle.properties`;
+`cache-ide-sdk` использует формат ключа `props-v2`. Отсутствующий/пустой каталог
+после IDE-задачи теперь считается ошибкой подготовки кеша. SDK dependency
+artifacts по-прежнему восстанавливает Gradle cache.

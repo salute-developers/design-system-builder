@@ -4,6 +4,11 @@ on:
   push:
     branches: [dev, master]
   workflow_dispatch:
+    inputs:
+      measure-http-db:
+        description: Run only the bounded HTTP/PostgreSQL resource acceptance probe
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -11,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   plan:
+    if: inputs.measure-http-db != true
     uses: ./.github/workflows/verification-plan.yml
   strictacode:
     needs: plan
@@ -43,7 +49,7 @@ jobs:
           retention-days: 7
   result:
     name: Backend validation
-    if: always()
+    if: always() && inputs.measure-http-db != true
     needs: [plan, strictacode, validation]
     runs-on: ubuntu-22.04
     steps:
@@ -53,3 +59,25 @@ jobs:
           VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
           VERIFICATION_NEEDS: ${{ toJSON(needs) }}
         run: python3 tools/verification/status.py strictacode=backend validation=backend
+
+  http-db-resources:
+    name: HTTP/PostgreSQL resource acceptance
+    if: github.event_name == 'workflow_dispatch' && inputs.measure-http-db == true
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-verification-gradle
+      - name: Measure owned JVM and PostgreSQL memory for the heavy HTTP pair
+        run: >-
+          python3 tools/verification/http_db_acceptance.py --forks 2
+          --output "$RUNNER_TEMP/http-db-resources/acceptance"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: http-db-resource-acceptance-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/http-db-resources/
+            backend-kt/ds-service/runtime/build/test-results/integrationTest/*.xml
+          if-no-files-found: error
+          retention-days: 7

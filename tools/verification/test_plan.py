@@ -209,6 +209,34 @@ class KotlinMetricsTest(unittest.TestCase):
 
 
 class SdkCacheTest(unittest.TestCase):
+    def test_sdk_path_is_written_to_user_properties_preserving_resource_limits(self):
+        import sdk_cache
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / 'gradle'
+            home.mkdir()
+            (home / 'gradle.properties').write_text('org.gradle.jvmargs=-Xmx3g\n')
+            target = root / 'SDK metadata'
+            sdk_cache.configure(target, home)
+            text = (home / 'gradle.properties').read_text()
+            self.assertIn('org.gradle.jvmargs=-Xmx3g', text)
+            self.assertIn('org.jetbrains.intellij.platform.intellijPlatformCache=' + str(target.resolve()), text)
+
+    def test_record_rejects_missing_or_empty_cache_instead_of_succeeding_silently(self):
+        import sdk_cache
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'ide-platform'
+            with self.assertRaisesRegex(ValueError, 'not created'):
+                sdk_cache.record(root)
+            root.mkdir()
+            with self.assertRaisesRegex(ValueError, 'empty'):
+                sdk_cache.record(root)
+            (root / sdk_cache.MARKER).write_text('{}')
+            self.assertFalse(sdk_cache.valid(root))
+            (root / 'sdk.xml').write_text('metadata')
+            sdk_cache.record(root)
+            self.assertTrue(sdk_cache.valid(root))
+
     def test_corruption_and_missing_files_are_rejected(self):
         import sdk_cache
         with tempfile.TemporaryDirectory() as tmp:

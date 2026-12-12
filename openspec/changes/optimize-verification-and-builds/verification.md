@@ -367,3 +367,38 @@ FAST/Strictacode и свежее независимое read-only ревью п�
 Контрольные реальные dry-run графы с удалением release-задачи, удалением
 Native-теста и возвратом debug executable отклонены проверкой полноты. Новый
 холодный бюджет после этой правки не измерен и не объявляется достигнутым.
+
+
+## Сверка приёмки на `7b491f4d`
+
+Полный холодный [48807332438](https://github.com/salute-developers/design-system-builder/actions/runs/48807332438)
+и последующий обычный [48971767815](https://github.com/salute-developers/design-system-builder/actions/runs/48971767815)
+завершились успешно на одном SHA. Критический путь исполнения: 23m07s и 4m35s;
+полное ожидание: 42m30s и 4m45s; сумма jobs: 92.93 и 24.22 runner-min. Все семь
+Gradle-групп повторного запуска попали в собственный кеш этого SHA. XML содержит
+те же 3417 идентификаторов без потерь, добавлений, отказов или новых пропусков.
+Четыре исходных пропуска сохранены. Повторный запуск использует кеш результатов
+задач и не выдаётся за повторное реальное исполнение каждого теста. Бюджет 25 минут
+в обоих режимах подтверждён для этой версии; A/B разных реализаций не проводилось.
+
+Полная IDE-матрица [48975719912](https://github.com/salute-developers/design-system-builder/actions/runs/48975719912)
+на том же SHA прошла на всех пяти версиях; все клетки проверили один артефакт.
+Локальные реальные `verifyPlugin` задачи завершились exit 1 для подменённой OSR
+ABI, некорректного descriptor и добавленного вызова отсутствующего IDE API
+(`COMPATIBILITY_PROBLEMS`). Исходные SDK/ZIP и production-код не менялись;
+контрольные fixtures находятся только в игнорируемом временном каталоге.
+[Нетеговый контроль release guard](https://github.com/salute-developers/design-system-builder/actions/runs/48976993470)
+ожидаемо отказал на первом шаге; compatibility/publish были skipped, публикации не было.
+Это живое подтверждение tag guard/upstream failure; отказ verifier/OSR проверен
+реальным Gradle, а зависимость publish от compatibility подтверждена исходным DAG.
+
+Выявлен дефект SDK metadata cache: оба прежних GitHub запуска выдавали
+`Path Validation Error` при сохранении; отдельный SDK-кеш не восстанавливался.
+Тёплый результат выше относится к рабочему Gradle cache, а не SDK metadata cache.
+Путь переведён из dotted environment variable в явный user-home properties file,
+ключ изменён на `props-v2`; отсутствующий/пустой каталог теперь вызывает отказ.
+Реальный локальный build создал 83 файла; порча обнаружена, удалён только
+собственный каталог, сосед сохранён; rebuild восстановил 83 файла/валидный manifest.
+GitHub save/restore `props-v2` и RSS HTTP/DB probe ещё требуют фактической приёмки.
+44 Python-теста, actionlint, FAST/Strictacode (49.21 s) и свежее read-only review
+изменений прошли. Ресурсные профили, workers и release-политика не менялись.

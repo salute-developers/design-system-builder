@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import shutil
+from resources import write_profile
 from ide_archive import digest
 
 MARKER = 'verification-cache-manifest.json'
@@ -27,20 +28,39 @@ def contents(root):
     return result
 
 
+def configure(root, gradle_home):
+    # Dotted ORG_GRADLE_PROJECT names do not survive every wrapper shell (Linux sh).
+    write_profile(gradle_home, {'org.jetbrains.intellij.platform.intellijPlatformCache': str(root.resolve())})
+
+
+def record(root):
+    if not root.is_dir():
+        raise ValueError('IDE cache was not created: ' + str(root))
+    entries = contents(root)
+    if not entries:
+        raise ValueError('IDE cache is empty: ' + str(root))
+    (root / MARKER).write_text(json.dumps(entries, sort_keys=True) + '\n')
+
+
 def valid(root):
     try:
         expected = json.loads((root / MARKER).read_text())
-        return expected == contents(root)
+        return bool(expected) and expected == contents(root)
     except (OSError, ValueError):
         return False
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['record', 'restore'])
+    parser.add_argument('mode', choices=['record', 'restore', 'configure'])
     parser.add_argument('directory', type=Path)
     args = parser.parse_args()
-    if args.mode == 'restore':
+    if args.mode == 'configure':
+        home = __import__('os').environ.get('GRADLE_USER_HOME')
+        if not home:
+            raise SystemExit('Set GRADLE_USER_HOME explicitly before configuring the IDE cache')
+        configure(args.directory, Path(home))
+    elif args.mode == 'restore':
         if args.directory.exists() and not valid(args.directory):
             # Only the dedicated runner-temporary directory is eligible for repair.
             runner_temp = Path(__import__('os').environ['RUNNER_TEMP']).resolve()
@@ -48,5 +68,5 @@ if __name__ == '__main__':
                 raise SystemExit('Refusing to repair a directory outside the dedicated runner cache')
             shutil.rmtree(args.directory)
             print('Invalid cache removed; Gradle must obtain verified dependencies again')
-    elif args.directory.exists():
-        (args.directory / MARKER).write_text(json.dumps(contents(args.directory), sort_keys=True) + '\n')
+    else:
+        record(args.directory)
