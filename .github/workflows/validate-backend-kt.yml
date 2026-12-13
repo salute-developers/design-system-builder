@@ -47,9 +47,10 @@ jobs:
           cache-write-only: ${{ inputs.cold || false }}
       - name: Keycloak bootstrap contract
         run: python3 -m unittest discover -s backend-kt/identity-gateway/keycloak -p 'test_bootstrap.py' -v
+      - uses: ./.github/actions/load-verification-plan
+        with:
+          artifact: ${{ needs.plan.outputs.artifact }}
       - name: Check and build selected backend modules
-        env:
-          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
         shell: bash
         run: |
           if [[ "${{ inputs.measure-resources || false }}" == true ]]; then
@@ -132,7 +133,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Require every selected check
         env:
-          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
+          VERIFICATION_SELECTION: ${{ needs.plan.outputs.selection }}
           VERIFICATION_NEEDS: ${{ toJSON(needs) }}
         run: python3 tools/verification/status.py strictacode=backend validation=backend runtime-integration=backend_runtime runtime-coverage=backend_runtime
 

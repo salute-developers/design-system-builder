@@ -2,9 +2,10 @@
 import json
 import os
 import subprocess
+from pathlib import Path
 from graph import ROOT
 
-plan = json.loads(os.environ['VERIFICATION_PLAN'])
+plan = json.loads(Path(os.environ['DSBUILDER_VERIFICATION_PLAN']).read_text())
 changes = set()
 specs = False
 for path in plan['paths']:

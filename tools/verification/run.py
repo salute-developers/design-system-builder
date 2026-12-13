@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+from pathlib import Path
 from graph import ROOT
 from plan import CLI_DEBUG_EXECUTABLE_TASKS
 
@@ -68,5 +69,7 @@ if __name__ == '__main__':
     parser.add_argument('--shard')
     parser.add_argument('--split-runtime', action='store_true')
     args = parser.parse_args()
-    plan = json.loads(open(args.plan).read()) if args.plan else json.loads(os.environ['VERIFICATION_PLAN'])
+    if not args.plan:
+        parser.error('Pass --plan or DSBUILDER_VERIFICATION_PLAN with the complete plan file path')
+    plan = json.loads(Path(args.plan).read_text())
     execute(plan, args.contour, args.mode, args.dry_run, args.shard, args.split_runtime)

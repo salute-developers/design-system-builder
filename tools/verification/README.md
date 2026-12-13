@@ -55,6 +55,24 @@ PR сравнивается с merge-base целевой ветки, push — с
 проверок намеренно затрагивают все контуры. Контракт Preview, Figma core, доставка
 CLI/MinIO и seed имеют явные межконтурные связи с регрессиями в `test_plan.py`.
 
+Markdown внутри `src`, `resources`, `assets`, `public`, `fixtures` и `templates`
+является входом модуля, включая удаление файла. Он не исключается как документация.
+Клиентский golden-тест зависит от IDE-файла `assembler-golden.json`; контракт
+`feature-auth` читает Keycloak, gateway и `backend-kt/docker-compose.local.yml`.
+Эти связи выбирают реальных потребителей, а внешние OAuth-файлы дополнительно
+входят в inputs `jvmTest`, поэтому изменение контракта инвалидирует Test cache.
+
+В GitHub полный `verification-plan.json` передаётся через артефакт текущего run.
+Потребители задач и путей загружают его действием `load-verification-plan`, которое
+экспортирует только путь `DSBUILDER_VERIFICATION_PLAN`. Локально можно передать
+`run.py --plan <file>`. Outputs `selection`, отдельные флаги, языки и матрица содержат
+только компактный выбор. Итоговые jobs используют `VERIFICATION_SELECTION`,
+поэтому их `VERIFICATION_NEEDS` не содержит полный JSON или изменённые пути.
+Имя артефакта поступает из успешного plan job: при повторе только упавшего
+потребителя сохраняется исходный план той же попытки, а не случайный чужой run.
+Отсутствующий/неполный файл завершает job ошибкой. Большие PR не зависят от
+Linux-лимита отдельной переменной окружения около 128 KiB.
+
 Обычный PR общего CLI-кода выбирает JVM и Node. Native выбирается по source set:
 `nativeMain/Test` — все три платформы; `macosMain/Test` и `appleMain/Test` — обе macOS;
 `macosArm64`, `macosX64`, `mingwX64` — соответствующая платформа. Метаданные

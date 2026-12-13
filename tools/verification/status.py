@@ -22,7 +22,7 @@ if __name__ == '__main__':
     parser.add_argument('expectations', nargs='+', help='job=plan-flag')
     args = parser.parse_args()
     needs = json.loads(os.environ['VERIFICATION_NEEDS'])
-    plan = json.loads(os.environ.get('VERIFICATION_PLAN') or '{}')
+    plan = json.loads(os.environ.get('VERIFICATION_SELECTION') or '{}')
     errors = validate(needs, dict(plan.get('jobs', {}), languages=bool(plan.get('languages'))), dict(item.split('=') for item in args.expectations))
     if errors:
         raise SystemExit('\n'.join(errors))

@@ -89,12 +89,20 @@ def frontend_shard(task):
 NATIVE_SHARDS = {'native-macos-arm64', 'native-macos-x64', 'native-mingw-x64'}
 
 
+def documentation_only(path):
+    # Markdown in source/resource trees is an application or test input, even
+    # when it is named README.md. Classify deleted inputs by path, not existence.
+    payload = {'src', 'resources', 'assets', 'public', 'fixtures', 'templates'}
+    return (path.endswith('.md') and not payload.intersection(Path(path).parts)
+            and not path.endswith('AGENTS.md') and not path.startswith(('.agents/', '.claude/')))
+
+
 def native_shards_for(paths, full, unverified, reasons):
     if full or 'frontend-kt' in unverified or any('unknown input' in reason for reason in reasons):
         return set(NATIVE_SHARDS)
     selected = set()
     for path in paths:
-        if path.startswith('openspec/') or path.endswith('.md'):
+        if path.startswith('openspec/') or documentation_only(path):
             continue
         if path.startswith(('tools/verification/', '.verification/', '.github/')):
             return set(NATIVE_SHARDS)
@@ -147,7 +155,7 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
         if path.startswith('openspec/'):
             jobs['openspec'] = True
             continue
-        if path.endswith('.md') and not path.endswith('AGENTS.md') and not path.startswith(('.agents/', '.claude/')):
+        if documentation_only(path):
             continue
         if path.startswith(('tools/verification/', '.verification/module-graph', '.github/workflows/verification-')):
             broad.update(CONTOURS); packages.update(JS)
@@ -185,6 +193,12 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
         if path.startswith('backend-kt/preview/contract/'):
             jobs['contract'] = True
             broad.add('backend-kt'); packages.add('js/apps/client')
+        if path == 'frontend-kt/plugins/android-studio/src/test/resources/preview/assembler-golden.json':
+            packages.add('js/apps/client')
+        # OAuthConfigurationTest reads these files outside its Gradle module.
+        if path.startswith(('backend-kt/identity-gateway/keycloak/',
+                            'backend-kt/identity-gateway/gateway/')) or path == 'backend-kt/docker-compose.local.yml':
+            selected.add('frontend-kt/feature-auth')
         if path.startswith('backend-kt/docker/minio/') or path.startswith('frontend-kt/cli/distribution/'):
             jobs['delivery'] = True
         if path.startswith(('local-dev/', 'check-compose-seed', 'refresh-local-dev-assets',
@@ -261,6 +275,12 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
             'unverified': sorted(unverified), 'reasons': reasons, 'codeql': {c: tasks_for({p for p in nodes if p.startswith(c + '/') and p != 'frontend-kt/plugins/android-studio'}, nodes, 'compile') for c in CONTOURS}}
 
 
+def workflow_selection(plan):
+    # Keep outputs/VERIFICATION_NEEDS bounded independently of changed file count.
+    # Execution tasks, paths and diagnostics travel only in the plan artifact.
+    return {'jobs': plan['jobs'], 'languages': plan['languages']}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base')
@@ -284,11 +304,11 @@ def main():
         args.output.write_text(encoded + '\n')
     if args.github_output:
         with args.github_output.open('a') as f:
-            f.write('plan=' + encoded + '\n')
+            f.write('selection=' + json.dumps(workflow_selection(plan), separators=(',', ':')) + '\n')
             f.write('frontend_matrix=' + json.dumps(sorted(plan['frontend_shards'])) + '\n')
             for name, enabled in plan['jobs'].items():
                 f.write(f'{name}={str(enabled).lower()}\n')
-    print(encoded)
+    print(json.dumps(workflow_selection(plan)) if args.github_output else encoded)
 
 
 if __name__ == '__main__':

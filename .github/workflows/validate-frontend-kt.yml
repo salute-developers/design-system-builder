@@ -77,9 +77,11 @@ jobs:
             echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
             exit 1
           fi
+      - uses: ./.github/actions/load-verification-plan
+        with:
+          artifact: ${{ needs.plan.outputs.artifact }}
       - name: Check and build the selected frontend shard
         env:
-          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
           FRONTEND_SHARD: ${{ matrix.shard }}
         shell: bash
         run: |
@@ -149,6 +151,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Require every selected check
         env:
-          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
+          VERIFICATION_SELECTION: ${{ needs.plan.outputs.selection }}
           VERIFICATION_NEEDS: ${{ toJSON(needs) }}
         run: python3 tools/verification/status.py strictacode=frontend validation=frontend cli-windows-installers=delivery cli-s3-integration=delivery

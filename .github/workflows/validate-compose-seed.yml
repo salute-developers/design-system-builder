@@ -106,7 +106,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - env:
-          VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
+          VERIFICATION_SELECTION: ${{ needs.plan.outputs.selection }}
           VERIFICATION_NEEDS: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -115,7 +115,7 @@ jobs:
           sys.path.insert(0, 'tools/verification')
           from status import validate
           needs = json.loads(os.environ['VERIFICATION_NEEDS'])
-          plan = json.loads(os.environ.get('VERIFICATION_PLAN') or '{}')
+          plan = json.loads(os.environ.get('VERIFICATION_SELECTION') or '{}')
           schedule = os.environ['EVENT_NAME'] == 'schedule'
           flags = {'selected': not schedule and plan.get('jobs', {}).get('seed', False), 'upstream': schedule}
           expected = {name: 'selected' for name in ('files', 'full', 'strictacode', 'javascript-metrics')}

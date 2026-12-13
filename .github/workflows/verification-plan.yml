@@ -2,8 +2,10 @@ name: Verification plan
 on:
   workflow_call:
     outputs:
-      plan:
-        value: ${{ jobs.plan.outputs.plan }}
+      selection:
+        value: ${{ jobs.plan.outputs.selection }}
+      artifact:
+        value: ${{ jobs.plan.outputs.artifact }}
       backend:
         value: ${{ jobs.plan.outputs.backend }}
       backend_runtime:
@@ -36,7 +38,8 @@ jobs:
   plan:
     runs-on: ubuntu-22.04
     outputs:
-      plan: ${{ steps.select.outputs.plan }}
+      selection: ${{ steps.select.outputs.selection }}
+      artifact: verification-plan-${{ github.workflow }}-${{ github.run_attempt }}
       backend: ${{ steps.select.outputs.backend }}
       backend_runtime: ${{ steps.select.outputs.backend_runtime }}
       frontend_matrix: ${{ steps.select.outputs.frontend_matrix }}
