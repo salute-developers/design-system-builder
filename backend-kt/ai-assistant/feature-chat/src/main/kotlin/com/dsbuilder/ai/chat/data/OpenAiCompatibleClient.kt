@@ -143,9 +143,9 @@ internal class OpenAiCompatibleClient(
         }.getOrElse { throw LlmFailure.InvalidResponse("Provider response has no message.") }
         val calls = (message["tool_calls"] as? JsonArray).orEmpty().map { element -> toolCall(element.jsonObject) }
         if (calls.isNotEmpty()) return LlmResponse.ToolCalls(calls)
-        // `content: null` без вызовов — пустой ответ модели: ход завершится ошибкой `empty_reply`.
+        // `content` нет или `null` без вызовов — пустой ответ модели: ход завершится ошибкой `empty_reply`.
         val text = when (val content = message["content"]) {
-            is JsonNull -> ""
+            null, is JsonNull -> ""
             is JsonPrimitive -> content.takeIf { it.isString }?.content
             else -> null
         } ?: throw LlmFailure.InvalidResponse("Provider message has neither text nor tool calls.")

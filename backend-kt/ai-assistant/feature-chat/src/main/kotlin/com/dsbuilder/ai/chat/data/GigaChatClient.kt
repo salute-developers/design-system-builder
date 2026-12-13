@@ -235,10 +235,13 @@ internal class GigaChatClient(
     private fun textReply(choice: JsonObject, message: JsonObject): LlmResponse {
         val finish = (choice["finish_reason"] as? JsonPrimitive)?.content
         if (finish == "error") throw LlmFailure.InvalidResponse("GigaChat generated invalid function arguments.")
-        val content = message["content"] as? JsonPrimitive
-            ?: throw LlmFailure.InvalidResponse("GigaChat message has no content.")
-        // `content: null` — пустой ответ модели, а не текст «null»: ход завершится ошибкой `empty_reply`.
-        return LlmResponse.Text(if (content is JsonNull) "" else content.content)
+        // `content` нет или `null` — пустой ответ модели, а не текст «null»: ход завершится ошибкой `empty_reply`.
+        val text = when (val content = message["content"]) {
+            null, is JsonNull -> ""
+            is JsonPrimitive -> content.takeIf { it.isString }?.content
+            else -> null
+        } ?: throw LlmFailure.InvalidResponse("GigaChat message content is not text.")
+        return LlmResponse.Text(text)
     }
 
     private companion object {

@@ -2,6 +2,7 @@ package com.dsbuilder.ai.chat.data
 
 import com.dsbuilder.ai.chat.domain.ChatMessage
 import com.dsbuilder.ai.chat.domain.ChatRole
+import com.dsbuilder.ai.chat.domain.LlmFailure
 import com.dsbuilder.ai.chat.domain.LlmRequest
 import com.dsbuilder.ai.chat.domain.LlmResponse
 import com.dsbuilder.ai.chat.domain.ToolCall
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -101,6 +103,22 @@ class GigaChatClientTest {
             """{"choices":[{"message":{"role":"assistant","content":null},"index":0,"finish_reason":"stop"}]}"""
 
         assertEquals(LlmResponse.Text(""), client.complete(request))
+    }
+
+    @Test
+    fun missingContentIsAnEmptyReply() = runBlocking<Unit> {
+        chatReplies += HttpStatusCode.OK to
+            """{"choices":[{"message":{"role":"assistant"},"index":0,"finish_reason":"stop"}]}"""
+
+        assertEquals(LlmResponse.Text(""), client.complete(request))
+    }
+
+    @Test
+    fun nonStringContentIsAnInvalidResponse() = runBlocking<Unit> {
+        chatReplies += HttpStatusCode.OK to
+            """{"choices":[{"message":{"role":"assistant","content":42},"index":0,"finish_reason":"stop"}]}"""
+
+        assertFailsWith<LlmFailure.InvalidResponse> { client.complete(request) }
     }
 
     @Test
