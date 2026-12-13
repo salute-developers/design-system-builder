@@ -23,9 +23,9 @@ class FlywayAdoptionIntegrationTest {
 
     private fun verifyTransition(image: String) {
         PostgreSQLContainer<Nothing>(image).use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             val referenceUrl = createDatabase(postgres, "clean_current_schema")
-            flyway(referenceUrl, postgres).migrate()
+            flyway(referenceUrl, postgres).measuredMigrate()
             referenceFingerprint = connection(referenceUrl, postgres).use(::fingerprint)
             verifyLegacyUpgrade(postgres)
             verifyFullBaseline(postgres)
@@ -121,7 +121,7 @@ class FlywayAdoptionIntegrationTest {
         }
         val url = createDatabase(postgres, "future_history")
         val flyway = flyway(url, postgres)
-        assertEquals(MIGRATION_COUNT, flyway.migrate().migrationsExecuted)
+        assertEquals(MIGRATION_COUNT, flyway.measuredMigrate().migrationsExecuted)
         connection(url, postgres).use { connection ->
             assertEquals(0, adoptAndMigrate(connection, flyway))
             connection.createStatement().use {
@@ -225,7 +225,7 @@ class FlywayAdoptionIntegrationTest {
             }
             val preparedFingerprint = fingerprint(connection)
             val flyway = flyway(url, postgres)
-            assertFailsWith<org.flywaydb.core.api.FlywayException> { flyway.migrate() }
+            assertFailsWith<org.flywaydb.core.api.FlywayException> { flyway.measuredMigrate() }
             assertEquals(preparedFingerprint, fingerprint(connection))
             assertEquals(
                 "0",
@@ -376,7 +376,7 @@ class FlywayAdoptionIntegrationTest {
 
     private fun adoptAndMigrate(connection: Connection, flyway: Flyway): Int {
         ExistingDatabaseAdopter(SchemaFingerprintCalculator()).adopt(connection, flyway, BASELINE_FINGERPRINT)
-        val executed = flyway.migrate().migrationsExecuted
+        val executed = flyway.measuredMigrate().migrationsExecuted
         assertTrue(flyway.validateWithResult().validationSuccessful)
         return executed
     }

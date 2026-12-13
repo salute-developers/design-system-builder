@@ -14,16 +14,16 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
     @Test
     fun `upgrade dev preserves palette identities values groups and immutable template`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             val dev = flyway(postgres, "6")
-            assertEquals(6, dev.migrate().migrationsExecuted)
+            assertEquals(6, dev.measuredMigrate().migrationsExecuted)
             connection(postgres).use { connection ->
                 seedDev(connection)
                 assertEquals(
                     BEFORE_DATA_MIGRATION_COUNT - 6,
-                    flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted,
+                    flyway(postgres, BEFORE_DATA_MIGRATIONS).measuredMigrate().migrationsExecuted,
                 )
-                assertEquals(0, flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted)
+                assertEquals(0, flyway(postgres, BEFORE_DATA_MIGRATIONS).measuredMigrate().migrationsExecuted)
                 assertEquals(
                     BEFORE_DATA_MIGRATION_COUNT.toString(),
                     scalar(connection, "SELECT count(*) FROM flyway_schema_history WHERE success"),
@@ -65,8 +65,8 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
     @Test
     fun `failed palette conversion rolls back schema and data and can be retried`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "6").migrate()
+            postgres.startMeasured()
+            flyway(postgres, "6").measuredMigrate()
             connection(postgres).use { connection ->
                 seedDev(connection)
                 connection.createStatement().use {
@@ -78,7 +78,7 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
                     )
                 }
                 val before = SchemaFingerprintCalculator().calculate(connection)
-                assertFailsWith<FlywayException> { flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate() }
+                assertFailsWith<FlywayException> { flyway(postgres, BEFORE_DATA_MIGRATIONS).measuredMigrate() }
                 assertEquals(before, SchemaFingerprintCalculator().calculate(connection))
                 assertEquals(
                     "custom",
@@ -89,7 +89,7 @@ class PaletteRevisionMigrationPostgresIntegrationTest {
                 connection.createStatement().use { it.execute("DROP FUNCTION enforce_palette_revision_integrity()") }
                 assertEquals(
                     BEFORE_DATA_MIGRATION_COUNT - 6,
-                    flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate().migrationsExecuted,
+                    flyway(postgres, BEFORE_DATA_MIGRATIONS).measuredMigrate().migrationsExecuted,
                 )
                 assertEquals("#123456", scalar(connection, "SELECT value FROM tenant_palette_step_revisions"))
             }

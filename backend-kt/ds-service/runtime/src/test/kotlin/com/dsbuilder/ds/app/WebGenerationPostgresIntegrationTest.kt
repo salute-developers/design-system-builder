@@ -34,7 +34,7 @@ class WebGenerationPostgresIntegrationTest {
     fun `web adapter and export offsets match the reference contract`() {
         IsolatedPostgresDatabase.empty(16).use { postgres ->
             Flyway.configure().dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
-                .locations("classpath:dsbuilder/ds/db/migration").target("6").load().migrate()
+                .locations("classpath:dsbuilder/ds/db/migration").target("6").load().measuredMigrate()
             val designSystemId = UUID.randomUUID().toString()
             DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                 connection.prepareStatement(
@@ -47,7 +47,7 @@ class WebGenerationPostgresIntegrationTest {
             }
             seedFixture(postgres, designSystemId)
             Flyway.configure().dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
-                .locations("classpath:dsbuilder/ds/db/migration").load().migrate()
+                .locations("classpath:dsbuilder/ds/db/migration").load().measuredMigrate()
             integrationTestApplication {
                 application { partialCatalogModule(configuration(postgres)) }
                 val publishedId = publish(client, designSystemId)

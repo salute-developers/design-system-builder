@@ -23,13 +23,13 @@ class CoreChannelMigrationPostgresIntegrationTest {
                 if (target != null) configuration.target(target)
                 return configuration.load()
             }
-            flyway("28").migrate()
+            flyway("28").measuredMigrate()
             DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                 val insert = "INSERT INTO core_releases(library_id, platform, version, source_meta, " +
                     "meta_sha256, normalized_meta, provenance%s) VALUES " +
                     "('uikit-compose', 'compose', '%s', convert_to('[]', 'UTF8'), repeat('a', 64), '[]', 'imported'%s)"
                 connection.createStatement().use { it.execute(insert.format("", "legacy-dev", "")) }
-                flyway().migrate()
+                flyway().measuredMigrate()
                 connection.createStatement().use { statement ->
                     statement.executeQuery("SELECT channel FROM core_releases WHERE version = 'legacy-dev'").use {
                         assertEquals(true, it.next())

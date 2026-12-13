@@ -15,9 +15,9 @@ class VariationAxesMigrationPostgresIntegrationTest {
     @Test
     fun `shared axes are split per design system with their references and revisions`() {
         IsolatedPostgresDatabase.empty(16).use { postgres ->
-            flyway(postgres, "13").migrate()
+            flyway(postgres, "13").measuredMigrate()
             val fixture = connection(postgres).use(::seed)
-            flyway(postgres, null).migrate()
+            flyway(postgres, null).measuredMigrate()
 
             connection(postgres).use { connection ->
                 val sizeA = fixture.sizeOf(connection, fixture.systemA)
@@ -71,9 +71,9 @@ class VariationAxesMigrationPostgresIntegrationTest {
     @Test
     fun `an axis name is unique per design system and component and foreign references are rejected`() {
         IsolatedPostgresDatabase.empty(16).use { postgres ->
-            flyway(postgres, "13").migrate()
+            flyway(postgres, "13").measuredMigrate()
             val fixture = connection(postgres).use(::seed)
-            flyway(postgres, null).migrate()
+            flyway(postgres, null).measuredMigrate()
 
             connection(postgres).use { connection ->
                 val sizeA = fixture.sizeOf(connection, fixture.systemA)

@@ -42,11 +42,11 @@ class ColorTokenValueKindMigrationPostgresIntegrationTest {
     @Test
     fun `seed gradient families follow the value kind rule on every boundary`() {
         IsolatedPostgresDatabase.empty(16).use { postgres ->
-            assertEquals(14, flyway(postgres, "14").migrate().migrationsExecuted)
+            assertEquals(14, flyway(postgres, "14").measuredMigrate().migrationsExecuted)
             val fixture = connection(postgres).use(::seedLegacyGradients)
             val rowsBefore = connection(postgres).use(::rowsPerBoundary)
 
-            assertEquals(1, flyway(postgres, "15").migrate().migrationsExecuted)
+            assertEquals(1, flyway(postgres, "15").measuredMigrate().migrationsExecuted)
 
             connection(postgres).use { connection ->
                 assertEquals(rowsBefore, rowsPerBoundary(connection), "V15 не создаёт и не удаляет редакции")
@@ -102,7 +102,7 @@ class ColorTokenValueKindMigrationPostgresIntegrationTest {
                 assertEquals("40001", immutable.sqlState, "защитный триггер снова включён")
             }
             // Журнал читает текущую схему значений, в том числе признак `detached` из V24.
-            flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate()
+            flyway(postgres, BEFORE_DATA_MIGRATIONS).measuredMigrate()
             connection(postgres).use(JournalSchemaFixture::applyTo)
             assertJournalOnlyShowsCreatedTheme(postgres, fixture)
         }

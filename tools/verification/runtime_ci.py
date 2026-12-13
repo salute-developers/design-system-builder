@@ -77,8 +77,11 @@ def run(index, output, execute_tests=False):
             errors.append('Sampled owned JVM/PostgreSQL RSS exceeds 8 GiB')
         if not {'server', 'template', 'database'}.issubset(phases):
             errors.append('Missing database preparation timing')
+        timed_starts = sum(phases.get(phase, {}).get('count', 0) for phase in ('server', 'standalone_server'))
+        if timed_starts != len(report['container_ids']):
+            errors.append('Not every task-owned PostgreSQL container start has a preparation timer')
         report.update(shard=index, shard_count=COUNT, database_preparation=phases, acceptance_errors=errors,
-                      database_timing_method='IsolatedPostgresDatabase server/template/database phases only; standalone special-lifecycle fixtures excluded; sums across concurrent JVMs are not wall time')
+                      database_timing_method='Shared server/template/database phases, every standalone PostgreSQL start and explicit test Flyway.migrate call; custom fixture SQL and application-triggered migrations are included in test duration, not separate phases; concurrent phase sums are not wall time')
         output.with_suffix('.json').write_text(json.dumps(report, indent=2) + '\n')
         if errors:
             raise RuntimeError('; '.join(errors))

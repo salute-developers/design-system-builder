@@ -13,7 +13,7 @@ class AppearanceDefaultMigrationPostgresIntegrationTest {
     @Test
     fun `the default configuration is the one named like the component or else the earliest`() {
         IsolatedPostgresDatabase.empty(16).use { postgres ->
-            flyway(postgres, "2").migrate()
+            flyway(postgres, "2").measuredMigrate()
             val ds = UUID.randomUUID()
             val button = UUID.randomUUID()
             val card = UUID.randomUUID()
@@ -30,7 +30,7 @@ class AppearanceDefaultMigrationPostgresIntegrationTest {
                 appearance(connection, ds, solo, "only")
             }
 
-            flyway(postgres, null).migrate()
+            flyway(postgres, null).measuredMigrate()
 
             connection(postgres).use { connection ->
                 assertEquals(

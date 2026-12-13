@@ -7,6 +7,10 @@ on:
     branches: [dev, master]
   workflow_dispatch:
     inputs:
+      measure-resources:
+        description: Measure the selected build profiles on isolated runners (manual only)
+        type: boolean
+        default: false
       cold:
         description: Validate without Gradle or SDK cache restore
         type: boolean
@@ -76,7 +80,23 @@ jobs:
       - name: Check and build the selected frontend shard
         env:
           VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
-        run: python3 tools/verification/run.py --contour frontend-kt --mode ci --shard "${{ matrix.shard }}"
+          FRONTEND_SHARD: ${{ matrix.shard }}
+        shell: bash
+        run: |
+          if [[ "${{ inputs.measure-resources || false }}" == true ]]; then
+            python3 tools/verification/profile_measure.py --budget-mib 8192 \
+              --output "$RUNNER_TEMP/build-resources/acceptance" -- python3 tools/verification/run.py --contour frontend-kt --mode ci --shard "$FRONTEND_SHARD"
+          else
+            python3 tools/verification/run.py --contour frontend-kt --mode ci --shard "$FRONTEND_SHARD"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.measure-resources == true
+        with:
+          name: frontend-build-resources-${{ matrix.shard }}
+          overwrite: true
+          path: ${{ runner.temp }}/build-resources/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:

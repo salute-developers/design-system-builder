@@ -5,6 +5,10 @@ on:
     branches: [dev, master]
   workflow_dispatch:
     inputs:
+      measure-resources:
+        description: Measure the selected build profiles on isolated runners (manual only)
+        type: boolean
+        default: false
       cold:
         description: Run backend without restoring Gradle state and measure real runtime tests
         type: boolean
@@ -46,7 +50,22 @@ jobs:
       - name: Check and build selected backend modules
         env:
           VERIFICATION_PLAN: ${{ needs.plan.outputs.plan }}
-        run: python3 tools/verification/run.py --contour backend-kt --mode ci --split-runtime
+        shell: bash
+        run: |
+          if [[ "${{ inputs.measure-resources || false }}" == true ]]; then
+            python3 tools/verification/profile_measure.py --budget-mib 8192 --containers \
+              --output "$RUNNER_TEMP/build-resources/acceptance" -- python3 tools/verification/run.py --contour backend-kt --mode ci --split-runtime
+          else
+            python3 tools/verification/run.py --contour backend-kt --mode ci --split-runtime
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.measure-resources == true
+        with:
+          name: backend-build-resources
+          overwrite: true
+          path: ${{ runner.temp }}/build-resources/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
