@@ -34,6 +34,8 @@ def execute(plan, contour, mode, dry_run=False, shard=None, split_runtime=False)
         if contour == 'frontend-kt':
             needs_jcef = mode != 'compile' and plan['jobs']['ide'] and shard in (None, 'ide', 'fallback')
             command.append('-PidePluginUseJcefRuntime=' + str(needs_jcef).lower())
+            if mode == 'ci' and shard in ('native-macos-x64', 'fallback'):
+                command.extend(['--init-script', 'ci/rosetta-x64-tests.init.gradle'])
         if contour == 'frontend-kt' and mode == 'ci' and ':verifyFull' in tasks:
             for task in sorted(CLI_DEBUG_EXECUTABLE_TASKS):
                 command.extend(['--exclude-task', task])

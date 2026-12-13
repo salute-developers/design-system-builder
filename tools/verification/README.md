@@ -201,3 +201,11 @@ Gradle cache не восстанавливается во всех backend jobs,
 охватывает `IsolatedPostgresDatabase`; специальные самостоятельные контейнеры
 входят в общий счёт/память, но не в эти фазовые таймеры. Суммы фаз разных JVM —
 не календарное время. Профили памяти/GC и два forks на runner сохраняются.
+
+
+В frontend CI три Native-группы используют ARM64 macOS, metadata — Intel macOS.
+Для x64-группы и fallback runner добавляет `ci/rosetta-x64-tests.init.gradle`:
+KGP 2.2.21 по умолчанию отключает x64 Native Test на ARM64. Policy явно включает
+стандартные KotlinNativeHostTest, не меняя локальный Gradle без init script.
+CI проверяет ARM64 host и доступность x64-исполнения через Rosetta. Полный XML
+эталон после обнаружения этого пропуска — 4473 результата, включая 1056 x64.

@@ -35,15 +35,19 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.frontend_matrix) }}
-    runs-on: ${{ (matrix.shard == 'jvm' || matrix.shard == 'js' || matrix.shard == 'ide') && 'ubuntu-22.04' || (matrix.shard == 'native-macos-arm64' || matrix.shard == 'fallback') && 'macos-15' || 'macos-15-intel' }}
+    runs-on: ${{ (matrix.shard == 'jvm' || matrix.shard == 'js' || matrix.shard == 'ide') && 'ubuntu-22.04' || (startsWith(matrix.shard, 'native-') || matrix.shard == 'fallback') && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Require the architecture used by platform tests
         if: matrix.shard == 'native-macos-arm64' || matrix.shard == 'native-macos-x64'
         env:
-          EXPECTED_ARCH: ${{ matrix.shard == 'native-macos-arm64' && 'arm64' || 'x86_64' }}
-        run: test "$(uname -m)" = "$EXPECTED_ARCH"
+          NATIVE_SHARD: ${{ matrix.shard }}
+        run: |
+          test "$(uname -m)" = arm64
+          if [[ "$NATIVE_SHARD" == native-macos-x64 ]]; then
+            test "$(arch -x86_64 /usr/bin/uname -m)" = x86_64
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22.20.0'

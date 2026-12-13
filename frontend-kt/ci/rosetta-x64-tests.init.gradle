@@ -1,0 +1,24 @@
+// Kotlin 2.2.21 выключает KotlinNativeHostTest для target, отличного от host.
+// В CI ARM64 macOS умеет реально исполнять x64 binaries через Rosetta.
+if (!System.getProperty('os.name').toLowerCase().contains('mac') ||
+    !(System.getProperty('os.arch') in ['aarch64', 'arm64'])) {
+    throw new GradleException('The Rosetta test policy requires an ARM64 macOS host')
+}
+
+gradle.projectsEvaluated {
+    allprojects { project ->
+        project.tasks.configureEach { task ->
+            if (task.name == 'macosX64Test') {
+                def type = task.class
+                while (type != null && type.name != 'org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeHostTest') {
+                    type = type.superclass
+                }
+                if (type == null) {
+                    throw new GradleException('Unexpected macosX64Test implementation: ' + task.class.name)
+                }
+                task.enabled = true
+                task.doFirst { println('ROSETTA_X64_TEST_EXECUTED ' + task.path) }
+            }
+        }
+    }
+}

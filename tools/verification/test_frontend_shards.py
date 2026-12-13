@@ -135,8 +135,10 @@ class FrontendShardsTest(unittest.TestCase):
             with patch.object(run.subprocess, 'run') as invoke:
                 run.execute(result, 'frontend-kt', 'ci', shard=shard)
             argv = invoke.call_args.args[0]
-            self.assertEqual(argv[1:-2], tasks)
-            self.assertEqual(argv[-1], '-PidePluginUseJcefRuntime=' + str(shard == 'ide').lower())
+            self.assertEqual([arg for arg in argv if arg.startswith(':')], tasks)
+            self.assertIn('-PidePluginUseJcefRuntime=' + str(shard == 'ide').lower(), argv)
+            policies = [argv[i + 1] for i, arg in enumerate(argv) if arg == '--init-script']
+            self.assertEqual(policies, ['ci/rosetta-x64-tests.init.gradle'] if shard == 'native-macos-x64' else [])
         with self.assertRaises(ValueError):
             run.execute(result, 'frontend-kt', 'ci', shard='missing')
 
@@ -149,6 +151,7 @@ class FrontendShardsTest(unittest.TestCase):
         excluded = {argv[i + 1] for i, value in enumerate(argv) if value == '--exclude-task'}
         self.assertEqual(excluded, plan.CLI_DEBUG_EXECUTABLE_TASKS)
         self.assertIn(':verifyFull', argv)
+        self.assertIn('ci/rosetta-x64-tests.init.gradle', argv)
 
     def test_any_matrix_failure_is_rejected_by_final_gate(self):
         for outcome in ('failure', 'cancelled', 'skipped', 'missing'):

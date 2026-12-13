@@ -145,6 +145,7 @@
       "frontend-kt/build-system/settings.gradle.kts": "0e38fc1129be3e0abc865d7b2462dfb305aabe1d3442f70414c850f7bd1fb810",
       "frontend-kt/build-system/src/testFixtures/kotlin/com/dsbuilder/testing/IntegrationTest.kt": "47e5095f1856210ba92ad5ae0059201c566cdcd5f938f6d99082b3fc6e22386b",
       "frontend-kt/build.gradle.kts": "65f2283528895fa55995015cf6816b4c1ff3c775881e8d5208360d8a01ce87b0",
+      "frontend-kt/ci/rosetta-x64-tests.init.gradle": "2c65cd9209734e41da386a59d7bd41da69b8e7a1ab55ddb0374e49227300a2f8",
       "frontend-kt/cli/build.gradle.kts": "fdc3f2e64bff05f0dcc793754a3f59f3b9fd6ee069f92dadd9139e539d6e2b3c",
       "frontend-kt/core-analytics/build.gradle.kts": "427f1ce0120e6e1220bd8fecba8c626b7bd7a6f5937340efd5fd9e06332ce233",
       "frontend-kt/core-application/build.gradle.kts": "654a35476a5aef69883e80c2cd49590a271c367f70889c1e30d7ad4232f43bbb",
