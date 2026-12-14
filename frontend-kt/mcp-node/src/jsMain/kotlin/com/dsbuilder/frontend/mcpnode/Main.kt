@@ -59,7 +59,11 @@ private fun serve(args: List<String>) {
     val runtime = defaultNodeRuntime()
     val koin = nodeKoin(runtime)
     val core = DsBuilderMcpServerCore(
-        config = McpServerConfig(workspace = workspace, authLoginCommand = "dsbuilder-mcp auth login"),
+        config = McpServerConfig(
+            workspace = workspace,
+            authLoginCommand = "dsbuilder-mcp auth login",
+            readOnlyApps = "--read-only-apps" in args,
+        ),
         projectStatusReader = CheckProjectStatusMcpReader(koin.get<CheckProjectStatusUseCase>()),
         docsReadUseCases = koin.get<DocsReadUseCases>(),
         designDocumentUseCases = koin.get(),
@@ -100,10 +104,11 @@ private fun printRootHelp() {
 private fun printServeHelp() {
     println(
         """
-        Usage: dsbuilder-mcp serve [--workspace <path>]
+        Usage: dsbuilder-mcp serve [--workspace <path>] [--read-only-apps]
 
         Options:
-          --workspace   Resolve project context from this workspace path.
+          --read-only-apps   Serve read-only tools and MCP Apps resources.
+          --workspace        Resolve project context from this workspace path.
 
         Environment:
           DSBUILDER_API_URL   DS Builder backend API URL.
