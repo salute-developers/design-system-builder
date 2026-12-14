@@ -1,5 +1,8 @@
 package com.dsbuilder.ds.app
 
+import java.net.URI
+import java.net.URISyntaxException
+
 /**
  * Environment-backed immutable runtime configuration.
  *
@@ -49,7 +52,27 @@ data class DsServiceConfiguration(
         }
     }
 
+    /** Проверенный адрес шлюза синхронизации, если он задан. */
+    val publishSyncGatewayUri: URI? = publishSyncGateway.takeIf(String::isNotBlank)?.let(::validateSyncGateway)
+
     companion object {
+        private const val MAX_PORT = 65_535
+        private const val SYNC_GATEWAY_ERROR =
+            "DS_PUBLISH_SYNC_GATEWAY должен быть базовым HTTPS-адресом с хостом и допустимым портом, " +
+                "без логина, пароля, параметров запроса и фрагмента"
+
+        private fun validateSyncGateway(value: String): URI {
+            val uri = try {
+                URI(value.trim())
+            } catch (_: URISyntaxException) {
+                throw IllegalArgumentException(SYNC_GATEWAY_ERROR)
+            }
+            require(uri.scheme.equals("https", ignoreCase = true) && uri.host != null) { SYNC_GATEWAY_ERROR }
+            require(uri.port == -1 || uri.port in 1..MAX_PORT) { SYNC_GATEWAY_ERROR }
+            require(uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) { SYNC_GATEWAY_ERROR }
+            return uri
+        }
+
         /** Reads and validates the service configuration from [environment]. */
         fun fromEnvironment(environment: Map<String, String> = System.getenv()): DsServiceConfiguration =
             DsServiceConfiguration(

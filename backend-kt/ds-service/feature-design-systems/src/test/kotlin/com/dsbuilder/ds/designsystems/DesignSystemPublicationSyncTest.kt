@@ -32,6 +32,7 @@ import com.dsbuilder.ds.designsystems.presentation.CreateDesignSystemVersionRequ
 import com.dsbuilder.ds.designsystems.presentation.DesignSystemVersionResponse
 import com.dsbuilder.ds.designsystems.presentation.designSystemVersionRoutes
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.header
@@ -55,12 +56,17 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.ktor.utils.io.ByteChannel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.koin.dsl.koinApplication
 import java.io.IOException
+import java.net.URI
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -121,6 +127,26 @@ class DesignSystemPublicationSyncTest {
     @Test
     fun `gateway timeout preserves publication`() = verifyGateway(handler = { awaitCancellation() })
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `gateway timeout is capped at two seconds`() = runTest {
+        var requestStarted = false
+        val engineConfig = MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler {
+                requestStarted = true
+                awaitCancellation()
+            }
+        }
+        MockEngine(engineConfig).use { engine ->
+            HttpDesignSystemPublicationSync(URI.create(GATEWAY), TOKEN, engine).use { sync ->
+                sync.notifyPublished(ProjectId(PROJECT), SYSTEM)
+            }
+        }
+        assertTrue(requestStarted)
+        assertEquals(2_000L, currentTime)
+    }
+
     @Test
     fun `conflicted publication skips sync`() = testApplication {
         configurePublication(unexpectedSync, outcome = PublishDesignSystemResult.EmptyDraft)
@@ -135,7 +161,7 @@ class DesignSystemPublicationSyncTest {
 
     @Test
     fun `incomplete configuration skips sync and preserves publication`() {
-        listOf("" to TOKEN, GATEWAY to " ").forEach { (gateway, token) ->
+        listOf(null to TOKEN, URI.create(GATEWAY) to " ").forEach { (gateway, token) ->
             val dependencies = koinApplication { modules(designSystemPublicationSyncModule(gateway, token)) }
             try {
                 val sync = dependencies.koin.get<DesignSystemPublicationSync>()
@@ -161,7 +187,7 @@ class DesignSystemPublicationSyncTest {
             calls.incrementAndGet()
             handler(request)
         }.use { engine ->
-            HttpDesignSystemPublicationSync("$GATEWAY/", TOKEN, engine).use { sync ->
+            HttpDesignSystemPublicationSync(URI.create("$GATEWAY/"), TOKEN, engine).use { sync ->
                 testApplication {
                     configurePublication(sync, transactions)
                     publish()

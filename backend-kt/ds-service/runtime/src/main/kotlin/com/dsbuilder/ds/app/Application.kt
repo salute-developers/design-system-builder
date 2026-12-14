@@ -372,7 +372,7 @@ fun dsDependencyModules(
         single<BaselineSeedScope> { ExposedBaselineSeedScope() }
     },
     designSystemsModule,
-    designSystemPublicationSyncModule(configuration.publishSyncGateway, configuration.publishSyncToken),
+    designSystemPublicationSyncModule(configuration.publishSyncGatewayUri, configuration.publishSyncToken),
     themeImportModule,
     themesModule,
     tokensModule,

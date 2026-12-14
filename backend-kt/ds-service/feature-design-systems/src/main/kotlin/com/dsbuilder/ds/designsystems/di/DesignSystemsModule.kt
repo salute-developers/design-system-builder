@@ -41,6 +41,7 @@ import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.koin.dsl.onClose
+import java.net.URI
 import java.util.UUID
 
 /** Dependency bindings owned by the design-systems feature. */
@@ -133,9 +134,9 @@ val designSystemsModule = module {
 }
 
 /** Подключает синхронизацию новой версии, если заданы адрес шлюза и токен. */
-fun designSystemPublicationSyncModule(syncGateway: String, syncToken: String) = module {
+fun designSystemPublicationSyncModule(syncGateway: URI?, syncToken: String) = module {
     single<DesignSystemPublicationSync> {
-        if (syncGateway.isBlank() || syncToken.isBlank()) {
+        if (syncGateway == null || syncToken.isBlank()) {
             DesignSystemPublicationSync { _, _ -> }
         } else {
             HttpDesignSystemPublicationSync(syncGateway, syncToken)

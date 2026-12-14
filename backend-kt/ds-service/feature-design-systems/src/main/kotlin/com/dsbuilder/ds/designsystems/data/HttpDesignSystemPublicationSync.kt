@@ -22,10 +22,11 @@ import org.slf4j.LoggerFactory
 import java.net.URI
 
 internal class HttpDesignSystemPublicationSync(
-    private val gateway: String,
+    gateway: URI,
     private val token: String,
     engine: HttpClientEngine? = null,
 ) : DesignSystemPublicationSync, AutoCloseable {
+    private val endpoint = gateway.toASCIIString().trimEnd('/') + SYNC_PATH
     private val client = if (engine == null) HttpClient(CIO, configureClient) else HttpClient(engine, configureClient)
 
     @Suppress("TooGenericExceptionCaught") // Ошибка шлюза не меняет результат уже зафиксированной публикации.
@@ -33,7 +34,7 @@ internal class HttpDesignSystemPublicationSync(
         try {
             val status = withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
                 val body = SyncRequest(listOf(SyncSystem(projectId.value, systemId.value.toString())))
-                client.preparePost(endpoint()) {
+                client.preparePost(endpoint) {
                     bearerAuth(token)
                     setBody(TextContent(Json.encodeToString(body), ContentType.Application.Json))
                 }.execute { response ->
@@ -55,13 +56,6 @@ internal class HttpDesignSystemPublicationSync(
     }
 
     override fun close() = client.close()
-
-    private fun endpoint(): String {
-        val base = URI.create(gateway.trim().trimEnd('/'))
-        require(base.scheme == "https" && base.host != null)
-        require(base.rawUserInfo == null && base.rawQuery == null && base.rawFragment == null)
-        return "$base$SYNC_PATH"
-    }
 
     private fun warn(projectId: ProjectId, systemId: DesignSystemId, reason: String) {
         log.warn(
