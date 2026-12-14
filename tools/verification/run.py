@@ -15,7 +15,7 @@ def execute(plan, contour, mode, dry_run=False, shard=None, split_runtime=False)
         raise ValueError('Runtime splitting applies only to backend CI')
     if contour in ('backend-kt', 'frontend-kt'):
         if mode == 'compile' and contour in plan.get('unverified', []):
-            raise ValueError('Refresh the Gradle graph before CodeQL; model inputs changed')
+            raise ValueError('Gradle model inputs changed; run tools/verification/refresh-graph before CodeQL')
         tasks = plan['codeql'][contour] if mode == 'compile' else plan['tasks'][contour][mode]
         if shard is not None:
             if contour != 'frontend-kt' or mode != 'ci':

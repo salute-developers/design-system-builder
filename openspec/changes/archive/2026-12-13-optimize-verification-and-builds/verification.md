@@ -758,3 +758,30 @@ gates, JavaScript и compose seed также успешны.
 `verification-plan-Validate verification process-1` в попытке 2. Он и зависимый
 итоговый статус завершились успешно. Таким образом, повтор не требует заново
 создавать план и не ищет несуществующий артефакт новой попытки. Пункт 14.4 закрыт.
+
+
+## Исправления review от 14 декабря
+
+- Planner выбирает backend components/runtime для общей variation fixture, frontend
+  components для Compose seed и упаковку для CLI USAGE.md. Добавлены регрессии.
+- Объявлены внешние Test inputs backend runtime/components, guard ExplicitDatabaseTest
+  и Compose seed (с поддержкой composeSeedRoot); снимок Gradle экспортирован заново.
+- Реальные отрицательные проверки кеша: успешный прогрев → повреждение внешнего файла
+  → падение соответствующего Test → восстановление байтов → успех. Проверены variation
+  JSON, nginx.local.conf, route-manifest, seed manifest, components/meta.json, plugin ZIP,
+  backend seed JSON, core-import JSON. Для отдельного composeSeedRoot с пробелами
+  в пути также проверены успешный прогрев и отказ после повреждения манифеста.
+- Runtime discovery через unsharded integrationTest --test-dry-run обнаружил 449 тестов
+  в 91 классе без исполнения тел. XML отделены от настоящих результатов; Test cache
+  для discovery выключен. Coverage сверяет точный набор class#method и инвентари.
+  Негативные проверки потери целого класса/метода и helper-классов проходят.
+- Release Native gate требует macosArm64Test и macosX64Test всех модулей на SHA build job.
+  Реальный Gradle dry-run выбрал все 23 задачи каждой архитектуры из снимка графа.
+  Release не запускался и не публиковался. Actionlint прошёл с исключением неизвестного
+  старой версии lint имени поддерживаемого GitHub runner macos-15-intel.
+- FAST с предварительным Strictacode прошёл; Python: 71 тест, один Linux-only E2BIG
+  пропущен на macOS. Основные OpenSpec: 160 успешны. Fresh read-only review: без findings.
+- ANALYZE пояснён как подготовка функциональной фикстуры. Production SQL без статистики
+  остаётся отдельной задачей в tools/verification/README.md, этот PR её не закрывает.
+- GitHub CI нового коммита: ожидается после публикации; прежние зелёные прогоны
+  155d9845 не считаются проверкой этих исправлений.

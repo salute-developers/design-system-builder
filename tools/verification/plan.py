@@ -93,7 +93,7 @@ def documentation_only(path):
     # Markdown in source/resource trees is an application or test input, even
     # when it is named README.md. Classify deleted inputs by path, not existence.
     payload = {'src', 'resources', 'assets', 'public', 'fixtures', 'templates'}
-    return (path.endswith('.md') and not payload.intersection(Path(path).parts)
+    return (path != 'frontend-kt/cli/USAGE.md' and path.endswith('.md') and not payload.intersection(Path(path).parts)
             and not path.endswith('AGENTS.md') and not path.startswith(('.agents/', '.claude/')))
 
 
@@ -199,12 +199,16 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
         if path.startswith(('backend-kt/identity-gateway/keycloak/',
                             'backend-kt/identity-gateway/gateway/')) or path == 'backend-kt/docker-compose.local.yml':
             selected.add('frontend-kt/feature-auth')
+        # VariationCoreRulesTest consumes the generator's shared rule fixture.
+        if path.startswith('js/cli/src/web-mapping/__fixtures__/'):
+            selected.add('backend-kt/ds-service/feature-components')
         if path.startswith('backend-kt/docker/minio/') or path.startswith('frontend-kt/cli/distribution/'):
             jobs['delivery'] = True
         if path.startswith(('local-dev/', 'check-compose-seed', 'refresh-local-dev-assets',
                             'backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json',
                             'backend-kt/ds-service/runtime/src/test/resources/compose-seed/core-import.json')):
             jobs['seed'] = True
+            selected.add('frontend-kt/feature-components')
             broad.add('backend-kt'); packages.add('js/apps/client')
             continue
         owner = next((p for p in sorted(nodes, key=len, reverse=True)

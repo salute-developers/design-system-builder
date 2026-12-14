@@ -96,3 +96,9 @@ tasks.register<Test>("journalActionsPerformance") {
     environment("DS_QUERY_PERFORMANCE_STATS", "true")
     outputs.upToDateWhen { false }
 }
+
+// Тесты читают эти контракты напрямую вне test resources.
+tasks.withType<Test>().matching { it.name == "test" || it.name == "integrationTest" }.configureEach {
+    inputs.dir("../../identity-gateway/gateway").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file("../contracts/route-manifest.json").withPathSensitivity(PathSensitivity.RELATIVE)
+}

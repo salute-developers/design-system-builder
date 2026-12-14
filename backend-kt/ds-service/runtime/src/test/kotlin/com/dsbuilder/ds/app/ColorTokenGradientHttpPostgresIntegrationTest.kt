@@ -1771,6 +1771,8 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
             base: Long? = null,
             idempotencyKey: String? = null,
         ): HttpResponse {
+            // Массовая фикстура требует статистики: это функциональная проверка, а не замер SQL.
+            // Сценарий свежего импорта без ANALYZE: tools/verification/README.md (SQL follow-up).
             if (method == "POST" && path.contains("/changes/revert")) postgres.analyze()
             return client.request(path) {
                 this.method = HttpMethod.parse(method)

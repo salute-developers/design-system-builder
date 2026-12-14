@@ -10,12 +10,25 @@ from runtime_ci import COUNT, bucket, validate_inventory
 
 def verify(directory):
     groups, tests, whole, assigned = set(), set(), None, set()
+    expected = None
     for artifact in sorted(directory.iterdir()):
         if not artifact.is_dir():
             continue
         manifests = list(artifact.rglob('runtime-shard-*.json'))
         if len(manifests) != 1:
             raise ValueError('Expected exactly one runtime inventory in ' + str(artifact))
+        discoveries = list(artifact.rglob('runtime-expected-tests.json'))
+        if len(discoveries) != 1:
+            raise ValueError('Expected exactly one runtime JUnit discovery in ' + str(artifact))
+        discovered = json.loads(discoveries[0].read_text())
+        if not isinstance(discovered, list) or not discovered or any(
+                not isinstance(test, str) or '#' not in test for test in discovered):
+            raise ValueError('Invalid runtime JUnit discovery')
+        if len(discovered) != len(set(discovered)):
+            raise ValueError('Duplicate runtime JUnit discovery')
+        if expected is not None and expected != set(discovered):
+            raise ValueError('Runtime groups discovered different test sets')
+        expected = set(discovered)
         inventory = json.loads(manifests[0].read_text())
         index = inventory['index']
         validate_inventory(inventory, index)
@@ -48,6 +61,9 @@ def verify(directory):
             raise ValueError('Runtime group has no test results')
     if groups != set(range(COUNT)) or whole is None or assigned != whole:
         raise ValueError('Incomplete runtime class partition')
+    if tests != expected:
+        missing, extra = sorted(expected - tests), sorted(tests - expected)
+        raise ValueError(f'Runtime JUnit coverage mismatch: missing={missing}, unexpected={extra}')
     return sorted(tests)
 
 

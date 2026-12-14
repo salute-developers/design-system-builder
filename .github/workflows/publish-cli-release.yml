@@ -23,6 +23,8 @@ env:
 jobs:
   build:
     runs-on: macos-15
+    outputs:
+      source-sha: ${{ steps.source.outputs.sha }}
     steps:
       - name: Require the selected release tag
         shell: bash
@@ -38,6 +40,9 @@ jobs:
           python3 frontend-kt/cli/distribution/release.py version --tag "$CLI_RELEASE_TAG"
           git fetch origin "+refs/tags/$CLI_RELEASE_TAG:refs/tags/$CLI_RELEASE_TAG"
           git checkout --detach "refs/tags/$CLI_RELEASE_TAG"
+      - name: Record built source revision
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -146,7 +151,7 @@ jobs:
       - uses: actions/checkout@v4
         if: matrix.target == 'windows-x64'
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ needs.build.outputs.source-sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -218,6 +223,44 @@ jobs:
           python release-tools/tests/windows_console_smoke.py $binary
           if ($LASTEXITCODE -ne 0) { throw 'CLI console cancellation failed' }
 
+  macos-native-tests:
+    name: Release Native tests / ${{ matrix.target }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: macosArm64
+          - os: macos-15-intel
+            target: macosX64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.source-sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-verification-gradle
+        with:
+          frontend: 'true'
+          native: 'true'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+      - name: Test every module on the release platform
+        working-directory: frontend-kt
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+          DSBUILDER_ANALYTICS_DISABLED: '1'
+        run: ./gradlew "${NATIVE_TARGET}Test" --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cli-release-tests-${{ matrix.target }}
+          path: frontend-kt/**/build/test-results/**/*.xml
+          if-no-files-found: error
+
   node-smoke:
     needs: build
     strategy:
@@ -243,14 +286,14 @@ jobs:
 
 
   publish:
-    needs: [build, smoke, node-smoke]
+    needs: [build, smoke, node-smoke, macos-native-tests]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ needs.build.outputs.source-sha }}
           persist-credentials: false
       - name: Use release tools from the selected tag
         run: cp -R frontend-kt/cli/distribution release-tools

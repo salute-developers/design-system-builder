@@ -396,3 +396,24 @@ Markdown в деревьях исходников и ресурсов сохра
 эти файлы включены в inputs `feature-auth:jvmTest`, поэтому корректная маршрутизация
 не подменяется устаревшим результатом Test cache. Продуктовые API, профили памяти,
 число workers, платформы выпуска и политика GC не изменяются.
+
+
+### Уточнения после review 14 декабря
+
+Внешние файловые контракты объявляются одновременно в planner и Gradle Test inputs:
+JS variation fixture → backend components; Compose seed → frontend components;
+gateway/route manifest → backend runtime. Корень Compose seed учитывает composeSeedRoot.
+USAGE.md — упаковываемый README, поэтому общий фильтр Markdown к нему не применяется.
+
+Полнота runtime проверяется независимо от CRC32: до каждой группы тот же integrationTest
+без shard init выполняет JUnit dry-run и сохраняет полный набор class#method. Тела тестов
+не исполняются; discovery не использует кеш Test. Все четыре списка должны совпасть,
+объединение успешных XML должно точно покрывать их. Инвентарь байткода дополнительно
+защищает распределение классов, но не подменяет обнаружение JUnit.
+
+Release добавляет две macOS Native-группы на собственных host-архитектурах, все модули,
+профиль 3 GiB / 1 worker. SHA фиксируется build job и передаётся тестовым jobs;
+publish зависит от обоих результатов. Изменение workflow проверяется без выпуска.
+
+ANALYZE остаётся подготовкой массовых функциональных фикстур. Улучшение production SQL
+сразу после импорта без статистики — отдельная незакрытая задача в verification README.

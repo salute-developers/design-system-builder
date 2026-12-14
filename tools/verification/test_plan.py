@@ -88,6 +88,25 @@ class SelectionTest(unittest.TestCase):
                 self.assertTrue(selected['jobs']['backend'])
                 self.assertTrue(selected['jobs']['client'])
 
+    def test_external_fixture_consumers_are_selected(self):
+        selected = self.select('js/cli/src/web-mapping/__fixtures__/variation-core-rules.json')
+        self.assertIn('backend-kt/ds-service/feature-components', selected['selected'])
+        self.assertIn('backend-kt/ds-service/runtime', selected['selected'])
+        self.assertIn('js/cli', selected['packages'])
+        for path in ('local-dev/design-system/components/meta.json',
+                     'local-dev/compose-preview/preview-compose-plugin.zip',
+                     'backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json',
+                     'backend-kt/ds-service/runtime/src/test/resources/compose-seed/core-import.json'):
+            with self.subTest(path=path):
+                self.assertIn('frontend-kt/feature-components', self.select(path)['selected'])
+
+    def test_packaged_markdown_is_checked_even_when_deleted(self):
+        selected = self.select('frontend-kt/cli/USAGE.md')
+        self.assertIn('frontend-kt/cli', selected['selected'])
+        self.assertTrue(selected['jobs']['delivery'])
+        self.assertIn(':cli:npmPackCliNodeSmoke', selected['tasks']['frontend-kt']['ci'])
+        self.assertEqual(self.select('frontend-kt/cli/README.md')['contours'], [])
+
     def test_codeql_configuration_selects_every_analysis_language(self):
         for path in ('.github/workflows/codeql.yml', '.github/codeql/config.yml'):
             with self.subTest(path=path):

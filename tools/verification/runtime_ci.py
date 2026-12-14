@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import uuid
 import zlib
+import xml.etree.ElementTree as ET
 
 from graph import ROOT
 from measure import measure
@@ -29,12 +30,36 @@ def validate_inventory(inventory, index):
         raise ValueError('Runtime class partition is incomplete or duplicated')
 
 
+def discover(cwd):
+    directory = cwd / 'runtime/build/runtime-discovery'
+    # Gradle cleans its XML output when executing Test; require fresh discovery.
+    subprocess.run(['./gradlew', ':runtime:integrationTest', '--test-dry-run', '--no-daemon', '--stacktrace',
+                    '-I', str(ROOT / 'backend-kt/ci/runtime-test-discovery.init.gradle')],
+                   cwd=cwd, check=True)
+    identities = []
+    for path in sorted(directory.glob('TEST-*.xml')):
+        suite = ET.parse(path).getroot()
+        if any(int(suite.get(key, 0)) for key in ('failures', 'errors')):
+            raise ValueError('Runtime JUnit discovery failed: ' + str(path))
+        for case in suite.findall('testcase'):
+            if not case.get('classname') or not case.get('name'):
+                raise ValueError('Runtime JUnit discovery returned an unnamed test')
+            identities.append(case.get('classname') + '#' + case.get('name'))
+    if not identities or len(identities) != len(set(identities)):
+        raise ValueError('Runtime JUnit discovery is empty or duplicated')
+    destination = cwd / 'runtime/build/reports/verification/runtime-expected-tests.json'
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(sorted(identities), indent=2) + '\n')
+    return sorted(identities)
+
+
 def run(index, output, execute_tests=False):
     if index not in range(COUNT):
         raise ValueError('Runtime group index must be 0..3')
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     cwd = ROOT / 'backend-kt/ds-service'
+    discover(cwd)
     command = ['./gradlew', ':runtime:integrationTest', '--stacktrace',
                '-I', str(ROOT / 'backend-kt/ci/runtime-test-shards.init.gradle'),
                '-I', str(ROOT / 'backend-kt/ci/test-logging.init.gradle'),

@@ -1,0 +1,13 @@
+import org.gradle.api.tasks.testing.Test
+
+// Тот же integrationTest/JUnit category, без shard-фильтра и исполнения тел тестов.
+allprojects { project ->
+    if (project.projectDir.name == 'runtime' && project.projectDir.parentFile.name == 'ds-service') {
+        project.tasks.withType(Test).matching { it.name == 'integrationTest' }.configureEach {
+            reports.junitXml.outputLocation.set(project.layout.buildDirectory.dir('runtime-discovery'))
+            reports.html.required.set(false)
+            outputs.upToDateWhen { false }
+            outputs.cacheIf { false }
+        }
+    }
+}
