@@ -1,12 +1,10 @@
-// На SDDS старые ключи уже заняты dev-клиентом. Прод начинает с отдельной сессии.
-const isSddsProd =
-    import.meta.env.BASE_URL === '/design-system-builder/' &&
-    globalThis.location?.origin === 'https://sdds.sberdevices.ru';
-const authPrefix = isSddsProd ? 'auth.dsb.prod.' : 'auth.';
+import { getAuthStorageKeys } from './authStorageKeys';
 
-export const ACCESS_KEY = `${authPrefix}access_token`;
-export const REFRESH_KEY = `${authPrefix}refresh_token`;
-export const EXPIRES_AT_KEY = `${authPrefix}expires_at`;
+const keys = getAuthStorageKeys({ origin: globalThis.location?.origin, pathname: import.meta.env.BASE_URL });
+
+export const ACCESS_KEY = keys.accessToken;
+export const REFRESH_KEY = keys.refreshToken;
+export const EXPIRES_AT_KEY = keys.expiresAt;
 
 export const API_GATEWAY_URL = import.meta.env.VITE_API_GATEWAY_URL || '';
 export const AUTH_URL = `${API_GATEWAY_URL}/auth/token`;

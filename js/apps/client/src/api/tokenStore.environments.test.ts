@@ -30,6 +30,21 @@ it('keeps existing keys on Plasma, on dev and in local builds', async () => {
     expect((await loadClient('/', 'http://localhost:5173')).keys).toEqual(original);
 });
 
+it.each([
+    [sdds, prodBase, 'auth.dsb.prod.'],
+    [sdds, devBase, 'auth.'],
+    [sdds, '/design-system-builder-preview/', 'auth.'],
+    ['https://plasma.sberdevices.ru', prodBase, 'auth.'],
+    ['http://localhost:5173', prodBase, 'auth.'],
+])('uses the same keys for the client and test helpers at %s%s', async (origin, base, prefix) => {
+    const { keys } = await loadClient(base, origin);
+    const { getAuthStorageKeys } = await import('./authStorageKeys');
+    const page = new URL(base + 'projects/example?tab=overview', origin);
+    const { accessToken, refreshToken, expiresAt } = getAuthStorageKeys(page);
+    expect([accessToken, refreshToken, expiresAt]).toEqual(keys);
+    expect(keys).toEqual(['access_token', 'refresh_token', 'expires_at'].map((name) => prefix + name));
+});
+
 it('does not import a dev session into production or clear the other session on logout', async () => {
     const dev = (await loadClient(devBase)).tokenStore;
     dev.save(tokens('dev'));
