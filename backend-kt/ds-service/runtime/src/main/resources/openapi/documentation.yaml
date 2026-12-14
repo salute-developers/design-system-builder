@@ -4990,8 +4990,23 @@ paths:
       tags:
         - Palette
       summary: List all palette
+      description: >-
+        Общая палитра стенда. Без `colorSpace` и с `hex` — HEX-палитра, с которой работают токены и темы.
+        С `oklch` — OKLCH-палитра дизайнеров (только `general`, в порядке файла дизайнеров); её строки нельзя
+        читать, изменять или удалять через `/catalog/palette/{id}`. Остальные маршруты палитры параметр не читают
+        и отвечают HEX.
       parameters:
         - $ref: '#/components/parameters/VersionId'
+        - name: colorSpace
+          in: query
+          required: false
+          description: Цветовое пространство палитры; по умолчанию `hex`.
+          schema:
+            type: string
+            enum:
+              - hex
+              - oklch
+            default: hex
       responses:
         '200':
           description: List of items
@@ -5001,6 +5016,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Palette'
+        '400':
+          description: Неизвестное цветовое пространство (`INVALID_COLOR_SPACE`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Server error
           content:

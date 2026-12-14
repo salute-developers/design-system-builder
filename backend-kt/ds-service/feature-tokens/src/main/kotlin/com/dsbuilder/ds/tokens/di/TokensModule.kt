@@ -18,12 +18,14 @@ import com.dsbuilder.ds.tokens.application.ListPaletteByTypeUseCase
 import com.dsbuilder.ds.tokens.application.ListPaletteUseCase
 import com.dsbuilder.ds.tokens.application.ListTokenValuesUseCase
 import com.dsbuilder.ds.tokens.application.ListTokensUseCase
+import com.dsbuilder.ds.tokens.application.OklchPaletteRepository
 import com.dsbuilder.ds.tokens.application.PaletteRepository
 import com.dsbuilder.ds.tokens.application.TokenRepository
 import com.dsbuilder.ds.tokens.application.TokenValueRepository
 import com.dsbuilder.ds.tokens.application.UpdatePaletteEntryUseCase
 import com.dsbuilder.ds.tokens.application.UpdateTokenUseCase
 import com.dsbuilder.ds.tokens.application.UpdateTokenValueUseCase
+import com.dsbuilder.ds.tokens.data.ExposedOklchPaletteRepository
 import com.dsbuilder.ds.tokens.data.ExposedPaletteRepository
 import com.dsbuilder.ds.tokens.data.ExposedTokenRepository
 import com.dsbuilder.ds.tokens.data.ExposedTokenValueRepository
@@ -45,6 +47,7 @@ val tokensModule = module {
     single<TokenRepository> { ExposedTokenRepository(getAll()) }
     single<TokenValueRepository> { ExposedTokenValueRepository() }
     single<PaletteRepository> { ExposedPaletteRepository() }
+    single<OklchPaletteRepository> { ExposedOklchPaletteRepository() }
     single<DesignSystemTokenInitializer> { GeneratedTokenDefinitionInitializer(get()) }
     factory { ListTokensUseCase(get(), get(), get()) }
     factory { GetTokenUseCase(get(), get(), get()) }
@@ -57,7 +60,7 @@ val tokensModule = module {
     factory { CreateTokenValueUseCase(get(), get(), get(), IdempotentCreateExecutor(get()), get(), getAll()) }
     factory { UpdateTokenValueUseCase(get(), get(), get(), getAll()) }
     factory { DeleteTokenValueUseCase(get(), get(), get(), getAll()) }
-    factory { ListPaletteUseCase(get(), get(), get()) }
+    factory { ListPaletteUseCase(get(), get(), get(), get()) }
     factory { GetPaletteEntryUseCase(get(), get(), get()) }
     factory { ListPaletteByTypeUseCase(get(), get(), get()) }
     factory { CreatePaletteEntryUseCase(get(), get(), get(), get()) }
