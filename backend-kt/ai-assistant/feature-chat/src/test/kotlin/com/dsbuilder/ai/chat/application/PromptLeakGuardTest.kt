@@ -96,6 +96,13 @@ class PromptLeakGuardTest {
     }
 
     @Test
+    fun `protected text keeps name keys without user values`() {
+        assertTrue(""""token":{"tokenId":"$TOKEN_ID","name":""}""" in protected)
+        assertTrue(""""variation":"","value":"","styleId":"$STYLE_ID"""" in protected)
+        assertFalse(tokenName in protected)
+    }
+
+    @Test
     fun `uuid is a single word and yo becomes e`() {
         assertEquals(
             listOf("id", DS_ID.replace("-", ""), "еж"),

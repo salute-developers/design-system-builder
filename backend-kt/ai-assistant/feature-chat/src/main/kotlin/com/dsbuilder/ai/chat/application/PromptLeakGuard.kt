@@ -56,12 +56,15 @@ internal object PromptLeakGuard {
     private fun shingles(text: String): Set<String> =
         words(text).windowed(SHINGLE_WORDS).mapTo(HashSet()) { it.joinToString(" ") }
 
+    /** Значения имён заменяются пустой строкой, а не null: `contextJson` пропускает null, а ключи должны остаться. */
     private fun ScreenContext.withoutNames() = copy(
-        token = token?.copy(name = null),
+        token = token?.copy(name = token.name?.let { "" }),
         component = component?.let { component ->
             component.copy(
-                name = null,
-                selectedValues = component.selectedValues.map { it.copy(variation = null, value = null) },
+                name = component.name?.let { "" },
+                selectedValues = component.selectedValues.map { value ->
+                    value.copy(variation = value.variation?.let { "" }, value = value.value?.let { "" })
+                },
             )
         },
     )
