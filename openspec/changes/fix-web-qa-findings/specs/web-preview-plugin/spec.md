@@ -3,7 +3,7 @@
 ### Requirement: Аргументы story Steps, Select, Combobox, InformationWrapper, TextFieldGroup, Tabs и SegmentGroup
 Аргументы перечисленных story SHALL доходить до ядра теми пропсами, которые они обозначают, а значения по умолчанию SHALL давать вид story Storybook sdds-serv.
 
-- Steps и StepItem: аргумент `loading` SHALL передаваться ядру как `hasLoader`; аргумент `completedSteps` (по умолчанию 0) SHALL делать первые шаги пройденными, следующий — активным; при `completedSteps` не меньше числа шагов пройдены все. StepItem при `completedSteps = 0` SHALL рисовать один шаг, при большем — пройденные шаги и активный.
+- Steps и StepItem: аргумент `loading` SHALL передаваться ядру как `hasLoader`; аргумент `completedSteps` (по умолчанию 0) SHALL делать первые шаги пройденными, следующий — активным; при `completedSteps` не меньше числа шагов пройдены все. StepItem при `completedSteps = 0` SHALL рисовать один шаг, при большем — пройденные шаги и активный. Число шагов SHALL ограничиваться 20 до построения списка шагов: у Steps `quantity`, у StepItem `completedSteps + 1`. Шаги StepItem SHALL быть интерактивными, как в Steps, чтобы в превью действовали цвета состояния `hovered`.
 - Select (все истории), Combobox (все истории), InformationWrapper: текст подсказки SHALL передаваться ядру только при `hasHint = true`.
 - TextFieldGroup: аргументы `label` (по умолчанию пусто), `labelPlacement` (`outer`, `inner`) и `hasChips` (по умолчанию `false`) SHALL передаваться каждому полю группы, но не корню группы.
 - Tabs: аргумент `labels` SHALL задавать подписи вкладок через запятую; подписи повторяются по кругу до `itemQuantity`; неактивной SHALL оставаться третья вкладка.
@@ -20,6 +20,14 @@
 #### Scenario: Пройденный шаг StepItem
 - **WHEN** payload StepItem содержит `example.props.completedSteps = 1`
 - **THEN** превью MUST показывать пройденный шаг с линией и активный шаг
+
+#### Scenario: Большое число шагов
+- **WHEN** payload StepItem содержит `example.props.completedSteps = 1000000000`, или payload Steps — `example.props.quantity = 1000000000`
+- **THEN** превью MUST отрисовать 20 шагов без ошибки отрисовки
+
+#### Scenario: Наведение на шаг StepItem
+- **WHEN** пользователь наводит курсор на пройденный шаг в превью StepItem
+- **THEN** шаг MUST получить состояние `hovered`, как в превью Steps
 
 #### Scenario: Подсказка выключена
 - **WHEN** payload Select содержит `example.props.hasHint = false`
