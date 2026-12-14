@@ -9,8 +9,9 @@
 --
 -- Механизм тот же, что в V47 (для каждой не удалённой дизайн-системы с активным черновиком — редакции черновика):
 -- - `variation` без нового значения: удаление строки и её платформенных поправок, если она совпадает с прежним сидом
---   (тот же токен, без `alpha` и цветовой поправки), у свойства и стиля нет значений состояний и у свойства в той же
---   конфигурации есть значения в вариациях `require_values_in`;
+--   (тот же токен, без `alpha` и цветовой поправки), у свойства и стиля нет значений состояний, у строки нет
+--   действующей платформенной поправки (в отличие от V47: у прежнего сида поправок не было, её задал пользователь) и
+--   у свойства в той же конфигурации есть значения в вариациях `require_values_in`;
 -- - `property-variation`: удаление связи свойства с вариацией, если значений и пересечений свойства в ней не осталось
 --   (связи не версионируются: это сразу видно и в опубликованных версиях).
 -- Опубликованные версии не меняются; журнал ведут триггеры с автором `system`, пути журнала задаёт `ds.changed_paths`.
@@ -310,6 +311,27 @@ BEGIN
                   WHERE reference.design_system_id = draft.ds
                     AND (reference.variation_property_value_id = cur.id
                          OR reference.invariant_property_value_id = cur.id)
+              )
+              -- Без действующей платформенной поправки: у прежнего сида их не было, такую поправку задал пользователь.
+              AND NOT EXISTS (
+                  SELECT 1 FROM variation_platform_param_adjustments adjustment
+                  JOIN LATERAL (
+                      SELECT * FROM variation_platform_param_adjustment_revisions revision
+                      WHERE revision.variation_platform_param_adjustment_id = adjustment.id
+                        AND revision.version_sequence_number <= draft.seq
+                      ORDER BY revision.version_sequence_number DESC LIMIT 1
+                  ) latest ON NOT latest.deleted AND (latest.value IS NOT NULL OR latest.template IS NOT NULL)
+                  WHERE cur.kind = 'variation' AND adjustment.vpv_id = cur.id
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM invariant_platform_param_adjustments adjustment
+                  JOIN LATERAL (
+                      SELECT * FROM invariant_platform_param_adjustment_revisions revision
+                      WHERE revision.invariant_platform_param_adjustment_id = adjustment.id
+                        AND revision.version_sequence_number <= draft.seq
+                      ORDER BY revision.version_sequence_number DESC LIMIT 1
+                  ) latest ON NOT latest.deleted AND (latest.value IS NOT NULL OR latest.template IS NOT NULL)
+                  WHERE cur.kind = 'invariant' AND adjustment.ipv_id = cur.id
               )
           ));
 

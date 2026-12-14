@@ -213,6 +213,28 @@ class ComponentSeedUpgradesMigrationPostgresIntegrationTest {
         assertEquals("1", links(system, "SegmentGroup", "groupFilledBackgroundColor", "view"))
     }
 
+    @Test
+    fun `V52 keeps an untouched value with a user platform adjustment`() = withService {
+        val ids = ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
+        val system = createDesignSystem("adjusted")
+        listOf("Steps", "StepItem").forEach { addComponent(system, ids, it) }
+        addProperty("Steps", "dividerColor")
+        addOldValue(system, "Steps", "dividerColor", "view", "default", "surface.default.solid-default")
+        addOldValue(system, "Steps", "dividerColor", "view", "accent", "surface.default.accent")
+        // У прежнего сида поправок не было: поправку задал пользователь, значение с ней остаётся.
+        addAdjustment(system, "Steps", "dividerColor", "accent", "var(--custom-divider)")
+
+        migrate(OVERLAPS)
+        assertNull(value(system, "Steps", "dividerColor", "default", variation = "view"))
+        assertEquals(
+            "surface.default.accent",
+            value(system, "Steps", "dividerColor", "accent", variation = "view"),
+            "значение с поправкой осталось",
+        )
+        assertEquals("1", links(system, "Steps", "dividerColor", "view"), "связь со значением осталась")
+        assertEquals("var(--custom-divider)", adjustmentTemplate(system, "Steps", "dividerColor", "accent"))
+    }
+
     // ── harness ────────────────────────────────────────────────────────────────────────────────────
 
     private lateinit var database: IsolatedPostgresDatabase
@@ -313,6 +335,48 @@ class ComponentSeedUpgradesMigrationPostgresIntegrationTest {
         DROP TABLE old_value;
         """.trimIndent(),
     )
+
+    /** Платформенная поправка `template` у значения без состояний; алиас платформы создаётся, если его нет. */
+    private fun addAdjustment(system: String, component: String, prop: String, style: String, template: String) =
+        execute(
+            """
+            INSERT INTO property_platform_params (property_id, platform, name)
+            SELECT p.id, c.platform, '$prop' FROM properties p
+            JOIN components c ON c.id = p.component_id
+            WHERE c.name = '$component' AND p.name = '$prop'
+              AND NOT EXISTS (SELECT 1 FROM property_platform_params pp WHERE pp.property_id = p.id);
+            CREATE TEMP TABLE new_adjustment AS
+            SELECT gen_random_uuid() AS id, v.id AS vpv_id, pp.id AS platform_param_id,
+                   r.design_system_version_id, r.version_sequence_number
+            FROM variation_property_values v
+            JOIN variation_property_value_revisions r ON r.variation_property_value_id = v.id
+            JOIN property_platform_params pp ON pp.property_id = v.property_id
+            WHERE v.id IN (${valueRows(system, component, prop, style, null)})
+            LIMIT 1;
+            INSERT INTO variation_platform_param_adjustments (id, vpv_id, platform_param_id, design_system_id)
+            SELECT id, vpv_id, platform_param_id, '$system' FROM new_adjustment;
+            INSERT INTO variation_platform_param_adjustment_revisions (
+                variation_platform_param_adjustment_id, design_system_id, design_system_version_id,
+                version_sequence_number, value, template
+            )
+            SELECT id, '$system', design_system_version_id, version_sequence_number, NULL, '$template'
+            FROM new_adjustment;
+            DROP TABLE new_adjustment;
+            """.trimIndent(),
+        )
+
+    private fun adjustmentTemplate(system: String, component: String, prop: String, style: String): String? =
+        scalarOrNull(
+            """
+            SELECT latest.template FROM variation_platform_param_adjustments adjustment
+            JOIN LATERAL (
+                SELECT * FROM variation_platform_param_adjustment_revisions revision
+                WHERE revision.variation_platform_param_adjustment_id = adjustment.id
+                ORDER BY revision.version_sequence_number DESC LIMIT 1
+            ) latest ON NOT latest.deleted
+            WHERE adjustment.vpv_id IN (${valueRows(system, component, prop, style, null)})
+            """.trimIndent(),
+        )
 
     private fun addProperty(component: String, prop: String) = execute(
         "INSERT INTO properties (component_id, name, type) " +
