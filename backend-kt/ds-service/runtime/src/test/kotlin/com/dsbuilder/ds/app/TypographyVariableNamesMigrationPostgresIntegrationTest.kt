@@ -18,11 +18,11 @@ class TypographyVariableNamesMigrationPostgresIntegrationTest {
     @Test
     fun `typography variable names are fixed in every revision table`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "24").migrate()
+            postgres.startMeasured()
+            flyway(postgres, "24").measuredMigrate()
             val rows = connection(postgres).use(::seedRevisions)
 
-            assertEquals(1, flyway(postgres, "25").migrate().migrationsExecuted)
+            assertEquals(1, flyway(postgres, "25").measuredMigrate().migrationsExecuted)
 
             connection(postgres).use { connection ->
                 rows.forEach { (table, id, expected) ->

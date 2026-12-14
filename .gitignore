@@ -170,3 +170,6 @@ e2e/artifacts/
 backend-kt/.monolith-infrastructure-*.json
 
 __pycache__/
+
+# Python verification tools
+__pycache__/

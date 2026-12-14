@@ -1,0 +1,44 @@
+name: Restore verified IDE SDK cache
+description: Restore verified extracted base IDE; exclude sandbox and generated metadata.
+inputs:
+  disabled:
+    description: Skip restore for a cold validation run
+    default: 'false'
+  identity:
+    description: Exact IDE/SDK version and cache format
+    required: true
+outputs:
+  key:
+    description: Immutable cache key
+    value: ${{ steps.key.outputs.value }}
+  paths:
+    description: Identical SDK-only paths for restore and save
+    value: ${{ steps.key.outputs.paths }}
+  hit:
+    description: Cache hit
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        CACHE_IDENTITY: ${{ inputs.identity }}
+        CACHE_MODEL: ${{ hashFiles('frontend-kt/gradle/libs.versions.toml', 'frontend-kt/gradle/wrapper/gradle-wrapper.properties', 'frontend-kt/plugins/android-studio/build.gradle.kts') }}
+      run: |
+        echo "value=ide-sdk-props-v3-${{ runner.os }}-${{ runner.arch }}-$CACHE_IDENTITY-$CACHE_MODEL" >> "$GITHUB_OUTPUT"
+        {
+          echo 'paths<<SDK_CACHE_PATHS'
+          echo "$RUNNER_TEMP/ide-platform/ides"
+          echo "$RUNNER_TEMP/ide-platform/verification-cache-manifest.json"
+          echo 'SDK_CACHE_PATHS'
+        } >> "$GITHUB_OUTPUT"
+        python3 tools/verification/sdk_cache.py configure "$RUNNER_TEMP/ide-platform"
+    - uses: actions/cache/restore@v4
+      id: restore
+      if: inputs.disabled != 'true'
+      with:
+        path: ${{ steps.key.outputs.paths }}
+        key: ${{ steps.key.outputs.value }}
+    - shell: bash
+      run: python3 tools/verification/sdk_cache.py restore "$RUNNER_TEMP/ide-platform"
