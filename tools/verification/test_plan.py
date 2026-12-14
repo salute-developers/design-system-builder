@@ -88,6 +88,14 @@ class SelectionTest(unittest.TestCase):
                 self.assertTrue(selected['jobs']['backend'])
                 self.assertTrue(selected['jobs']['client'])
 
+    def test_shared_mcp_widget_selects_generator_and_consumers(self):
+        selected = self.select('js/apps/client/src/features/aiChat/card.html')
+        self.assertIn('js/apps/client', selected['packages'])
+        self.assertTrue({'frontend-kt/mcp-server-core', 'frontend-kt/mcp-node',
+                         'frontend-kt/cli'}.issubset(selected['selected']))
+        self.assertFalse(selected['jobs']['backend'])
+        self.assertFalse(selected['jobs']['ide'])
+
     def test_external_fixture_consumers_are_selected(self):
         selected = self.select('js/cli/src/web-mapping/__fixtures__/variation-core-rules.json')
         self.assertIn('backend-kt/ds-service/feature-components', selected['selected'])

@@ -173,7 +173,7 @@
       "frontend-kt/gradlew": "fb68debc1b1acf8ec55dc0d5e5495e1dedd0bd6b61f304bee61613eeb2bd9b92",
       "frontend-kt/gradlew.bat": "fedad02c18e266ec094995a5751b7fe1eb6e74f66bf75db64fae2e50eb22c234",
       "frontend-kt/mcp-node/build.gradle.kts": "c9893b52ec430e3220e29ce65e9b92a35006d43691896d19ddf464f8a969027f",
-      "frontend-kt/mcp-server-core/build.gradle.kts": "d6633c399ba4eac8297ca5dbf407c6ea61a9f42d4f19ff8100da36f0dfc909fd",
+      "frontend-kt/mcp-server-core/build.gradle.kts": "2d28020ded769561800210816113c67a51041830cf1415e13488e923e97ca2b6",
       "frontend-kt/platform-android/build.gradle.kts": "8c1d6168699450c8d198e2b153ec03faee5fce0f686953b2ba178e2933ec1bf2",
       "frontend-kt/platform-ios/build.gradle.kts": "d48805f78fa9205e545246ef8500fd785ff72c8517846385629de68cb3a9affb",
       "frontend-kt/platform-web/build.gradle.kts": "652bcb0c7addb10491a7d7cef7c186b62dc7fe1a381c559a9ef5b09a03020c27",

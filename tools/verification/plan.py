@@ -199,6 +199,9 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
         if path.startswith(('backend-kt/identity-gateway/keycloak/',
                             'backend-kt/identity-gateway/gateway/')) or path == 'backend-kt/docker-compose.local.yml':
             selected.add('frontend-kt/feature-auth')
+        # generateMcpWidget embeds this client asset in JVM/Node/Native distributions.
+        if path == 'js/apps/client/src/features/aiChat/card.html':
+            selected.add('frontend-kt/mcp-server-core')
         # VariationCoreRulesTest consumes the generator's shared rule fixture.
         if path.startswith('js/cli/src/web-mapping/__fixtures__/'):
             selected.add('backend-kt/ds-service/feature-components')

@@ -60,6 +60,39 @@ describe('ai chat panel', () => {
         expect(start.mock.calls[1][0].context).toEqual(context);
     });
 
+    it('sends integration and spacing questions to the model with the real turn history', async () => {
+        const start = vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn');
+        const question = 'Как интегрировать ДС в React?';
+        const history: AiChatMessage[] = [
+            { role: 'user', text: question },
+            { role: 'assistant', text: 'В документации этой ДС пример отсутствует.' },
+        ];
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(streamOf({ type: 'state', messages: history }, { type: 'done' }));
+        const context: AiScreenContext = { section: 'components', component: { name: 'Button', appearanceId: 'a1' } };
+        const { result } = renderHook(() => useAiChat({ projectId: 'p', designSystemId: 'ds', getContext: () => context }));
+        await act(() => result.current.send(question));
+        expect(start.mock.calls[0][0].messages).toEqual([history[0]]);
+        const followUp = 'Какие у неё отступы?';
+        await act(() => result.current.send(followUp));
+        expect(start.mock.calls[1][0]).toMatchObject({ context, messages: [...history, { role: 'user', text: followUp }] });
+    });
+
+    it('opens the read card from the real turn state', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn');
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(streamOf({
+            type: 'state', messages: [
+                { role: 'user', text: 'токены' },
+                { role: 'tool', toolResult: { callId: 'read1', name: 'tokens_list', isError: false, content: '{"items":[]}' } },
+            ],
+        }, { type: 'done' }));
+        render(<AiChatPanel projectId="p" designSystemId="ds" open onClose={() => {}} />);
+        fireEvent.change(await screen.findByLabelText('Сообщение ассистенту'), { target: { value: 'токены' } });
+        fireEvent.click(screen.getByLabelText('Отправить'));
+        const frame = await screen.findByTitle('Карточка DS Builder');
+        expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+        expect(frame.getAttribute('srcdoc')).toContain('ui/initialize');
+    });
+
     it('copies an answer to the clipboard', async () => {
         const writeText = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

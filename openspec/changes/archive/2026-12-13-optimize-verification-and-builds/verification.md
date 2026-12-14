@@ -796,3 +796,16 @@ gates, JavaScript и compose seed также успешны.
 проверены реальным shell guard; FAST со Strictacode относительно a9d145dc прошёл,
 второй свежий read-only reviewer не нашёл blocking findings. Правило CodeQL не
 подавлялось, alerts не dismiss-ились; подтверждение ожидается от нового анализа.
+
+
+### CodeQL frontend shared: модель после dev #210
+
+На 0efa1e4e run 49254055495 frontend shared остановился на stale graph,
+итоговый CodeQL validation унаследовал отказ. Actions/JS/Python/backend/IDE прошли.
+Изменение пришло из dev в mcp-server-core/build.gradle.kts. После бесконфликтной
+синхронизации с dev 53378e8fa snapshot экспортирован заново, обе модели совпадают
+с интегрированным деревом. Добавлена связь client card.html → MCP generator и
+регрессия выбора CLI/Node без backend/IDE. Python72 (один Linux-only skip),
+FAST со Strictacode и свежий read-only review прошли. Настоящий Gradle dry-run
+compile-плана прошёл за 6с, stale barrier сохранён. Новый GitHub CodeQL ожидается
+после публикации; прежний упавший запуск не переименовывается в успешный.

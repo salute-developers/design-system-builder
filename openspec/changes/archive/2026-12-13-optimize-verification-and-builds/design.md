@@ -418,3 +418,13 @@ publish зависит от обоих результатов. Изменени�
 
 ANALYZE остаётся подготовкой массовых функциональных фикстур. Улучшение production SQL
 сразу после импорта без статистики — отдельная незакрытая задача в verification README.
+
+
+### Синхронизация модели с изменившимся dev
+
+После merge dev #210 CodeQL frontend остановился на stale snapshot до компиляции:
+изменился mcp-server-core/build.gradle.kts. Ветка синхронизирована с dev 53378e8fa,
+граф заново экспортирован. Новый внешний вход generateMcpWidget — client card.html —
+явно выбирает mcp-server-core и CLI/Node-потребителей одновременно с клиентом.
+Защита stale snapshot не ослабляется; изменение базовой Gradle-модели требует
+синхронизации ветки и refresh-graph.
