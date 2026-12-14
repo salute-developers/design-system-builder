@@ -226,6 +226,49 @@ class ProjectConfigStoreAndCodecTest {
     }
 
     @Test
+    fun configCodecReadsAndWritesPaletteSource() {
+        val codec = ProjectConfigCodec()
+        val text = """
+            {
+              "projectId": "project-a",
+              "designSystemId": "design-system-a",
+              "credential": { "type": "env", "name": "DSBUILDER_PROJECT_A_API_KEY" },
+              "palette": { "tenant": "main" }
+            }
+        """.trimIndent()
+
+        val decoded = codec.decode(text)
+
+        assertEquals(ProjectPaletteConfig(tenant = "main"), decoded.palette)
+        assertEquals(decoded, codec.decode(codec.encode(decoded)))
+    }
+
+    @Test
+    fun configCodecDoesNotWriteMissingPalette() {
+        val encoded = ProjectConfigCodec().encode(projectConfig())
+
+        assertFalse(encoded.contains("\"palette\""))
+    }
+
+    @Test
+    fun configStoreUpdatesTenantsPreservingPalette() {
+        val fileSystem = initializedFileSystem()
+        val store = ProjectConfigStore(fileSystem)
+        store.updateConfig("/repo/.sdds/config.json") { config ->
+            config.copy(palette = ProjectPaletteConfig(tenant = "main"))
+        }
+
+        store.updateTenantsPreservingAliases(
+            configPath = "/repo/.sdds/config.json",
+            tenants = listOf(configTenant("tenant-a")),
+        )
+        store.updateTenants("/repo/.sdds/config.json", listOf(configTenant("tenant-b")))
+        val updated = ProjectConfigCodec().decode(fileSystem.readText("/repo/.sdds/config.json"))
+
+        assertEquals(ProjectPaletteConfig(tenant = "main"), updated.palette)
+    }
+
+    @Test
     fun configDiscoveryUsesCurrentDirectoryConfig() {
         val fileSystem = FakeWorkspaceFileSystem(currentDirectory = "/repo/package-a")
         fileSystem.writeText("/repo/package-a/.sdds/config.json", ProjectConfigCodec().encode(projectConfig("current")))

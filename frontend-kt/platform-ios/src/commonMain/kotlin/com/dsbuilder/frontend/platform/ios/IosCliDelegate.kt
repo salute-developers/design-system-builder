@@ -70,6 +70,11 @@ public class IosCliDelegate internal constructor(
     }
 
     override suspend fun run(invocation: DelegateInvocation): DelegateResult {
+        if (invocation.capability !in capabilities) {
+            return DelegateResult.Unsupported(
+                "Toolchain 'ios' does not support ${invocation.capability.label} for platform 'swiftui'.",
+            )
+        }
         val commands = commands(invocation)
         val executable = locator.locate(invocation.toolOverride)
             ?: return DelegateResult.ToolchainMissing(missingHint(invocation.toolOverride))
@@ -103,6 +108,8 @@ public class IosCliDelegate internal constructor(
             generationArguments("components", invocation),
         )
         Capability.DOCS_AGGREGATE -> listOf(docsArguments(invocation))
+        // Не объявлена в [capabilities]: [run] отвечает Unsupported раньше.
+        Capability.PALETTE -> emptyList()
     }
 
     /**
@@ -138,6 +145,7 @@ public class IosCliDelegate internal constructor(
         Capability.COMPONENTS -> "Component variations generated from ${invocation.workspace.sddsDir}."
         Capability.DOCS_AGGREGATE -> "Documentation tree aggregated from ${invocation.workspace.sddsDir}."
         Capability.DESIGN_SYSTEM -> "Design system generated from ${invocation.workspace.sddsDir}."
+        Capability.PALETTE -> "Palette generated from ${invocation.workspace.sddsDir}."
     }
 
     /** Результат чтения версии инструмента. */

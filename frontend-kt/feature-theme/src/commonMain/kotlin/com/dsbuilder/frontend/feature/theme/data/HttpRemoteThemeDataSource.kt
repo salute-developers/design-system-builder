@@ -4,13 +4,18 @@ import com.dsbuilder.frontend.core.auth.BackendCredential
 import com.dsbuilder.frontend.core.network.AuthenticatedHttpClientFactory
 import com.dsbuilder.frontend.core.network.AuthenticatedHttpResult
 import com.dsbuilder.frontend.core.network.ReadBoundary
+import com.dsbuilder.frontend.feature.theme.application.RemotePaletteSource
 import com.dsbuilder.frontend.feature.theme.application.RemoteTenantThemeCommand
 import com.dsbuilder.frontend.feature.theme.application.RemoteThemeCommand
 import com.dsbuilder.frontend.feature.theme.application.RemoteThemeDataSource
 import com.dsbuilder.frontend.feature.theme.application.RemoteThemeResult
+import com.dsbuilder.frontend.feature.theme.domain.PaletteColorSpace
 import com.dsbuilder.frontend.feature.theme.domain.PaletteItem
+import com.dsbuilder.frontend.feature.theme.domain.PaletteRamp
 import com.dsbuilder.frontend.feature.theme.domain.Platform
 import com.dsbuilder.frontend.feature.theme.domain.Tenant
+import com.dsbuilder.frontend.feature.theme.domain.TenantPalette
+import com.dsbuilder.frontend.feature.theme.domain.TenantPaletteGroup
 import com.dsbuilder.frontend.feature.theme.domain.Token
 import com.dsbuilder.frontend.feature.theme.domain.TokenValue
 import kotlinx.serialization.KSerializer
@@ -24,7 +29,7 @@ import kotlinx.serialization.json.JsonElement
  */
 internal class HttpRemoteThemeDataSource(
     private val httpClientFactory: AuthenticatedHttpClientFactory,
-) : RemoteThemeDataSource {
+) : RemoteThemeDataSource, RemotePaletteSource {
     private val json = Json {
         ignoreUnknownKeys = true
     }
@@ -73,6 +78,49 @@ internal class HttpRemoteThemeDataSource(
             ),
             decode = ::decodePalette,
             parseFailureMessage = "Error: Cannot parse palette response.",
+            expectedSystem = command.context.designSystemId.value,
+            credential = command.credential,
+            expectedReadContext = command.readContext,
+            expectedVersion = command.context.selectedVersion,
+        )
+    }
+
+    /**
+     * Общий каталог палитры стенда целиком. Каталог не версионируется и не привязан к ДС: ответ не несёт
+     * `X-DS-Read-Context`, поэтому граница чтения не передаётся и не проверяется.
+     */
+    override suspend fun fetchBasePalette(
+        command: RemoteThemeCommand,
+        colorSpace: PaletteColorSpace,
+    ): RemoteThemeResult<List<PaletteItem>> {
+        val client = httpClientFactory.create(command.apiUrl.value, command.credential)
+        // HEX — без параметра: ответ прежний и у серверов, которые параметра не знают.
+        val query = if (colorSpace == PaletteColorSpace.HEX) "" else "?colorSpace=${colorSpace.wireValue}"
+        return when (
+            val result = client.get(
+                "/api/projects/${command.context.projectId.value}/design-systems/catalog/palette$query",
+            )
+        ) {
+            is AuthenticatedHttpResult.Success -> decodePalette(result.body)
+                ?.let { RemoteThemeResult.Success(it) }
+                ?: RemoteThemeResult.Failed("Error: Cannot parse palette catalog response.")
+            is AuthenticatedHttpResult.Failure -> RemoteThemeResult.Failed(
+                result.message,
+                statusCode = result.statusCode,
+            )
+        }
+    }
+
+    override suspend fun fetchTenantPalette(command: RemoteTenantThemeCommand): RemoteThemeResult<TenantPalette> {
+        val client = httpClientFactory.create(command.apiUrl.value, command.credential)
+        return getDecoded(
+            result = client.get(
+                "/api/projects/${command.context.projectId.value}/design-systems/" +
+                    "${command.context.designSystemId.value}/tenants/${command.tenantId}/palette" +
+                    boundaryQuery(command.context.selectedVersion, command.readContext),
+            ),
+            decode = ::decodeTenantPalette,
+            parseFailureMessage = "Error: Cannot parse palette response for tenant `${command.tenantId}`.",
             expectedSystem = command.context.designSystemId.value,
             credential = command.credential,
             expectedReadContext = command.readContext,
@@ -130,6 +178,7 @@ internal class HttpRemoteThemeDataSource(
             } else {
                 result.message
             },
+            statusCode = result.statusCode,
         )
     }
 
@@ -141,6 +190,13 @@ internal class HttpRemoteThemeDataSource(
 
     private fun decodePalette(body: String): List<PaletteItem>? =
         decodeList(body, PaletteItemResponse.serializer())?.map { it.toDomain() }
+
+    private fun decodeTenantPalette(body: String): TenantPalette? =
+        try {
+            json.decodeFromString(TenantPaletteResponse.serializer(), body).toDomain()
+        } catch (exception: IllegalArgumentException) {
+            null
+        }
 
     private fun decodeTokenValues(body: String): List<TokenValue>? =
         try {
@@ -228,6 +284,61 @@ private data class PaletteItemResponse(
         updatedAt = updatedAt,
     )
 }
+
+/** Поля `ThemePalette`, нужные для `colors.json`; остальные поля ответа игнорируются. */
+@Serializable
+private data class TenantPaletteResponse(
+    val groups: List<PaletteGroupResponse>,
+    val template: List<PaletteTemplateRampResponse>,
+) {
+    fun toDomain(): TenantPalette = TenantPalette(
+        groups = groups.map { group ->
+            TenantPaletteGroup(
+                systemKey = group.systemKey.takeIf { group.kind == "system" },
+                label = group.label,
+                ramps = group.ramps.map { ramp ->
+                    PaletteRamp(ramp.slot.type, ramp.slot.shade, ramp.steps.associate { it.step to it.value })
+                },
+            )
+        },
+        template = template.map { ramp ->
+            PaletteRamp(ramp.type, ramp.shade, ramp.steps.associate { it.step to it.value })
+        },
+    )
+}
+
+@Serializable
+private data class PaletteGroupResponse(
+    val kind: String,
+    val systemKey: String? = null,
+    val label: String,
+    val ramps: List<PaletteGroupRampResponse>,
+)
+
+@Serializable
+private data class PaletteGroupRampResponse(
+    val slot: PaletteSlotResponse,
+    val steps: List<PaletteStepResponse>,
+)
+
+@Serializable
+private data class PaletteSlotResponse(
+    val type: String,
+    val shade: String,
+)
+
+@Serializable
+private data class PaletteTemplateRampResponse(
+    val type: String,
+    val shade: String,
+    val steps: List<PaletteStepResponse>,
+)
+
+@Serializable
+private data class PaletteStepResponse(
+    val step: Int,
+    val value: String,
+)
 
 @Serializable
 private data class TokenValueResponse(

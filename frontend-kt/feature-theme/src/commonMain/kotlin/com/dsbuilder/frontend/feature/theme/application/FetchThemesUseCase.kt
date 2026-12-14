@@ -80,50 +80,19 @@ public class FetchThemesUseCase internal constructor(
             )
         }
 
-    @Suppress("ReturnCount")
-    private suspend fun resolveRuntime(command: FetchThemesCommand): RuntimeResolutionResult {
-        val found = when (
-            val result = projectContextReader.requireContext(null, command.designSystemUri)
-        ) {
-            is ProjectContextReadResult.Failed -> return RuntimeResolutionResult.Failed(result.message)
-            is ProjectContextReadResult.Found -> result
-        }
-        val context = found.context
-        if (context.configPath.isBlank() && command.destinationDirectory.isNullOrBlank()) {
-            return RuntimeResolutionResult.Failed(
-                "theme fetch requires --destination <directory> without a local .sdds/config.json.",
-            )
-        }
-        if (context.configPath.isNotBlank() && command.destinationDirectory != null) {
-            return RuntimeResolutionResult.Failed(
-                "--destination is only supported with a design-system link outside local .sdds.",
-            )
-        }
-        val apiUrl = projectApiUrlProvider.resolve(command.apiUrlOverride, found.projectEnvironment)
-        val credential = when (
-            val result = credentialProvider.resolve(
-                CredentialRequest(
-                    apiUrl,
-                    command.apiKeyOverride,
-                    context.credentialEnvName,
-                    context.credentialPolicy,
-                    found.projectEnvironment,
-                    requirement = CredentialRequirement.READ_OPTIONAL,
-                ),
-            )
-        ) {
-            is CredentialResult.Selected -> result.credential
-            is CredentialResult.Failed -> return RuntimeResolutionResult.Failed(result.message)
-        }
-
-        return RuntimeResolutionResult.Resolved(
-            ThemeRuntime(
-                context = context,
-                apiUrl = apiUrl,
-                credential = credential,
+    private suspend fun resolveRuntime(command: FetchThemesCommand): RuntimeResolutionResult =
+        resolveThemeRuntime(
+            projectContextReader = projectContextReader,
+            credentialProvider = credentialProvider,
+            projectApiUrlProvider = projectApiUrlProvider,
+            request = ThemeRuntimeRequest(
+                operation = "theme fetch",
+                apiKeyOverride = command.apiKeyOverride,
+                apiUrlOverride = command.apiUrlOverride,
+                designSystemUri = command.designSystemUri,
+                destinationDirectory = command.destinationDirectory,
             ),
         )
-    }
 }
 
 private sealed interface WritePlanResult {
@@ -143,7 +112,7 @@ internal data class ThemeRuntime(
     val readContext: String? = null,
 )
 
-private sealed interface RuntimeResolutionResult {
+internal sealed interface RuntimeResolutionResult {
     data class Resolved(
         val runtime: ThemeRuntime,
     ) : RuntimeResolutionResult
@@ -195,4 +164,64 @@ public sealed interface FetchThemesResult {
     public data class Failed(
         public val message: String,
     ) : FetchThemesResult
+}
+
+/** Параметры выбора контекста, адреса API и учётных данных для загрузки темы или палитры. */
+internal data class ThemeRuntimeRequest(
+    val operation: String,
+    val apiKeyOverride: String?,
+    val apiUrlOverride: String?,
+    val designSystemUri: String?,
+    val destinationDirectory: String?,
+)
+
+/** Общий для `theme fetch` и `palette fetch` выбор контекста, адреса API и учётных данных. */
+@Suppress("ReturnCount")
+internal suspend fun resolveThemeRuntime(
+    projectContextReader: ProjectContextReader,
+    credentialProvider: CredentialProvider,
+    projectApiUrlProvider: ProjectApiUrlProvider,
+    request: ThemeRuntimeRequest,
+): RuntimeResolutionResult {
+    val found = when (
+        val result = projectContextReader.requireContext(null, request.designSystemUri)
+    ) {
+        is ProjectContextReadResult.Failed -> return RuntimeResolutionResult.Failed(result.message)
+        is ProjectContextReadResult.Found -> result
+    }
+    val context = found.context
+    if (context.configPath.isBlank() && request.destinationDirectory.isNullOrBlank()) {
+        return RuntimeResolutionResult.Failed(
+            "${request.operation} requires --destination <directory> without a local .sdds/config.json.",
+        )
+    }
+    if (context.configPath.isNotBlank() && request.destinationDirectory != null) {
+        return RuntimeResolutionResult.Failed(
+            "--destination is only supported with a design-system link outside local .sdds.",
+        )
+    }
+    val apiUrl = projectApiUrlProvider.resolve(request.apiUrlOverride, found.projectEnvironment)
+    val credential = when (
+        val result = credentialProvider.resolve(
+            CredentialRequest(
+                apiUrl,
+                request.apiKeyOverride,
+                context.credentialEnvName,
+                context.credentialPolicy,
+                found.projectEnvironment,
+                requirement = CredentialRequirement.READ_OPTIONAL,
+            ),
+        )
+    ) {
+        is CredentialResult.Selected -> result.credential
+        is CredentialResult.Failed -> return RuntimeResolutionResult.Failed(result.message)
+    }
+
+    return RuntimeResolutionResult.Resolved(
+        ThemeRuntime(
+            context = context,
+            apiUrl = apiUrl,
+            credential = credential,
+        ),
+    )
 }

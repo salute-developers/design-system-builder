@@ -15,7 +15,7 @@ import com.dsbuilder.frontend.core.process.ProcessRunner
 /**
  * Делегат платформы React: запускает web-генератор.
  *
- * Тема и компоненты генерируются раздельно, как у Android: `THEME`, `COMPONENTS`; `DESIGN_SYSTEM` — обе
+ * Тема, компоненты и палитра генерируются раздельно: `THEME`, `COMPONENTS`, `PALETTE`; `DESIGN_SYSTEM` — обе
  * части одним запуском (с `--package` — один полный пакет). Генератор берётся из каталога `js/cli`
  * (`--tool` или `DSBUILDER_WEB_TOOL`, запуск `npm run generate:*` из этого каталога) либо глобально
  * установленный `dsbuilder-web-generator` (запуск из рабочей копии). В обоих случаях генератору
@@ -119,6 +119,7 @@ public class WebNpmDelegate internal constructor(
         val COMMANDS: Map<Capability, String> = mapOf(
             Capability.THEME to "theme",
             Capability.COMPONENTS to "components",
+            Capability.PALETTE to "palette",
             Capability.DESIGN_SYSTEM to "ds",
             Capability.DOCS_AGGREGATE to "docs",
         )
