@@ -66,6 +66,10 @@ internal object NodeWorkspaceFileSystem : WorkspaceFileSystem {
         nodeFs.writeFileSync(path, buffer)
     }
 
+    override fun atomicReplace(source: String, target: String) {
+        nodeFs.renameSync(source, target)
+    }
+
     override fun sink(path: String): BufferedSink {
         val fd = nodeFs.openSync(path, "w") as Int
         return object : Sink {

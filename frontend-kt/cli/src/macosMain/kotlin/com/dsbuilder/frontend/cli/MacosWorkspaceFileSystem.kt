@@ -29,6 +29,7 @@ import platform.posix.getcwd
 import platform.posix.mkdir
 import platform.posix.opendir
 import platform.posix.readdir
+import platform.posix.rename
 import platform.posix.rewind
 import platform.posix.unlink
 
@@ -154,32 +155,31 @@ internal object MacosWorkspaceFileSystem : WorkspaceFileSystem {
     }
 
     override fun writeText(path: String, text: String) {
-        val file = fopen(path, "wb") ?: error("Cannot open file for writing: $path")
-
-        try {
-            val bytes = text.encodeToByteArray()
-            if (bytes.isNotEmpty()) {
-                bytes.usePinned { pinned ->
-                    fwrite(pinned.addressOf(0), 1.convert(), bytes.size.convert(), file)
-                }
-            }
-        } finally {
-            fclose(file)
-        }
+        writeBytes(path, text.encodeToByteArray())
     }
 
+    /** Ошибка записи и закрытия — исключение: иначе обрезанный файл выглядел бы успешно записанным. */
     override fun writeBytes(path: String, bytes: ByteArray) {
         val file = fopen(path, "wb") ?: error("Cannot open file for writing: $path")
-
-        try {
-            if (bytes.isNotEmpty()) {
+        val written = try {
+            if (bytes.isEmpty()) {
+                0
+            } else {
                 bytes.usePinned { pinned ->
-                    fwrite(pinned.addressOf(0), 1.convert(), bytes.size.convert(), file)
+                    fwrite(pinned.addressOf(0), 1.convert(), bytes.size.convert(), file).toInt()
                 }
             }
-        } finally {
+        } catch (exception: Throwable) {
             fclose(file)
+            throw exception
         }
+        val closed = fclose(file) == 0
+        check(written == bytes.size) { "Cannot write file $path: wrote $written of ${bytes.size} bytes" }
+        check(closed) { "Cannot close file $path after writing" }
+    }
+
+    override fun atomicReplace(source: String, target: String) {
+        check(rename(source, target) == 0) { "Cannot replace $target" }
     }
 
     override fun sink(path: String): BufferedSink {

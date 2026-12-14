@@ -22,6 +22,7 @@ import com.dsbuilder.frontend.feature.theme.domain.TenantPalette
  * из каталога целиком одной группой `base`; базовая палитра требует входа. Контекст, адрес API и учётные данные
  * выбираются так же, как у `theme fetch`. Цветовое пространство базовой палитры — `--color-space`, иначе `hex`;
  * в конфиге оно не хранится. Значение и сочетание с темой проверяются до учётных данных и сети.
+ * Шаг палитры в `ds fetch` без входа может пропустить базовую палитру ([FetchPaletteCommand.skipBaseWithoutSignIn]).
  */
 public class FetchPaletteUseCase internal constructor(
     private val projectContextReader: ProjectContextReader,
@@ -54,6 +55,9 @@ public class FetchPaletteUseCase internal constructor(
         ) {
             is RuntimeResolutionResult.Failed -> return FetchPaletteResult.Failed(result.message)
             is RuntimeResolutionResult.Resolved -> result.runtime.copy(readContext = command.readContext)
+        }
+        if (tenant == null && command.skipBaseWithoutSignIn && runtime.credential == BackendCredential.Anonymous) {
+            return FetchPaletteResult.Skipped(SKIPPED_WITHOUT_SIGN_IN)
         }
         val loaded = when (tenant) {
             null -> loadBase(runtime, colorSpace)
@@ -217,6 +221,8 @@ public class FetchPaletteUseCase internal constructor(
 
     private companion object {
         const val NOT_FOUND = 404
+        const val SKIPPED_WITHOUT_SIGN_IN = "Palette: skipped, the base palette requires sign-in. " +
+            "Run dsbuilder auth login or pass --api-key to fetch it."
         const val SIGN_IN_REQUIRED = "Error: Base palette requires sign-in: run dsbuilder auth login or pass --api-key."
         const val THEME_HEX_ONLY = "Error: Theme palettes are available only in hex. " +
             "Remove --color-space oklch, or fetch the base palette without a theme."
@@ -235,6 +241,8 @@ public class FetchPaletteUseCase internal constructor(
  * @property tenant тема из `--tenant` (`id`, имя или alias); важнее `palette.tenant` конфига.
  * @property readContext граница чтения, уже выбранная предыдущим шагом `ds fetch`.
  * @property colorSpace значение `--color-space` (`hex` или `oklch`), без него — `hex`; в конфиг не пишется.
+ * @property skipBaseWithoutSignIn при анонимных учётных данных пропустить базовую палитру вместо ошибки
+ * ([FetchPaletteResult.Skipped]): так `ds fetch` публичной ДС без входа завершается успешно.
  */
 public data class FetchPaletteCommand(
     public val apiKeyOverride: String?,
@@ -244,6 +252,7 @@ public data class FetchPaletteCommand(
     public val tenant: String? = null,
     public val readContext: String? = null,
     public val colorSpace: String? = null,
+    public val skipBaseWithoutSignIn: Boolean = false,
 )
 
 /** Результат загрузки палитры. */
@@ -264,6 +273,14 @@ public sealed interface FetchPaletteResult {
         public val readContext: String? = null,
         public val colorSpace: PaletteColorSpace = PaletteColorSpace.HEX,
     ) : FetchPaletteResult
+
+    /**
+     * Базовая палитра пропущена без сети: учётные данные анонимные, а команда разрешила пропуск;
+     * `colors.json` не изменён.
+     *
+     * @property message user-facing сообщение о пропуске.
+     */
+    public data class Skipped(public val message: String) : FetchPaletteResult
 
     /**
      * Загрузка завершилась ошибкой; `colors.json` не изменён.

@@ -29,6 +29,9 @@ import com.github.ajalt.clikt.parameters.options.option
  * контекста и ключа и границу чтения, выбранную темой; при отказе темы остальное не загружается.
  * Палитра — последним шагом: её ошибка даёт код 1, но записанные тема и компоненты остаются.
  * Аргументы палитры (`--color-space` и его сочетание с `palette.tenant`) проверяются до первой загрузки.
+ * Без входа и без `--color-space` базовая палитра пропускается с кодом 0: анонимный `ds fetch` публичной ДС
+ * в CI не должен падать из-за палитры, которой нужен вход. Явный `--color-space` — просьба загрузить палитру,
+ * и тогда отказ без входа остаётся ошибкой.
  */
 internal class DsFetchCliCommand(
     private val fetchThemesUseCase: FetchThemesUseCase,
@@ -49,7 +52,8 @@ internal class DsFetchCliCommand(
     private val colorSpace: String? by option("--color-space", metavar = "hex|oklch")
         .help(
             "Color space of the base palette for this run: hex (default) or oklch; not saved to " +
-                ".sdds/config.json. Theme palettes (palette.tenant) are hex only.",
+                ".sdds/config.json. Theme palettes (palette.tenant) are hex only. Without sign-in the base " +
+                "palette is skipped unless this option is given; with it, sign-in is required.",
         )
 
     override suspend fun runOperation() {
@@ -59,6 +63,7 @@ internal class DsFetchCliCommand(
             designSystemUri = designSystem,
             destinationDirectory = destination,
             colorSpace = colorSpace,
+            skipBaseWithoutSignIn = colorSpace == null,
         )
         fetchPaletteUseCase.validate(paletteCommand)?.let { message ->
             echo(message)
@@ -112,6 +117,7 @@ internal class DsFetchCliCommand(
         echo("")
         when (palette) {
             is FetchPaletteResult.Fetched -> echo(palette.render())
+            is FetchPaletteResult.Skipped -> echo(palette.message)
             is FetchPaletteResult.Failed -> {
                 echo(palette.message)
                 throw ProgramResult(statusCode = 1)

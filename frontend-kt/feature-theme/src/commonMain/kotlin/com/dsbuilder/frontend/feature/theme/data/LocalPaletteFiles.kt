@@ -14,6 +14,7 @@ import com.dsbuilder.frontend.feature.theme.domain.PaletteColors
 import com.dsbuilder.frontend.feature.theme.domain.toJson
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlin.random.Random
 
 /**
  * Читает `palette.tenant` и alias тем из найденного `.sdds/config.json`. С `--destination` читается уже существующий
@@ -75,13 +76,29 @@ internal class LocalPaletteFileWriter(
             val paletteDirectory = fileSystem.resolve(sddsDirectory, PALETTE_DIRECTORY)
             fileSystem.createDirectories(paletteDirectory)
             val path = fileSystem.resolve(paletteDirectory, COLORS_FILE_NAME)
-            fileSystem.writeText(path, json.encodeToString(JsonObject.serializer(), colors.toJson()) + "\n")
+            writeReplacing(path, json.encodeToString(JsonObject.serializer(), colors.toJson()) + "\n")
             LocalPaletteWriteResult.Written(path)
         } catch (exception: ProjectConfigException) {
             LocalPaletteWriteResult.Failed("Error: ${exception.message}")
         } catch (exception: Exception) {
             LocalPaletteWriteResult.Failed("Error: Cannot write palette: ${exception.message}")
         }
+
+    /**
+     * Пишет во временный файл рядом и заменяет `path` переименованием: ошибка записи оставляет прежний файл,
+     * а не обрезанный JSON. Уникальное имя не даёт параллельным запускам писать в один временный файл.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private fun writeReplacing(path: String, text: String) {
+        val temporary = "$path.${Random.nextLong().toULong().toString(radix = 36)}.tmp"
+        try {
+            fileSystem.writeText(temporary, text)
+            fileSystem.atomicReplace(temporary, path)
+        } catch (exception: Throwable) {
+            runCatching { fileSystem.deleteFile(temporary) }
+            throw exception
+        }
+    }
 
     private fun destinationConfig(context: ProjectContext, directory: String): String {
         val existing = destinationConfigPath(fileSystem, directory)

@@ -110,6 +110,32 @@ class FetchPaletteUseCaseTest {
     }
 
     @Test
+    fun anonymousBaseModeIsSkippedOnRequestWithoutRequestsAndWrites() = runTest {
+        val writes = mutableListOf<PaletteColors>()
+        val source = FakeSource()
+
+        val result = useCase(source, writes = writes, credential = BackendCredential.Anonymous)
+            .execute(command(skipBaseWithoutSignIn = true))
+
+        assertTrue(assertIs<FetchPaletteResult.Skipped>(result).message.contains("requires sign-in"))
+        assertTrue(source.calls.isEmpty())
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    fun skipRequestDoesNotAffectTenantModeOrSignedInBaseMode() = runTest {
+        val tenantResult = useCase(
+            FakeSource(),
+            LocalPaletteConfig(tenant = "Main"),
+            credential = BackendCredential.Anonymous,
+        ).execute(command(skipBaseWithoutSignIn = true))
+        val baseResult = useCase(FakeSource()).execute(command(skipBaseWithoutSignIn = true))
+
+        assertEquals("Main", assertIs<FetchPaletteResult.Fetched>(tenantResult).source)
+        assertEquals("base", assertIs<FetchPaletteResult.Fetched>(baseResult).source)
+    }
+
+    @Test
     fun anonymousTenantModeStillWorks() = runTest {
         val source = FakeSource()
 
@@ -238,14 +264,19 @@ class FetchPaletteUseCaseTest {
         }
     }
 
-    private fun command(readContext: String? = null, tenant: String? = null, colorSpace: String? = null) =
-        FetchPaletteCommand(
-            apiKeyOverride = null,
-            apiUrlOverride = null,
-            tenant = tenant,
-            readContext = readContext,
-            colorSpace = colorSpace,
-        )
+    private fun command(
+        readContext: String? = null,
+        tenant: String? = null,
+        colorSpace: String? = null,
+        skipBaseWithoutSignIn: Boolean = false,
+    ) = FetchPaletteCommand(
+        apiKeyOverride = null,
+        apiUrlOverride = null,
+        tenant = tenant,
+        readContext = readContext,
+        colorSpace = colorSpace,
+        skipBaseWithoutSignIn = skipBaseWithoutSignIn,
+    )
 
     private fun useCase(
         source: FakeSource,

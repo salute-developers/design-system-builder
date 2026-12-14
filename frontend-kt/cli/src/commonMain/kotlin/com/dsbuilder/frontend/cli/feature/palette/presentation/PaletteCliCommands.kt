@@ -65,6 +65,8 @@ internal class PaletteFetchCliCommand(
         }
         when (result) {
             is FetchPaletteResult.Fetched -> echo(result.render())
+            // `palette fetch` пропуск не запрашивает; ветка нужна только для полноты `when`.
+            is FetchPaletteResult.Skipped -> echo(result.message)
             is FetchPaletteResult.Failed -> {
                 echo(result.message)
                 throw ProgramResult(statusCode = 1)

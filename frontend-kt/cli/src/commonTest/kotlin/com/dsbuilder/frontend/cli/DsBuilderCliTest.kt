@@ -1497,6 +1497,48 @@ class DsBuilderCliTest {
     }
 
     @Test
+    fun paletteWriteOrReplaceFailureKeepsPreviousFileWithoutTemporaryFiles() = runTest {
+        listOf<(FakeFileSystem) -> Unit>(
+            { it.writeFailurePath = "/repo/.sdds/palette/colors.json" },
+            { it.replaceFailurePath = "/repo/.sdds/palette/colors.json" },
+        ).forEach { breakWrite ->
+            val fileSystem = initializedFileSystem()
+            fileSystem.createDirectories("/repo/.sdds/palette")
+            fileSystem.writeText("/repo/.sdds/palette/colors.json", PREVIOUS_COLORS)
+            breakWrite(fileSystem)
+
+            val result = DsBuilderCli(
+                fakeRuntime(
+                    fileSystem = fileSystem,
+                    environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                    httpResults = successfulThemeHttpResults(),
+                ),
+            ).execute(listOf("palette", "fetch"))
+
+            assertEquals(1, result.exitCode, result.output)
+            assertTrue(result.output.contains("Cannot write palette"), result.output)
+            assertEquals(PREVIOUS_COLORS, fileSystem.readText("/repo/.sdds/palette/colors.json"))
+            assertEquals(listOf("/repo/.sdds/palette/colors.json"), fileSystem.listFiles("/repo/.sdds/palette"))
+        }
+    }
+
+    @Test
+    fun paletteFetchLeavesNoTemporaryFiles() = runTest {
+        val fileSystem = initializedFileSystem()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults(),
+            ),
+        ).execute(listOf("palette", "fetch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertEquals(listOf("/repo/.sdds/palette/colors.json"), fileSystem.listFiles("/repo/.sdds/palette"))
+    }
+
+    @Test
     fun publicDsFetchPassesThemeBoundaryToPalette() = runTest {
         val calls = mutableListOf<String>()
         val versionId = "550e8400-e29b-41d4-a716-446655440001"
@@ -1539,7 +1581,41 @@ class DsBuilderCliTest {
     }
 
     @Test
-    fun anonymousDsFetchKeepsThemeAndComponentsButBasePaletteRequiresSignIn() = runTest {
+    fun anonymousDsFetchSkipsBasePaletteAndKeepsPreviousFile() = runTest {
+        val (fileSystem, calls, result) = anonymousDsFetch(extraArgs = emptyList())
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(result.output.contains("Palette: skipped, the base palette requires sign-in"), result.output)
+        assertTrue(fileSystem.exists("/repo/.sdds/tenants/palette.json"))
+        assertTrue(fileSystem.exists("/repo/.sdds/components/meta.json"))
+        assertEquals(PREVIOUS_COLORS, fileSystem.readText("/repo/.sdds/palette/colors.json"))
+        assertFalse(calls.any { it.startsWith(PALETTE_CATALOG_PATH) })
+    }
+
+    @Test
+    fun anonymousDsFetchWithColorSpaceRequiresSignIn() = runTest {
+        val (fileSystem, calls, result) = anonymousDsFetch(extraArgs = listOf("--color-space", "oklch"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Base palette requires sign-in"), result.output)
+        assertTrue(fileSystem.exists("/repo/.sdds/tenants/palette.json"))
+        assertTrue(fileSystem.exists("/repo/.sdds/components/meta.json"))
+        assertEquals(PREVIOUS_COLORS, fileSystem.readText("/repo/.sdds/palette/colors.json"))
+        assertFalse(calls.any { it.startsWith(PALETTE_CATALOG_PATH) })
+    }
+
+    @Test
+    fun anonymousPaletteFetchStillRequiresSignIn() = runTest {
+        val fileSystem = initializedFileSystem()
+
+        val result = DsBuilderCli(fakeRuntime(fileSystem = fileSystem)).execute(listOf("palette", "fetch"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Base palette requires sign-in"), result.output)
+        assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    private suspend fun anonymousDsFetch(extraArgs: List<String>): Triple<FakeFileSystem, List<String>, CliResult> {
         val calls = mutableListOf<String>()
         val versionId = "550e8400-e29b-41d4-a716-446655440001"
         val metadata = """{
@@ -1553,17 +1629,13 @@ class DsBuilderCliTest {
             )
         }.toMap()
         val fileSystem = initializedFileSystem()
+        fileSystem.createDirectories("/repo/.sdds/palette")
+        fileSystem.writeText("/repo/.sdds/palette/colors.json", PREVIOUS_COLORS)
 
         val result = DsBuilderCli(
             fakeRuntime(fileSystem = fileSystem, httpResults = responses, onGet = { calls += it }),
-        ).execute(listOf("ds", "fetch"))
-
-        assertEquals(1, result.exitCode, result.output)
-        assertTrue(result.output.contains("Base palette requires sign-in"), result.output)
-        assertTrue(fileSystem.exists("/repo/.sdds/tenants/palette.json"))
-        assertTrue(fileSystem.exists("/repo/.sdds/components/meta.json"))
-        assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
-        assertFalse(calls.any { it.startsWith(PALETTE_CATALOG_PATH) })
+        ).execute(listOf("ds", "fetch") + extraArgs)
+        return Triple(fileSystem, calls, result)
     }
 
     @Test
@@ -2838,7 +2910,10 @@ private class FakeFileSystem(
 ) : WorkspaceFileSystem {
     private val files = mutableMapOf<String, ByteArray>()
     private val directories = mutableSetOf<String>()
+
+    /** Запись ломается для этого пути и временных файлов рядом с ним (`<path>.<суффикс>.tmp`). */
     var writeFailurePath: String? = null
+    var replaceFailurePath: String? = null
 
     override fun currentWorkingDirectory(): String = normalize(currentDirectory)
 
@@ -2887,7 +2962,7 @@ private class FakeFileSystem(
         files[normalize(path)] ?: error("Missing file: $path")
 
     override fun writeText(path: String, text: String) {
-        check(path != writeFailurePath) { "Cannot write $path" }
+        check(writeFailurePath?.let { path == it || path.startsWith("$it.") } != true) { "Cannot write $path" }
         val normalized = normalize(path)
         parent(normalized)?.let { directories += it }
         files[normalized] = text.encodeToByteArray()
@@ -2920,6 +2995,11 @@ private class FakeFileSystem(
         }.buffer()
     }
 
+    override fun atomicReplace(source: String, target: String) {
+        check(target != replaceFailurePath) { "Cannot replace $target" }
+        files[normalize(target)] = files.remove(normalize(source)) ?: error("Missing file: $source")
+    }
+
     override fun deleteFile(path: String) {
         files.remove(normalize(path))
     }
@@ -2950,6 +3030,7 @@ private class RecordingClientAnalytics : Analytics {
 
 private const val PALETTE_CATALOG_PATH = "/api/projects/project-a/design-systems/catalog/palette"
 private const val OKLCH_CATALOG_PATH = "$PALETTE_CATALOG_PATH?colorSpace=oklch"
+private const val PREVIOUS_COLORS = "{ \"base\": { \"red\": { \"500\": \"#FF0000\" } } }\n"
 
 /** Версия ссылки в запросах ДС; общий каталог палитры не версионируется. */
 private fun Map<String, AuthenticatedHttpResult>.withVersionQuery(): Map<String, AuthenticatedHttpResult> =

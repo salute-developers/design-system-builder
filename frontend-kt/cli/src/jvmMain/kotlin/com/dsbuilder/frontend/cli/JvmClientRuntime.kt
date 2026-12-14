@@ -99,6 +99,10 @@ private object JvmWorkspaceFileSystem : WorkspaceFileSystem {
         File(path).writeBytes(bytes)
     }
 
+    override fun atomicReplace(source: String, target: String) {
+        Files.move(File(source).toPath(), File(target).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    }
+
     override fun sink(path: String): BufferedSink = File(path).sink().buffer()
 
     override fun deleteFile(path: String) {
