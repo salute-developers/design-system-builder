@@ -38,6 +38,8 @@ public data class McpServerConfig(
     public val workspace: String? = null,
     /** Команда входа текущего launcher для нейтральных подсказок. */
     public val authLoginCommand: String = "dsbuilder auth login",
+    /** Restrict this connection to read tools and expose the MCP Apps views. */
+    public val readOnlyApps: Boolean = false,
 )
 
 /**
@@ -134,6 +136,8 @@ public data class McpToolResult(
     public val isError: Boolean,
     /** Serialized JSON payload returned to the MCP client. */
     public val body: String,
+    /** View data matching the advertised output schema on an Apps connection. */
+    public val structuredContent: JsonObject? = null,
 )
 
 /**
@@ -222,9 +226,16 @@ public class DsBuilderMcpServerCore(
         "component_tokens_get" to componentMcpTools::componentTokensGet,
     )
 
-    /** Возвращает общий набор инструментов чтения и редактирования. */
-    public fun tools(): List<McpToolDefinition> =
+    internal val readOnlyApps: Boolean get() = config.readOnlyApps
+
+    private val registeredTools = if (config.readOnlyApps) {
+        readOnlyMcpToolDefinitions().filter { it.name in appReadTools }.map(::withAppInputs)
+    } else {
         readOnlyMcpToolDefinitions() + editorMcpToolDefinitions() + designDocumentMcpDefinitions()
+    }
+
+    /** Tools registered for this connection. */
+    public fun tools(): List<McpToolDefinition> = registeredTools
 
     /**
      * Dispatches one MCP tool call to the shared application layer.
@@ -237,8 +248,10 @@ public class DsBuilderMcpServerCore(
                 designDocuments.call(name, arguments)
             } else if (name in editorNames) {
                 editorTools.call(name, arguments)
+            } else if (readOnlyApps && name in appViews) {
+                callAppView(name, arguments, ::readTool)
             } else {
-                nonModelHandlers[name]?.invoke(arguments) ?: modelMcpTools.read(name, arguments)
+                readTool(name, arguments)
             }
             outcome = toolOutcomes.getValue(result.isError)
             return result
@@ -249,6 +262,9 @@ public class DsBuilderMcpServerCore(
             notifyToolObserver(name, outcome)
         }
     }
+
+    private suspend fun readTool(name: String, arguments: JsonObject): McpToolResult =
+        nonModelHandlers[name]?.invoke(arguments) ?: modelMcpTools.read(name, arguments)
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private suspend fun notifyToolObserver(name: String, outcome: String) {

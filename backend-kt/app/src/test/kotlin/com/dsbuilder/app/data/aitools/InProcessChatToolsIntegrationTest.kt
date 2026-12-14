@@ -5,6 +5,7 @@ import com.dsbuilder.ai.chat.data.tools.ChatToolCatalog
 import com.dsbuilder.ai.chat.domain.ToolResult
 import com.dsbuilder.authorization.ProjectActorType
 import com.dsbuilder.authorization.ProjectPrincipal
+import com.dsbuilder.documentation.search.application.DocumentationSearchOutcome
 import com.dsbuilder.ds.app.DsServiceConfiguration
 import com.dsbuilder.ds.app.module
 import com.dsbuilder.ds.components.data.GeneratedDesignSystemComponentInitializer
@@ -73,7 +74,11 @@ class InProcessChatToolsIntegrationTest {
                 val system = id(call(client, "POST", ROOT, """{"name":"chat-tools","projectName":"chat"}"""))
                 val tenant = id(call(client, "POST", "$ROOT/$system/tenants", """{"name":"chat-theme"}"""))
                 ChatToolsCoreSeed.capture(postgres, system)
-                val tools = inProcessChatTools(koin)
+                val docs = documentationChatTools(
+                    { DocumentationSearchOutcome.PublicationNotFound },
+                    { _, _ -> null },
+                )
+                val tools = inProcessChatTools(koin, docs)
                 val run = Runner(tools, system)
                 assertEquals(ChatToolCatalog.names, tools.supportedTools, "Every catalog tool needs a handler")
 
@@ -106,7 +111,17 @@ class InProcessChatToolsIntegrationTest {
                 run.ok("component_variations_get", """{"appearanceId":"$appearance"}""")
                 run.ok("component_properties_get", """{"componentId":"$button"}""")
                 val editor = run.ok("component_editor_get", """{"appearanceId":"$appearance"}""").obj()
-                run.ok("component_config_get", """{"appearanceId":"$appearance"}""")
+                val config = run.ok("component_config_get", """{"appearanceId":"$appearance"}""").obj()
+                val rows = config.getValue("propertyValues").jsonArray
+                val field = rows.first().jsonObject.text("propertyName")
+                val focused = run.ok(
+                    "component_config_get",
+                    """{"appearanceId":"$appearance","propertyNames":["$field"]}""",
+                ).obj()
+                assertEquals(
+                    rows.filter { it.jsonObject.text("propertyName") == field },
+                    focused.getValue("propertyValues").jsonArray.toList(),
+                )
                 val axes = editor.getValue("axes").jsonArray.map { it.jsonObject }
                 val selection = axes.map { it.getValue("values").jsonArray.first().jsonObject.text("id") }
                 run.ok(

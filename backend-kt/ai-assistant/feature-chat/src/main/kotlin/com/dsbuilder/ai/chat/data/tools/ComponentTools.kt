@@ -79,6 +79,11 @@ internal val componentTools = listOf(
         ChatToolKind.READ,
         appearanceId(),
         componentStrings("selectedValueIds", "Axis value IDs from component_variations_get.", required = false),
+        componentStrings(
+            "propertyNames",
+            "Exact names from component_properties_get. Return all states for those properties; omit for all names.",
+            required = false,
+        ),
     ),
     tool(
         "component_tokens_get",
