@@ -785,3 +785,14 @@ gates, JavaScript и compose seed также успешны.
   остаётся отдельной задачей в tools/verification/README.md, этот PR её не закрывает.
 - GitHub CI нового коммита: ожидается после публикации; прежние зелёные прогоны
   155d9845 не считаются проверкой этих исправлений.
+
+
+### Дополнение CodeQL: SHA выпуска
+
+Три новых bot findings указывали на checkout из output source-sha другого job
+перед cache-capable шагами. Output удалён: потребители используют github.sha,
+а build до setup Gradle/cache требует равенство fetched tag HEAD и GITHUB_SHA.
+Тег, сдвинувшийся относительно workflow, приводит к отказу. Точный SHA/несовпадение
+проверены реальным shell guard; FAST со Strictacode относительно a9d145dc прошёл,
+второй свежий read-only reviewer не нашёл blocking findings. Правило CodeQL не
+подавлялось, alerts не dismiss-ились; подтверждение ожидается от нового анализа.

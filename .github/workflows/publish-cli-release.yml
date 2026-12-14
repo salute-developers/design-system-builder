@@ -23,8 +23,6 @@ env:
 jobs:
   build:
     runs-on: macos-15
-    outputs:
-      source-sha: ${{ steps.source.outputs.sha }}
     steps:
       - name: Require the selected release tag
         shell: bash
@@ -40,9 +38,13 @@ jobs:
           python3 frontend-kt/cli/distribution/release.py version --tag "$CLI_RELEASE_TAG"
           git fetch origin "+refs/tags/$CLI_RELEASE_TAG:refs/tags/$CLI_RELEASE_TAG"
           git checkout --detach "refs/tags/$CLI_RELEASE_TAG"
-      - name: Record built source revision
-        id: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Require the workflow source revision
+        shell: bash
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo 'The selected tag moved away from the workflow source revision' >&2
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -151,7 +153,7 @@ jobs:
       - uses: actions/checkout@v4
         if: matrix.target == 'windows-x64'
         with:
-          ref: ${{ needs.build.outputs.source-sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -239,7 +241,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.build.outputs.source-sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-verification-gradle
         with:
@@ -293,7 +295,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.build.outputs.source-sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Use release tools from the selected tag
         run: cp -R frontend-kt/cli/distribution release-tools
