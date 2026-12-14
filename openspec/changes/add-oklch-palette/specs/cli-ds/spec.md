@@ -12,7 +12,7 @@
 
 #### Scenario: ds fetch без флага
 
-- **WHEN** разработчик запускает `ds fetch` без `--color-space`
+- **WHEN** разработчик с входом запускает `ds fetch` без `--color-space`, а `palette.tenant` не задан
 - **THEN** шаг палитры MUST записать HEX-палитру, даже если прошлый запуск был с `--color-space oklch`
 
 #### Scenario: ds fetch с темой и OKLCH
@@ -25,3 +25,9 @@
 
 - **WHEN** разработчик передал `--color-space rgb`
 - **THEN** `ds fetch` MUST завершиться с кодом 1 ошибкой, которая называет значение и допустимые варианты, до загрузки темы и без записи файлов
+
+#### Scenario: ds fetch с --color-space без входа
+
+- **WHEN** `ds fetch --color-space hex` или `--color-space oklch` выполняется с анонимными учётными данными, а `palette.tenant` не задан
+- **THEN** шаг палитры MUST NOT пропускаться, как без флага: явный флаг — просьба загрузить палитру, и CLI MUST вывести ошибку `Base palette requires sign-in` и завершиться с кодом 1
+- **THEN** записанные темы и компоненты MUST остаться на диске

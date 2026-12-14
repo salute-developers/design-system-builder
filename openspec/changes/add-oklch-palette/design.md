@@ -150,7 +150,7 @@ data class FetchPaletteResult.Fetched(/* … */, val colorSpace: PaletteColorSpa
 
 ### Каталог и анонимное чтение
 
-Каталог `…/catalog/palette` закрыт для анонимного чтения (`OpenApiDocumentResourceTest` это проверяет) и остаётся закрытым. Базовый режим `palette fetch` без входа отказывает понятной ошибкой в любом пространстве (решение change `add-palette-fetch-generate`).
+Каталог `…/catalog/palette` закрыт для анонимного чтения (`OpenApiDocumentResourceTest` это проверяет) и остаётся закрытым. Базовый режим `palette fetch` без входа отказывает понятной ошибкой в любом пространстве (решение change `add-palette-fetch-generate`). Шаг палитры в `ds fetch` без входа базовую палитру пропускает, но только без флага: с явным `--color-space` `ds fetch` передаёт `skipBaseWithoutSignIn = false`, и отказ без входа остаётся ошибкой. Поэтому явный `--color-space hex` и отсутствие флага без входа ведут себя по-разному; справка флага говорит об этом.
 
 ## Migration Plan
 

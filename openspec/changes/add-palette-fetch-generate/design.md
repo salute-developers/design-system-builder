@@ -67,9 +67,15 @@ flowchart LR
 
 `palette generate` использует общий `PlatformCapabilityRunner` с новой возможностью `Capability.PALETTE`. Web-делегат сопоставляет её с командой генератора `palette` (`generate:palette` в режиме `--tool`). Android и iOS её не объявляют, и общая последовательность проверок отвечает ошибкой возможности до запуска процесса.
 
+### Запись `colors.json`
+
+Файл пишется во временный файл с уникальным именем (`colors.json.<случайный суффикс>.tmp`) рядом и заменяет прежний переименованием `WorkspaceFileSystem.atomicReplace`: ошибка записи оставляет прежнюю палитру, а не обрезанный JSON, а параллельные запуски не пишут в один временный файл. Метод повторяет `CredentialStoreFileSystem.atomicReplace` из `core-auth`, и адаптеры берут те же вызовы: JVM `Files.move` с `ATOMIC_MOVE` и `REPLACE_EXISTING`, macOS `rename` с проверкой результата, Windows `MoveFileExW` с `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`, Node `renameSync`. Реализация по умолчанию в интерфейсе (копия и удаление) неатомарна и нужна только тестовым файловым системам; все боевые адаптеры её переопределяют. Адаптер macOS в `writeText` и `writeBytes` теперь проверяет результаты `fwrite` и `fclose`: там, где раньше была молчаливая порча файла, все вызывающие, включая запись конфига, тем и сессии, получат исключение. `sink()` и атомарная запись тем и компонентов — вне объёма.
+
 ### `ds fetch` и `ds generate`
 
 `ds fetch` — это `:cli` `DsFetchCliCommand`: у `feature-ds` нет use case загрузки, фичи друг от друга не зависят. Команда добавляет палитру последним шагом: тема → компоненты → палитра, и передаёт `readContext` из результата загрузки темы в `FetchPaletteCommand`, как сейчас в `FetchComponentsCommand`. `--destination` уходит и палитре: файл пишется в `<destination>/.sdds/palette/colors.json`, рядом с темами. Ошибка палитры даёт код 1, но уже записанные тема и компоненты остаются, как при ошибке компонентов после темы.
+
+Анонимный `ds fetch` публичной ДС до палитры завершался с кодом 0 и встроен в CI-скрипты с `set -e`. Базовой палитре нужен вход, поэтому `ds fetch` передаёт `skipBaseWithoutSignIn = true`: при анонимных учётных данных базовый режим возвращает `FetchPaletteResult.Skipped` без сети и без записи, команда печатает пропуск и завершается с кодом 0. Учётные данные выбираются без сети (`RuntimeCredentialProvider`), так что решение принимается в `loadBase` до первого запроса. Палитра темы (`palette.tenant`) читается анонимно и не пропускается. Отдельный `palette fetch` без входа по-прежнему отказывает: там пользователь прямо просит палитру. Отдельный флаг пропуска палитры отвергнут: он нужен только для этого случая и заставил бы менять существующие пайплайны.
 
 `ds generate` в CLI не меняется: палитру в пакет добавляет сам генератор в команде `ds`, если файл есть. Если файла нет, генератор пропускает палитру с заметкой и удаляет старый `src/palette`, чтобы проекты, где палитру ещё не загружали, генерировались как раньше.
 
@@ -88,6 +94,8 @@ export type Palette = typeof palette;
 ```
 
 Корневой `src/index.ts` получает `export * from './palette';`, если каталог есть. `copy-linaria-components.sh` при наличии `src/palette` копирует его в `src-css/palette` и дописывает тот же экспорт в `src-css/index.ts` и `src-css/index.d.ts`. Иначе rollup не выпустит `palette/index.js`, а `tsc` всё равно создаст `palette/index.d.ts`, и типы обещали бы экспорт, которого нет. В `files` пакета добавляется `palette`, `prebuild` дополнительно удаляет `./palette`, и импорт `'<пакет>/palette'` разрешается в собранный `palette/index.js`, как уже работает `'<пакет>/theme'`. Числовые ключи ступеней в JS перечисляются по возрастанию: порядок «по убыванию» гарантируется только в `colors.json`. Поле `exports` в `package.json` не вводится: оно закрыло бы глубокие импорты, которые пакет сейчас допускает.
+
+Пакет, сгенерированный генератором до палитры, нельзя дополнить одним `src/palette`: его `copy-linaria-components.sh` не копирует палитру в `src-css`, а `files` её не перечисляет, и сборка выпустит `palette/index.d.ts` без `palette/index.js`. Поэтому без `--package` перед добавлением палитры генератор проверяет заготовку в `--out`: устаревшей она считается, если в `package.json` есть массив `files` без `palette` или `scripts/copy-linaria-components.sh` есть и не содержит `src/palette`. Без `package.json`, без поля `files` (npm включает всё) или без скрипта проверять нечего. `generate:palette` на устаревшей заготовке отказывает до изменений с подсказкой перегенерировать её через `--package`. `generate:ds` не падает: после этого change вошедший пользователь получает `colors.json` при каждом `ds fetch`, и отказ сломал бы `dsbuilder ds generate` для всех заготовок 0.4.x. Он генерирует тему и компоненты, а палитру пропускает с предупреждением. Править чужой `package.json` и скрипт молча отвергнуто: пользователь мог их менять.
 
 Отвергнутый вариант — повторить `plasma-colors` с отдельными `general` и `additional`: пользователь выбрал один объект групп, а разделение по типу растяжки противоречит группам темы.
 
@@ -113,10 +121,13 @@ public data class FetchPaletteCommand(
     val tenant: String? = null,
     /** Граница чтения, выбранная предыдущим шагом `ds fetch`. */
     val readContext: String? = null,
+    /** `ds fetch` без `--color-space`: при анонимных учётных данных базовая палитра пропускается. */
+    val skipBaseWithoutSignIn: Boolean = false,
 )
 
 public sealed interface FetchPaletteResult {
     public data class Fetched(val source: String, val groupCount: Int, val path: String, val readContext: String?) : FetchPaletteResult
+    public data class Skipped(val message: String) : FetchPaletteResult
     public data class Failed(val message: String) : FetchPaletteResult
 }
 

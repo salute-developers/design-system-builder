@@ -57,6 +57,15 @@
 - [x] 4в.4 `cli/USAGE.md`: базовая палитра — общая палитра стенда целиком
 - [x] 4в.5 Проверка на локальном стенде: `palette fetch` для `check253` даёт 55 растяжек (19 `general` + 36 `additional`)
 
+## 4г. Анонимный ds fetch, заготовка пакета, запись colors.json
+
+- [x] 4г.1 `FetchPaletteCommand.skipBaseWithoutSignIn` и результат `FetchPaletteResult.Skipped`: при анонимных учётных данных базовый режим с флагом пропускается без сети и без записи; `ds fetch` ставит флаг и выводит пропуск с кодом 0; ветка `Skipped` в `PaletteCliCommands`
+- [x] 4г.2 Тесты: `FetchPaletteUseCaseTest` (пропуск без запросов и записи, тема анонимно не пропускается, флаг без анонимности не влияет); `DsBuilderCliTest` — анонимный `ds fetch` публичной ДС завершается с кодом 0 и сообщением, прежний `colors.json` не меняется; анонимный `palette fetch` по-прежнему отказывает
+- [x] 4г.3 `js/cli`: проверка заготовки в `--out` без `--package` (массив `files` без `palette`, скрипт без `src/palette`); `generate:palette` отказывает до изменений, `generate:ds` пропускает палитру с предупреждением; тесты на заготовке 0.4.x, без `package.json`, без `files`; подъём версии не нужен, `0.5.0` не опубликована
+- [x] 4г.4 `core-workspace`: `WorkspaceFileSystem.atomicReplace(source, target)` (по умолчанию копия и удаление, только для тестов), в адаптерах JVM, macOS, Windows и Node — те же вызовы, что у `CredentialStoreFileSystem.atomicReplace`; macOS `writeText`/`writeBytes` проверяют результаты `fwrite` и `fclose`
+- [x] 4г.5 `LocalPaletteFileWriter` пишет временный файл с уникальным именем и заменяет `colors.json` через `atomicReplace`, при ошибке удаляет временный файл; тесты на ошибку записи и ошибку замены с сохранением прежнего файла и без временных файлов
+- [x] 4г.6 `cli/USAGE.md` и README `js/cli`: пропуск палитры в анонимном `ds fetch` (прежний `colors.json` остаётся), заготовка прежней версии (`palette generate` отказывает, `ds generate` пропускает палитру)
+
 ## 5. Локальные проверки
 
 - [x] 5.1 `cd frontend-kt && ./gradlew build`

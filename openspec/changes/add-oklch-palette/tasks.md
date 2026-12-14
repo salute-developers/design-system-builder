@@ -27,6 +27,7 @@
 - [x] 3.5 `:cli`: флаг `--color-space hex|oklch` у `palette fetch` и `ds fetch`; `ds fetch` вызывает `validate` до загрузки темы, ошибка — код 1 без запросов и записи; вывод `Palette: base (oklch)`; флаг не пишется в конфиг, в том числе созданный с `--destination`
 - [x] 3.6 Тесты: `FetchPaletteUseCaseTest` (флаг и `hex` по умолчанию, неизвестное значение без сети, тема + `oklch` без сети, ответ старого сервера без записи); `DsBuilderCliTest` (`palette fetch --color-space oklch` пишет OKLCH и не меняет конфиг, `ds fetch --color-space oklch`, `ds fetch` без флага — HEX, `palette.tenant` + `--color-space oklch` и `--color-space rgb` в `ds fetch` — код 1 без запросов и файлов)
 - [x] 3.7 `cli/USAGE.md`: флаг `--color-space` у `palette fetch` и `ds fetch`, ограничение для тем, вывод
+- [x] 3.8 `ds fetch` с явным `--color-space` передаёт `skipBaseWithoutSignIn = false`; справка `--color-space` у `ds fetch` говорит, что без входа флаг требует вход; тест — анонимный `ds fetch --color-space oklch` завершается с кодом 1 ошибкой входа, темы и компоненты записаны
 
 ## 4. Локальные проверки
 
