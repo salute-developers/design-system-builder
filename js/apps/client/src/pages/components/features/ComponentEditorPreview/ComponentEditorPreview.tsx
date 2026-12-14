@@ -35,7 +35,7 @@ import {
 } from './ComponentEditorPreview.styles';
 import { restorePaletteColor } from '../../../../palette/activePalette';
 import { iconPreviewAsset, useIconCatalog } from '../../../../modules/icons';
-import type { StoryArgs, StoryArgValue } from './storyArgs';
+import type { StoryArgs, StoryArgValue, StoryChoice } from './storyArgs';
 
 interface ComponentEditorPreviewProps {
     config: Config;
@@ -163,6 +163,9 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
     // Story web-плагина, выбранная пользователем; принадлежит компоненту `owner`. Без выбора плагин описывает story
     // по умолчанию.
     const [selectedWebStory, setSelectedWebStory] = useState<{ owner: string; id: string }>();
+    // Истории web-плагина хранятся отдельно от описания: список нужен и пока плагин описывает выбранную историю, и
+    // после ошибки её описания, чтобы вернуться к другой.
+    const [webStories, setWebStories] = useState<{ owner: string; items: StoryChoice['items'] }>();
     const composePreviewMetadata = loadedComposeMetadata?.owner === componentName ? loadedComposeMetadata : undefined;
     const webStoryId = selectedWebStory?.owner === componentName ? selectedWebStory.id : undefined;
     const coreCompose = useComposePreviewHost('compose');
@@ -480,6 +483,9 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         if (description.relatedComponents) {
             setKnownRelated({ owner: description.componentId, names: description.relatedComponents });
         }
+        if (description.stories) {
+            setWebStories({ owner: description.componentId, items: description.stories });
+        }
         setWebDescription((previousDescription) => {
             setWebExampleProps((previousValues) => describedValues(previousDescription, previousValues, description));
             return description;
@@ -522,22 +528,26 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
                 : scope === 'web' && webDescription?.componentId === componentName
                   ? webDescription
                   : undefined;
-        if (!scope || !description) return undefined;
+        // Значение списка — выбранная пользователем история: она видна сразу, до ответа плагина на `describe`.
+        const stories =
+            scope === 'web' && webStories?.owner === componentName && webStories.items.length > 1
+                ? {
+                      items: webStories.items,
+                      selected: currentWebStoryId ?? webStories.items[0].id,
+                      onSelect: onWebStorySelect,
+                  }
+                : undefined;
+        if (!scope || (!description && !stories)) return undefined;
         const hidden = new Set(variationKey.split(','));
         return {
-            key: `${scope}:${componentName}:${description.storyId}`,
-            properties: description.properties.filter((property) => !hidden.has(property.name.toLowerCase())),
+            key: `${scope}:${componentName}:${description?.storyId ?? currentWebStoryId}`,
+            // Описание выбранной истории завершилось ошибкой: остаётся только выбор истории.
+            properties: (description?.properties ?? []).filter(
+                (property) => !hidden.has(property.name.toLowerCase()),
+            ),
             values: scope === 'compose' ? composeExampleProps : webExampleProps,
             onChange: scope === 'compose' ? onComposeArg : onWebArg,
-            ...(scope === 'web' && (description.stories?.length ?? 0) > 1
-                ? {
-                      stories: {
-                          items: description.stories!,
-                          selected: description.storyId,
-                          onSelect: onWebStorySelect,
-                      },
-                  }
-                : {}),
+            ...(stories ? { stories } : {}),
         };
     }, [
         activeRenderer,
@@ -546,10 +556,12 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         composeExampleProps,
         onComposeArg,
         onWebArg,
+        currentWebStoryId,
         onWebStorySelect,
         variationKey,
         webDescription,
         webExampleProps,
+        webStories,
     ]);
     useEffect(() => onStoryArgsChange?.(storyArgs), [onStoryArgsChange, storyArgs]);
     useEffect(() => () => onStoryArgsChange?.(undefined), [onStoryArgsChange]);
