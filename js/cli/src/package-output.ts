@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,6 +96,30 @@ export async function writePackagePart(options: PackagePartOptions): Promise<str
         await rm(pathToDir, { recursive: true, force: true });
     }
 }
+
+/**
+ * Файл заготовки пакета в `output`, который собран генератором до палитры и не выпустит её: `package.json` с массивом
+ * `files` без `palette` или `scripts/copy-linaria-components.sh` без `src/palette`. Без `package.json`, без поля
+ * `files` или без скрипта проверять нечего. `null` — заготовка палитру примет.
+ */
+export async function findOutdatedPaletteScaffold(outputDirectory: string): Promise<string | null> {
+    const packageJsonPath = join(outputDirectory, 'package.json');
+    const packageJson = await readOptionalText(packageJsonPath);
+    if (packageJson !== null) {
+        const { files } = JSON.parse(packageJson) as { files?: unknown };
+        if (Array.isArray(files) && !files.includes('palette')) return packageJsonPath;
+    }
+    const scriptPath = join(outputDirectory, 'scripts', 'copy-linaria-components.sh');
+    const script = await readOptionalText(scriptPath);
+    if (script !== null && !script.includes('src/palette')) return scriptPath;
+    return null;
+}
+
+const readOptionalText = (path: string) =>
+    readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    });
 
 const isDirectory = async (path: string) => (await stat(path).catch(() => null))?.isDirectory() ?? false;
 

@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { COMPONENTS_PACKAGE, readComponentsForGeneration } from './components-input.ts';
 import { generateThemes } from './generate-theme.ts';
 import { generateComponentsFiles } from './generator/generate.ts';
-import { CORE_VERSION, cliDirectory, writePackagePart } from './package-output.ts';
+import { CORE_VERSION, cliDirectory, findOutdatedPaletteScaffold, writePackagePart } from './package-output.ts';
 import { type PaletteColors, generatePalette, paletteColorsPath, readPaletteColors } from './palette.ts';
 import { readThemeSetSource } from './theme-source.ts';
 import { resolveLocalThemes } from './local-theme-source.ts';
@@ -58,7 +58,9 @@ e.g. [{"name":"screenS","to":959},{"name":"screenM","from":960,"to":1280},{"name
 Combines generate:theme and generate:components: every theme from .sdds/tenants, the components from
 the components directory and the bundled web-adapter.json, web token mappings from ${COMPONENTS_PACKAGE}.
 The palette (src/palette) comes from <sdds>/palette/colors.json (dsbuilder palette fetch); without the file
-it is skipped with a note and an existing src/palette is removed.
+it is skipped with a note and an existing src/palette is removed. If the package files in the output directory
+were generated without the palette, it is skipped with a warning and src/palette is left as is
+(regenerate them with --package).
 Replaces src/theme, src/components, src/palette and src/index.ts in the output directory; with --package writes
 the package files and replaces src. Build it with npm install && npm run build, pack it with npm pack.`);
         return;
@@ -77,16 +79,25 @@ the package files and replaces src. Build it with npm install && npm run build, 
         }),
     );
 
+    const outputDirectory = resolve(values.out);
     const paletteFile = paletteColorsPath(sddsDirectory);
-    const colors = await readOptionalPaletteColors(sddsDirectory);
+    let colors = await readOptionalPaletteColors(sddsDirectory);
+    // Заготовка прежнего генератора не соберёт палитру: тема и компоненты генерируются, `src/palette` не трогается.
+    const outdated = colors && !values.package ? await findOutdatedPaletteScaffold(outputDirectory) : null;
     if (!colors) {
         console.log(`Palette skipped: ${paletteFile} not found (run \`dsbuilder palette fetch\` to add it).`);
+    } else if (outdated) {
+        colors = null;
+        console.warn(
+            `Warning: palette skipped: ${outdated} was generated without the palette and will not build it. ` +
+                'Regenerate the package files with --package to add the palette.',
+        );
     }
 
     const result = await writePackagePart({
         parts: colors ? ['theme', 'components', 'palette'] : ['theme', 'components'],
-        removedParts: colors ? [] : ['palette'],
-        outputDirectory: resolve(values.out),
+        removedParts: colors || outdated ? [] : ['palette'],
+        outputDirectory,
         packageName: values.name,
         packageVersion: values['ds-version'],
         coreVersion: values['core-version'],

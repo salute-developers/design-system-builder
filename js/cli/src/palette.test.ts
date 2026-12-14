@@ -299,6 +299,97 @@ describe('generate:ds и палитра', () => {
     });
 });
 
+describe('заготовка пакета от прежней версии генератора', () => {
+    /** Заготовка 0.4.x: `files` без `palette`, скрипт сборки без `src/palette`. */
+    const OLD_PACKAGE_JSON = JSON.stringify({ name: 'demo', files: ['components', 'theme', 'css', 'index.*'] });
+    const OLD_SCRIPT = '#!/bin/sh\nmkdir -p src-css\ncp -R src/theme src-css/theme\n';
+
+    const writeOldScaffold = async (parts: { packageJson?: boolean; script?: boolean }) => {
+        if (parts.packageJson) await writeText(join(output, 'package.json'), OLD_PACKAGE_JSON);
+        if (parts.script) await writeText(join(output, 'scripts', 'copy-linaria-components.sh'), OLD_SCRIPT);
+        await writeText(join(output, 'src', 'theme', 'index.ts'), 'export {};\n');
+        await writeText(join(output, 'src', 'index.ts'), "export * from './theme';\n");
+    };
+
+    /** Сообщения `console.warn` за время `run`. */
+    const captureWarnings = async (run: () => Promise<void>) => {
+        const warnings: string[] = [];
+        const warn = console.warn;
+        console.warn = (...args: unknown[]) => warnings.push(args.join(' '));
+        try {
+            await run();
+        } finally {
+            console.warn = warn;
+        }
+        return warnings;
+    };
+
+    beforeEach(() => writeJson(join(sdds, 'palette', 'colors.json'), COLORS));
+
+    for (const [label, parts, file] of [
+        ['package.json с files без palette', { packageJson: true }, 'package.json'],
+        ['скрипт сборки без src/palette', { script: true }, join('scripts', 'copy-linaria-components.sh')],
+    ] as const) {
+        it(`generate:palette: ${label} — отказ до изменений с подсказкой про --package`, async () => {
+            await writeOldScaffold(parts);
+            const before = await snapshot(output);
+
+            await assert.rejects(
+                generatePalette(['--sdds', sdds, '--out', output]),
+                (error: Error) => error.message.includes(join(output, file)) && error.message.includes('--package'),
+            );
+
+            assert.deepEqual(await snapshot(output), before);
+        });
+    }
+
+    it('generate:ds на заготовке 0.4.x: тема и компоненты, палитра пропущена с предупреждением, src/palette не тронут', async () => {
+        await writeDesignSystem(sdds);
+        await writeOldScaffold({ packageJson: true, script: true });
+
+        const warnings = await captureWarnings(() => generateDs(['--sdds', sdds, '--out', output]));
+
+        assert.ok(warnings.some((line) => line.includes(join(output, 'package.json')) && line.includes('--package')), warnings.join('\n'));
+        assert.deepEqual((await readdir(join(output, 'src'))).sort(), ['components', 'index.ts', 'theme']);
+        assert.doesNotMatch(await readFile(join(output, 'src', 'index.ts'), 'utf8'), /palette/);
+
+        // Прежний src/palette не удаляется.
+        const previous = 'export const palette = { old: {} } as const;\n';
+        await writeText(join(output, 'src', 'palette', 'index.ts'), previous);
+        await rm(join(output, 'package.json'));
+        const scriptWarnings = await captureWarnings(() => generateDs(['--sdds', sdds, '--out', output]));
+        assert.ok(scriptWarnings.some((line) => line.includes(join(output, 'scripts', 'copy-linaria-components.sh'))));
+        assert.equal(await readFile(join(output, 'src', 'palette', 'index.ts'), 'utf8'), previous);
+        assert.ok(await exists(join(output, 'src', 'components', 'Avatar')));
+    });
+
+    it('с --package заготовка не проверяется', async () => {
+        await writeOldScaffold({ packageJson: true, script: true });
+
+        await generatePalette(['--sdds', sdds, '--out', output, '--package', '--name', 'demo']);
+
+        assert.ok(JSON.parse(await readFile(join(output, 'package.json'), 'utf8')).files.includes('palette'));
+        assert.equal(await readFile(join(output, 'src', 'palette', 'index.ts'), 'utf8'), createPaletteSource(COLORS));
+    });
+
+    for (const [label, packageJson] of [
+        ['без package.json', null],
+        ['package.json без files', JSON.stringify({ name: 'demo' })],
+    ] as const) {
+        it(`${label} палитра пишется без проверки`, async () => {
+            if (packageJson) await writeText(join(output, 'package.json'), packageJson);
+
+            await generatePalette(['--sdds', sdds, '--out', output]);
+            assert.equal(await readFile(join(output, 'src', 'palette', 'index.ts'), 'utf8'), createPaletteSource(COLORS));
+
+            await writeDesignSystem(sdds);
+            const warnings = await captureWarnings(() => generateDs(['--sdds', sdds, '--out', output]));
+            assert.deepEqual(warnings, []);
+            assert.deepEqual((await readdir(join(output, 'src'))).sort(), ['components', 'index.ts', 'palette', 'theme']);
+        });
+    }
+});
+
 describe('copy-linaria-components.sh и палитра', () => {
     const script = join(cliDirectory, 'src', 'generator', 'constants', 'scripts', 'copy-linaria-components.sh');
 
