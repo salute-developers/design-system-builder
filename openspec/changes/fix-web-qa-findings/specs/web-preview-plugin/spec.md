@@ -3,7 +3,7 @@
 ### Requirement: Аргументы story Steps, Select, Combobox, InformationWrapper, TextFieldGroup, Tabs и SegmentGroup
 Аргументы перечисленных story SHALL доходить до ядра теми пропсами, которые они обозначают, а значения по умолчанию SHALL давать вид story Storybook sdds-serv.
 
-- Steps и StepItem: аргумент `loading` SHALL передаваться ядру как `hasLoader`; аргумент `completedSteps` (по умолчанию 0) SHALL делать первые шаги пройденными, следующий — активным; при `completedSteps` не меньше числа шагов пройдены все. StepItem при `completedSteps = 0` SHALL рисовать один шаг, при большем — пройденные шаги и активный. Число шагов SHALL ограничиваться 20 до построения списка шагов: у Steps `quantity`, у StepItem `completedSteps + 1`. Шаги StepItem SHALL быть интерактивными, как в Steps, чтобы в превью действовали цвета состояния `hovered`.
+- Steps и StepItem: аргумент `loading` SHALL передаваться ядру как `hasLoader`; аргумент `completedSteps` (по умолчанию 0) SHALL делать первые шаги пройденными, следующий — активным; при `completedSteps` не меньше числа шагов пройдены все. StepItem при `completedSteps = 0` SHALL рисовать один шаг, при большем — пройденные шаги и активный. Число шагов SHALL ограничиваться 20 до построения списка шагов: у Steps `quantity`, у StepItem `completedSteps + 1`. Шаги StepItem SHALL быть интерактивными, как в Steps, чтобы в превью действовали цвета состояния `hovered`. Аргумент `disabled` SHALL действовать на все шаги и после смены других аргументов (`completedSteps`, `quantity` и других).
 - Select (все истории), Combobox (все истории), InformationWrapper: текст подсказки SHALL передаваться ядру только при `hasHint = true`.
 - TextFieldGroup: аргументы `label` (по умолчанию пусто), `labelPlacement` (`outer`, `inner`) и `hasChips` (по умолчанию `false`) SHALL передаваться каждому полю группы, но не корню группы.
 - Tabs: аргумент `labels` SHALL задавать подписи вкладок через запятую; подписи повторяются по кругу до `itemQuantity`; неактивной SHALL оставаться третья вкладка.
@@ -28,6 +28,10 @@
 #### Scenario: Наведение на шаг StepItem
 - **WHEN** пользователь наводит курсор на пройденный шаг в превью StepItem
 - **THEN** шаг MUST получить состояние `hovered`, как в превью Steps
+
+#### Scenario: Неактивные шаги после смены аргумента
+- **WHEN** в превью StepItem включён `disabled`, а `completedSteps` меняется с 1 на 2
+- **THEN** все шаги MUST оставаться неактивными, без состояния `hovered`
 
 #### Scenario: Подсказка выключена
 - **WHEN** payload Select содержит `example.props.hasHint = false`
