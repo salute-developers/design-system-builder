@@ -18,6 +18,8 @@ package com.dsbuilder.ds.app
  * @property projectsServiceUrl адрес standalone projects-service для повторной проверки прав.
  * @property projectsInternalApiKey ключ внутреннего access-check standalone сервиса.
  * @property composePreviewPlugin storages and limits of Compose and web preview plugin publication
+ * @property publishSyncGateway базовый адрес шлюза синхронизации после публикации ДС.
+ * @property publishSyncToken токен шлюза синхронизации после публикации ДС.
  */
 data class DsServiceConfiguration(
     val port: Int,
@@ -35,6 +37,8 @@ data class DsServiceConfiguration(
     val projectsInternalApiKey: String = "",
     val composeSeedCoreChannel: String = "stable",
     val webSeedCoreChannel: String = "stable",
+    val publishSyncGateway: String = "",
+    val publishSyncToken: String = "",
 ) {
     init {
         require(webSeedCoreChannel in setOf("dev", "stable")) {
@@ -65,6 +69,8 @@ data class DsServiceConfiguration(
                 composeSeedCoreChannel = environment["DS_COMPOSE_SEED_CORE_CHANNEL"] ?: "stable",
                 webSeedCoreChannel = environment["DS_WEB_SEED_CORE_CHANNEL"] ?: "stable",
                 composePreviewPlugin = ComposePreviewPluginConfiguration.fromEnvironment(environment),
+                publishSyncGateway = environment["DS_PUBLISH_SYNC_GATEWAY"].orEmpty(),
+                publishSyncToken = environment["DS_PUBLISH_SYNC_TOKEN"].orEmpty(),
             )
 
         private const val DEFAULT_PORT = 8085

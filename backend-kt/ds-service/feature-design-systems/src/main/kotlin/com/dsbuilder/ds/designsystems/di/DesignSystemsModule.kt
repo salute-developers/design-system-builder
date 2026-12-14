@@ -9,6 +9,7 @@ import com.dsbuilder.ds.designsystems.application.DeleteDesignSystemUseCase
 import com.dsbuilder.ds.designsystems.application.DesignSystemAccess
 import com.dsbuilder.ds.designsystems.application.DesignSystemAggregateRepository
 import com.dsbuilder.ds.designsystems.application.DesignSystemCatalogCounts
+import com.dsbuilder.ds.designsystems.application.DesignSystemPublicationSync
 import com.dsbuilder.ds.designsystems.application.DesignSystemRepository
 import com.dsbuilder.ds.designsystems.application.DesignSystemVersionRepository
 import com.dsbuilder.ds.designsystems.application.DraftChangeRepository
@@ -34,11 +35,14 @@ import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemRepository
 import com.dsbuilder.ds.designsystems.data.ExposedDesignSystemVersionRepository
 import com.dsbuilder.ds.designsystems.data.ExposedDraftChangeRepository
 import com.dsbuilder.ds.designsystems.data.ExposedVersionBoundaryRepository
+import com.dsbuilder.ds.designsystems.data.HttpDesignSystemPublicationSync
 import com.dsbuilder.ds.designsystems.data.designSystemDraftChangeHandler
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
+import org.koin.dsl.onClose
 import java.util.UUID
+
 /** Dependency bindings owned by the design-systems feature. */
 val designSystemsModule = module {
     single<com.dsbuilder.ds.designsystems.application.DesignDocumentRepository> {
@@ -117,7 +121,7 @@ val designSystemsModule = module {
     factory { ListDesignSystemVersionsUseCase(get(), get(), get()) }
     factory { GetDesignSystemVersionUseCase(get(), get(), get()) }
     factory { ListVersionsByDesignSystemUseCase(get(), get(), get()) }
-    factory { CreateDesignSystemVersionUseCase(get(), get(), get(), get()) }
+    factory { CreateDesignSystemVersionUseCase(get(), get(), get(), get(), get()) }
     factory { ListDesignSystemComponentsUseCase(get(), get(), get()) }
     factory { ListDesignSystemTokensUseCase(get(), get(), get()) }
     factory { ListDesignSystemComponentStylesUseCase(get(), get(), get()) }
@@ -126,4 +130,15 @@ val designSystemsModule = module {
     factory { ListDraftChangesUseCase(get(), get(), get()) }
     factory { RevertDraftChangeUseCase(get(), get(), get(), get()) }
     factory { RevertDraftChangesUseCase(get(), get(), get(), get()) }
+}
+
+/** Подключает синхронизацию новой версии, если заданы адрес шлюза и токен. */
+fun designSystemPublicationSyncModule(syncGateway: String, syncToken: String) = module {
+    single<DesignSystemPublicationSync> {
+        if (syncGateway.isBlank() || syncToken.isBlank()) {
+            DesignSystemPublicationSync { _, _ -> }
+        } else {
+            HttpDesignSystemPublicationSync(syncGateway, syncToken)
+        }
+    } onClose { (it as? HttpDesignSystemPublicationSync)?.close() }
 }
