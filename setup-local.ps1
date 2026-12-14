@@ -176,7 +176,7 @@ function Invoke-SetupTool([string]$script, [string[]]$arguments, [string[]]$moun
     foreach ($name in @('DSBUILDER_PROJECT_USERNAME', 'DSBUILDER_PROJECT_PASSWORD', 'DSBUILDER_PROJECT_NAME',
             'DSBUILDER_REALM', 'DSBUILDER_PROJECT_CLIENT_ID', 'DSBUILDER_CLIENT_ID', 'DSBUILDER_CLIENT_SECRET',
             'DSBUILDER_LOCAL_USERNAME', 'DSBUILDER_LOCAL_PASSWORD',
-            'DSBUILDER_WEB_CORE_VERSION', 'DSBUILDER_WEB_CORE_CHANNEL', 'DSBUILDER_WEB_CORE_LIBRARY')) {
+            'DSBUILDER_WEB_CORE_VERSION', 'DSBUILDER_WEB_CORE_LIBRARY')) {
         $value = [Environment]::GetEnvironmentVariable($name)
         if ($null -ne $value) { $dockerArgs += @('-e', "$name=$value") }
     }
@@ -227,7 +227,6 @@ function Publish-PreviewPlugin([string]$platform, [string]$title, [string]$archi
         try {
             Write-SetupLog "Publishing the $title"
             $toolArgs = @('--platform', $platform, '--channel', $channel, '--from', $source)
-            if ($platform -eq 'compose') { $toolArgs += '--register-core' }
             Invoke-SetupTool 'publish-preview-plugin.sh' $toolArgs $mounts
             $published = $true
         } catch {
@@ -243,39 +242,42 @@ function Publish-PreviewPlugin([string]$platform, [string]$title, [string]$archi
     }
 }
 
+function Copy-CoreArchive([string]$source, [string]$destination) {
+    if ($source -match '^https?://') {
+        Invoke-WebRequest -Uri $source -OutFile $destination -UseBasicParsing -TimeoutSec 120
+    } else {
+        Copy-Item -LiteralPath $source -Destination $destination
+    }
+}
+
 $webPreviewDownload = $null
 $composePreviewDownload = $null
 try {
-    $composeSource = if ($PluginZip) { $PluginZip } else { Join-Path $root 'local-dev/compose-preview/preview-compose-plugin.zip' }
-    if (-not $SkipPlugin -and ($composeSource -match '^https?://' -or
-        (Test-Path -LiteralPath $composeSource -PathType Leaf))) {
-        $composePreviewDownload = [IO.Path]::GetTempFileName()
-        if ($composeSource -match '^https?://') {
-            Invoke-WebRequest -Uri $composeSource -OutFile $composePreviewDownload -UseBasicParsing -TimeoutSec 120
-        } else {
-            Copy-Item -LiteralPath $composeSource -Destination $composePreviewDownload
-        }
-        $PluginZip = $composePreviewDownload
+    $channels = @(Invoke-BackendCompose @('exec', '-T', 'backend', 'printenv', 'DS_COMPOSE_SEED_CORE_CHANNEL', 'DS_WEB_SEED_CORE_CHANNEL'))
+    if ($channels.Count -ne 2 -or $channels -cnotmatch '^(dev|stable)$') {
+        throw "Invalid backend Core channels: $channels"
     }
-    # Bootstrap and publication share one snapshot, even if the original ZIP changes.
-    $webSource = if ($WebPluginZip) { $WebPluginZip } else { Join-Path $root 'local-dev/web-preview/preview-web-plugin.zip' }
-    $webSourceIsUrl = $webSource -match '^https?://'
-    if (-not $SkipPlugin -and -not $env:DSBUILDER_WEB_API_META -and
-        ($webSourceIsUrl -or (Test-Path -LiteralPath $webSource -PathType Leaf))) {
+    $composeChannel, $webChannel = $channels
+    Write-SetupLog "Core channels: Compose=$composeChannel Web=$webChannel"
+
+    Write-SetupLog "Preparing Compose Core ($composeChannel)"
+    $composeSource = if ($PluginZip) { $PluginZip } else { Join-Path $root 'local-dev/compose-preview/preview-compose-plugin.zip' }
+    $composePreviewDownload = [IO.Path]::GetTempFileName()
+    Copy-CoreArchive $composeSource $composePreviewDownload
+    $PluginZip = $composePreviewDownload
+
+    Write-SetupLog "Preparing the project and Web Core ($webChannel)"
+    if (-not $env:DSBUILDER_WEB_API_META) {
+        $webSource = if ($WebPluginZip) { $WebPluginZip } else { Join-Path $root 'local-dev/web-preview/preview-web-plugin.zip' }
         $webPreviewDownload = [IO.Path]::GetTempFileName()
-        if ($webSourceIsUrl) {
-            Write-SetupLog 'Downloading the Web preview archive'
-            Invoke-WebRequest -Uri $webSource -OutFile $webPreviewDownload -UseBasicParsing -TimeoutSec 120
-        } else {
-            Copy-Item -LiteralPath $webSource -Destination $webPreviewDownload
-        }
+        Copy-CoreArchive $webSource $webPreviewDownload
         $WebPluginZip = $webPreviewDownload
     }
 
-    Write-SetupLog 'Preparing the project and global Web API through the gateway'
     $metaMounts = @()
     $projectClientId = Get-Setting 'DSBUILDER_PROJECT_CLIENT_ID' 'dsbuilder-api'
-    $metaEnvironment = @("DSBUILDER_PROJECT_CLIENT_ID=$projectClientId")
+    $metaEnvironment = @("DSBUILDER_PROJECT_CLIENT_ID=$projectClientId", "DSBUILDER_WEB_CORE_CHANNEL=$webChannel",
+        'DSBUILDER_REQUIRED_CORE_LIBRARY=plasma-new-hope')
     if ($env:DSBUILDER_WEB_API_META) {
         if (-not (Test-Path -LiteralPath $env:DSBUILDER_WEB_API_META -PathType Leaf)) {
             throw "Web API metadata file not found: $env:DSBUILDER_WEB_API_META"
@@ -288,12 +290,16 @@ try {
     }
     Invoke-SetupTool 'local-dev/bootstrap-base-in-container.sh' @() $metaMounts $metaEnvironment
 
+    Write-SetupLog "Registering Compose Core ($composeChannel)"
+    $mounts = @()
+    $source = Convert-InputPath $PluginZip '/input/preview-compose-plugin.zip' ([ref]$mounts)
+    $registerArgs = @('--platform', 'compose', '--channel', $composeChannel, '--from', $source, '--register-core-only')
+    Invoke-SetupTool 'publish-preview-plugin.sh' $registerArgs $mounts @('DSBUILDER_REQUIRED_CORE_LIBRARY=uikit-compose')
+
     Write-SetupLog 'Starting the client'
     Invoke-ClientCompose @('up', '-d', '--build', 'client')
 
     if (-not $SkipPlugin) {
-        $composeChannel = if ($env:DSBUILDER_COMPOSE_CORE_CHANNEL) { $env:DSBUILDER_COMPOSE_CORE_CHANNEL } else { 'dev' }
-        $webChannel = if ($env:DSBUILDER_WEB_CORE_CHANNEL) { $env:DSBUILDER_WEB_CORE_CHANNEL } else { 'dev' }
         Publish-PreviewPlugin 'compose' 'Compose preview plugin' $PluginZip $pluginWasExplicit 'local-dev/compose-preview/preview-compose-plugin.zip' $composeChannel
         Publish-PreviewPlugin 'react' 'web preview plugin' $WebPluginZip $webPluginWasExplicit 'local-dev/web-preview/preview-web-plugin.zip' $webChannel
     }

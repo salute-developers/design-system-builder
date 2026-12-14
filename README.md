@@ -181,8 +181,8 @@ GitHub Variables/Secrets, tag policy и Coolify resource описана в [back
 .\setup-local.ps1
 ```
 
-По умолчанию setup регистрирует Web и Compose Core в канале `dev` по метаданным комплектных ZIP
-и публикует оба плагина в локальный MinIO. При отдельном файле `DSBUILDER_WEB_API_META` укажите его точную версию в `DSBUILDER_WEB_CORE_VERSION`.
+До запуска клиента локальная установка регистрирует Web и Compose Core по метаданным комплектных ZIP (канал по умолчанию `dev`).
+Флаги `--skip-plugin` и `-SkipPlugin` отключают публикацию превью в MinIO. Регистрация обеих библиотек остаётся обязательной. При отдельном файле `DSBUILDER_WEB_API_META` укажите его точную версию в `DSBUILDER_WEB_CORE_VERSION`.
 
 Для запуска Windows-контура нужны Docker Desktop и доступ к образам и зависимостям сборки. JDK, Node.js,
 Bash и WSL на Windows-хосте не требуются: backend собирается в Linux-контейнерах, а существующие
@@ -256,6 +256,10 @@ Kotlin backend можно запускать отдельно, затем под
 ./backend-kt/start-local.sh --detach
 ./backend-kt/bootstrap-base.sh
 ```
+
+Эти две команды не регистрируют Compose Core. Команда `./start-local.sh --no-build --detach` из `backend-kt`
+запускает сервер с готовым JAR и подходит для повторного запуска уже настроенного контура.
+Если начали с неё, выполните `./setup-local.sh` из корня репозитория без `--reset`. Существующие данные сохранятся.
 
 Клиент отдельно: `docker compose -f js/docker-compose.dev.yml up -d --build client` или `npm run dev` в `js/apps/client`.
 

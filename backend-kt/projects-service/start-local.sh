@@ -9,6 +9,8 @@ usage() {
 Usage:
   ./start-local.sh [--build-only] [--no-build] [--detach] [--down] [--logs]
 
+This starts backend services only. For first-time Core registration run ./setup-local.sh from the repository root.
+
 Options:
   --build-only  Build shared local stack jars and docker images, then exit.
   --no-build    Skip Gradle jar build.
@@ -104,6 +106,9 @@ if [[ "$BUILD_ONLY" == true ]]; then
   exit 0
 fi
 
+if [[ "$BUILD_JAR" == false ]]; then
+  log "Backend only. This command does not register Core. For first-time setup run ./setup-local.sh from the repository root."
+fi
 log "Starting shared local stack"
 if [[ "$DETACH" == true ]]; then
   $COMPOSE_CMD -f docker-compose.local.yml up --build -d
