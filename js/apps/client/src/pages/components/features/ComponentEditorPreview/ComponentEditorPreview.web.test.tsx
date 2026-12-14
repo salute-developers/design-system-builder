@@ -369,6 +369,9 @@ describe('ComponentEditorPreview web plugin', () => {
         fireEvent.change(storyChoice, { target: { value: 'WithIcon' } });
         await waitFor(() => expect(pluginState.slots.at(-1)?.storyId).toBe('WithIcon'));
         expect(screen.getByRole('combobox', { name: 'История' })).toHaveValue('WithIcon');
+        // Поля прежней истории скрыты и в payload новой не попадают.
+        expect(screen.queryByDisplayValue('Hello')).not.toBeInTheDocument();
+        await waitFor(() => expect(lastWebPayload()?.example).toEqual({ id: 'WithIcon', props: {} }));
 
         // Описание выбранной истории завершилось ошибкой: к рабочей истории можно вернуться.
         pluginState.holdDescription = false;

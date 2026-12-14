@@ -168,6 +168,12 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
     const [webStories, setWebStories] = useState<{ owner: string; items: StoryChoice['items'] }>();
     const composePreviewMetadata = loadedComposeMetadata?.owner === componentName ? loadedComposeMetadata : undefined;
     const webStoryId = selectedWebStory?.owner === componentName ? selectedWebStory.id : undefined;
+    // Описание действует, только если оно про текущий компонент и выбранную историю: пока плагин описывает новую
+    // историю, поля и значения прежней не показываются и в payload не попадают.
+    const currentWebDescription =
+        webDescription?.componentId === componentName && (!webStoryId || webDescription.storyId === webStoryId)
+            ? webDescription
+            : undefined;
     const coreCompose = useComposePreviewHost('compose');
     const composePluginUrl = coreCompose?.pluginUrl;
     const composeLocationStatus = usePreviewLocationStatus('compose');
@@ -386,7 +392,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         }
         if (webWaiting) return undefined;
         if (relatedReason) return { error: relatedReason };
-        const description = webDescription?.componentId === componentName ? webDescription : undefined;
+        const description = currentWebDescription;
         // Значения по умолчанию в payload не нужны: плагин сам берёт их из story.
         const storyProps = description
             ? Object.fromEntries(
@@ -428,7 +434,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         theme,
         theme.getRevision(),
         themeMode,
-        webDescription,
+        currentWebDescription,
         webExampleProps,
         webStoryId,
         designSystem,
@@ -525,8 +531,8 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         const description =
             scope === 'compose'
                 ? composeDescription
-                : scope === 'web' && webDescription?.componentId === componentName
-                  ? webDescription
+                : scope === 'web'
+                  ? currentWebDescription
                   : undefined;
         // Значение списка — выбранная пользователем история: она видна сразу, до ответа плагина на `describe`.
         const stories =
@@ -559,7 +565,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         currentWebStoryId,
         onWebStorySelect,
         variationKey,
-        webDescription,
+        currentWebDescription,
         webExampleProps,
         webStories,
     ]);
