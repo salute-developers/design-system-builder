@@ -16,6 +16,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -141,7 +142,7 @@ internal class OpenAiCompatibleClient(
             Json.parseToJsonElement(body).jsonObject.getValue("choices").jsonArray.first().jsonObject
                 .getValue("message").jsonObject
         }.getOrElse { throw LlmFailure.InvalidResponse("Provider response has no message.") }
-        val calls = (message["tool_calls"] as? JsonArray).orEmpty().map { element -> toolCall(element.jsonObject) }
+        val calls = toolCalls(message).map { element -> toolCall(element.jsonObject) }
         if (calls.isNotEmpty()) return LlmResponse.ToolCalls(calls)
         // `content` нет или `null` без вызовов — пустой ответ модели: ход завершится ошибкой `empty_reply`.
         val text = when (val content = message["content"]) {
@@ -150,6 +151,13 @@ internal class OpenAiCompatibleClient(
             else -> null
         } ?: throw LlmFailure.InvalidResponse("Provider message has neither text nor tool calls.")
         return LlmResponse.Text(text)
+    }
+
+    /** Поле вызовов: нет или `null` — вызовов нет; не массив — некорректный ответ, а не пустой текст. */
+    private fun toolCalls(message: JsonObject): List<JsonElement> = when (val raw = message["tool_calls"]) {
+        null, is JsonNull -> emptyList()
+        is JsonArray -> raw
+        else -> throw LlmFailure.InvalidResponse("Provider tool_calls is not an array.")
     }
 
     private fun toolCall(call: JsonObject): ToolCall {

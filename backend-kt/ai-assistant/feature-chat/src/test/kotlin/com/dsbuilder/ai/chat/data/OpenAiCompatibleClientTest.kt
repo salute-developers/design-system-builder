@@ -125,6 +125,14 @@ class OpenAiCompatibleClientTest {
     }
 
     @Test
+    fun toolCallsObjectWithoutContentIsAnInvalidResponse() = runBlocking<Unit> {
+        val body = """{"choices":[{"index":0,"finish_reason":"tool_calls","message":""" +
+            """{"role":"assistant","tool_calls":{"id":"c1","type":"function"}}}]}"""
+
+        assertFailsWith<LlmFailure.InvalidResponse> { client(HttpStatusCode.OK to body).complete(request) }
+    }
+
+    @Test
     fun nonStringContentIsAnInvalidResponse() = runBlocking<Unit> {
         val body = """{"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":42}}]}"""
 

@@ -114,6 +114,14 @@ class GigaChatClientTest {
     }
 
     @Test
+    fun functionCallArrayWithoutContentIsAnInvalidResponse() = runBlocking<Unit> {
+        chatReplies += HttpStatusCode.OK to
+            """{"choices":[{"message":{"role":"assistant","function_call":[]},"index":0,"finish_reason":"stop"}]}"""
+
+        assertFailsWith<LlmFailure.InvalidResponse> { client.complete(request) }
+    }
+
+    @Test
     fun nonStringContentIsAnInvalidResponse() = runBlocking<Unit> {
         chatReplies += HttpStatusCode.OK to
             """{"choices":[{"message":{"role":"assistant","content":42},"index":0,"finish_reason":"stop"}]}"""
