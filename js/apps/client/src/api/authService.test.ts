@@ -136,6 +136,18 @@ it('cancels an old queue on a different stored user even before the storage even
     expect(authService.getUserKey()).toBe(JSON.stringify(['realm', 'new']));
 });
 
+it('ignores storage events from the other build while listening for session changes', () => {
+    const read = vi.spyOn(tokenStore, 'access', 'get');
+    try {
+        window.dispatchEvent(new StorageEvent('storage', { key: 'auth.dsb.prod.access_token' }));
+        expect(read).not.toHaveBeenCalled();
+        window.dispatchEvent(new StorageEvent('storage', { key: 'auth.access_token' }));
+        expect(read).toHaveBeenCalled();
+    } finally {
+        read.mockRestore();
+    }
+});
+
 it('keeps the queue alive through a token rotation for the same user and login', () => {
     const identity = { iss: 'realm', sub: 'own', sid: 'login' };
     tokenStore.save({ ...tokens('old'), access_token: encodePayload({ ...identity, iat: 1 }) });
