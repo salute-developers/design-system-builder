@@ -31,9 +31,9 @@ class EditingInfrastructurePostgresIntegrationTest {
     @Test
     fun `edit states idempotency and unique-key lock are transactional`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             Flyway.configure().dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
-                .locations("classpath:dsbuilder/ds/db/migration").load().migrate()
+                .locations("classpath:dsbuilder/ds/db/migration").load().measuredMigrate()
             val fixture = seed(postgres)
             val database = Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
             val runner = ExposedTransactionRunner(database, PostgresTransactionFailureMapper())

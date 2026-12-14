@@ -1,0 +1,12 @@
+if (System.getProperty('verification.measurement')) println("VERIFICATION_GRADLE_PID=" + ProcessHandle.current().pid())
+// Force only Test actions, leaving class compilation and resources incremental.
+allprojects {
+    tasks.withType(Test).configureEach {
+        def marker = System.getProperty('verification.measurement')
+        if (marker) jvmArgs("-Ddsbuilder.verification.measurement=$marker")
+        def logback = System.getProperty('verification.test.logback')
+        if (logback) systemProperty('logback.configurationFile', logback)
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+    }
+}

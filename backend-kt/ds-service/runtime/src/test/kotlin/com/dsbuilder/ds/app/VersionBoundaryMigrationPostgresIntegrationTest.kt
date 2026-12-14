@@ -15,11 +15,11 @@ class VersionBoundaryMigrationPostgresIntegrationTest {
     @Test
     fun `legacy snapshots stay archived and new boundaries obey their lifecycle`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "3").migrate()
+            postgres.startMeasured()
+            flyway(postgres, "3").measuredMigrate()
             val fixture = seed(connection(postgres))
 
-            flyway(postgres, null).migrate()
+            flyway(postgres, null).measuredMigrate()
 
             connection(postgres).use { connection ->
                 assertEquals(

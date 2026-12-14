@@ -16,7 +16,7 @@ class RevisionBoundaryProtectionPostgresIntegrationTest {
     @Test
     fun `deleting a design system still cascades through protected boundaries`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             migrate(postgres)
             connection(postgres).use { connection ->
                 val fixture = seedStableTokenAndBaseline(connection)
@@ -40,7 +40,7 @@ class RevisionBoundaryProtectionPostgresIntegrationTest {
     @Test
     fun `a caller cannot spoof design system cascade context to delete history`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             migrate(postgres)
             connection(postgres).use { connection ->
                 val fixture = seedStableTokenAndBaseline(connection)
@@ -80,7 +80,7 @@ class RevisionBoundaryProtectionPostgresIntegrationTest {
     @Test
     fun `different draft entities do not hold the common boundary row during subject work`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             migrate(postgres)
             val fixture = connection(postgres).use(::seedStableTokenAndBaseline)
             val secondTokenId = UUID.randomUUID()
@@ -136,7 +136,7 @@ class RevisionBoundaryProtectionPostgresIntegrationTest {
     @Test
     fun `revision rows cannot move from closed history into a draft`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             migrate(postgres)
             connection(postgres).use { connection ->
                 val fixture = seedStableTokenAndBaseline(connection)
@@ -203,7 +203,7 @@ class RevisionBoundaryProtectionPostgresIntegrationTest {
     @Test
     fun `baseline fill and first draft creation share the same lock`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             migrate(postgres)
 
             val revisionFirst = connection(postgres).use(::seedStableTokenAndBaseline)
@@ -290,7 +290,7 @@ class RevisionBoundaryProtectionPostgresIntegrationTest {
     private fun migrate(postgres: PostgreSQLContainer<Nothing>) {
         Flyway.configure()
             .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
-            .locations("classpath:dsbuilder/ds/db/migration").load().migrate()
+            .locations("classpath:dsbuilder/ds/db/migration").load().measuredMigrate()
     }
 
     private fun seedStableTokenAndBaseline(connection: Connection): Fixture {

@@ -56,3 +56,20 @@ tasks.register<Test>("generateComposeSeed") {
     systemProperty("composeSeed.update", "true")
     outputs.upToDateWhen { false }
 }
+
+// ComposeSeedResourceTest сверяет внешние исходники и ожидаемые backend-ресурсы.
+// generateComposeSeed записывает ожидаемые файлы и не использует этот набор входов.
+tasks.withType<Test>().matching { it.name == "jvmTest" || it.name == "jvmIntegrationTest" }.configureEach {
+    val seedRoot = providers.gradleProperty("composeSeedRoot")
+        .map { file(it) }.getOrElse(rootProject.projectDir.parentFile)
+    inputs.dir(seedRoot.resolve("local-dev/design-system/components"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    for (path in listOf(
+        "local-dev/design-system/compose-seed-manifest.json",
+        "local-dev/compose-preview/preview-compose-plugin.zip",
+        "backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json",
+        "backend-kt/ds-service/runtime/src/test/resources/compose-seed/core-import.json",
+    )) {
+        inputs.file(seedRoot.resolve(path)).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+}

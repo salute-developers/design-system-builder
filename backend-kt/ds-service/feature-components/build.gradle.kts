@@ -19,3 +19,9 @@ tasks.processResources {
     eachFile { path = "dsbuilder/ds/seeds/$path" }
     includeEmptyDirs = false
 }
+
+// Общая фикстура генератора читается VariationCoreRulesTest по внешнему пути.
+tasks.withType<Test>().matching { it.name == "test" || it.name == "integrationTest" }.configureEach {
+    inputs.file("../../../js/cli/src/web-mapping/__fixtures__/variation-core-rules.json")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}

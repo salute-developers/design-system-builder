@@ -206,11 +206,11 @@ class DesignSystemBaselineSeedPostgresIntegrationTest {
     @Test
     fun `every revision row trigger carries the seed condition and keeps its name`() {
         PostgreSQLContainer<Nothing>("postgres:17-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "20").migrate()
+            postgres.startMeasured()
+            flyway(postgres, "20").measuredMigrate()
             val database = Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
             val before = transaction(database) { revisionTriggers() }
-            flyway(postgres, "latest").migrate()
+            flyway(postgres, "latest").measuredMigrate()
             val all = transaction(database) { revisionTriggers() }
             val (guards, after) = all.partition { it.first.contains("_seed_guard_") }
             val existingTables = before.map { it.first.substringBefore('.') }.toSet()

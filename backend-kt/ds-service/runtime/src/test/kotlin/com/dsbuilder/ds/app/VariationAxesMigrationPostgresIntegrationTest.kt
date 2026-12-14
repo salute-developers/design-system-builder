@@ -1,7 +1,6 @@
 package com.dsbuilder.ds.app
 
 import org.flywaydb.core.Flyway
-import org.testcontainers.containers.PostgreSQLContainer
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
@@ -15,11 +14,10 @@ import kotlin.test.assertFailsWith
 class VariationAxesMigrationPostgresIntegrationTest {
     @Test
     fun `shared axes are split per design system with their references and revisions`() {
-        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "13").migrate()
+        IsolatedPostgresDatabase.empty(16).use { postgres ->
+            flyway(postgres, "13").measuredMigrate()
             val fixture = connection(postgres).use(::seed)
-            flyway(postgres, null).migrate()
+            flyway(postgres, null).measuredMigrate()
 
             connection(postgres).use { connection ->
                 val sizeA = fixture.sizeOf(connection, fixture.systemA)
@@ -72,11 +70,10 @@ class VariationAxesMigrationPostgresIntegrationTest {
 
     @Test
     fun `an axis name is unique per design system and component and foreign references are rejected`() {
-        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "13").migrate()
+        IsolatedPostgresDatabase.empty(16).use { postgres ->
+            flyway(postgres, "13").measuredMigrate()
             val fixture = connection(postgres).use(::seed)
-            flyway(postgres, null).migrate()
+            flyway(postgres, null).measuredMigrate()
 
             connection(postgres).use { connection ->
                 val sizeA = fixture.sizeOf(connection, fixture.systemA)
@@ -231,10 +228,10 @@ class VariationAxesMigrationPostgresIntegrationTest {
         connection.createStatement().use { it.execute(sql) }
     }
 
-    private fun connection(postgres: PostgreSQLContainer<Nothing>): Connection =
+    private fun connection(postgres: IsolatedPostgresDatabase): Connection =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
 
-    private fun flyway(postgres: PostgreSQLContainer<Nothing>, target: String?): Flyway = Flyway.configure()
+    private fun flyway(postgres: IsolatedPostgresDatabase, target: String?): Flyway = Flyway.configure()
         .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
         .locations("classpath:dsbuilder/ds/db/migration")
         .also { configuration -> target?.let(configuration::target) }

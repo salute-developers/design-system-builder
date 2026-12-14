@@ -233,10 +233,11 @@ if [[ "$mode" == "policy" ]]; then
 fi
 
 changed_file_list="$(mktemp "${TMPDIR:-/tmp}/dsbuilder-verify.XXXXXX")"
-cleanup() { rm -f "$changed_file_list"; }
+plan_file="${changed_file_list}.plan.json"
+cleanup() { rm -f "$changed_file_list" "$plan_file"; }
 trap cleanup EXIT
 {
-  git -C "$ROOT" diff --name-only --diff-filter=ACMRD "$merge_base"
+  git -C "$ROOT" diff --name-only --no-renames --diff-filter=ACMRD "$merge_base"
   git -C "$ROOT" ls-files --others --exclude-standard
 } | sed '/^$/d' | sort -u > "$changed_file_list"
 
@@ -343,11 +344,29 @@ fi
 
 validate_openspec
 
+# The planner reads a validated Gradle-model snapshot and does not execute Gradle.
+# Generic fixture repositories retain the manifest-only behavior.
+if [[ "$mode" == "fast" && -f "$ROOT/tools/verification/plan.py" ]]; then
+  planner_args=(--paths "$changed_file_list" --output "$plan_file")
+  [[ "$all_contours" != "true" ]] || planner_args+=(--all)
+  python3 "$ROOT/tools/verification/plan.py" "${planner_args[@]}" > /dev/null
+  export DSBUILDER_VERIFICATION_PLAN="$plan_file"
+fi
+
+contour_selected() {
+  local contour_path="$1"
+  if [[ -f "$plan_file" ]]; then
+    python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1]))["contours"] else 1)' "$plan_file" "$contour_path"
+  else
+    [[ "$all_contours" == "true" ]] || path_changed "$contour_path"
+  fi
+}
+
 # Analyze every selected contour before starting any expensive verification command.
 if [[ "$mode" == "fast" || "$mode" == "full" ]]; then
   for record in "${CONTOURS[@]}"; do
     IFS=$'\t' read -r name changed_path cwd fast_command full_command audit_command compare_command <<< "$record"
-    [[ "$all_contours" == "true" ]] || path_changed "$changed_path" || continue
+    contour_selected "$changed_path" || continue
     log "Strictacode preflight: $name"
     run_command "$cwd" "$compare_command"
   done
@@ -355,7 +374,7 @@ fi
 
 for record in "${CONTOURS[@]}"; do
   IFS=$'\t' read -r name changed_path cwd fast_command full_command audit_command compare_command <<< "$record"
-  [[ "$all_contours" == "true" ]] || path_changed "$changed_path" || continue
+  contour_selected "$changed_path" || continue
   log "Changed contour: $name"
   case "$mode" in
     fast) run_command "$cwd" "$fast_command" ;;

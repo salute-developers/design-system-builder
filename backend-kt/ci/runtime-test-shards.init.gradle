@@ -1,0 +1,45 @@
+import groovy.json.JsonOutput
+import java.util.zip.CRC32
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.testing.Test
+
+// Политика применяется только к runtime ds-service и только при явном подключении init script.
+def policy = gradle.startParameter.initScripts.find { it.name == 'runtime-test-shards.init.gradle' }
+allprojects { project ->
+    if (project.projectDir.name == 'runtime' && project.projectDir.parentFile.name == 'ds-service') {
+        def count = project.providers.gradleProperty('verification.runtime.shards').getOrElse('1').toInteger()
+        def index = project.providers.gradleProperty('verification.runtime.shard').getOrElse('0').toInteger()
+        if (count < 1 || count > 4 || index < 0 || index >= count) {
+            throw new GradleException('Runtime shard requires 1..4 groups and 0 <= index < count')
+        }
+        def bucket = { String path ->
+            def owner = path.replace('\\', '/').replaceFirst(/\$.*/, '').replaceFirst(/\.class$/, '')
+            def checksum = new CRC32()
+            checksum.update(owner.getBytes('UTF-8'))
+            (int) (checksum.value % count)
+        }
+        project.tasks.withType(Test).matching { it.name == 'integrationTest' }.configureEach { test ->
+            inputs.property('verification.runtime.shards', count)
+            inputs.property('verification.runtime.shard', index)
+            inputs.file(policy).withPathSensitivity(PathSensitivity.NONE)
+            if (project.providers.gradleProperty('verification.runtime.measure').getOrElse('false') == 'true') {
+                environment('DS_VERIFY_DB_TIMINGS', 'true')
+            }
+            // Exclude сочетается с прежними includes через AND, не расширяя набор тестов.
+            exclude { entry -> !entry.directory && bucket(entry.relativePath.pathString) != index }
+            def inventory = project.layout.buildDirectory.file("reports/verification/runtime-shard-inventory.json")
+            outputs.file(inventory)
+            doFirst {
+                def all = new TreeSet<String>()
+                testClassesDirs.asFileTree.matching { include '**/*.class' }.visit { entry ->
+                    if (!entry.directory) all.add(entry.relativePath.pathString)
+                }
+                def selected = all.findAll { bucket(it) == index }
+                def destination = inventory.get().asFile
+                destination.parentFile.mkdirs()
+                destination.text = JsonOutput.toJson([index: index, count: count, all: all, selected: selected]) + '\n'
+                println("RUNTIME_SHARD index=${index} count=${count} candidates=${selected.size()}")
+            }
+        }
+    }
+}
