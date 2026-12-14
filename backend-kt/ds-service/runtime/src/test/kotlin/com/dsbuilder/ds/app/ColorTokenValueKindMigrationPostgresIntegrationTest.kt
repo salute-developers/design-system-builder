@@ -18,7 +18,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import org.testcontainers.containers.PostgreSQLContainer
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
@@ -42,13 +41,12 @@ class ColorTokenValueKindMigrationPostgresIntegrationTest {
 
     @Test
     fun `seed gradient families follow the value kind rule on every boundary`() {
-        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            assertEquals(14, flyway(postgres, "14").migrate().migrationsExecuted)
+        IsolatedPostgresDatabase.empty(16).use { postgres ->
+            assertEquals(14, flyway(postgres, "14").measuredMigrate().migrationsExecuted)
             val fixture = connection(postgres).use(::seedLegacyGradients)
             val rowsBefore = connection(postgres).use(::rowsPerBoundary)
 
-            assertEquals(1, flyway(postgres, "15").migrate().migrationsExecuted)
+            assertEquals(1, flyway(postgres, "15").measuredMigrate().migrationsExecuted)
 
             connection(postgres).use { connection ->
                 assertEquals(rowsBefore, rowsPerBoundary(connection), "V15 не создаёт и не удаляет редакции")
@@ -104,13 +102,13 @@ class ColorTokenValueKindMigrationPostgresIntegrationTest {
                 assertEquals("40001", immutable.sqlState, "защитный триггер снова включён")
             }
             // Журнал читает текущую схему значений, в том числе признак `detached` из V24.
-            flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate()
+            flyway(postgres, BEFORE_DATA_MIGRATIONS).measuredMigrate()
             connection(postgres).use(JournalSchemaFixture::applyTo)
             assertJournalOnlyShowsCreatedTheme(postgres, fixture)
         }
     }
 
-    private fun assertJournalOnlyShowsCreatedTheme(postgres: PostgreSQLContainer<Nothing>, fixture: Fixture) {
+    private fun assertJournalOnlyShowsCreatedTheme(postgres: IsolatedPostgresDatabase, fixture: Fixture) {
         val database = Database.connect(
             url = postgres.jdbcUrl,
             driver = "org.postgresql.Driver",
@@ -350,11 +348,11 @@ class ColorTokenValueKindMigrationPostgresIntegrationTest {
 
     private fun hex(color: String): JsonElement = JsonArray(listOf(JsonPrimitive(color)))
 
-    private fun flyway(postgres: PostgreSQLContainer<Nothing>, target: String = "latest") = Flyway.configure()
+    private fun flyway(postgres: IsolatedPostgresDatabase, target: String = "latest") = Flyway.configure()
         .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
         .locations("classpath:dsbuilder/ds/db/migration").target(target).load()
 
-    private fun connection(postgres: PostgreSQLContainer<Nothing>): Connection =
+    private fun connection(postgres: IsolatedPostgresDatabase): Connection =
         DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
 
     private fun resource(path: String): JsonElement = requireNotNull(javaClass.getResourceAsStream(path))
