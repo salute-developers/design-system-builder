@@ -1,4 +1,5 @@
 import type { BrowserContext, Frame, FrameLocator, Locator, Page } from '@playwright/test';
+import { getAuthStorageKeys } from '../../src/api/authStorageKeys.ts';
 import type { ParityOptions } from './options.ts';
 import type { ApiMetaParam } from './compare.ts';
 import type { ArgValue, BuilderArg, BuilderComponentModel, MatrixPoint, PairMapping } from './types.ts';
@@ -32,7 +33,8 @@ export async function login(page: Page, options: ParityOptions): Promise<void> {
 
 /** Токен доступа клиента из `localStorage`. */
 export async function accessToken(page: Page): Promise<string> {
-    const token = await page.evaluate(() => localStorage.getItem('auth.access_token'));
+    const keys = getAuthStorageKeys(new URL(page.url()));
+    const token = await page.evaluate((key) => localStorage.getItem(key), keys.accessToken);
     if (!token) throw new Error('Клиент не сохранил токен доступа после входа');
     return token;
 }

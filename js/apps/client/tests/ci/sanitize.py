@@ -13,6 +13,7 @@ import zipfile
 PRIVATE_KEYS = {
     'authorization', 'cookie', 'setcookie', 'password', 'accesstoken', 'refreshtoken',
     'idtoken', 'clientsecret', 'authaccesstoken', 'authrefreshtoken',
+    'authdsbprodaccesstoken', 'authdsbprodrefreshtoken',
 }
 LIMIT = 256 * 1024 * 1024
 

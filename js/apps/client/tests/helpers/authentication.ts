@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { BrowserContextOptions } from '@playwright/test';
+import { getAuthStorageKeys } from '../../src/api/authStorageKeys.ts';
 import type { Environment } from '../config/environment.ts';
 
 export type ReadPolicy = Readonly<{ timeoutMs: number; attempts: 1 | 2 }>;
@@ -184,6 +185,8 @@ export async function authenticate(environment: Environment): Promise<Session> {
         const roles = [data.realm_access, ...Object.values(data.resource_access ?? {})].flatMap((access) =>
             Array.isArray(access?.roles) ? access.roles : [],
         );
+        const client = new URL(environment.clientBaseURL);
+        const keys = getAuthStorageKeys(client);
         return {
             accessToken: token.access_token,
             subject: data.sub,
@@ -192,11 +195,11 @@ export async function authenticate(environment: Environment): Promise<Session> {
                 cookies: [],
                 origins: [
                     {
-                        origin: new URL(environment.clientBaseURL).origin,
+                        origin: client.origin,
                         localStorage: [
-                            { name: 'auth.access_token', value: token.access_token },
-                            { name: 'auth.refresh_token', value: token.refresh_token },
-                            { name: 'auth.expires_at', value: String(expiresAt) },
+                            { name: keys.accessToken, value: token.access_token },
+                            { name: keys.refreshToken, value: token.refresh_token },
+                            { name: keys.expiresAt, value: String(expiresAt) },
                         ],
                     },
                 ],

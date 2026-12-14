@@ -15,7 +15,11 @@ class SanitizeTest(unittest.TestCase):
         data = {
             'type': 'context-options',
             'storageState': {'cookies': [{'name': 'session', 'value': secret}],
-                             'origins': [{'localStorage': [{'name': 'auth.access_token', 'value': secret}]}]},
+                             'origins': [{'localStorage': [
+                                 {'name': prefix + field, 'value': secret}
+                                 for prefix in ('auth.', 'auth.dsb.prod.')
+                                 for field in ('access_token', 'refresh_token')
+                             ]}]},
             'request': {'headers': [{'name': 'Authorization', 'value': secret}]},
             'access_token': secret,
         }
