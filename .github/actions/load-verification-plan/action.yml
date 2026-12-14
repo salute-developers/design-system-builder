@@ -1,0 +1,24 @@
+name: Load verification plan
+description: Read the full execution plan from this workflow run, never from an environment value.
+inputs:
+  artifact:
+    description: Exact artifact name published by the successful plan job
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/verification-plan
+    - name: Require the complete plan file
+      shell: bash
+      run: |
+        python3 - "$RUNNER_TEMP/verification-plan/verification-plan.json" <<'PYCODE'
+        import json, pathlib, sys
+        path = pathlib.Path(sys.argv[1])
+        plan = json.loads(path.read_text())
+        if plan.get('version') != 1 or not {'paths', 'tasks', 'codeql', 'frontend_shards'}.issubset(plan):
+            raise SystemExit('Missing or invalid complete verification plan')
+        PYCODE
+        echo "DSBUILDER_VERIFICATION_PLAN=$RUNNER_TEMP/verification-plan/verification-plan.json" >> "$GITHUB_ENV"

@@ -45,8 +45,8 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
     @Test
     fun `migration matches domain shapes preserves metadata and supports revert and publication`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "25").migrate()
+            postgres.startMeasured()
+            flyway(postgres, "25").measuredMigrate()
             connection(postgres).use { sql ->
                 val fixture = TokenValueShapeMigrationFixture(sql)
                 val before = VALUE_TABLES.associateWith { fixture.rows(it) }
@@ -57,7 +57,7 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 val previous = historicalChanges(database, fixture)
                 sql.createStatement().use { it.execute("LISTEN ds_draft_invalidations") }
 
-                assertEquals(1, flyway(postgres, "26").migrate().migrationsExecuted)
+                assertEquals(1, flyway(postgres, "26").measuredMigrate().migrationsExecuted)
 
                 VALUE_TABLES.forEach { table ->
                     val expected = before.getValue(table).map { row ->
@@ -69,7 +69,7 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 METADATA_TABLES.forEach { assertEquals(metadata[it], fixture.rows(it), it) }
                 assertEquals(triggers, fixture.rows("pg_trigger"))
                 assertTrue(sql.unwrap(PGConnection::class.java).getNotifications(100).isNullOrEmpty())
-                flyway(postgres, BEFORE_DATA_MIGRATIONS).migrate()
+                flyway(postgres, BEFORE_DATA_MIGRATIONS).measuredMigrate()
                 JournalSchemaFixture.applyTo(sql)
                 assertMigratedReads(postgres, fixture)
                 val after = changes(database, journal, fixture)
@@ -121,8 +121,8 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
     @Test
     fun `failed migration rolls back values metadata trigger state and notifications atomically`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "25").migrate()
+            postgres.startMeasured()
+            flyway(postgres, "25").measuredMigrate()
             connection(postgres).use { sql ->
                 val fixture = TokenValueShapeMigrationFixture(sql)
                 fixture.execute(
@@ -135,13 +135,13 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
                 )
                 val before = (VALUE_TABLES + METADATA_TABLES + "pg_trigger").associateWith { fixture.rows(it) }
                 fixture.execute("LISTEN ds_draft_invalidations")
-                assertFailsWith<FlywayException> { flyway(postgres, "26").migrate() }
+                assertFailsWith<FlywayException> { flyway(postgres, "26").measuredMigrate() }
                 before.forEach { (table, rows) -> assertEquals(rows, fixture.rows(table), table) }
                 assertTrue(sql.unwrap(PGConnection::class.java).getNotifications(100).isNullOrEmpty())
                 assertProtected(sql)
                 fixture.execute("DROP TRIGGER reject_shape_migration ON token_value_creation_baselines")
                 fixture.execute("DROP FUNCTION reject_shape_migration()")
-                assertEquals(1, flyway(postgres, "26").migrate().migrationsExecuted)
+                assertEquals(1, flyway(postgres, "26").measuredMigrate().migrationsExecuted)
             }
         }
     }
@@ -149,11 +149,11 @@ class CanonicalTokenValueMigrationPostgresIntegrationTest {
     @Test
     fun `repeated transformation is harmless and restores every original trigger mode`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "25").migrate()
+            postgres.startMeasured()
+            flyway(postgres, "25").measuredMigrate()
             connection(postgres).use { sql ->
                 val fixture = TokenValueShapeMigrationFixture(sql)
-                flyway(postgres, "26").migrate()
+                flyway(postgres, "26").measuredMigrate()
                 val before = (VALUE_TABLES + METADATA_TABLES).associateWith { fixture.rows(it) }
                 listOf("O" to "ENABLE", "D" to "DISABLE", "R" to "ENABLE REPLICA", "A" to "ENABLE ALWAYS")
                     .forEach { (state, command) ->

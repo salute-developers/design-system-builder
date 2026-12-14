@@ -112,3 +112,13 @@ val verifyResourceOwnership by tasks.registering {
 tasks.shadowJar { dependsOn(verifyResourceOwnership) }
 tasks.check { dependsOn(verifyResourceOwnership) }
 tasks.test { dependsOn(verifyResourceOwnership) }
+
+// ExplicitDatabaseTest сканирует production Kotlin в соседних сервисах.
+tasks.withType<Test>().matching { it.name == "test" || it.name == "integrationTest" }.configureEach {
+    inputs.files(listOf("app", "identity-gateway", "projects-service", "ds-service", "documentation-service").map {
+        fileTree("../$it") {
+            include("**/src/main/kotlin/**/*.kt")
+            exclude("**/build/**", "**/.gradle/**", "**/.kotlin/**")
+        }
+    }).withPathSensitivity(PathSensitivity.RELATIVE)
+}

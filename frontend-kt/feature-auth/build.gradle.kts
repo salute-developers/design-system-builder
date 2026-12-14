@@ -25,3 +25,16 @@ kotlin {
         }
     }
 }
+
+// Контракт OAuth читает файлы вне модуля: они обязаны инвалидировать Test cache.
+tasks.named<Test>("jvmTest") {
+    inputs.dir(rootProject.file("../backend-kt/identity-gateway/keycloak"))
+        .withPropertyName("oauthKeycloakContract")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file("../backend-kt/identity-gateway/gateway"))
+        .withPropertyName("oauthGatewayContract")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file("../backend-kt/docker-compose.local.yml"))
+        .withPropertyName("oauthLocalComposeContract")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
