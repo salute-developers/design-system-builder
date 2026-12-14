@@ -197,8 +197,8 @@ export class BuilderEditor {
             defaults[label] = start;
         }
         const args = await this.readArgs();
-        const storyButton = this.storyButton();
-        const stories = (await storyButton.count()) ? await this.storyItems() : [];
+        const storyChoice = this.storyChoice();
+        const stories = (await storyChoice.count()) ? await this.storyItems() : [];
         return {
             configurations,
             variations,
@@ -229,26 +229,23 @@ export class BuilderEditor {
         });
     }
 
-    private storyButton(): Locator {
-        return this.page.locator('button', { hasText: 'История' }).first();
+    /** Выбор story плагина — первая строка секции «Предпросмотр» инспектора, вне списка аргументов. */
+    private storyChoice(): Locator {
+        return this.inspector.getByRole('combobox', { name: 'История', exact: true });
     }
 
     private async storyItems(): Promise<string[]> {
-        await this.storyButton().click();
-        const items = await this.page.getByRole('menuitem').or(this.page.getByRole('option')).allTextContents();
-        await this.page.keyboard.press('Escape');
+        const items = await this.storyChoice().locator('option').allTextContents();
         return items.map((text) => text.trim()).filter(Boolean);
     }
 
-    /** Выбирает story плагина (кнопка «История» есть только при нескольких story). */
+    /** Выбирает story плагина (выбор «История» есть только при нескольких story). */
     async selectStory(name: string): Promise<void> {
-        const button = this.storyButton();
-        if (!(await button.count())) return;
-        if ((await button.textContent())?.includes(name)) return;
-        await this.change(async () => {
-            await button.click();
-            await this.page.getByRole('menuitem', { name, exact: true }).or(this.page.getByRole('option', { name, exact: true })).first().click();
-        });
+        const choice = this.storyChoice();
+        if (!(await choice.count())) return;
+        const selected = await choice.evaluate((select: HTMLSelectElement) => select.selectedOptions[0]?.textContent ?? '');
+        if (selected.trim() === name) return;
+        await this.change(() => choice.selectOption({ label: name }));
         this.current = { variations: {}, args: {} };
     }
 

@@ -329,14 +329,14 @@ describe('ComponentEditorPreview web plugin', () => {
 
         render(previewElement());
         await screen.findByTestId('web-frame');
-        expect(await screen.findByText('История')).toBeInTheDocument();
+        const storyChoice = await screen.findByRole('combobox', { name: 'История' });
+        expect(storyChoice).toHaveValue('Default');
         expect(describeStory).toHaveBeenLastCalledWith(undefined);
 
         fireEvent.change(await screen.findByDisplayValue('Hello'), { target: { value: 'Купить' } });
         await waitFor(() => expect(lastWebPayload()?.example).toEqual({ id: 'Default', props: { text: 'Купить' } }));
 
-        fireEvent.click(screen.getByText('Default'));
-        fireEvent.click(await screen.findByText('WithIcon'));
+        fireEvent.change(storyChoice, { target: { value: 'WithIcon' } });
 
         await waitFor(() => expect(describeStory).toHaveBeenLastCalledWith('WithIcon'));
         expect(pluginState.slots.at(-1)?.storyId).toBe('WithIcon');
@@ -348,13 +348,53 @@ describe('ComponentEditorPreview web plugin', () => {
         await waitFor(() => expect(lastWebPayload()?.example).toEqual({ id: 'WithIcon', props: {} }));
     });
 
+    it('shows the chosen story while the plugin describes it and keeps the choice after a describe error', async () => {
+        const stories = [
+            { id: 'Default', name: 'Default' },
+            { id: 'WithIcon', name: 'WithIcon' },
+        ];
+        const describeStory = vi.fn((storyId?: string): PreviewComponentDescription => ({
+            ...description,
+            storyId: storyId ?? 'Default',
+            stories,
+        }));
+        pluginState.describe = describeStory;
+
+        render(previewElement());
+        const storyChoice = await screen.findByRole('combobox', { name: 'История' });
+        expect(storyChoice).toHaveValue('Default');
+
+        // Плагин ещё не ответил: список уже показывает выбранную историю.
+        pluginState.holdDescription = true;
+        fireEvent.change(storyChoice, { target: { value: 'WithIcon' } });
+        await waitFor(() => expect(pluginState.slots.at(-1)?.storyId).toBe('WithIcon'));
+        expect(screen.getByRole('combobox', { name: 'История' })).toHaveValue('WithIcon');
+        // Поля прежней истории скрыты и в payload новой не попадают.
+        expect(screen.queryByDisplayValue('Hello')).not.toBeInTheDocument();
+        await waitFor(() => expect(lastWebPayload()?.example).toEqual({ id: 'WithIcon', props: {} }));
+
+        // Описание выбранной истории завершилось ошибкой: к рабочей истории можно вернуться.
+        pluginState.holdDescription = false;
+        pluginState.describeError = 'WithIcon description failed';
+        fireEvent.change(screen.getByRole('combobox', { name: 'История' }), { target: { value: 'Default' } });
+        fireEvent.change(await screen.findByRole('combobox', { name: 'История' }), { target: { value: 'WithIcon' } });
+        await waitFor(() => expect(screen.queryByDisplayValue('Hello')).not.toBeInTheDocument());
+        expect(screen.getByRole('combobox', { name: 'История' })).toHaveValue('WithIcon');
+
+        pluginState.describeError = undefined;
+        fireEvent.change(screen.getByRole('combobox', { name: 'История' }), { target: { value: 'Default' } });
+        await waitFor(() => expect(describeStory).toHaveBeenLastCalledWith('Default'));
+        expect(await screen.findByDisplayValue('Hello')).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'История' })).toHaveValue('Default');
+    });
+
     it('does not offer a story choice for a component with a single plugin story', async () => {
         pluginState.describe = () => ({ ...description, stories: [{ id: 'Default', name: 'Default' }] });
 
         render(previewElement());
 
         expect(await screen.findByText('Text')).toBeInTheDocument();
-        expect(screen.queryByText('История')).not.toBeInTheDocument();
+        expect(screen.queryByRole('combobox', { name: 'История' })).not.toBeInTheDocument();
         expect(pluginState.slots.at(-1)?.storyId).toBeUndefined();
     });
 
@@ -628,8 +668,7 @@ describe('ComponentEditorPreview web plugin', () => {
         finishLoad();
         await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Default'));
 
-        fireEvent.click(await screen.findByText('Default'));
-        fireEvent.click(await screen.findByText('Wrapped'));
+        fireEvent.change(await screen.findByRole('combobox', { name: 'История' }), { target: { value: 'Wrapped' } });
 
         await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Wrapped'));
         expect(onLoadComponent).toHaveBeenCalledTimes(1);
@@ -650,8 +689,7 @@ describe('ComponentEditorPreview web plugin', () => {
         await waitFor(() => expect(pluginState.webAssemblies.at(-1)?.describedRelated).toEqual(['Chip']));
 
         pluginState.describeError = 'Wrapped description failed';
-        fireEvent.click(await screen.findByText('Default'));
-        fireEvent.click(await screen.findByText('Wrapped'));
+        fireEvent.change(await screen.findByRole('combobox', { name: 'История' }), { target: { value: 'Wrapped' } });
 
         expect(await screen.findByText('Wrapped description failed')).toBeInTheDocument();
         await waitFor(() => expect(lastWebPayload()?.example.id).toBe('Wrapped'));

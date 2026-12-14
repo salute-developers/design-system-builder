@@ -21,7 +21,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 
-/** `V47__component_seed_upgrades.sql`: исправления сидов в дизайн-системах на прежних сидах (`upgrade-component-seeds`). */
+/**
+ * Переносы исправлений сидов в дизайн-системы на прежних сидах: `V47__component_seed_upgrades.sql`
+ * (`upgrade-component-seeds`) и `V52__component_seed_overlaps.sql` (`fix-web-qa-findings`).
+ */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComponentSeedUpgradesMigrationPostgresIntegrationTest {
     @Test
@@ -137,14 +140,109 @@ class ComponentSeedUpgradesMigrationPostgresIntegrationTest {
         assertEquals("1", value(unlinked, "Checkbox", "verticalPadding", "m"), "удалённый компонент не меняется")
     }
 
+    @Test
+    fun `V52 removes untouched overridden values of SegmentGroup and Steps and keeps user edits`() = withService {
+        val ids = ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
+        val system = createDesignSystem("overlaps")
+        createTheme(system)
+        listOf("SegmentGroup", "Steps", "StepItem").forEach { addComponent(system, ids, it) }
+        // Значение прежних сидов и правка пользователя: миграция удаляет только первое.
+        addOldValue(system, "SegmentGroup", "groupFilledBackgroundColor", "view", "clear", "text.default.accent")
+        addOldValue(system, "SegmentGroup", "groupFilledBackgroundColor", "view", "filled", "surface.default.accent")
+        val published = publish(system)
+        // Свойства Steps без значений в текущих сидах на стендах приносит API-мета ядра, а фикстура строит свойства по
+        // сидам. Тестовое ядро их не знает и не дало бы опубликовать версию, поэтому значения добавляются после неё.
+        listOf("dividerColor", "completedTitleColor").forEach { addProperty("Steps", it) }
+        addOldValue(system, "Steps", "dividerColor", "view", "default", "surface.default.solid-default")
+        addOldValue(system, "Steps", "dividerColor", "view", "accent", "surface.default.accent")
+        addOldValue(system, "Steps", "completedTitleColor", "itemView", "default", "text.default.primary")
+
+        migrate(OVERLAPS)
+        assertNull(value(system, "Steps", "dividerColor", "default", variation = "view"))
+        assertNull(value(system, "Steps", "dividerColor", "accent", variation = "view"))
+        assertEquals("0", links(system, "Steps", "dividerColor", "view"), "связь без значений удалена")
+        assertNull(value(system, "Steps", "completedTitleColor", "default", variation = "itemView"))
+        assertEquals("0", links(system, "Steps", "completedTitleColor", "itemView"))
+        assertNull(value(system, "SegmentGroup", "groupFilledBackgroundColor", "clear", variation = "view"))
+        assertEquals(
+            "surface.default.accent",
+            value(system, "SegmentGroup", "groupFilledBackgroundColor", "filled", variation = "view"),
+            "правка пользователя сохранена",
+        )
+        assertEquals(
+            "1",
+            links(system, "SegmentGroup", "groupFilledBackgroundColor", "view"),
+            "связь со значением осталась",
+        )
+        assertEquals(
+            "surface.default.transparent-secondary",
+            value(system, "SegmentGroup", "groupFilledBackgroundColor", "true", variation = "filledBackground"),
+        )
+        assertEquals(
+            "text.default.accent",
+            value(
+                system,
+                "SegmentGroup",
+                "groupFilledBackgroundColor",
+                "clear",
+                variation = "view",
+                version = published,
+            ),
+            "опубликованная версия не меняется",
+        )
+        assertEquals("system", lastActor(system), "журнал черновика от системного автора")
+
+        val markers = markers(system)
+        migrate(OVERLAPS)
+        assertEquals(markers, markers(system), "повторное выполнение ничего не пишет")
+    }
+
+    @Test
+    fun `V52 keeps the view value of SegmentGroup without a filledBackground value`() = withService {
+        val ids = ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
+        val system = createDesignSystem("unfilled")
+        addComponent(system, ids, "SegmentGroup")
+        removeValues(system, "SegmentGroup", "groupFilledBackgroundColor", "filledBackground", "true")
+        addOldValue(system, "SegmentGroup", "groupFilledBackgroundColor", "view", "clear", "text.default.accent")
+
+        migrate(OVERLAPS)
+        assertEquals(
+            "text.default.accent",
+            value(system, "SegmentGroup", "groupFilledBackgroundColor", "clear", variation = "view"),
+        )
+        assertEquals("1", links(system, "SegmentGroup", "groupFilledBackgroundColor", "view"))
+    }
+
+    @Test
+    fun `V52 keeps an untouched value with a user platform adjustment`() = withService {
+        val ids = ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
+        val system = createDesignSystem("adjusted")
+        listOf("Steps", "StepItem").forEach { addComponent(system, ids, it) }
+        addProperty("Steps", "dividerColor")
+        addOldValue(system, "Steps", "dividerColor", "view", "default", "surface.default.solid-default")
+        addOldValue(system, "Steps", "dividerColor", "view", "accent", "surface.default.accent")
+        // У прежнего сида поправок не было: поправку задал пользователь, значение с ней остаётся.
+        addAdjustment(system, "Steps", "dividerColor", "accent", "var(--custom-divider)")
+
+        migrate(OVERLAPS)
+        assertNull(value(system, "Steps", "dividerColor", "default", variation = "view"))
+        assertEquals(
+            "surface.default.accent",
+            value(system, "Steps", "dividerColor", "accent", variation = "view"),
+            "значение с поправкой осталось",
+        )
+        assertEquals("1", links(system, "Steps", "dividerColor", "view"), "связь со значением осталась")
+        assertEquals("var(--custom-divider)", adjustmentTemplate(system, "Steps", "dividerColor", "accent"))
+    }
+
     // ── harness ────────────────────────────────────────────────────────────────────────────────────
 
     private lateinit var database: IsolatedPostgresDatabase
     private lateinit var client: HttpClient
 
     /** Выполняет SQL миграции одной транзакцией, как Flyway. */
-    private fun migrate() {
-        val sql = requireNotNull(javaClass.getResource("/dsbuilder/ds/db/migration/$MIGRATION")).readText()
+    private fun migrate(migration: String = MIGRATION) {
+        val sql = requireNotNull(javaClass.getResource("/dsbuilder/ds/db/migration/$migration")).readText()
         DriverManager.getConnection(database.jdbcUrl, database.username, database.password).use { connection ->
             connection.autoCommit = false
             connection.createStatement().use { it.execute(sql) }
@@ -237,6 +335,65 @@ class ComponentSeedUpgradesMigrationPostgresIntegrationTest {
         DROP TABLE old_value;
         """.trimIndent(),
     )
+
+    /** Платформенная поправка `template` у значения без состояний; алиас платформы создаётся, если его нет. */
+    private fun addAdjustment(system: String, component: String, prop: String, style: String, template: String) =
+        execute(
+            """
+            INSERT INTO property_platform_params (property_id, platform, name)
+            SELECT p.id, c.platform, '$prop' FROM properties p
+            JOIN components c ON c.id = p.component_id
+            WHERE c.name = '$component' AND p.name = '$prop'
+              AND NOT EXISTS (SELECT 1 FROM property_platform_params pp WHERE pp.property_id = p.id);
+            CREATE TEMP TABLE new_adjustment AS
+            SELECT gen_random_uuid() AS id, v.id AS vpv_id, pp.id AS platform_param_id,
+                   r.design_system_version_id, r.version_sequence_number
+            FROM variation_property_values v
+            JOIN variation_property_value_revisions r ON r.variation_property_value_id = v.id
+            JOIN property_platform_params pp ON pp.property_id = v.property_id
+            WHERE v.id IN (${valueRows(system, component, prop, style, null)})
+            LIMIT 1;
+            INSERT INTO variation_platform_param_adjustments (id, vpv_id, platform_param_id, design_system_id)
+            SELECT id, vpv_id, platform_param_id, '$system' FROM new_adjustment;
+            INSERT INTO variation_platform_param_adjustment_revisions (
+                variation_platform_param_adjustment_id, design_system_id, design_system_version_id,
+                version_sequence_number, value, template
+            )
+            SELECT id, '$system', design_system_version_id, version_sequence_number, NULL, '$template'
+            FROM new_adjustment;
+            DROP TABLE new_adjustment;
+            """.trimIndent(),
+        )
+
+    private fun adjustmentTemplate(system: String, component: String, prop: String, style: String): String? =
+        scalarOrNull(
+            """
+            SELECT latest.template FROM variation_platform_param_adjustments adjustment
+            JOIN LATERAL (
+                SELECT * FROM variation_platform_param_adjustment_revisions revision
+                WHERE revision.variation_platform_param_adjustment_id = adjustment.id
+                ORDER BY revision.version_sequence_number DESC LIMIT 1
+            ) latest ON NOT latest.deleted
+            WHERE adjustment.vpv_id IN (${valueRows(system, component, prop, style, null)})
+            """.trimIndent(),
+        )
+
+    private fun addProperty(component: String, prop: String) = execute(
+        "INSERT INTO properties (component_id, name, type) " +
+            "SELECT id, '$prop', 'color'::property_type FROM components WHERE name = '$component' AND NOT EXISTS (" +
+            "SELECT 1 FROM properties p WHERE p.component_id = components.id AND p.name = '$prop')",
+    )
+
+    private fun removeValues(system: String, component: String, prop: String, variation: String, style: String) =
+        execute(
+            """
+            CREATE TEMP TABLE removed_values AS ${valueRows(system, component, prop, style, variation)};
+            DELETE FROM variation_property_value_revisions
+            WHERE variation_property_value_id IN (SELECT id FROM removed_values);
+            DELETE FROM variation_property_values WHERE id IN (SELECT id FROM removed_values);
+            DROP TABLE removed_values;
+            """.trimIndent(),
+        )
 
     private fun removeCombinations(system: String, component: String) = execute(
         """
@@ -465,6 +622,7 @@ class ComponentSeedUpgradesMigrationPostgresIntegrationTest {
 
     private companion object {
         const val MIGRATION = "V47__component_seed_upgrades.sql"
+        const val OVERLAPS = "V52__component_seed_overlaps.sql"
         const val EMPTY_STATES = "00000000-0000-4000-8000-0000000000ff"
     }
 }
