@@ -16,12 +16,17 @@ export const TEMPORARY_PREFIX = 'dsbuilder-web-build-';
 /** Служебное имя временного пакета, когда собираются только исходники. */
 const SOURCES_ONLY_PACKAGE_NAME = 'design-system';
 
-/** Часть пакета дизайн-системы: тема или компоненты. */
-export type PackagePart = 'theme' | 'components';
+/** Часть пакета дизайн-системы: тема, компоненты или палитра. */
+export type PackagePart = 'theme' | 'components' | 'palette';
 
 export interface PackagePartOptions {
-    /** Части, которые генерирует команда: одна у `generate:theme`/`generate:components`, обе у `generate:ds`. */
+    /** Части, которые генерирует команда: одна у `generate:theme`/`generate:components`/`generate:palette`, несколько у `generate:ds`. */
     parts: PackagePart[];
+    /**
+     * Части, которые без `--package` нужно удалить из `output`, потому что для них нет данных (палитра у
+     * `generate:ds` без `colors.json`). С `--package` `src` и так заменяется целиком.
+     */
+    removedParts?: PackagePart[];
     /** Каталог результата; в нём заменяются только свои части. */
     outputDirectory: string;
     /** Имя пакета из `--name`; обязательно только для `--package`: на исходники `src` оно не влияет. */
@@ -42,7 +47,7 @@ export interface PackagePartOptions {
  *
  * Пакет целиком собирается во временном каталоге `dsbuilder-web-build-*` системного `tmpdir`: каталог
  * установленного генератора может быть недоступен для записи. Без `pack` в `output`
- * попадают только исходники частей (`src/theme`, `src/components` и корневой индекс), остальные части
+ * попадают только исходники частей (`src/theme`, `src/components`, `src/palette` и корневой индекс), остальные части
  * не трогаются. С `pack` — вся папка пакета без сборки: файлы заготовки и `package.json` перезаписываются,
  * `src` заменяется целиком, прочее содержимое `output` (например, `node_modules`) остаётся.
  */
@@ -77,6 +82,9 @@ export async function writePackagePart(options: PackagePartOptions): Promise<str
 
         const sourceDirectory = join(outputDirectory, 'src');
         await mkdir(sourceDirectory, { recursive: true });
+        for (const part of options.removedParts ?? []) {
+            await rm(join(sourceDirectory, part), { recursive: true, force: true });
+        }
         for (const part of parts) {
             const partDirectory = join(sourceDirectory, part);
             await rm(partDirectory, { recursive: true, force: true });
@@ -99,7 +107,7 @@ export const CORE_REEXPORTS = ['SSRProvider'];
 
 /**
  * Корневой индекс по фактическому содержимому `src`, в формате генератора: экспорт каждого
- * компонента верхнего уровня (дочерние лежат в папке родителя) и темы, если они есть.
+ * компонента верхнего уровня (дочерние лежат в папке родителя), темы и палитры, если они есть.
  */
 async function writeRootIndex(sourceDirectory: string): Promise<void> {
     const componentsDirectory = join(sourceDirectory, 'components');
@@ -110,11 +118,13 @@ async function writeRootIndex(sourceDirectory: string): Promise<void> {
               .sort()
         : [];
     const hasTheme = await isDirectory(join(sourceDirectory, 'theme'));
+    const hasPalette = await isDirectory(join(sourceDirectory, 'palette'));
 
     const blocks = [
         components.map((name) => `export * from './components/${name}';`).join('\n'),
         components.length > 0 ? `export { ${CORE_REEXPORTS.join(', ')} } from '@salutejs/plasma-new-hope/styled-components';` : '',
         hasTheme ? "export * from './theme';" : '',
+        hasPalette ? "export * from './palette';" : '',
     ].filter(Boolean);
     await writeFile(join(sourceDirectory, 'index.ts'), blocks.length > 0 ? `${blocks.join('\n\n')}\n` : '');
 }

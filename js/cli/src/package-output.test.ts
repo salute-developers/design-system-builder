@@ -84,6 +84,10 @@ describe('writePackagePart', () => {
         assert.doesNotMatch(packageJson.scripts.build, /lint/);
         assert.equal(packageJson.name, `${resolveNpmPackageScope()}/brand`);
         assert.equal(packageJson.version, '1.2.3');
+        // Палитры в пакете темы нет, но palette в files всегда, как theme: палитра, добавленная позже, попадёт в архив;
+        // prebuild удаляет прежний каталог.
+        assert.ok(packageJson.files.includes('palette'));
+        assert.match(packageJson.scripts.prebuild, /\.\/palette/);
         // src — ровно части нового пакета; прочее содержимое output остаётся.
         assert.deepEqual((await readdir(join(output, 'src'))).sort(), ['index.ts', 'theme']);
         assert.ok((await readdir(output)).includes('node_modules'));

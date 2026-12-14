@@ -6,6 +6,7 @@
 /_virtual
 /*.tgz
 /theme
+/palette
 src-sc
 src-linaria
 src-css

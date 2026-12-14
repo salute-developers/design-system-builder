@@ -40,6 +40,8 @@ export const createPackageJSON = ({
                 'components',
                 'es',
                 'theme',
+                // Как `theme`: npm пропускает отсутствующие пути, а палитра, добавленная позже без `--package`, попадёт в архив.
+                'palette',
                 ...(hasTheme ? ['css'] : []),
                 'index.css',
                 'index.d.ts',
@@ -100,7 +102,7 @@ export const createPackageJSON = ({
             scripts: {
                 prepare: 'npm run build',
                 postpack: 'git check-ignore -q . 2>/dev/null; test $? = 1 && git clean -fdX -e "!*.tgz" . || true',
-                prebuild: 'rm -rf ./components ./es ./tokens ./theme ./css ./index.*',
+                prebuild: 'rm -rf ./components ./es ./tokens ./theme ./palette ./css ./index.*',
                 'prebuild:css': 'rm -rf src-css && ./scripts/copy-linaria-components.sh',
                 build: buildSteps.join(' && '),
                 postbuild: 'npm run generate:typings',
