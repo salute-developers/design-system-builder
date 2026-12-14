@@ -1,5 +1,8 @@
 package com.dsbuilder.documentation.app
 
+import com.dsbuilder.documentation.search.application.DocumentationSearchOutcome
+import com.dsbuilder.documentation.search.application.DocumentationSearchRequest
+import com.dsbuilder.documentation.search.application.KnowledgeChunkDto
 import com.dsbuilder.runtime.RuntimeHandle
 import com.dsbuilder.runtime.RuntimeReadiness
 import io.ktor.server.application.Application
@@ -8,6 +11,10 @@ import kotlin.time.Duration
 
 /** Ресурсы документации без собственного сервера и глобального контейнера DI. */
 class DocumentationRuntime internal constructor(
+    /** Поиск в последней активной публикации для проекта, дизайн-системы и платформы запроса. */
+    val searchLatest: suspend (DocumentationSearchRequest) -> DocumentationSearchOutcome,
+    /** Чтение фрагмента опубликованной документации в пределах проекта. */
+    val fetchChunk: suspend (projectId: String, kbUrl: String) -> KnowledgeChunkDto?,
     private val ready: suspend () -> RuntimeReadiness,
     private val routes: Route.() -> Unit,
     private val workers: Application.() -> List<kotlinx.coroutines.Job>,

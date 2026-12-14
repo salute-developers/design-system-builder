@@ -19,6 +19,7 @@ import com.dsbuilder.frontend.mcpserver.McpServerConfig
 import com.dsbuilder.frontend.mcpserver.serveStandardIo
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.subcommands
+import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.command.SuspendingCliktCommand as CliktCommand
 
@@ -58,11 +59,16 @@ internal class McpServeCliCommand(
 
     private val workspace: String? by option("--workspace")
 
+    private val readOnlyApps by option(
+        "--read-only-apps",
+        help = "Serve read-only tools and MCP Apps resources.",
+    ).flag()
+
     override suspend fun run() {
         currentContext.findObject<CliAnalyticsSession>()?.prepare()
         var operations: Set<String> = emptySet()
         val core = DsBuilderMcpServerCore(
-            config = McpServerConfig(apiUrlOverride = null, workspace = workspace),
+            config = McpServerConfig(workspace = workspace, readOnlyApps = readOnlyApps),
             projectStatusReader = CheckProjectStatusMcpReader(checkProjectStatusUseCase),
             docsReadUseCases = docsReadUseCases,
             designDocumentUseCases = designDocumentUseCases,
