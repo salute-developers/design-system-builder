@@ -608,7 +608,7 @@ describe('экран «Типографика»', () => {
         const styles = typographyStyles();
         const body = styles.screens[0].styles.find((style) => style.group === 'body')!;
         body.variants.bold!.sizePx = 18;
-        body.overrides = { android: { sizes: { bold: 21 } } };
+        body.overrides = { android: { sizePx: 19, sizes: { normal: 19, bold: 21 } } };
         setup(styles);
         await screen.findByText('Body / M Regular', { selector: TITLE });
         fireEvent.click(treeRow('M Bold'));
@@ -618,7 +618,7 @@ describe('экран «Типографика»', () => {
         const sample = screen.getByRole('button', { name: 'Body M Bold, 21 px, 20 px line' });
         expect(sample.querySelector('[data-preview]')).toHaveStyle({ fontSize: '21px' });
         fireEvent.click(treeRow('M Regular'));
-        expect(inspector().getByLabelText('Size')).toHaveValue('16');
+        expect(inspector().getByLabelText('Size')).toHaveValue('19');
         expect(treeRow('M Medium').textContent).toContain('16/20');
     });
 

@@ -38,7 +38,8 @@ import {
     styleLabel,
     styleTokenName,
     styleVariant,
-    platformStyleValues,
+    styleForPlatform,
+    variantSize,
     type TypographyField,
     type TypographyOverridePlatform,
     type TypographyFamily,
@@ -333,12 +334,12 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
     const activePlatform = props.allPlatforms ? undefined : props.platform;
 
     const numericValues = (platform: 'web' | TypographyOverridePlatform) => {
-        const values = platformStyleValues(style, platform, variant);
+        const values = styleForPlatform(style, platform);
         return {
-            size: values.sizePx,
+            size: variantSize(values, variant),
             lineHeight: values.lineHeightPx,
             letterSpacing: values.letterSpacingEm,
-            weight: values.weights[variant],
+            weight: values.variants[variant]?.weight,
         };
     };
     const base = numericValues('web');
@@ -385,10 +386,10 @@ export const TypographyInspector = (props: TypographyInspectorProps) => {
             />,
         );
 
-    const shownFontFamily = platformStyleValues(style, activePlatform ?? 'web').fontFamily;
+    const shownFontFamily = styleForPlatform(style, activePlatform ?? 'web').fontFamily;
     const mixedFontFamily = Boolean(
         props.allPlatforms &&
-        TYPOGRAPHY_OVERRIDE_PLATFORMS.some(({ id }) => platformStyleValues(style, id).fontFamily !== style.fontFamily),
+        TYPOGRAPHY_OVERRIDE_PLATFORMS.some(({ id }) => styleForPlatform(style, id).fontFamily !== style.fontFamily),
     );
     const family = families.find((item) => item.name === shownFontFamily);
     const familyError = error('fontFamily', activePlatform);

@@ -2,6 +2,7 @@ import {
     TYPOGRAPHY_SCREENS,
     TYPOGRAPHY_VARIANTS,
     type TypographyOverride,
+    type TypographyPlatform,
     type TypographyOverridePlatform,
     type TypographyScreen,
     type TypographyStyle,
@@ -40,14 +41,9 @@ export const styleVariant = (style: TypographyStyle, wanted: TypographyVariant):
 export const variantSize = (style: TypographyStyle, variant: TypographyVariant) =>
     style.variants[variant]?.sizePx ?? style.sizePx;
 
-export const variantSizeOverride = (
-    style: TypographyStyle,
-    variant: TypographyVariant,
-    platform: TypographyOverridePlatform,
-) => {
-    const own = style.overrides?.[platform];
-    return own?.sizes ? own.sizes[variant] : own?.sizePx;
-};
+/** Старый формат хранит один размер для всех начертаний платформы. */
+const platformSizes = (style: TypographyStyle, own?: TypographyOverride): NonNullable<TypographyOverride['sizes']> =>
+    own?.sizes ?? Object.fromEntries(definedEntries(style.variants).map(([id]) => [id, own?.sizePx]));
 
 /** Веса в списке начертаний прототипа. */
 export const TYPOGRAPHY_WEIGHTS: ReadonlyArray<{ value: number; label: string }> = [
@@ -218,7 +214,10 @@ const normalizeOverrides = (style: TypographyStyle): TypographyStyle => {
                 .map(([, property]) => [property, override[property]] as const)
                 .filter(([property, value]) => value !== undefined && value !== style[property]),
         );
-        if (override.sizes) next.sizes = override.sizes;
+        const sizes = Object.fromEntries(
+            definedEntries(override.sizes).filter(([id, size]) => size !== variantSize(style, id)),
+        );
+        if (Object.keys(sizes).length) next.sizes = sizes;
         if (override.sizePx !== undefined && override.sizePx !== style.sizePx) next.sizePx = override.sizePx;
         if (Object.keys(weights).length) next.weights = weights;
         if (Object.keys(next).length) overrides[platform] = next;
@@ -242,21 +241,29 @@ const applyPlatformChange = (
 };
 
 /** Фактические значения выбранной платформы, включая унаследованные поля Web. */
-export const platformStyleValues = (
-    style: TypographyStyle,
-    platform: 'web' | TypographyOverridePlatform,
-    variant: TypographyVariant = styleVariant(style, 'normal'),
-) => {
-    const override = style.overrides?.[platform as TypographyOverridePlatform];
+export const styleForPlatform = (style: TypographyStyle, platform: TypographyPlatform | 'all'): TypographyStyle => {
+    const overrides: Partial<Record<TypographyPlatform | 'all', TypographyOverride>> = style.overrides ?? {};
+    const own = overrides[platform];
+    if (!own) return style;
+
+    const sizes = platformSizes(style, own);
+    const variants = Object.fromEntries(
+        definedEntries(style.variants).map(([id, view]) => [
+            id,
+            {
+                ...view,
+                weight: own.weights?.[id] ?? view.weight,
+                sizePx: sizes[id] ?? variantSize(style, id),
+            },
+        ]),
+    );
     return {
-        fontFamily: override?.fontFamily ?? style.fontFamily,
-        sizePx: (platform === 'web' ? undefined : variantSizeOverride(style, variant, platform)) ?? variantSize(style, variant),
-        lineHeightPx: override?.lineHeightPx ?? style.lineHeightPx,
-        letterSpacingEm: override?.letterSpacingEm ?? style.letterSpacingEm,
-        weights: Object.fromEntries([
-            ...definedEntries(style.variants).map(([variant, value]) => [variant, value.weight]),
-            ...definedEntries(override?.weights),
-        ]) as Partial<Record<TypographyVariant, number>>,
+        ...style,
+        fontFamily: own.fontFamily ?? style.fontFamily,
+        sizePx: variants[styleVariant(style, 'normal')]?.sizePx ?? style.sizePx,
+        lineHeightPx: own.lineHeightPx ?? style.lineHeightPx,
+        letterSpacingEm: own.letterSpacingEm ?? style.letterSpacingEm,
+        variants,
     };
 };
 
@@ -266,7 +273,7 @@ const retainedPlatformChange = (
     change: TypographyStyleChange,
     platform: TypographyOverridePlatform,
 ): TypographyStyleChange => {
-    const previous = platformStyleValues(style, platform);
+    const previous = styleForPlatform(style, platform);
     return {
         ...change,
         ...Object.fromEntries(
@@ -279,7 +286,7 @@ const retainedPlatformChange = (
             Object.fromEntries(
                 definedEntries(change.weights).map(([variant, value]) => [
                     variant,
-                    previous.weights?.[variant] ?? style.variants[variant]?.weight ?? value,
+                    previous.variants[variant]?.weight ?? value,
                 ]),
             ),
     };
@@ -292,28 +299,24 @@ const applyVariantSize = (
     size: number,
     change: TypographyStyleChange,
 ): TypographyStyle => {
-    const { platform, allPlatforms } = change;
-    const variants = { ...style.variants };
-    const overrides = { ...style.overrides };
+    const updates: Partial<Record<TypographyPlatform, number>> = change.allPlatforms
+        ? { web: size, ios: size, android: size }
+        : { [change.platform ?? 'web']: size };
     const first = styleVariant(style, 'normal');
-    for (const [id, view] of definedEntries(variants)) {
-        variants[id] = { ...view, sizePx: id === variant && (!platform || platform === 'web') ? size : variantSize(style, id) };
-    }
+
+    // Фиксируем унаследованные размеры до смены общего sizePx в старом формате.
+    const variants = Object.fromEntries(
+        definedEntries(style.variants).map(([id, view]) => [id, { ...view, sizePx: variantSize(style, id) }]),
+    );
+    const selected = variants[variant];
+    if (selected) selected.sizePx = updates.web ?? selected.sizePx;
+
+    const overrides = { ...style.overrides };
     for (const target of ['ios', 'android'] as const) {
-        const sizes: Partial<Record<TypographyVariant, number>> = {};
-        for (const [id, view] of definedEntries(variants)) {
-            let own = variantSizeOverride(style, id, target);
-            if (id === variant) {
-                if (allPlatforms || target === platform) own = size;
-                if (platform === 'web') own ??= variantSize(style, id);
-            }
-            if (own !== undefined && own !== view.sizePx) sizes[id] = own;
-        }
-        overrides[target] = {
-            ...overrides[target],
-            sizes: Object.keys(sizes).length ? sizes : undefined,
-            sizePx: sizes[first],
-        };
+        const sizes = { ...platformSizes(style, overrides[target]) };
+        if (change.platform === 'web') sizes[variant] ??= variantSize(style, variant);
+        sizes[variant] = updates[target] ?? sizes[variant];
+        overrides[target] = { ...overrides[target], sizes, sizePx: sizes[first] };
     }
     return { ...style, sizePx: variants[first]?.sizePx ?? style.sizePx, variants, overrides };
 };

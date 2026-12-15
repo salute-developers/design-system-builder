@@ -17,7 +17,7 @@ import {
     TYPOGRAPHY_VARIANTS,
     styleKey,
     styleTitle,
-    variantSizeOverride,
+    styleForPlatform,
     type TypographyContext,
     type TypographyStyle,
     type TypographyScreen as Screen,
@@ -34,7 +34,6 @@ import {
     useHideDisabled,
     usePanelWidths,
     useTokenPlatforms,
-    type TokenPlatform,
 } from '../../components/tokenWorkspace';
 import { useReportEditorFocus } from '../../features/aiChat/EditorFocusContext';
 
@@ -104,29 +103,6 @@ const TypographyOtherThemes = ({
             describe={describe}
         />
     );
-};
-
-/** Стиль с числами платформы предпросмотра для борда: свои значения iOS и Android поверх значений Web. */
-const styleForPlatform = (style: TypographyStyle, platform: TokenPlatform): TypographyStyle => {
-    // У Web своих значений нет: стиль остаётся значением Web.
-    if (platform === 'web' || platform === 'all') return style;
-    const own = style.overrides?.[platform];
-    if (!own) return style;
-    const variants = { ...style.variants };
-    for (const id of ['normal', 'medium', 'bold'] as const) {
-        const weight = own.weights?.[id];
-        const view = variants[id];
-        const sizePx = variantSizeOverride(style, id, platform);
-        if (view) variants[id] = { ...view, weight: weight ?? view.weight, sizePx: sizePx ?? view.sizePx };
-    }
-    return {
-        ...style,
-        fontFamily: own.fontFamily ?? style.fontFamily,
-        sizePx: own.sizePx ?? style.sizePx,
-        lineHeightPx: own.lineHeightPx ?? style.lineHeightPx,
-        letterSpacingEm: own.letterSpacingEm ?? style.letterSpacingEm,
-        variants,
-    };
 };
 
 /** Экран «Типографика» темы: дерево стилей, борд и инспектор по Figma (`06 · Typography · Handoff`). */
@@ -201,6 +177,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
     } = useTokenPlatforms();
     const inspectorPlatform = platformScope === 'all' ? 'web' : platformScope;
     const current = screenStyles(styles, screen);
+    const previewStyles = current.map((style) => styleForPlatform(style, platform));
     const changedStyles = new Set(
         [...(changedTokenNames ?? [])]
             .map(parseStyleTokenName)
@@ -337,7 +314,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                     <button type="button" className="panel-resizer panel-resizer-right" {...separator('right')} />
                 )}
                 <TypographyTree
-                    styles={styles ? current.map((style) => styleForPlatform(style, platform)) : null}
+                    styles={styles ? previewStyles : null}
                     loading={loading}
                     changedTokenNames={changedTokenNames}
                     screen={screen}
@@ -377,7 +354,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                 <main className="typography-canvas">
                     {styles && (
                         <TypographyBoard
-                            styles={current.map((style) => styleForPlatform(style, platform))}
+                            styles={previewStyles}
                             families={styles.families}
                             selectedKey={selected ? styleKey(selected) : selectedKey}
                             variant={variant}
