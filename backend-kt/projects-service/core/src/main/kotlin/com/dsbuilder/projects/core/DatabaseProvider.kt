@@ -34,6 +34,7 @@ class DatabaseProviderImpl : DatabaseProvider {
     override fun init(config: ApplicationConfig) {
         val settings = com.zaxxer.hikari.HikariConfig().apply {
             jdbcUrl = config.property("database.url").getString()
+            schema = "public"
             username = config.property("database.username").getString()
             password = config.property("database.password").getString()
             maximumPoolSize = config.propertyOrNull("database.poolSize")?.getString()?.toInt() ?: 10

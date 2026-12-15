@@ -76,6 +76,7 @@ class PostgresDatabasePool private constructor(
             require(maximumPoolSize > 0) { "Pool size must be positive" }
             val configuration = HikariConfig().apply {
                 this.jdbcUrl = jdbcUrl
+                schema = "public"
                 username = user
                 this.password = password
                 driverClassName = "org.postgresql.Driver"

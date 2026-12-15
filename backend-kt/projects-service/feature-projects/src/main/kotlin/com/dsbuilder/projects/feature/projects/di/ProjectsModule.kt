@@ -22,10 +22,7 @@ import com.dsbuilder.projects.feature.projects.data.keycloak.KeycloakIdentityUse
 import com.dsbuilder.projects.feature.projects.data.keycloak.keycloakIdentityLookupConfiguration
 import com.dsbuilder.projects.feature.projects.data.local.ExposedProjectRepository
 import com.dsbuilder.projects.feature.projects.data.local.db.JdbcTransactionManager
-import com.dsbuilder.projects.feature.projects.data.local.db.ProjectMembersTable
-import com.dsbuilder.projects.feature.projects.data.local.db.ProjectsTable
 import io.ktor.server.config.ApplicationConfig
-import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 import java.time.Clock
@@ -67,10 +64,5 @@ object ProjectsModule {
         single<com.dsbuilder.projects.feature.projects.application.ProjectAuthorization> {
             com.dsbuilder.projects.feature.projects.application.usecase.DefaultProjectAuthorization(get())
         }
-    }
-
-    /** Создает или обновляет схему базы данных, необходимую для feature Projects. */
-    fun createSchema() {
-        SchemaUtils.create(ProjectsTable, ProjectMembersTable)
     }
 }

@@ -1,5 +1,9 @@
 # Каноническая политика авторизации проектов
 
+Исходники политики находятся в `backend-kt/authorization`. Модуль
+`backend-kt/authorization-core` включает их в ресурсы JAR. Пути ресурсов
+`authorization/...` и путь контейнера `/app/authorization` не меняются.
+
 `policy.json` — машиночитаемый источник истины, общий для Projects Service и Documentation Service.
 `policy.schema.json` определяет его структурный контракт, а `conformance.json` содержит независимые от языка реализации
 сценарии проверки вычислителя разрешений.

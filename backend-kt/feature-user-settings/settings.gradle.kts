@@ -6,3 +6,5 @@ dependencyResolutionManagement {
 rootProject.name = "feature-user-settings"
 includeBuild("../build-system")
 includeBuild("../authorization-core")
+
+includeBuild("../runtime-contracts")

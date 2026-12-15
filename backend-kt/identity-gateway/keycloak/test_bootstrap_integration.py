@@ -31,7 +31,7 @@ class KeycloakBootstrapIntegrationTest(unittest.TestCase):
             "docker", "run", "--detach", "--pull=never", "--name", name,
             "--publish", "127.0.0.1::8080", "--env", "KC_BOOTSTRAP_ADMIN_USERNAME=fixture-admin",
             "--env", "KC_BOOTSTRAP_ADMIN_PASSWORD=fixture-admin-password",
-            "quay.io/keycloak/keycloak:26.6.1", "start-dev",
+            "quay.io/keycloak/keycloak:26.7.2", "start-dev",
         ], check=True, capture_output=True)
         self.addCleanup(subprocess.run, ["docker", "rm", "--force", name], check=True, capture_output=True)
         address = subprocess.check_output(["docker", "port", name, "8080/tcp"], text=True).strip()

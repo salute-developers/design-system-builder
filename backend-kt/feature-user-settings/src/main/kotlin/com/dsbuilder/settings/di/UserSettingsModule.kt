@@ -1,6 +1,7 @@
 package com.dsbuilder.settings.di
 
 import com.dsbuilder.authorization.PolicyEvaluator
+import com.dsbuilder.runtime.DatabaseMigration
 import com.dsbuilder.settings.application.PersonalAccessTokens
 import com.dsbuilder.settings.application.TokenUseCases
 import com.dsbuilder.settings.application.tokenScopeCatalog
@@ -27,10 +28,11 @@ import org.jetbrains.exposed.v1.jdbc.Database
 import java.time.Clock
 
 /** Владеет ресурсами пользовательских настроек в существующем процессе backend. */
-class UserSettingsModule(configuration: ApplicationConfig, evaluator: PolicyEvaluator) : AutoCloseable {
+class UserSettingsModule(private val configuration: ApplicationConfig, evaluator: PolicyEvaluator) : AutoCloseable {
     private val pool = HikariDataSource(
         HikariConfig().apply {
             jdbcUrl = configuration.property("database.url").getString()
+            schema = "public"
             username = configuration.property("database.username").getString()
             password = configuration.property("database.password").getString()
             maximumPoolSize = 4
@@ -71,10 +73,29 @@ class UserSettingsModule(configuration: ApplicationConfig, evaluator: PolicyEval
     /** Применяет собственные миграции до публикации API; исходная база проектов уже инициализирована. */
     fun initialize() {
         tokenScopeCatalog(scopes)
-        Flyway.configure().dataSource(pool).table("user_settings_schema_history")
-            .baselineOnMigrate(true).baselineVersion("0")
-            .locations("classpath:dsbuilder/user-settings/migrations", "classpath:dsbuilder/projects/pat-migrations")
-            .load().migrate()
+        val migration = DatabaseMigration(
+            configuration.property("database.url").getString(),
+            configuration.property("database.username").getString(),
+            configuration.property("database.password").getString(),
+            configuration.propertyOrNull("database.migrationUsername")?.getString()?.takeIf(String::isNotBlank),
+            configuration.propertyOrNull("database.migrationPassword")?.getString()?.takeIf(String::isNotBlank),
+        )
+        migration.run("public") {
+            Flyway.configure()
+                .dataSource(
+                    configuration.property("database.url").getString(),
+                    migration.username,
+                    migration.password,
+                )
+                .schemas("public").defaultSchema("public")
+                .table("user_settings_schema_history")
+                .baselineOnMigrate(true).baselineVersion("0")
+                .locations(
+                    "classpath:dsbuilder/user-settings/migrations",
+                    "classpath:dsbuilder/projects/pat-migrations",
+                )
+                .load().migrate()
+        }
     }
 
     /** Регистрирует API, принимающий только проверенный шлюзом контекст. */

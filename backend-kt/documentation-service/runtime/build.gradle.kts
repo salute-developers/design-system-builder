@@ -28,6 +28,7 @@ dependencies {
     implementation(libs.aws.url.connection.client)
     implementation(libs.flyway.core)
     implementation(libs.flyway.database.postgresql)
+    testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.kotlin.test.junit)
 }
