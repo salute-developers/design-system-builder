@@ -82,7 +82,8 @@ components and the palette separately. Each command SHALL replace only its own p
 #### Scenario: Пакет от прежней версии генератора
 
 - **WHEN** a command adds the palette without `--package` and the output directory has an outdated package scaffold: `package.json` has a `files` array without `palette`, or `scripts/copy-linaria-components.sh` exists and does not contain `src/palette`
-- **THEN** `generate:palette` MUST fail before changing the output directory with an error that names the outdated file and says to regenerate the package files with `--package`, and `src` MUST stay unchanged
+- **THEN** `generate:palette` MUST fail before changing the output directory with an error that names the outdated file, and `src` MUST stay unchanged
+- **THEN** the error and the `generate:ds` warning MUST suggest regenerating the whole package with `ds --package` and MUST say that it replaces `package.json`, the build scripts and all of `src`; they MUST say that `palette --package` replaces `src` with the palette only and fits only a palette-only package, so that following the hint does not drop the theme and the components
 - **THEN** `generate:ds` MUST generate the theme and the components, skip the palette with a warning that names the outdated file, and MUST NOT add or remove `src/palette`
 - **WHEN** the output directory has no `package.json`, or `package.json` has no `files` field, or the script is missing
 - **THEN** CLI MUST write the palette without this check: there is nothing outdated to break the build

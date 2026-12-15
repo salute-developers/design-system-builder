@@ -65,6 +65,7 @@
 - [x] 4г.4 `core-workspace`: `WorkspaceFileSystem.atomicReplace(source, target)` (по умолчанию копия и удаление, только для тестов), в адаптерах JVM, macOS, Windows и Node — те же вызовы, что у `CredentialStoreFileSystem.atomicReplace`; macOS `writeText`/`writeBytes` проверяют результаты `fwrite` и `fclose`
 - [x] 4г.5 `LocalPaletteFileWriter` пишет временный файл с уникальным именем и заменяет `colors.json` через `atomicReplace`, при ошибке удаляет временный файл; тесты на ошибку записи и ошибку замены с сохранением прежнего файла и без временных файлов
 - [x] 4г.6 `cli/USAGE.md` и README `js/cli`: пропуск палитры в анонимном `ds fetch` (прежний `colors.json` остаётся), заготовка прежней версии (`palette generate` отказывает, `ds generate` пропускает палитру)
+- [x] 4г.7 Подсказка для устаревшей заготовки ведёт к `ds --package` и предупреждает, что он заменяет весь `src`; `palette --package` — только для пакета из одной палитры; тесты на текст ошибки и предупреждения
 
 ## 5. Локальные проверки
 
