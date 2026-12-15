@@ -55,7 +55,7 @@ class ExposedComponentReuseConfigRepository : ComponentReuseConfigRepository {
         command: ComponentReuseConfigRepository.Create,
     ): ComponentReuseConfig? {
         if (!ComponentOwnership.canWriteDesignSystem(projectId, systemAdmin, command.designSystemId)) return null
-        if (!ComponentOwnership.canWriteDependency(projectId, systemAdmin, command.componentDepId)) return null
+        if (!ComponentOwnership.canUseDependency(projectId, systemAdmin, command.componentDepId)) return null
         if (
             !referencesBelongToDesignSystem(
                 command.designSystemId,
