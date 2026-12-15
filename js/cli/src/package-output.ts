@@ -98,6 +98,16 @@ export async function writePackagePart(options: PackagePartOptions): Promise<str
 }
 
 /**
+ * Как обновить заготовку без палитры. `--package` у части заменяет весь `src` этой частью: `palette --package`
+ * поверх пакета с темой и компонентами оставил бы одну палитру, поэтому полный пакет обновляет только `ds --package`.
+ */
+export const OUTDATED_PALETTE_SCAFFOLD_HINT =
+    'To update the package files, regenerate the whole package with `ds --package` ' +
+    '(`dsbuilder ds generate --platform react -- --package --name <name>`): it replaces package.json, the build ' +
+    'scripts and all of src with the theme, the components and the palette. `palette --package` replaces src with ' +
+    'the palette only; use it only for a palette-only package.';
+
+/**
  * Файл заготовки пакета в `output`, который собран генератором до палитры и не выпустит её: `package.json` с массивом
  * `files` без `palette` или `scripts/copy-linaria-components.sh` без `src/palette`. Без `package.json`, без поля
  * `files` или без скрипта проверять нечего. `null` — заготовка палитру примет.

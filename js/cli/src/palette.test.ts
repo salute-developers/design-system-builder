@@ -336,7 +336,10 @@ describe('заготовка пакета от прежней версии ге�
 
             await assert.rejects(
                 generatePalette(['--sdds', sdds, '--out', output]),
-                (error: Error) => error.message.includes(join(output, file)) && error.message.includes('--package'),
+                (error: Error) =>
+                    error.message.includes(join(output, file)) &&
+                    error.message.includes('`ds --package`') &&
+                    error.message.includes('replaces src with the palette only'),
             );
 
             assert.deepEqual(await snapshot(output), before);
@@ -349,7 +352,10 @@ describe('заготовка пакета от прежней версии ге�
 
         const warnings = await captureWarnings(() => generateDs(['--sdds', sdds, '--out', output]));
 
-        assert.ok(warnings.some((line) => line.includes(join(output, 'package.json')) && line.includes('--package')), warnings.join('\n'));
+        assert.ok(
+            warnings.some((line) => line.includes(join(output, 'package.json')) && line.includes('`ds --package`')),
+            warnings.join('\n'),
+        );
         assert.deepEqual((await readdir(join(output, 'src'))).sort(), ['components', 'index.ts', 'theme']);
         assert.doesNotMatch(await readFile(join(output, 'src', 'index.ts'), 'utf8'), /palette/);
 

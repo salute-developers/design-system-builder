@@ -5,7 +5,13 @@ import { parseArgs } from 'node:util';
 import { COMPONENTS_PACKAGE, readComponentsForGeneration } from './components-input.ts';
 import { generateThemes } from './generate-theme.ts';
 import { generateComponentsFiles } from './generator/generate.ts';
-import { CORE_VERSION, cliDirectory, findOutdatedPaletteScaffold, writePackagePart } from './package-output.ts';
+import {
+    CORE_VERSION,
+    OUTDATED_PALETTE_SCAFFOLD_HINT,
+    cliDirectory,
+    findOutdatedPaletteScaffold,
+    writePackagePart,
+} from './package-output.ts';
 import { type PaletteColors, generatePalette, paletteColorsPath, readPaletteColors } from './palette.ts';
 import { readThemeSetSource } from './theme-source.ts';
 import { resolveLocalThemes } from './local-theme-source.ts';
@@ -60,7 +66,7 @@ the components directory and the bundled web-adapter.json, web token mappings fr
 The palette (src/palette) comes from <sdds>/palette/colors.json (dsbuilder palette fetch); without the file
 it is skipped with a note and an existing src/palette is removed. If the package files in the output directory
 were generated without the palette, it is skipped with a warning and src/palette is left as is
-(regenerate them with --package).
+(regenerate the whole package with --package; it replaces all of src).
 Replaces src/theme, src/components, src/palette and src/index.ts in the output directory; with --package writes
 the package files and replaces src. Build it with npm install && npm run build, pack it with npm pack.`);
         return;
@@ -90,7 +96,7 @@ the package files and replaces src. Build it with npm install && npm run build, 
         colors = null;
         console.warn(
             `Warning: palette skipped: ${outdated} was generated without the palette and will not build it. ` +
-                'Regenerate the package files with --package to add the palette.',
+                OUTDATED_PALETTE_SCAFFOLD_HINT,
         );
     }
 

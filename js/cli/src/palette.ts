@@ -2,7 +2,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { CORE_VERSION, cliDirectory, findOutdatedPaletteScaffold, writePackagePart } from './package-output.ts';
+import {
+    CORE_VERSION,
+    OUTDATED_PALETTE_SCAFFOLD_HINT,
+    cliDirectory,
+    findOutdatedPaletteScaffold,
+    writePackagePart,
+} from './package-output.ts';
 import { isEntrypoint } from './entrypoint.ts';
 
 /** Ступень растяжки (`"500"`) → цвет. */
@@ -153,8 +159,9 @@ Reads <sdds>/palette/colors.json written by \`dsbuilder palette fetch\`:
 Writes src/palette/index.ts with \`export const palette\` (all groups) and the type Palette; the package
 exports it as \`import { palette } from '<package>/palette'\` and from its root.
 Replaces only src/palette (and src/index.ts) in the output directory; fails if the package files there
-were generated without the palette (regenerate them with --package). With --package writes the package
-files and replaces src. Build it with npm install && npm run build, pack it with npm pack.`);
+were generated without the palette: regenerate the whole package with \`ds --package\`, since
+\`palette --package\` replaces src with the palette only. With --package writes the package files and
+replaces src. Build it with npm install && npm run build, pack it with npm pack.`);
         return;
     }
 
@@ -164,8 +171,7 @@ files and replaces src. Build it with npm install && npm run build, pack it with
     const outdated = values.package ? null : await findOutdatedPaletteScaffold(outputDirectory);
     if (outdated) {
         throw new Error(
-            `${outdated} was generated without the palette and will not build it. ` +
-                'Regenerate the package files with --package (it overwrites package.json and the build scripts).',
+            `${outdated} was generated without the palette and will not build it. ${OUTDATED_PALETTE_SCAFFOLD_HINT}`,
         );
     }
 
