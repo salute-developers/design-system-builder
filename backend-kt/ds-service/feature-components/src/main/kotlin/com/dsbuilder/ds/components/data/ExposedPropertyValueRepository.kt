@@ -571,7 +571,7 @@ private fun readableVariationValue(projectId: ProjectId, systemAdmin: Boolean) =
         ComponentOwnership.readableAppearance(VariationPropertyValuesTable.appearanceId, projectId, systemAdmin)
 
 private fun writableVariationValue(projectId: ProjectId, systemAdmin: Boolean) =
-    ComponentOwnership.writableProperty(VariationPropertyValuesTable.propertyId, projectId, systemAdmin) and
+    ComponentOwnership.linkedProperty(VariationPropertyValuesTable.propertyId, projectId, systemAdmin) and
         ComponentOwnership.writableStyle(VariationPropertyValuesTable.styleId, projectId, systemAdmin) and
         ComponentOwnership.writableAppearance(VariationPropertyValuesTable.appearanceId, projectId, systemAdmin)
 
@@ -579,7 +579,7 @@ private fun canWriteVariationReferences(
     projectId: ProjectId,
     systemAdmin: Boolean,
     command: PropertyValueRepository.VariationCreate,
-): Boolean = ComponentOwnership.canWriteProperty(projectId, systemAdmin, command.propertyId) &&
+): Boolean = ComponentOwnership.canUseProperty(projectId, systemAdmin, command.propertyId) &&
     ComponentOwnership.canWriteStyle(projectId, systemAdmin, command.styleId) &&
     ComponentOwnership.canWriteAppearance(projectId, systemAdmin, command.appearanceId) &&
     canReadValueReferences(projectId, systemAdmin, command.tokenId, command.stateSetId)
@@ -600,12 +600,12 @@ private fun readableInvariantValue(projectId: ProjectId, systemAdmin: Boolean) =
     )
 
 private fun writableInvariantValue(projectId: ProjectId, systemAdmin: Boolean) =
-    ComponentOwnership.writableProperty(InvariantPropertyValuesTable.propertyId, projectId, systemAdmin) and
+    ComponentOwnership.linkedProperty(InvariantPropertyValuesTable.propertyId, projectId, systemAdmin) and
         ComponentOwnership.writableDesignSystem(
             InvariantPropertyValuesTable.designSystemId,
             projectId,
             systemAdmin,
-        ) and ComponentOwnership.writableComponent(
+        ) and ComponentOwnership.linkedComponent(
             InvariantPropertyValuesTable.componentId,
             projectId,
             systemAdmin,
@@ -619,9 +619,9 @@ private fun canWriteInvariantReferences(
     projectId: ProjectId,
     systemAdmin: Boolean,
     command: PropertyValueRepository.InvariantCreate,
-): Boolean = ComponentOwnership.canWriteProperty(projectId, systemAdmin, command.propertyId) &&
+): Boolean = ComponentOwnership.canUseProperty(projectId, systemAdmin, command.propertyId) &&
     ComponentOwnership.canWriteDesignSystem(projectId, systemAdmin, command.designSystemId) &&
-    command.componentId in ComponentOwnership.writableComponentIds(projectId, systemAdmin) &&
+    command.componentId in ComponentOwnership.linkedComponentIds(projectId, systemAdmin) &&
     ComponentOwnership.canWriteAppearance(projectId, systemAdmin, command.appearanceId) &&
     canReadValueReferences(projectId, systemAdmin, command.tokenId, command.stateSetId)
 

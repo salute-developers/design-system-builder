@@ -100,7 +100,7 @@ class ExposedAppearanceRepository : AppearanceRepository {
         command: AppearanceRepository.AppearanceCreate,
     ): Appearance? {
         if (!ComponentOwnership.canWriteDesignSystem(projectId, systemAdmin, command.designSystemId)) return null
-        if (command.componentId !in ComponentOwnership.writableComponentIds(projectId, systemAdmin)) return null
+        if (command.componentId !in ComponentOwnership.linkedComponentIds(projectId, systemAdmin)) return null
         val id = StableAppearancesTable.insertReturning {
             it[designSystemId] = command.designSystemId
             it[componentId] = command.componentId
@@ -138,7 +138,7 @@ class ExposedAppearanceRepository : AppearanceRepository {
                     ComponentAppearancesTable.designSystemId,
                     projectId,
                     systemAdmin,
-                ) and ComponentOwnership.writableComponent(
+                ) and ComponentOwnership.linkedComponent(
                     ComponentAppearancesTable.componentId,
                     projectId,
                     systemAdmin,
@@ -177,7 +177,7 @@ class ExposedAppearanceRepository : AppearanceRepository {
                     ComponentAppearancesTable.designSystemId,
                     projectId,
                     systemAdmin,
-                ) and ComponentOwnership.writableComponent(
+                ) and ComponentOwnership.linkedComponent(
                     ComponentAppearancesTable.componentId,
                     projectId,
                     systemAdmin,
@@ -639,7 +639,7 @@ private fun canReadAppearance(projectId: ProjectId, systemAdmin: Boolean, value:
 
 private fun canWriteAppearance(projectId: ProjectId, systemAdmin: Boolean, value: Appearance): Boolean =
     ComponentOwnership.canWriteDesignSystem(projectId, systemAdmin, value.designSystemId) &&
-        value.componentId in ComponentOwnership.writableComponentIds(projectId, systemAdmin)
+        value.componentId in ComponentOwnership.linkedComponentIds(projectId, systemAdmin)
 
 private fun canReadAppearanceVariation(
     projectId: ProjectId,
