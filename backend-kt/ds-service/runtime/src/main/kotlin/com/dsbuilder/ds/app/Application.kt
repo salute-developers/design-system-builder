@@ -139,6 +139,7 @@ import com.dsbuilder.ds.components.application.UpdateVariationPropertyValueUseCa
 import com.dsbuilder.ds.components.application.UpdateVariationUseCase
 import com.dsbuilder.ds.components.di.componentModelModule
 import com.dsbuilder.ds.components.di.componentsModule
+import com.dsbuilder.ds.components.di.previewPublicationModule
 import com.dsbuilder.ds.components.domain.PreviewPluginPlatform
 import com.dsbuilder.ds.components.presentation.activePluginBuildRoutes
 import com.dsbuilder.ds.components.presentation.apiMetaImportRoutes
@@ -375,6 +376,9 @@ fun dsDependencyModules(
     themesModule,
     tokensModule,
     componentsModule,
+    configuration.composePreviewPlugin.let {
+        previewPublicationModule(it.ciSubject, it.ciEnvironment, it.githubReadToken)
+    },
     componentModelModule,
 
 )

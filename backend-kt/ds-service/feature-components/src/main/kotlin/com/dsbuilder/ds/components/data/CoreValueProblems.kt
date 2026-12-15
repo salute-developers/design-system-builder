@@ -74,7 +74,11 @@ internal class CoreValueProblems(private val catalog: CoreCompatibilityCatalog) 
     private fun stateProblem(componentId: UUID, value: EditorPropertyValue, combinations: Boolean?): String? {
         val states = catalog.sets[value.stateSetId].orEmpty()
         if (states.isEmpty()) return null
-        val scopes = states.map { id -> catalog.stateScopes[id] ?: return "CORE_STATE_REMOVED" }
+        val compose = catalog.componentPlatforms[componentId] == "compose"
+        val scopes = states.map { id ->
+            val state = catalog.states[id]?.takeIf { compose || !it[ComponentStatesTable.previewOnly] }
+            state?.let { catalog.stateScopes.getValue(id) } ?: return "CORE_STATE_REMOVED"
+        }
         val supported = combinations?.let { catalog.supportedStates[value.propertyId].orEmpty() }
         return when (StateSetRule.check(componentId, supported, combinations == true, scopes)) {
             StateSetRule.Verdict.ALLOWED -> null

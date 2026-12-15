@@ -14,13 +14,14 @@ class ListCoreReleasesUseCase(
     private val transactions: TransactionRunner,
     private val repository: CoreSettingsRepository,
 ) {
-    /** Каталог фильтруется по платформе и явному каналу, latest не подставляется. */
+    /** Каталог фильтруется по платформе и каналу, с отдельным фильтром кандидатов для latest. */
     suspend fun execute(
         context: DsRequestContext,
         platform: String,
         channel: String,
         offset: Int,
         limit: Int,
+        latestEligibleOnly: Boolean = false,
     ): DsResult<List<CoreReleaseSnapshot>> {
         val id = context.designSystemId ?: return DsResult.Failure(DsFailure.NotFound)
         if (!valid(platform, channel) || offset < 0 || limit !in 1..200) {
@@ -28,7 +29,7 @@ class ListCoreReleasesUseCase(
         }
         return policy.read(context, "design-systems:read") {
             transactions.readDesignSystem(context, id) {
-                DsResult.Success(repository.releases(platform, channel, offset, limit))
+                DsResult.Success(repository.releases(platform, channel, offset, limit, latestEligibleOnly))
             }
         }
     }

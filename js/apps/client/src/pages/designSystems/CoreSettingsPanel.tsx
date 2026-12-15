@@ -11,9 +11,7 @@ type Selection = { channel: 'stable' | 'dev'; releaseId: string };
 const releaseLabel = (release: CoreRelease) =>
     release.provenance === 'migration-snapshot' ? 'Неизвестно' : release.version;
 export type CoreSaveState = { disabled: boolean; saving: boolean };
-const platforms = (['compose', 'web', 'xml', 'ios'] as const).map(
-    (id) => [id, COMPONENT_PLATFORM_LABELS[id]] as const,
-);
+const platforms = (['compose', 'web', 'xml', 'ios'] as const).map((id) => [id, COMPONENT_PLATFORM_LABELS[id]] as const);
 const selectionOf = (current?: CoreRelease): Selection => ({
     channel: current?.channel ?? 'stable',
     releaseId: current?.selectionMode === 'latest' ? 'latest' : (current?.releaseId ?? ''),
@@ -21,7 +19,10 @@ const selectionOf = (current?: CoreRelease): Selection => ({
 
 const selectionsOf = ({ context }: CoreSettings): Record<string, Selection> =>
     Object.fromEntries(
-        platforms.map(([platform]) => [platform, selectionOf(context.coreReleases.find((r) => r.platform === platform))]),
+        platforms.map(([platform]) => [
+            platform,
+            selectionOf(context.coreReleases.find((r) => r.platform === platform)),
+        ]),
     );
 
 export const CoreSettingsPanel = ({
@@ -140,7 +141,9 @@ export const CoreSettingsPanel = ({
                 setError(`${prefix}Нет прав на изменение настроек библиотек.`);
             } else if (response?.status === 409 && response.data?.code === 'CORE_SELECTION_STALE') {
                 try {
-                    const { data } = await http.get<CoreSettings>(`${root}/core-settings`, { signal: controller.signal });
+                    const { data } = await http.get<CoreSettings>(`${root}/core-settings`, {
+                        signal: controller.signal,
+                    });
                     if (!isCurrent()) return;
                     const pending = changes.slice(completed.length);
                     setSaved(data);
@@ -156,7 +159,9 @@ export const CoreSettingsPanel = ({
                     }
                 }
             } else {
-                setError(`${prefix}Не удалось сохранить ${changes[completed.length]?.[1] ?? "версию"}. Несохранённый выбор оставлен в форме.`);
+                setError(
+                    `${prefix}Не удалось сохранить ${changes[completed.length]?.[1] ?? 'версию'}. Несохранённый выбор оставлен в форме.`,
+                );
             }
         } finally {
             if (savingRequest.current === controller) savingRequest.current = null;
@@ -175,7 +180,11 @@ export const CoreSettingsPanel = ({
                 </p>
             )}
             {!report && error && (
-                <button className="ps-button ps-button-neutral" type="button" onClick={() => setLoadAttempt((previous) => previous + 1)}>
+                <button
+                    className="ps-button ps-button-neutral"
+                    type="button"
+                    onClick={() => setLoadAttempt((previous) => previous + 1)}
+                >
                     Повторить
                 </button>
             )}
@@ -236,6 +245,7 @@ const PlatformCore = ({
     onChange: (value: Selection) => void;
 }) => {
     const [releases, setReleases] = useState<CoreRelease[]>([]);
+    const [latestEligible, setLatestEligible] = useState<CoreRelease>();
     const [pageRequest, setPageRequest] = useState({ offset: 0 });
     const [hasMore, setHasMore] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -246,13 +256,24 @@ const PlatformCore = ({
         const controller = new AbortController();
         setLoading(true);
         setError('');
-        void http
-            .get<CoreRelease[]>(`${root}/core-releases`, {
-                signal: controller.signal,
-                params: { platform, channel, offset: pageRequest.offset, limit: 50 },
-            })
-            .then(({ data }) => {
-                if (controller.signal.aborted) return;
+        const catalogUrl = `${root}/core-releases`;
+        const filterLatest = platform === 'compose' && channel === 'dev';
+        const signal = controller.signal;
+        const page = http.get<CoreRelease[]>(catalogUrl, {
+            signal,
+            params: { platform, channel, offset: pageRequest.offset, limit: 50 },
+        });
+        const eligible =
+            filterLatest && pageRequest.offset === 0
+                ? http.get<CoreRelease[]>(catalogUrl, {
+                      signal,
+                      params: { platform, channel, offset: 0, limit: 1, latestEligibleOnly: true },
+                  })
+                : undefined;
+        void Promise.all([page, eligible])
+            .then(([{ data }, latestPage]) => {
+                if (signal.aborted) return;
+                if (!pageRequest.offset) setLatestEligible(latestPage?.data[0]);
                 setReleases((old) => (pageRequest.offset ? [...old, ...data] : data));
                 setHasMore(data.length === 50);
             })
@@ -269,7 +290,12 @@ const PlatformCore = ({
         currentInChannel?.provenance !== 'migration-snapshot' &&
         currentInChannel !== undefined &&
         !releases.some((r) => r.releaseId === currentInChannel.releaseId);
-    const latest = currentInChannel?.selectionMode === 'latest' ? currentInChannel : releases[0];
+    const latest =
+        currentInChannel?.selectionMode === 'latest'
+            ? currentInChannel
+            : platform === 'compose' && channel === 'dev'
+              ? latestEligible
+              : releases[0];
     const versionDisabled = loading || disabled;
     const releaseOptions = [
         { value: '', label: loading ? 'Загружаем версии…' : 'Выберите версию' },
@@ -296,6 +322,10 @@ const PlatformCore = ({
                             disabled={disabled}
                             onChange={(value) => {
                                 if (value === channel) return;
+                                setLatestEligible(undefined);
+                                setReleases([]);
+                                setHasMore(false);
+                                setPageRequest({ offset: 0 });
                                 onChange({ channel: value as Selection['channel'], releaseId: '' });
                             }}
                             options={[

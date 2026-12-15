@@ -2,9 +2,7 @@
 
 ## Purpose
 Проверка и публикация архива Compose-плагина через CLI с пробным режимом и отчётом импорта метаданных.
-
 ## Requirements
-
 ### Requirement: CLI preview-plugin publish command
 
 `dsbuilder` SHALL предоставлять команду `preview-plugin publish`, которая отправляет архив плагина на бэкенд через `POST /api/admin/compose-preview/plugin-builds`. Команда SHALL принимать обязательные `--platform` (в этом change только `compose`) и `--from <zip>`, необязательные `--api-url` и `--apply`. Без `--apply` команда MUST выполнять пробную отправку.
@@ -104,3 +102,15 @@ CLI SHALL нормализовать `api-meta.json` нормализаторо�
 - **WHEN** бэкенд вернул неуспешный статус
 - **THEN** CLI MUST обработать его общим HTTP error handling CLI core
 - **AND** MUST NOT выводить секрет или токен.
+
+### Requirement: CLI передаёт источник публикации CI
+
+Команда `dsbuilder preview-plugin publish` SHALL позволять передать источник `develop`, `pull-request` или `release` отдельным параметром и передавать его в API вместе с обязательным каналом Core. Для PR команда MUST требовать номер PR и полный SHA и сверять SHA с манифестом ZIP. Существующий ручной вызов допускает отсутствие источника.
+
+#### Scenario: Отправка PR из CI
+- **WHEN** CLI получает ZIP и согласованные координаты источника PR и канала `dev`
+- **THEN** CLI передаёт в API мету из ZIP, идентификатор источника, номер PR, SHA и канал `dev`
+
+#### Scenario: SHA источника отличается от манифеста
+- **WHEN** указанный SHA PR отличается от SHA в манифесте
+- **THEN** CLI завершает команду ошибкой до отправки

@@ -57,11 +57,13 @@ internal class ExposedApiMetaRepository : ApiMetaRepository {
         val names = components.map(MergedComponent::name)
         val componentIds = ensureComponents(platform, names, counters)
         val ids = componentIds.values.toList()
-        ensureCommonStates(command.interactionStates.orEmpty(), counters)
+        val preview = command.pullRequestNumber != null
+        ensureCommonStates(command.interactionStates.orEmpty(), counters, preview)
         ensureStates(components, componentIds, counters)
         val properties = ensureProperties(components, componentIds, ids, counters)
-        ensureAliases(platform, properties.aliasRows, counters)
-        applyStateSupport(components, componentIds, properties, counters)
+        ensureAliases(platform, properties.aliasRows, counters, preview)
+        val previewCommon = command.interactionStates.orEmpty().takeIf { preview }
+        applyStateSupport(components, componentIds, properties, counters, previewCommon)
         return counters.toReport(absent(platform, components, componentIds, properties.existing))
     }
 
@@ -89,19 +91,32 @@ internal class ExposedApiMetaRepository : ApiMetaRepository {
         return ids
     }
 
-    /** Заводит в общем словаре имена из меты, которых там нет; существующие общие состояния не меняются. */
-    private fun ensureCommonStates(names: List<String>, counters: Counters) {
-        val known = ComponentStatesTable.selectAll().where { ComponentStatesTable.componentId.isNull() }
-            .mapTo(hashSetOf()) { StateNames.canonical(it[ComponentStatesTable.name]) }
-        val missing = names.distinctBy(StateNames::canonical).filter { StateNames.canonical(it) !in known }
-        val created = missing.filter { state ->
-            ComponentStatesTable.insertIgnore {
-                it[ComponentStatesTable.componentId] = null
-                it[name] = state
-            }.insertedCount > 0
+    /** Регистрирует новые общие состояния или открывает PR-состояние для обычных релизов. */
+    private fun ensureCommonStates(names: List<String>, counters: Counters, preview: Boolean) {
+        if (names.isEmpty()) return
+        val states = StableComponentStatesTable
+        val known = states.selectAll().where { states.componentId.isNull() }
+            .groupBy { StateNames.canonical(it[states.name]) }
+        val opened = names.distinctBy(StateNames::canonical).mapNotNull { name ->
+            val matches = known[StateNames.canonical(name)].orEmpty()
+            when {
+                matches.isEmpty() -> {
+                    val inserted = states.insertIgnore {
+                        it[componentId] = null
+                        it[states.name] = name
+                        it[previewOnly] = preview
+                    }.insertedCount
+                    counters.createdStates += inserted
+                    name.takeIf { inserted > 0 }
+                }
+                !preview && matches.all { it[states.previewOnly] } -> {
+                    states.update({ states.id inList matches.map { it[states.id] } }) { it[previewOnly] = false }
+                    matches.first()[states.name]
+                }
+                else -> null
+            }
         }
-        counters.createdStates += created.size
-        PropertyStateSupportStore.moveSupportOffShadows(created)
+        if (!preview) PropertyStateSupportStore.moveSupportOffShadows(opened)
     }
 
     /**
@@ -114,19 +129,16 @@ internal class ExposedApiMetaRepository : ApiMetaRepository {
         componentIds: Map<String, UUID>,
         properties: Properties,
         counters: Counters,
+        previewCommon: List<String>?,
     ) {
         val scopeIds = componentIds.values.toList()
-        val states = ComponentStatesTable.selectAll().where {
-            ComponentStatesTable.componentId.isNull() or (ComponentStatesTable.componentId inList scopeIds)
-        }.orderBy(ComponentStatesTable.createdAt to SortOrder.ASC, ComponentStatesTable.id to SortOrder.ASC).map {
-            PropertyStateSupportStore.ScopedState(
-                it[ComponentStatesTable.id],
-                StateNames.Scoped(it[ComponentStatesTable.componentId], it[ComponentStatesTable.name]),
-            )
-        }
-        val index = StateIndex(states)
+        val index = stateIndex(components, componentIds, previewCommon)
         val after = existingProperties(scopeIds)
-        val current = PropertyStateSupportStore.load(after.values.map(StoredProperty::id))
+        val current = if (previewCommon == null) {
+            PropertyStateSupportStore.load(after.values.map(StoredProperty::id))
+        } else {
+            emptyMap()
+        }
         val changed = LinkedHashMap<UUID, PropertyStateSupport>()
         components.forEach { component ->
             val componentId = componentIds.getValue(component.name)
@@ -138,6 +150,7 @@ internal class ExposedApiMetaRepository : ApiMetaRepository {
                 resolved.filter { it.second == null }.forEach { (name, _) ->
                     counters.unresolvedStates += "${component.name}.${property.name}: $name"
                 }
+                if (previewCommon != null) return@property
                 val stateIds = resolved.mapNotNull { it.second }.distinct()
                 val wanted = PropertyStateSupport(stateIds, support.combinations)
                 if (current[stored.id]?.sameAs(wanted) == true) return@property
@@ -146,6 +159,31 @@ internal class ExposedApiMetaRepository : ApiMetaRepository {
             }
         }
         PropertyStateSupportStore.replace(changed)
+    }
+
+    private fun stateIndex(
+        components: List<MergedComponent>,
+        componentIds: Map<String, UUID>,
+        previewCommon: List<String>?,
+    ): StateIndex {
+        val states = if (previewCommon == null) ComponentStatesTable else StableComponentStatesTable
+        val declared = previewCommon.orEmpty().mapTo(hashSetOf(), StateNames::canonical)
+        val own = components.associate { componentIds.getValue(it.name) to it.states.toSet() }
+        return StateIndex(
+            states.selectAll().where { states.componentId.isNull() or (states.componentId inList componentIds.values) }
+                .orderBy(states.createdAt to SortOrder.ASC, states.id to SortOrder.ASC)
+                .mapNotNull { row ->
+                    val owner = row[states.componentId]
+                    val name = row[states.name]
+                    val available = when {
+                        previewCommon == null -> true
+                        owner == null -> !row[states.previewOnly] || StateNames.canonical(name) in declared
+                        else -> name in own[owner].orEmpty()
+                    }
+                    if (!available) return@mapNotNull null
+                    PropertyStateSupportStore.ScopedState(row[states.id], StateNames.Scoped(owner, name))
+                },
+        )
     }
 
     private fun ensureStates(
@@ -247,6 +285,7 @@ internal class ExposedApiMetaRepository : ApiMetaRepository {
         platform: ComponentPlatformDb,
         rows: List<AliasRow>,
         counters: Counters,
+        preview: Boolean,
     ) {
         val stored = hashMapOf<Pair<UUID, String>, StoredAlias>()
         rows.map(AliasRow::propertyId).distinct().chunked(CHUNK_SIZE).forEach { part ->
@@ -262,7 +301,19 @@ internal class ExposedApiMetaRepository : ApiMetaRepository {
                 )
             }
         }
-        rows.forEach { row -> applyAlias(platform, row, stored[row.propertyId to row.name], counters) }
+        rows.forEach { row ->
+            val known = stored[row.propertyId to row.name]
+            if (!preview) {
+                applyAlias(platform, row, known, counters)
+            } else if (known == null) {
+                applyAlias(
+                    platform,
+                    AliasRow(row.propertyId, row.name, AliasDeprecation.Unknown),
+                    null,
+                    counters,
+                )
+            }
+        }
     }
 
     private fun applyAlias(platform: ComponentPlatformDb, row: AliasRow, known: StoredAlias?, counters: Counters) {

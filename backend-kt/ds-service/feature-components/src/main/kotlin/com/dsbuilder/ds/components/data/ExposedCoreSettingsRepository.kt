@@ -21,10 +21,12 @@ internal class ExposedCoreSettingsRepository : CoreSettingsRepository {
         channel: String,
         offset: Int,
         limit: Int,
+        latestEligibleOnly: Boolean,
     ): List<CoreReleaseSnapshot> =
         TransactionManager.current().exec(
             "SELECT id, library_id, platform, version, meta_sha256, provenance, channel FROM core_releases " +
                 "WHERE platform::text = ? AND channel = ? " +
+                (if (latestEligibleOnly) "AND pull_request_number IS NULL " else "") +
                 "ORDER BY created_at DESC, id LIMIT ? OFFSET ?",
             listOf(
                 TextColumnType() to platform,
@@ -74,6 +76,7 @@ internal class ExposedCoreSettingsRepository : CoreSettingsRepository {
         val releaseId = if (command.selectionMode == "latest") {
             tx.exec(
                 "SELECT id FROM core_releases WHERE platform::text = ? AND channel = ? " +
+                    "AND pull_request_number IS NULL " +
                     "ORDER BY created_at DESC, id LIMIT 1",
                 listOf(TextColumnType() to command.platform, TextColumnType() to command.channel),
             ) { rows -> if (rows.next()) rows.getObject(1, UUID::class.java) else null }

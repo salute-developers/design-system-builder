@@ -33,6 +33,7 @@ internal fun advanceLatestCoreSelections(platform: String, channel: String) {
             WITH changed AS (
                 UPDATE design_system_version_core_releases binding SET release_id = (
                     SELECT id FROM core_releases WHERE platform::text = ? AND channel = ?
+                      AND pull_request_number IS NULL
                     ORDER BY created_at DESC, id LIMIT 1
                 ) FROM design_system_versions boundary, core_releases previous
                 WHERE boundary.id = binding.version_id AND boundary.design_system_id = ?
@@ -40,6 +41,7 @@ internal fun advanceLatestCoreSelections(platform: String, channel: String) {
                   AND binding.platform::text = ? AND previous.id = binding.release_id AND previous.channel = ?
                   AND binding.release_id IS DISTINCT FROM (
                     SELECT id FROM core_releases WHERE platform::text = ? AND channel = ?
+                      AND pull_request_number IS NULL
                     ORDER BY created_at DESC, id LIMIT 1
                   ) RETURNING binding.version_id
             ) UPDATE design_system_versions SET core_selection_revision = core_selection_revision + 1

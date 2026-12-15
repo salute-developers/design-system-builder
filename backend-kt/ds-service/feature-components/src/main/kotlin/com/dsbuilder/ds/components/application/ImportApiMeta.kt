@@ -26,6 +26,8 @@ data class ImportApiMeta(
     val channel: String? = null,
     /** Издатель preview может использовать только уже зарегистрированный Core. */
     val existingReleaseOnly: Boolean = false,
+    /** Номер PR для релизов, доступных только при явном выборе. */
+    val pullRequestNumber: Int? = null,
 ) {
     /** One component of the manifest. */
     data class Component(

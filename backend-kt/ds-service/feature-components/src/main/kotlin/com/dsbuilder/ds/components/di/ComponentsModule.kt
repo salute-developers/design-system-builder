@@ -119,7 +119,7 @@ val componentsModule = module {
     single<IconUsageReader> { ExposedIconUsageReader() }
     factory { PublishIconCatalogUseCase(get(), get(), get(), get(), get()) }
     factory { GetIconCatalogUseCase(get(), get(), get()) }
-    factory { PublishPluginBuildUseCase(get(), get(), get(), get()) }
+    factory { PublishPluginBuildUseCase(get(), get(), get(), get(), get(), get()) }
     factory { GetActivePluginBuildUseCase(get(), get(), get()) }
     single<ComponentWebAdapterRepository> { ExposedComponentWebAdapterRepository() }
     single<DesignSystemComponentRepository> { ExposedDesignSystemComponentRepository() }

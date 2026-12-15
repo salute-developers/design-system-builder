@@ -9,6 +9,8 @@ import com.dsbuilder.frontend.feature.components.application.ImportApiMetaRemote
 import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaImportReport
 import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaManifest
 import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaRejection
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okio.ByteString.Companion.toByteString
@@ -83,6 +85,9 @@ internal data class ApiMetaImportRequest(
     val sourceMetaBase64: String? = null,
     val metaSha256: String? = null,
     val channel: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val publicationSource: PreviewPublicationSourceRequest? = null,
 )
 
 @Serializable

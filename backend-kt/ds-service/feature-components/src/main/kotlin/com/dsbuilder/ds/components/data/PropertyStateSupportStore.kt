@@ -3,6 +3,7 @@ package com.dsbuilder.ds.components.data
 import com.dsbuilder.ds.components.domain.ComponentPropertySummary
 import com.dsbuilder.ds.components.domain.PropertyStateSupport
 import com.dsbuilder.ds.components.domain.StateNames
+import org.jetbrains.exposed.v1.core.Exists
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -121,8 +122,7 @@ internal object PropertyStateSupportStore {
             .where {
                 when {
                     all -> Op.TRUE
-                    componentId != null ->
-                        ComponentStatesTable.componentId.isNull() or (ComponentStatesTable.componentId eq componentId)
+                    componentId != null -> componentStateScope(componentId)
                     else -> ComponentStatesTable.componentId.isNull()
                 }
             }
@@ -133,6 +133,15 @@ internal object PropertyStateSupportStore {
                     StateNames.Scoped(it[ComponentStatesTable.componentId], it[ComponentStatesTable.name]),
                 )
             }
+
+    private fun componentStateScope(componentId: UUID): Op<Boolean> {
+        val compose = StableComponentsTable.select(StableComponentsTable.id).where {
+            (StableComponentsTable.id eq componentId) and
+                (StableComponentsTable.platform eq ComponentPlatformDb.COMPOSE)
+        }
+        return (ComponentStatesTable.componentId.isNull() or (ComponentStatesTable.componentId eq componentId)) and
+            ((ComponentStatesTable.previewOnly eq false) or Exists(compose))
+    }
 
     /** Состояние с принадлежностью. */
     data class ScopedState(val id: UUID, val scope: StateNames.Scoped)

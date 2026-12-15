@@ -3,12 +3,14 @@ package com.dsbuilder.ds.components.application
 import com.dsbuilder.ds.components.domain.NewPluginBuild
 import com.dsbuilder.ds.components.domain.PluginBuild
 import com.dsbuilder.ds.components.domain.PreviewPluginPlatform
+import com.dsbuilder.ds.components.domain.PreviewPublicationSource
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.valueOr
 import kotlinx.coroutines.CancellationException
+import org.slf4j.LoggerFactory
 import java.time.Instant
 
 /**
@@ -23,6 +25,8 @@ class PublishPluginBuildUseCase(
     private val storages: PluginBuildStorages,
     private val builds: PluginBuildRepository,
     private val apiMeta: ApiMetaRepository,
+    private val policy: PreviewPublicationPolicy = PreviewPublicationPolicy(),
+    private val pullRequests: PreviewPullRequestStatus = PreviewPullRequestStatus { emptySet() },
 ) {
     /** Выполняет публикацию билда [platform]. */
     @Suppress("ReturnCount")
@@ -32,6 +36,10 @@ class PublishPluginBuildUseCase(
         command: PublishPluginBuild,
     ): DsResult<PublishResult> {
         if (!context.principal.globalAdmin && !context.principal.composePreviewPublisher) {
+            return DsResult.Failure(DsFailure.Forbidden)
+        }
+        val source = command.source
+        if (source != null && !policy.permits(platform, context, source.kind)) {
             return DsResult.Failure(DsFailure.Forbidden)
         }
         if (CoreMetaValidation.missingMetadata(command.meta)) {
@@ -47,12 +55,41 @@ class PublishPluginBuildUseCase(
             ?: return DsResult.Failure(DsFailure.DependencyUnavailable(storageDependency(platform)))
         if (command.meta.platform != platform.wire) return DsResult.Failure(DsFailure.InvalidRequest(INVALID_BODY))
         val prepared = prepare(target, command.archive).valueOr { return it }
-        val archive = prepared.archive
         val manifest = prepared.manifest
         if (!matchesCore(command.meta, prepared)) {
             return DsResult.Failure(DsFailure.InvalidRequest("CORE_PREVIEW_META_MISMATCH"))
         }
-        val newBuild = NewPluginBuild(
+        if (source?.matchesArchive(command.meta.channel, manifest) == false) {
+            return DsResult.Failure(DsFailure.InvalidRequest("INVALID_PREVIEW_PUBLICATION_SOURCE"))
+        }
+        val newBuild = buildRecord(platform, context.principal.actorId, command, prepared)
+        val meta = command.meta.copy(
+            existingReleaseOnly = !context.principal.globalAdmin && source == null,
+            pullRequestNumber = source?.pullRequestNumber,
+        )
+        val publication = PublishPluginBuild(command.archive, meta, command.dryRun)
+        if (command.dryRun) return dryRun(target, publication, newBuild)
+        if (meta.existingReleaseOnly) {
+            // Короткая транзакция завершается до S3. Повторная проверка остаётся при записи билда.
+            transactions.readOnly { apiMeta.import(meta).toDsResult() }.valueOr { return it }
+        }
+        return publish(target, publication, prepared.archive, newBuild)
+    }
+
+    private fun PreviewPublicationSource.matchesArchive(channel: String?, manifest: PluginManifest): Boolean {
+        val release = manifest.coreRelease
+        return release.libraryId == "uikit-compose" && matches(channel, release.version, manifest.commit)
+    }
+
+    private fun buildRecord(
+        platform: PreviewPluginPlatform,
+        actorId: String,
+        command: PublishPluginBuild,
+        prepared: Prepared,
+    ): NewPluginBuild {
+        val archive = prepared.archive
+        val manifest = prepared.manifest
+        return NewPluginBuild(
             buildId = manifest.version,
             platform = platform.wire,
             libraryVersion = manifest.libraryVersion,
@@ -62,22 +99,15 @@ class PublishPluginBuildUseCase(
             zipSha256 = archive.sha256,
             sizeBytes = archive.uncompressedBytes,
             fileCount = archive.files.size,
-            publishedBy = context.principal.actorId,
+            publishedBy = actorId,
             coreRelease = manifest.coreRelease,
+            pullRequestNumber = command.source?.pullRequestNumber,
             storageKey = if (command.meta.channel == "dev") {
                 "${manifest.version}-${archive.sha256}"
             } else {
                 manifest.version
             },
         )
-        val meta = command.meta.copy(existingReleaseOnly = !context.principal.globalAdmin)
-        val publication = PublishPluginBuild(command.archive, meta, command.dryRun)
-        if (command.dryRun) return dryRun(target, publication, newBuild)
-        if (meta.existingReleaseOnly) {
-            // Короткая транзакция завершается до S3. Повторная проверка остаётся при записи билда.
-            transactions.readOnly { apiMeta.import(meta).toDsResult() }.valueOr { return it }
-        }
-        return publish(target, publication, archive, newBuild)
     }
 
     private fun matchesCore(meta: ImportApiMeta, prepared: Prepared): Boolean {
@@ -113,8 +143,11 @@ class PublishPluginBuildUseCase(
                     message = "Билд ${existing.buildId} уже опубликован для платформы ${existing.platform}",
                 ),
             )
-            existing.zipSha256 != newBuild.zipSha256 -> classifyChanged(existing, newBuild, replace)
-            existing.active -> DsResult.Success(PublishKind.UNCHANGED)
+            existing.pullRequestNumber != newBuild.pullRequestNumber ->
+                DsResult.Failure(DsFailure.Conflict("CORE_RELEASE_IMMUTABLE"))
+            existing.zipSha256 != newBuild.zipSha256 ->
+                classifyChanged(existing, newBuild, replace && existing.pullRequestNumber == null)
+            existing.active || existing.pullRequestNumber != null -> DsResult.Success(PublishKind.UNCHANGED)
             else -> DsResult.Success(PublishKind.ACTIVATED)
         }
     }
@@ -221,7 +254,12 @@ class PublishPluginBuildUseCase(
         }
         if (kind == PublishKind.REPLACED) return replace(target, command, newBuild)
         val report = apiMeta.import(command.meta.copy(dryRun = false)).toDsResult().valueOr { return it }
-        val build = if (existing == null) builds.insertActive(newBuild) else builds.activate(newBuild.buildId)
+        val build = when (kind) {
+            PublishKind.PUBLISHED -> builds.insert(newBuild)
+            PublishKind.ACTIVATED -> builds.activate(newBuild.buildId)
+            PublishKind.UNCHANGED -> requireNotNull(existing)
+            PublishKind.REPLACED -> error("Replacement is handled before registration")
+        }
         return DsResult.Success(PublishResult(kind, build, target.settings.pluginUrl(build.storageKey), report))
     }
 
@@ -285,11 +323,19 @@ class PublishPluginBuildUseCase(
     private suspend fun cleanup(target: Target) {
         val settings = target.settings
         try {
+            val pullRequestNumbers = transactions.readOnly {
+                DsResult.Success(
+                    builds.listByRecency(target.platform.wire).asReversed().mapNotNull { it.pullRequestNumber }.toSet(),
+                )
+            }.valueOr { return }
+            val closed = pullRequests.closed(pullRequestNumbers)
             val removed = mutableListOf<PluginBuild>()
             transactions.required {
                 builds.lockPublications()
                 val recent = builds.listByRecency(target.platform.wire)
-                val pinned = builds.pinnedBuildIds()
+                val pinned = builds.pinnedBuildIds() + recent.filter { build ->
+                    build.pullRequestNumber?.let { it !in closed } == true
+                }.map { it.buildId }
                 val inactive = recent.filterNot { it.active || it.buildId in pinned }
                 val keep = (recent.filter(PluginBuild::active) + inactive.take(settings.keepBuilds))
                     .map { it.buildId }.toSet() + pinned
@@ -311,8 +357,8 @@ class PublishPluginBuildUseCase(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            // Следующая публикация повторит очистку.
+        } catch (failure: Exception) {
+            logger.warn("Preview cleanup failed for {}", target.platform.wire, failure)
         }
     }
 
@@ -323,8 +369,8 @@ class PublishPluginBuildUseCase(
             target.storage.deleteBuild(buildId)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            // Осиротевший каталог удалит следующая очистка после периода ожидания.
+        } catch (failure: Exception) {
+            logger.warn("Preview deletion failed for {}/{}", target.platform.wire, buildId, failure)
         }
     }
 
@@ -340,12 +386,15 @@ class PublishPluginBuildUseCase(
         fileCount = build.fileCount,
         publishedBy = build.publishedBy,
         publishedAt = Instant.now(),
-        active = true,
+        active = build.pullRequestNumber == null,
         storageKey = build.storageKey,
+        pullRequestNumber = build.pullRequestNumber,
     )
 
     /** Константы публикации. */
     companion object {
+        private val logger = LoggerFactory.getLogger(PublishPluginBuildUseCase::class.java)
+
         /** Код конфликта содержимого билда. */
         const val BUILD_CONTENT_CHANGED = "BUILD_CONTENT_CHANGED"
 
