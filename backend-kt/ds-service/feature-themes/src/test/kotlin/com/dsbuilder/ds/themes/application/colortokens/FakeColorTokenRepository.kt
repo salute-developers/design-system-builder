@@ -19,6 +19,10 @@ internal class FakeColorTokenRepository(
     tenantIds: List<UUID> = listOf(UUID.randomUUID()),
     private val onInsert: (Map<String, UUID>) -> Unit = {},
 ) : ColorTokenRepository {
+    override fun registerCreation(designSystemId: UUID, tokenIds: Collection<UUID>, ownerTokenId: UUID?) = Unit
+
+    override fun preserveCreation(designSystemId: UUID, tokenIds: Collection<UUID>) = true
+
     /** Определение токена. */
     data class Definition(
         val id: UUID,

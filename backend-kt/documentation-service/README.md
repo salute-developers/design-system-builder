@@ -38,19 +38,55 @@ Representative plan verification выполняется на production-like Pos
 exact, prefix, trigram и каждого FTS channel. Проверяются publication/subject filters до `LIMIT`, использование B-tree
 prefix и GIN/trigram indexes и отсутствие snippet/ranking work вне hard candidate window.
 
+## Повторная загрузка документации
+
+После проверки доступа и принадлежности дизайн-системы сервис сравнивает SHA-256 исходных байтов `tar.gz` в
+пределах проекта. Для активного или обрабатываемого архива повторный POST возвращает прежние `bundleId` и `jobId`.
+Статус обработки доступен по `jobId`. Изменённый архив той же версии проходит обычную публикацию.
+
+Миграция V3 добавляет `documentation_upload_reservations`. Новый ключ резервируется до первой записи в S3;
+после commit bundle/job резерв снимается. Незавершённый запрос оставляет резерв для повтора, включая случай,
+когда S3 успел сохранить объект. Существующие публикации сервис находит по сохранённому SHA-256.
+
+Для ещё сохранённого заменённого архива повтор использует прежние ключи и возвращает снимок через обычный
+процесс публикации. Если очистка уже затронула снимок, запрос вернёт 503 до завершения очистки. После полного
+удаления доступна новая загрузка. Повтор завершившегося ошибкой задания использует сохранённый исходный архив.
+
 ## Publication cleanup rollout
 
 Миграция `V2__publication_cleanup_lifecycle.sql` создаёт очередь для новых и уже существующих `superseded` публикаций.
-Фоновая очистка по умолчанию выключена (`DOCUMENTATION_CLEANUP_ENABLED=false`), но повторная публикация всегда создаёт
-задание с задержкой `DOCUMENTATION_CLEANUP_GRACE_SECONDS` (по умолчанию 24 часа). Перед включением worker нужно:
+Фоновая очистка по умолчанию выключена (`DOCUMENTATION_CLEANUP_ENABLED=false`), а замена активной публикации создаёт
+задание с задержкой `DOCUMENTATION_CLEANUP_GRACE_SECONDS` (по умолчанию 24 часа). Первый запуск можно ограничить одной публикацией.
 
-1. Сверить число строк `publication_cleanup_jobs` с числом `superseded` публикаций, не имеющих active pointer.
-2. На тестовой публикации проверить сохранённые точные ключи content, assets, structured artifacts и raw bundle.
-3. Выдать сервисной учётной записи `s3:DeleteObject` только для уже используемых documentation prefixes и проверить
-   удаление тестовых ключей без изменения другой версии или платформы.
-4. Включить `DOCUMENTATION_CLEANUP_ENABLED=true` и наблюдать структурированные сигналы
-   `publication_cleanup_queue`, `publication_cleanup_transition` и `publication_cleanup_cycle_failed`.
+1. Выполните `./tools/e2e documentation-publication-lifecycle` на локальном Docker или CI. Сценарий использует
+   одноразовый проект Compose с PostgreSQL и MinIO.
+2. При выключенной фоновой очистке выберите одну заменённую публикацию. В БД документации выполните:
 
-Для отката сначала установить `DOCUMENTATION_CLEANUP_ENABLED=false`. Аддитивные таблицу, индекс и колонку следует
-оставить: они не меняют чтение, поиск или публикацию. Уже удалённые объекты и заменённые снимки невосстановимы; при
-необходимости их можно получить только повторной загрузкой исходного пакета из внешней резервной копии.
+   ```sql
+   SELECT j.publication_id, p.project_id, p.design_system_id, p.design_system_version, p.platform, j.eligible_at
+   FROM publication_cleanup_jobs j
+   JOIN documentation_publications p ON p.id = j.publication_id
+   WHERE j.state = 'pending' AND j.eligible_at <= now() AND p.status = 'superseded'
+     AND NOT EXISTS (SELECT 1 FROM active_documentation_publications a WHERE a.publication_id = p.id)
+   ORDER BY j.eligible_at LIMIT 1;
+   ```
+
+3. Укажите выбранный UUID в `publication_id`. Команда запускается отдельным процессом из образа установленной версии.
+   `preview` открывает транзакцию PostgreSQL только для чтения и выводит JSON Lines с полями `bucket`, `key`, `size`.
+   Проверьте перечень объектов, текущую страницу и её изображения. Сохраните исходный архив и проверьте восстановление
+   копии БД в отдельной базе, если требуется сохранить историю заменённой публикации.
+
+   ```bash
+   docker compose -f docker-compose.prod.yml run --rm --no-deps -T --entrypoint java backend \
+     -cp /app/backend.jar com.dsbuilder.documentation.app.PublicationCleanupCommand preview "$publication_id"
+   ```
+
+4. Для удаления **только этого снимка** выполните ту же команду с `apply` вместо `preview`.
+   Адресная команда проверяет совпадения пар bucket/key с активными публикациями. При конфликте обработка
+   блокируется до удаления. Захват учитывает срок ожидания, состояние задания и аренду. Ненулевой код завершения
+   означает, что очистка не подтверждена. При временной ошибке S3 часть объектов могла уже удалиться:
+   дождитесь `next_attempt_at` и повторите `apply` с тем же UUID. Проверьте доступность активной страницы и ресурсов.
+5. Если нужно обработать всю очередь, включите `DOCUMENTATION_CLEANUP_ENABLED=true` и примените конфигурацию
+   backend. Воркер обрабатывает готовые задания подряд. Наблюдайте за `publication_cleanup_queue`,
+   `publication_cleanup_transition`, задержкой ответов API и ошибками S3. Для остановки очереди верните
+   `false` и примените конфигурацию. Восстановление уже удалённых объектов требует резервной копии.

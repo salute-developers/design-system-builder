@@ -1,25 +1,21 @@
-import type { DesignSystem } from '../domain/designSystem';
+import type { CreateDesignSystemInput, DesignSystem } from '../domain/designSystem';
 
 export type CreateDesignSystemRepository = {
-    create: (projectId: string, input: { name: string; projectName: string }) => Promise<DesignSystem>;
+    create: (projectId: string, input: CreateDesignSystemInput, key?: string) => Promise<DesignSystem>;
 };
 
 export const createDesignSystem = async (
     repository: CreateDesignSystemRepository,
     {
         projectId,
-        projectName,
-        name,
-    }: {
+        key,
+        ...input
+    }: CreateDesignSystemInput & {
         projectId: string;
-        projectName: string;
-        name: string;
+        key?: string;
     },
 ) => {
-    const normalizedName = name.trim();
-    if (!normalizedName) throw new Error('Введите название Design System.');
-    return repository.create(projectId, {
-        name: normalizedName,
-        projectName: projectName || normalizedName,
-    });
+    const name = input.name.trim();
+    if (!name) throw new Error('Введите название Design System.');
+    return repository.create(projectId, { ...input, name, projectName: input.projectName || name }, key);
 };

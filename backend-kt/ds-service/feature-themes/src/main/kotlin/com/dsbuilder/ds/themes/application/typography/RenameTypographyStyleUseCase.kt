@@ -32,7 +32,7 @@ class RenameTypographyStyleUseCase(
     ): DsResult<TypographyStyleTokens> {
         val allowed = policy.requireAll(context, ProjectScope.TENANTS_WRITE, ProjectScope.TOKENS_WRITE)
         if (allowed is DsResult.Failure) return allowed
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = repository.lock(context.projectId, tenantId)) {
                 is TypographyStyleLock.Locked -> rename(lock.designSystemId, tenantId, tokenId, size)
                 TypographyStyleLock.NotFound -> DsResult.Failure(DsFailure.NotFound)

@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notifyEditorDataInvalidated } from '../../api/draftInvalidationStream';
@@ -23,14 +23,36 @@ import {
 } from '../../modules/sizeTokens';
 import type { ThemePalette } from '../../modules/palette';
 import { SizeTokensScreen } from './SizeTokensScreen';
+import { Shapes } from './Shapes';
 
 const describeToken = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../../modules/sizeTokens/data/tokenDescription', () => ({ saveSizeTokenDescription: describeToken }));
 const saveEnabled = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../../api/tokenEnabled', () => ({ saveTokenEnabled: saveEnabled }));
 
-const tokenReset = vi.hoisted(() => ({ reset: vi.fn(), busy: false, error: null }));
-vi.mock('../../features/versionJournal/tokenReset', () => ({ useTokenReset: () => tokenReset }));
+const tokenReset = vi.hoisted(() => ({
+    reset: vi.fn(), busy: false, error: null as string | null, refreshFailed: false, retryRefresh: vi.fn(),
+    onDone: undefined as ((...args: Parameters<NonNullable<MountOptions['refreshChanges']>>) => Promise<void>) | undefined,
+}));
+const undoRepository = vi.hoisted(() => ({ listTokenTargets: vi.fn(), revertAction: vi.fn() }));
+vi.mock('../../api/versionJournalRepository', () => ({ versionJournalRepository: undoRepository }));
+vi.mock('../../features/versionJournal/tokenReset', () => ({
+    useTokenReset: (_context: unknown, onDone: NonNullable<MountOptions['refreshChanges']>) => {
+        tokenReset.onDone = onDone;
+        return tokenReset;
+    },
+}));
+beforeEach(() => {
+    tokenReset.refreshFailed = false;
+    tokenReset.error = null;
+    undoRepository.listTokenTargets.mockReset().mockResolvedValue({
+        draftId: 'draft', targets: ['first', 'second'].map((id) => ({
+            entityType: 'token-value', entityId: id, operation: 'updated', expectedRevision: 1,
+            actionId: `g_${id}`, actionFingerprint: `${id}/1`,
+        })),
+    });
+    undoRepository.revertAction.mockReset().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('response lost'));
+});
 vi.mock('../../api/tokenRepository', () => ({
     tokenRepository: {
         async listDefinitions() {
@@ -123,6 +145,8 @@ interface UpdateBody {
     layers?: ShadowLayer[];
     fallbackElevation?: number;
     platforms: Partial<Record<'ios' | 'android', number | { layers: ShadowLayer[] }>>;
+    writePlatforms?: Array<'web' | 'ios' | 'android'>;
+    preserveAndroidLayers?: boolean;
 }
 
 /** Палитра темы с одной растяжкой: Gray 900 — `#1A1A1A`. */
@@ -149,6 +173,7 @@ const resolveLayer = (layer: ShadowLayer): ShadowLayer => {
 
 /** Ответ изменения по телу команды: токен в формате чтения с новым значением. */
 const applyBody = (token: SizeToken, body: UpdateBody): SizeToken => {
+    const written = body.writePlatforms ?? ['web', 'ios', 'android'];
     if (token.kind === 'shadow') {
         const own = (platform: 'ios' | 'android') =>
             (body.platforms[platform] as { layers: ShadowLayer[] } | undefined)?.layers.map(resolveLayer);
@@ -162,7 +187,13 @@ const applyBody = (token: SizeToken, body: UpdateBody): SizeToken => {
                     own(platform) ? [[platform, { layers: own(platform)! }]] : [],
                 ),
             ),
-            native: { ios: { layers: own('ios') ?? layers }, android: { layers: own('android') ?? layers } },
+            native: {
+                ios: written.includes('ios') ? { layers: own('ios') ?? layers } : token.native.ios,
+                android:
+                    written.includes('android') && !body.preserveAndroidLayers
+                        ? { layers: own('android') ?? layers }
+                        : token.native.android,
+            },
             platformsDiffer: false,
         };
     }
@@ -172,7 +203,10 @@ const applyBody = (token: SizeToken, body: UpdateBody): SizeToken => {
         ...token,
         valuePx,
         platforms,
-        native: { ios: platforms.ios ?? valuePx, android: platforms.android ?? valuePx },
+        native: {
+            ios: written.includes('ios') ? (platforms.ios ?? valuePx) : token.native.ios,
+            android: written.includes('android') ? (platforms.android ?? valuePx) : token.native.android,
+        },
         platformsDiffer: false,
         derived: token.derived.map((item) => ({ ...item, valuePx: Math.max(0, valuePx + item.offsetPx) })),
     };
@@ -280,6 +314,8 @@ const LocationProbe = () => <output data-testid="location">{useLocation().search
 let tenantSeq = 0;
 
 interface MountOptions {
+    viaOutlet?: boolean;
+    refreshChanges?: (changes: unknown[], options?: unknown) => Promise<void>;
     tenantId?: string;
     palette?: ThemePalette | null;
     role?: string;
@@ -297,6 +333,8 @@ const renderScreen = async ({
     route = '/',
     palette = null,
     changedTokenNames,
+    viaOutlet = false,
+    refreshChanges,
 }: MountOptions = {}) => {
     // Отдельная тема на каждый тест: сессии автосохранения хранятся по контексту темы.
     const context = { projectId: 'project-1', designSystemId: 'ds-1', tenantId, versionId };
@@ -305,15 +343,22 @@ const renderScreen = async ({
     const model = themeModel();
     const rerender = vi.fn();
     const view = (theme: Theme) => (
-        <MemoryRouter initialEntries={[route]}>
-            <SizeTokensScreen
+        <MemoryRouter initialEntries={[viaOutlet ? `/projects/project-1/design-systems/ds-1/themes/${tenantId}` : route]}>
+            {viaOutlet ? (
+                <Routes><Route path="/projects/:projectId/design-systems/:designSystemId/themes/:tenantId"
+                    element={<Outlet context={{ designSystem, theme, palette, rerender, changedTokenNames,
+                        refreshChanges, reload: vi.fn() }} />}>
+                    <Route index element={<Shapes />} />
+                </Route></Routes>
+            ) : <SizeTokensScreen
                 context={context}
                 designSystem={designSystem}
                 theme={theme}
                 palette={palette}
                 rerender={rerender}
                 changedTokenNames={changedTokenNames}
-            />
+                refreshChanges={refreshChanges}
+            />}
             <LocationProbe />
         </MemoryRouter>
     );
@@ -369,6 +414,58 @@ afterEach(() => {
 });
 
 describe('SizeTokensScreen', () => {
+    it('awaits the real outlet metadata refresh and retries it without another undo', async () => {
+        const refreshChanges = vi.fn().mockRejectedValueOnce(new Error('metadata offline')).mockResolvedValue(undefined);
+        const { context: readContext } = await renderScreen({ viaOutlet: true, refreshChanges,
+            changedTokenNames: new Set(['round.m']) });
+        const reads = repository.load.mock.calls.length;
+        const actual = await vi.importActual<typeof import('../../features/versionJournal/tokenReset')>('../../features/versionJournal/tokenReset');
+        const { result } = renderHook(() => actual.useTokenReset(readContext, async (...args) => tokenReset.onDone!(...args)));
+        await act(() => result.current.reset(new Set(['id-round.m'])));
+        expect(refreshChanges).toHaveBeenCalledWith(expect.any(Array), { outcome: 'unknown' });
+        expect(result.current.refreshFailed).toBe(true);
+        expect(result.current.error).toContain('частично');
+        await act(() => result.current.retryRefresh());
+        expect(result.current.refreshFailed).toBe(false);
+        expect(repository.load.mock.calls.length).toBeGreaterThan(reads);
+        expect(refreshChanges).toHaveBeenCalledTimes(2);
+        expect(undoRepository.revertAction).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('size-tokens-screen')).toBeInTheDocument();
+    });
+
+    it('keeps reset pending when the real size reload callback fails and retries only the read', async () => {
+        const { context: readContext } = await renderScreen({ changedTokenNames: new Set(['round.m']) });
+        repository.load.mockRejectedValueOnce(new Error('offline'));
+        const actual = await vi.importActual<typeof import('../../features/versionJournal/tokenReset')>('../../features/versionJournal/tokenReset');
+        expect(tokenReset.onDone).toBeTypeOf('function');
+        const { result } = renderHook(() => actual.useTokenReset(readContext, async (...args) => tokenReset.onDone!(...args)));
+        await act(() => result.current.reset(new Set(['id-round.m'])));
+        expect(result.current.refreshFailed).toBe(true);
+        expect(result.current.error).toContain('частично');
+        await act(() => result.current.retryRefresh());
+        expect(result.current.refreshFailed).toBe(false);
+        expect(result.current.error).toContain('частично');
+        expect(undoRepository.revertAction).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the explicit partial reset warning visible after successful reconciliation', async () => {
+        tokenReset.error = 'Изменения могли отмениться частично. Проверьте актуальные значения.';
+        tokenReset.refreshFailed = false;
+        await renderScreen({ changedTokenNames: new Set(['round.m']) });
+        expect(screen.getByRole('alert')).toHaveTextContent('Изменения могли отмениться частично');
+        expect(screen.queryByRole('button', { name: 'Повторить загрузку данных' })).not.toBeInTheDocument();
+        expect(within(inspector()).getByRole('button', { name: 'Сбросить изменения токена' })).not.toBeDisabled();
+    });
+
+    it('blocks another reset and offers a read retry while reconciliation is pending', async () => {
+        tokenReset.refreshFailed = true;
+        tokenReset.error = 'Изменения могли отмениться частично.';
+        await renderScreen({ changedTokenNames: new Set(['round.m']) });
+        expect(within(inspector()).getByRole('button', { name: 'Сбросить изменения токена' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Повторить загрузку данных' }));
+        expect(tokenReset.retryRefresh).toHaveBeenCalledTimes(1);
+    });
+
     it('показывает дерево разделов, борд радиусов и инспектор round.m по умолчанию', async () => {
         await renderScreen();
         const headings = within(tree()).getAllByRole('button', { expanded: true });
@@ -450,7 +547,9 @@ describe('SizeTokensScreen', () => {
         expect(saveStatus()).toHaveTextContent('Сохранение…');
         expect(getDraftAutosaveStatus(context)).toBe('pending');
         await waitFor(() => expect(saveStatus()).toHaveTextContent('Сохранено'));
-        expect(updates()).toEqual([{ valuePx: 14, platforms: {}, baseRevisions: { web: 0, ios: 0, android: 0 } }]);
+        expect(updates()).toEqual([
+            { valuePx: 14, platforms: {}, writePlatforms: ['web'], baseRevisions: { web: 0, ios: 0, android: 0 } },
+        ]);
         expect(sent('update')[0].path).toBe(
             `/api/projects/project-1/design-systems/ds-1/tenants/${context.tenantId}/size-tokens/id-round.m/value`,
         );
@@ -460,7 +559,7 @@ describe('SizeTokensScreen', () => {
         expect(row('round.m')).toHaveTextContent('14 px');
     });
 
-    it('правка на платформе делает значение своим, «×» убирает его', async () => {
+    it('платформы правятся независимо, а Все платформы заменяет разные значения', async () => {
         await renderScreen();
         fireEvent.click(row('round.l'));
         choosePlatform('Android');
@@ -471,10 +570,10 @@ describe('SizeTokensScreen', () => {
         commit(valueField(), '18');
         await waitFor(() => expect(updates()).toHaveLength(1));
         expect(updates()[0]).toMatchObject({ valuePx: 16, platforms: { android: 18 } });
-        const android = within(inspector()).getByRole('textbox', { name: 'Значение Android, px' });
+        const android = valueField();
         expect(android).toHaveValue('18');
-        expect(screen.getByTestId('override-android')).toHaveTextContent('↳ Android');
-        expect(within(inspector()).queryByRole('textbox', { name: 'Значение, px' })).toBeNull();
+        expect(inspector()).not.toHaveTextContent('↳ Android');
+        expect(within(inspector()).queryByRole('button', { name: 'Убрать своё значение Android' })).toBeNull();
         await waitFor(() => expect(saveStatus()).toHaveTextContent('Сохранено'));
 
         // Правка веба оставляет своё значение Android.
@@ -485,41 +584,38 @@ describe('SizeTokensScreen', () => {
         expect(updates()[1]).toMatchObject({ valuePx: 20, platforms: { android: 18 } });
         await waitFor(() => expect(saveStatus()).toHaveTextContent('Сохранено'));
         choosePlatform('Android');
-        expect(screen.getByRole('textbox', { name: 'Значение Android, px' })).toHaveValue('18');
+        expect(valueField()).toHaveValue('18');
 
         choosePlatform('iOS');
-        expect(valueField()).toHaveValue('20');
+        expect(valueField()).toHaveValue('16');
         commit(valueField(), '22');
-        expect(within(inspector()).getByRole('textbox', { name: 'Значение iOS, px' })).toHaveValue('22');
+        expect(valueField()).toHaveValue('22');
+        await waitFor(() => expect(updates()).toHaveLength(3));
 
         choosePlatform('Android');
-        fireEvent.click(within(inspector()).getByRole('button', { name: 'Убрать своё значение Android' }));
-        expect(screen.queryByTestId('override-android')).toBeNull();
-        // Без своего значения снова видно значение веба.
+        fireEvent.click(within(inspector()).getByRole('tab', { name: 'Все платформы' }));
+        expect(valueField()).toHaveValue('');
+        expect(valueField()).toHaveAttribute('placeholder', 'Переопределено в платформе');
+        commit(valueField(), '20');
         expect(valueField()).toHaveValue('20');
-        await waitFor(() => expect(updates()).toHaveLength(3));
-        expect(updates()[2]).toMatchObject({ valuePx: 20, platforms: { ios: 22 } });
-        expect(updates()[2].platforms).not.toHaveProperty('android');
+        await waitFor(() => expect(updates()).toHaveLength(4));
+        expect(updates()[3]).toMatchObject({ valuePx: 20, platforms: {}, writePlatforms: ['web', 'ios', 'android'] });
+        choosePlatform('iOS');
+        expect(valueField()).toHaveValue('20');
+        choosePlatform('Android');
+        expect(valueField()).toHaveValue('20');
     });
 
-    it('предупреждает о расхождении платформ и сохраняет их как свои значения', async () => {
+    it('показывает прочитанные значения платформ без прежних предупреждений', async () => {
         await renderScreen();
         fireEvent.click(row('round.xxl'));
-        expect(screen.getByTestId('platforms-differ')).toHaveTextContent(
-            'Сейчас iOS 40 px, Android 40 px, на вебе 32 px. Значения платформ строятся из веба: правка выровняет их.',
-        );
-        fireEvent.click(within(inspector()).getByRole('button', { name: 'Оставить как свои значения iOS и Android' }));
         expect(screen.queryByTestId('platforms-differ')).toBeNull();
-        await waitFor(() => expect(updates()).toHaveLength(1));
-        expect(updates()[0]).toMatchObject({ valuePx: 32, platforms: { ios: 40, android: 40 } });
-        // Инспектор показывает своё значение выбранной платформы.
-        expect(screen.queryByTestId('override-ios')).toBeNull();
+        expect(valueField()).toHaveValue('32');
         choosePlatform('iOS');
-        expect(within(screen.getByTestId('override-ios')).getByRole('textbox')).toHaveValue('40');
-        expect(screen.queryByTestId('override-android')).toBeNull();
+        expect(valueField()).toHaveValue('40');
         choosePlatform('Android');
-        expect(within(screen.getByTestId('override-android')).getByRole('textbox')).toHaveValue('40');
-        expect(screen.queryByTestId('override-ios')).toBeNull();
+        expect(valueField()).toHaveValue('40');
+        expect(repository.send).not.toHaveBeenCalled();
     });
 
     it('показывает вычисляемые радиусы на борде и в инспекторе и пересчитывает их', async () => {
@@ -635,91 +731,133 @@ describe('SizeTokensScreen', () => {
         expect(row('round.m')).toHaveTextContent('15 px');
     });
 
-    it('правит слой тени, цвет и свои слои iOS', async () => {
+    it('правит слои платформ независимо и применяет общий параметр без сброса остальных', async () => {
         await renderScreen();
         fireEvent.click(row('down.hard.m'));
         expect(title()).toHaveTextContent('down.hard.m');
-        // Один слой: удалить его нельзя.
         expect(within(inspector()).queryByRole('button', { name: 'Удалить слой 1' })).toBeNull();
-
-        commit(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, Y' }), '10');
+        const input = (name: string) => within(inspector()).getByRole('textbox', { name });
+        commit(input('Web, слой 1, Y'), '10');
         await waitFor(() => expect(updates()).toHaveLength(1));
-        expect(updates()[0]).toEqual({
+        expect(updates()[0]).toMatchObject({
             layers: [{ ...layer(6, 12, '#00000029'), offsetY: 10 }],
             fallbackElevation: 4,
             platforms: {},
-            baseRevisions: { web: 0, ios: 0, android: 0 },
+            writePlatforms: ['web'],
         });
-
-        commit(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, HEX' }), '#000000');
-        commit(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, прозрачность' }), '24%');
+        commit(input('Web, слой 1, HEX'), '#000000');
+        commit(input('Web, слой 1, прозрачность'), '24%');
         await waitFor(() => expect(updates()).toHaveLength(2));
         expect(updates()[1].layers?.[0].color).toBe('#0000003D');
-
-        commit(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, Blur' }), '-1');
+        commit(input('Web, слой 1, Blur'), '-1');
         expect(inspector()).toHaveTextContent('Blur: Значение должно быть в диапазоне 0–200 px.');
 
-        // На iOS без своих слоёв видны слои веба; правка делает их своими слоями iOS, «+» нет.
         choosePlatform('iOS');
-        expect(within(inspector()).queryByRole('button', { name: 'Свои слои платформы' })).toBeNull();
-        commit(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, X' }), '3');
+        expect(input('iOS, слой 1, Y')).toHaveValue('6');
+        commit(input('iOS, слой 1, X'), '3');
         await waitFor(() => expect(updates()).toHaveLength(3));
-        const own = screen.getByTestId('override-layers-ios');
-        expect(own).toHaveTextContent('↳ iOS · свои слои');
-        expect(within(inspector()).queryByRole('textbox', { name: 'Веб, слой 1, Y' })).toBeNull();
-        expect(within(own).getByRole('textbox', { name: 'iOS, слой 1, X' })).toHaveValue('3');
         const ios = updates()[2].platforms.ios as { layers: ShadowLayer[] };
         expect(ios.layers[0].offsetX).toBe(3);
         expect(updates()[2].layers?.[0].offsetX).toBe(0);
+        expect(updates()[2]).toMatchObject({ writePlatforms: ['ios'] });
+        expect(inspector()).not.toHaveTextContent('↳ iOS');
+        expect(within(inspector()).queryByRole('button', { name: 'Убрать свои слои iOS' })).toBeNull();
 
         choosePlatform('Web');
-        expect(screen.queryByTestId('override-layers-ios')).toBeNull();
         fireEvent.click(within(inspector()).getByRole('button', { name: '+ Добавить слой' }));
-        expect(within(inspector()).getAllByRole('button', { name: 'Удалить слой 2' })).toHaveLength(1);
-        commit(within(inspector()).getByRole('textbox', { name: 'Запасная высота Android' }), '6');
         await waitFor(() => expect(updates()).toHaveLength(4));
         expect(updates()[3].layers).toHaveLength(2);
-        expect(updates()[3].fallbackElevation).toBe(6);
-
-        choosePlatform('iOS');
-        fireEvent.click(
-            within(screen.getByTestId('override-layers-ios')).getByRole('button', { name: 'Убрать свои слои iOS' }),
-        );
+        choosePlatform('Android');
+        commit(input('Запасная высота Android'), '6');
         await waitFor(() => expect(updates()).toHaveLength(5));
-        expect(updates()[4].platforms).toEqual({});
+        expect(updates()[4].fallbackElevation).toBe(6);
+        expect(updates()[4].layers).toHaveLength(2);
+
+        fireEvent.click(within(inspector()).getByRole('tab', { name: 'Все платформы' }));
+        commit(input('Все платформы, слой 1, X'), '2');
+        await waitFor(() => expect(updates()).toHaveLength(6));
+        expect(updates()[5].layers?.[0].offsetX).toBe(2);
+        const nextIos = updates()[5].platforms.ios as { layers: ShadowLayer[] };
+        expect(nextIos.layers[0].offsetX).toBe(2);
+        expect(nextIos.layers[0].offsetY).toBe(6);
+        expect(updates()[5].layers?.[0].offsetY).toBe(10);
+    });
+
+    it.each([true, false])(
+        'накопление Elevation и Web Blur сохраняет Android layers, elevationFirst=%s',
+        async (elevationFirst) => {
+            await renderScreen();
+            fireEvent.click(row('down.hard.m'));
+            const blur = () => {
+                choosePlatform('Web');
+                commit(within(inspector()).getByRole('textbox', { name: 'Web, слой 1, Blur' }), '16');
+            };
+            const elevation = () => {
+                choosePlatform('Android');
+                commit(within(inspector()).getByRole('textbox', { name: 'Запасная высота Android' }), '6');
+            };
+            if (elevationFirst) {
+                elevation();
+                blur();
+            } else {
+                blur();
+                elevation();
+            }
+            await waitFor(() => expect(updates()).toHaveLength(1));
+            expect(updates()[0]).toMatchObject({ preserveAndroidLayers: true, fallbackElevation: 6 });
+            expect(updates()[0].layers?.[0].blur).toBe(16);
+            choosePlatform('Android');
+            expect(within(inspector()).getByRole('textbox', { name: 'Android, слой 1, Blur' })).toHaveValue('12');
+        },
+    );
+
+    it('явная правка слоя Android не теряется при последующих Web и Elevation', async () => {
+        await renderScreen();
+        fireEvent.click(row('down.hard.m'));
+        choosePlatform('Android');
+        commit(within(inspector()).getByRole('textbox', { name: 'Android, слой 1, Blur' }), '20');
+        choosePlatform('Web');
+        commit(within(inspector()).getByRole('textbox', { name: 'Web, слой 1, Blur' }), '16');
+        choosePlatform('Android');
+        commit(within(inspector()).getByRole('textbox', { name: 'Запасная высота Android' }), '6');
+        await waitFor(() => expect(updates()).toHaveLength(1));
+        expect(updates()[0].preserveAndroidLayers).not.toBe(true);
+        const android = updates()[0].platforms.android as { layers: ShadowLayer[] };
+        expect(android.layers[0].blur).toBe(20);
+        expect(updates()[0].layers?.[0].blur).toBe(16);
     });
 
     it('выбирает цвет слоя из палитры ссылкой на ступень и заменяет ссылку HEX-цветом', async () => {
         const { values } = await renderScreen({ palette: PALETTE });
         fireEvent.click(row('down.hard.m'));
-        fireEvent.click(within(inspector()).getByRole('button', { name: 'Веб, слой 1, выбор цвета' }));
+        fireEvent.click(within(inspector()).getByRole('button', { name: 'Web, слой 1, выбор цвета' }));
         const picker = screen.getByRole('dialog', { name: 'Color picker: down.hard.m, слой 1' });
         fireEvent.click(within(picker).getByRole('button', { name: 'Библиотека' }));
         fireEvent.click(within(picker).getByRole('button', { name: 'Gray 900 #1A1A1A' }));
         // Прозрачность слоя (16 %) сохраняется в ссылке.
-        expect(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, HEX' })).toHaveValue('Gray 900');
-        expect(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, прозрачность' })).toHaveValue('16');
+        expect(within(inspector()).getByRole('textbox', { name: 'Web, слой 1, HEX' })).toHaveValue('Gray 900');
+        expect(within(inspector()).getByRole('textbox', { name: 'Web, слой 1, прозрачность' })).toHaveValue('16');
         await waitFor(() => expect(updates()).toHaveLength(1));
         expect(updates()[0].layers?.[0].color).toBe('[general.gray.900][0.16]');
         await waitFor(() => expect(saveStatus()).toHaveTextContent('Сохранено'));
         // Модель темы для других разделов получает раскрытый цвет: ссылка невалидна в CSS `box-shadow`.
         expect(JSON.stringify(values.get('down.hard.m'))).not.toContain('[general');
         expect(JSON.stringify(values.get('down.hard.m')?.web)).toContain('#1A1A1A29');
-        expect(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, HEX' })).toHaveValue('Gray 900');
+        expect(within(inspector()).getByRole('textbox', { name: 'Web, слой 1, HEX' })).toHaveValue('Gray 900');
         expect(
             within(inspector())
-                .getByRole('button', { name: 'Веб, слой 1, выбор цвета' })
+                .getByRole('button', { name: 'Web, слой 1, выбор цвета' })
                 .style.getPropertyValue('--swatch-color'),
         ).toBe('#1A1A1A29');
 
-        commit(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, прозрачность' }), '24');
+        commit(within(inspector()).getByRole('textbox', { name: 'Web, слой 1, прозрачность' }), '24');
         await waitFor(() => expect(updates()).toHaveLength(2));
         expect(updates()[1].layers?.[0].color).toBe('[general.gray.900][0.24]');
 
-        commit(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, HEX' }), '000000');
+        commit(within(inspector()).getByRole('textbox', { name: 'Web, слой 1, HEX' }), '000000');
         await waitFor(() => expect(updates()).toHaveLength(3));
         expect(updates()[2].layers?.[0].color).toBe('#0000003D');
-        expect(within(inspector()).getByRole('textbox', { name: 'Веб, слой 1, HEX' })).toHaveValue('000000');
+        expect(within(inspector()).getByRole('textbox', { name: 'Web, слой 1, HEX' })).toHaveValue('000000');
     });
 
     it('создаёт радиус, отступ и одну тень строкой внизу раздела, как в «Цветах»', async () => {
@@ -899,7 +1037,7 @@ describe('SizeTokensScreen', () => {
             ) as SizeToken[],
         };
         await renderScreen();
-        expect(screen.getByTestId('size-tokens-viewer')).toHaveTextContent('Только просмотр');
+
         expect(within(tree()).queryByRole('button', { name: /Добавить токен/ })).toBeNull();
         expect(valueField()).toBeDisabled();
         expect(within(inspector()).queryByRole('button', { name: 'Удалить токен' })).toBeNull();
@@ -907,9 +1045,7 @@ describe('SizeTokensScreen', () => {
         fireEvent.click(row('round.l'));
         // Платформу предпросмотра можно выбрать и в режиме просмотра.
         choosePlatform('iOS');
-        expect(
-            within(screen.getByTestId('override-ios')).getByRole('textbox', { name: 'Значение iOS, px' }),
-        ).toBeDisabled();
+        expect(valueField()).toBeDisabled();
         expect(within(inspector()).queryByRole('button', { name: 'Убрать своё значение iOS' })).toBeNull();
         fireEvent.click(row('round.m'));
         expect(valueField()).toBeDisabled();
@@ -930,7 +1066,7 @@ describe('SizeTokensScreen', () => {
             expect.any(AbortSignal),
         );
         expect(context.versionId).toBe('v1');
-        expect(screen.getByTestId('size-tokens-viewer')).toHaveTextContent('Только просмотр');
+
         expect(screen.queryByTestId('size-tokens-save-status')).toBeNull();
         expect(valueField()).toBeDisabled();
         expect(within(tree()).queryByRole('button', { name: /Добавить токен/ })).toBeNull();
@@ -1170,8 +1306,8 @@ describe('SizeTokensScreen', () => {
         expect(row('round.m')).toHaveTextContent('M12 px');
         expect(within(board()).getByRole('button', { name: 'round.m' })).toHaveTextContent('M12');
         fireEvent.click(tile());
-        expect(within(inspector()).getByRole('textbox', { name: 'Значение iOS, px' })).toHaveValue('18');
-        expect(within(inspector()).queryByRole('textbox', { name: 'Значение, px' })).toBeNull();
+        expect(valueField()).toHaveValue('18');
+        expect(valueField()).toBeInTheDocument();
         expect(repository.send).not.toHaveBeenCalled();
 
         // Выбор сохраняется после повторного открытия раздела.

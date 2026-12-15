@@ -38,7 +38,7 @@ class CreateTokenGroupUseCase(
         } else {
             null
         }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             tokens.withAllThemes(context, tenantId, command.editRevision) { lock ->
                 create(tenantId, lock, command, code)
             }

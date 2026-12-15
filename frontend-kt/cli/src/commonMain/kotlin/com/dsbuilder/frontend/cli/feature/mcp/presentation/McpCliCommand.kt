@@ -43,6 +43,7 @@ internal class McpCliCommand(
 internal class McpServeCliCommand(
     private val runtime: ClientRuntime,
     private val docsReadUseCases: DocsReadUseCases,
+    private val designDocumentUseCases: com.dsbuilder.frontend.feature.docs.application.DesignDocumentUseCases,
     private val componentReadUseCases: ComponentReadUseCases,
     private val modelReadUseCase: ReadDesignSystemModelUseCase,
     private val listProjectsUseCase: ListProjectsUseCase,
@@ -64,6 +65,7 @@ internal class McpServeCliCommand(
             config = McpServerConfig(apiUrlOverride = null, workspace = workspace),
             projectStatusReader = CheckProjectStatusMcpReader(checkProjectStatusUseCase),
             docsReadUseCases = docsReadUseCases,
+            designDocumentUseCases = designDocumentUseCases,
             componentReadUseCases = componentReadUseCases,
             modelReadUseCase = modelReadUseCase,
             listProjectsUseCase = listProjectsUseCase,

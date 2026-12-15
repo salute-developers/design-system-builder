@@ -40,7 +40,7 @@ class TokenGroupHttpPostgresIntegrationTest {
     fun `token groups and moves keep definition ids and component references`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 ComponentSeedFixture.seed(postgres.jdbcUrl, postgres.username, postgres.password)
                 val designSystemId = api.create(
@@ -48,6 +48,11 @@ class TokenGroupHttpPostgresIntegrationTest {
                     OWNER,
                     """{"name":"alpha","projectName":"alpha"}""",
                 )
+                importFixtureCore(postgres)
+                val compatibility = api.body(
+                    api.call("GET", "/api/design-systems/$designSystemId/compatibility?limit=100", VIEWER),
+                ).jsonObject
+                assertEquals(0, compatibility.number("blockingCount"), compatibility.toString())
                 val tenantA = api.create(
                     "/api/design-systems/$designSystemId/tenants",
                     EDITOR,

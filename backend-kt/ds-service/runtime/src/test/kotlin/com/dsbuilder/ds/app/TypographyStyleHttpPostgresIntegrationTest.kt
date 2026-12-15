@@ -40,7 +40,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
     fun `journal keeps the original iOS size through repeated edits in a new and a published theme`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"journal","projectName":"journal"}""")
                 val tenant = api.createTenant(system, "theme")
@@ -71,7 +71,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
     fun `typography style is read in px and edited per screen and per style`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val db = Db(postgres)
                 // Компоненты дизайн-системы сидятся при её создании, поэтому каталог загружается раньше.
@@ -81,6 +81,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
                     OWNER,
                     """{"name":"alpha","projectName":"alpha"}""",
                 )
+                importFixtureCore(postgres)
                 val tenantA = api.createTenant(designSystemId, "a")
                 val tenantB = api.createTenant(designSystemId, "b")
                 val base = "/api/design-systems/$designSystemId/tenants/$tenantA/typography-styles"
@@ -429,7 +430,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
             .single { it.text("entityType") == "token-value" && it.text("entityId") == webValue }
         api.revert(designSystemId, change)
         assertEquals("1.125rem", db.field(tenantA, designSystemId, "screen-l.body.m.normal", "web", "fontSize"))
-        assertEquals("1.25rem", db.field(tenantA, designSystemId, "screen-l.body.m.medium", "web", "fontSize"))
+        assertEquals("1.125rem", db.field(tenantA, designSystemId, "screen-l.body.m.medium", "web", "fontSize"))
     }
 
     private fun hasStyle(styles: JsonObject, group: String, size: String): Boolean =
@@ -517,7 +518,12 @@ class TypographyStyleHttpPostgresIntegrationTest {
                         """"version":"1.0.0","changelog":"Typography"}""",
                 )
             }
-            assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
+            val diagnostic = if (response.status == HttpStatusCode.Conflict) {
+                read("/api/design-systems/$designSystemId/compatibility", VIEWER).toString()
+            } else {
+                response.bodyAsText()
+            }
+            assertEquals(HttpStatusCode.Created, response.status, diagnostic)
             return body(response).text("id")
         }
 
@@ -528,12 +534,16 @@ class TypographyStyleHttpPostgresIntegrationTest {
         }
 
         suspend fun revert(designSystemId: String, change: JsonElement) {
-            val response = client.request("/api/design-systems/$designSystemId/changes/revert-by-address") {
+            val group = journalGroupRevertCommand(designSystemId, change.jsonObject) { path ->
+                body(call("GET", path, VIEWER)).jsonObject
+            }
+            val path = group?.path ?: "/api/design-systems/$designSystemId/changes/revert-by-address"
+            val response = client.request(path) {
                 method = HttpMethod.Post
                 trusted(OWNER)
                 contentType(ContentType.Application.Json)
                 setBody(
-                    """{"draftId":"${change.text("versionId")}","targets":[{""" +
+                    group?.body ?: """{"draftId":"${change.text("versionId")}","targets":[{""" +
                         """"entityType":"${change.text("entityType")}","entityId":"${change.text("entityId")}",""" +
                         """"expectedRevision":${change.long("editRevision")}}]}""",
                 )

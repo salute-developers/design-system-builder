@@ -1,7 +1,11 @@
 package com.dsbuilder.frontend.feature.components.data
 
+import com.dsbuilder.frontend.core.auth.BackendCredential
+import com.dsbuilder.frontend.core.domain.CoreReleaseRef
+import com.dsbuilder.frontend.core.domain.CoreReleaseSnapshot
 import com.dsbuilder.frontend.core.network.AuthenticatedHttpClientFactory
 import com.dsbuilder.frontend.core.network.AuthenticatedHttpResult
+import com.dsbuilder.frontend.core.network.ReadBoundary
 import com.dsbuilder.frontend.feature.components.application.ComponentConfigRemoteSource
 import com.dsbuilder.frontend.feature.components.application.ExportComponentsCommand
 import com.dsbuilder.frontend.feature.components.application.ExportComponentsResult
@@ -61,14 +65,40 @@ internal class HttpComponentConfigRemoteSource(
         )
 
         val path = "/api/projects/${command.projectId.value}/design-systems/" +
-            "${command.designSystemId.value}/component-config/export"
+            "${command.designSystemId.value}/component-config/export" +
+            exportVersionQuery(command.version, command.readContext)
         val client = httpClientFactory.create(command.apiUrl.value, command.credential)
 
         return when (val response = client.post(path, body)) {
-            is AuthenticatedHttpResult.Failure -> ExportComponentsResult.Failed(response.message)
-            is AuthenticatedHttpResult.Success -> parsePackage(response.body)
+            is AuthenticatedHttpResult.Failure -> ExportComponentsResult.Failed(
+                if (response.statusCode == 404 && command.credential == BackendCredential.Anonymous) {
+                    "Check the link. If access requires authentication, run dsbuilder auth login."
+                } else {
+                    response.message
+                },
+            )
+            is AuthenticatedHttpResult.Success -> if (!validBoundary(command, response)) {
+                ExportComponentsResult.Failed("Error: ambiguous component read context.")
+            } else {
+                when (val parsed = parsePackage(response.body)) {
+                    is ExportComponentsResult.Failed -> parsed
+                    is ExportComponentsResult.Exported -> parsed.copy(
+                        value = parsed.value.copy(readContext = response.headers["x-ds-read-context"]),
+                    )
+                }
+            }
         }
     }
+
+    private fun validBoundary(command: ExportComponentsCommand, response: AuthenticatedHttpResult.Success): Boolean =
+        ReadBoundary.validates(
+            response.headers["x-ds-read-context"],
+            command.designSystemId.value,
+            command.version,
+            command.readContext,
+            required = command.credential == BackendCredential.Anonymous,
+            headersValid = response.readHeadersValid,
+        )
 
     /**
      * Разбирает выгруженный пакет и отказывает целиком, если тело успешного ответа нечитаемо.
@@ -226,6 +256,15 @@ private data class ExportPackageResponse(
             )
         },
         underivedTypes = underivedTypes,
+        coreReleases = meta.coreReleases.map {
+            CoreReleaseSnapshot(
+                it.releaseId,
+                CoreReleaseRef(it.libraryId, it.platform, it.version),
+                it.metaSha256,
+                it.provenance,
+                it.channel,
+            )
+        },
     )
 }
 
@@ -239,6 +278,7 @@ private data class ExportPackageResponse(
 private data class ExportMetaResponse(
     val name: String,
     val version: String,
+    val coreReleases: List<ExportCoreRelease> = emptyList(),
 )
 
 /**
@@ -254,3 +294,20 @@ private data class ExportComponentResponse(
     val styleName: String,
     val config: CommonConfig,
 )
+
+/** Отдельные координаты источника конфигурации. */
+@Serializable
+private data class ExportCoreRelease(
+    val releaseId: String,
+    val libraryId: String,
+    val platform: String,
+    val version: String,
+    val metaSha256: String? = null,
+    val provenance: String,
+    val channel: String? = null,
+)
+
+/** Версия из явного DS-link применяется одинаково к конфигурациям и их web-адаптеру. */
+internal fun exportVersionQuery(version: String?, readContext: String? = null): String =
+    ReadBoundary.parse(readContext)?.query()
+        ?: version?.let { "?version=${encodePart(it)}" }.orEmpty()

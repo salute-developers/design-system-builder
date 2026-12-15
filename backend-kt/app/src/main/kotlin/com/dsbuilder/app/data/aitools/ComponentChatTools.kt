@@ -104,7 +104,7 @@ private class ComponentVariationsChatTool(private val axes: ListAppearanceVariat
 /**
  * `component_properties_get`: как `GET /design-systems/{id}/components/{componentId}/properties
  * ?include=platformParams&version=draft`. По умолчанию, как у MCP, остаются только `id`, `name`, `type`,
- * `defaultValue`; `detail = full` отдаёт тело маршрута целиком.
+ * `defaultValue` и `values` свойства `enum`; `detail = full` отдаёт тело маршрута целиком.
  */
 private class ComponentPropertiesChatTool(
     private val properties: GetComponentPropertiesWithPlatformParamsUseCase,
@@ -137,7 +137,8 @@ private class ComponentPropertiesChatTool(
     private fun JsonObject.compactProperty() = JsonObject(filterKeys { it in COMPACT_FIELDS })
 
     private companion object {
-        val COMPACT_FIELDS = setOf("id", "name", "type", "defaultValue")
+        // `values` есть только у свойства `enum`: без списка ИИ не выберет допустимое значение рантайм-пропа.
+        val COMPACT_FIELDS = setOf("id", "name", "type", "defaultValue", "values")
     }
 }
 

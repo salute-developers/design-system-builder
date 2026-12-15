@@ -12,10 +12,14 @@ describe('createDesignSystem', () => {
             projectName: 'Platform',
             name: ' System ',
         });
-        expect(repository.create).toHaveBeenCalledWith('project-1', {
-            name: 'System',
-            projectName: 'Platform',
-        });
+        expect(repository.create).toHaveBeenCalledWith(
+            'project-1',
+            {
+                name: 'System',
+                projectName: 'Platform',
+            },
+            undefined,
+        );
         await expect(
             createDesignSystem(repository as never, {
                 projectId: 'project-1',

@@ -48,15 +48,16 @@ internal val componentTools = listOf(
     ),
     tool(
         "component_properties_get",
-        "Read the properties of a component: id, name, type and default value. Property IDs are propertyId " +
-            "for component_property_set and component_property_reset; the type tells which tokens or literals fit.",
+        "Read the properties of a component: id, name, type and default value; an enum property also has " +
+            "values, its allowed literals. Property IDs are propertyId for component_property_set and " +
+            "component_property_reset; the type tells which tokens or literals fit.",
         "components:variations:read",
         ChatToolKind.READ,
         text("componentId", "Component ID from components_list."),
         componentChoice(
             "detail",
-            "compact (default) returns id, name, type and default value; full adds description, timestamps " +
-                "and platform parameters.",
+            "compact (default) returns id, name, type, default value and enum values; full adds description, " +
+                "timestamps and platform parameters.",
             listOf("compact", "full"),
         ),
     ),
@@ -98,7 +99,9 @@ internal val componentTools = listOf(
             "value or a combination, and a state set. Read component_editor_get and component_properties_get " +
             "first. The value is either a token (tokenId from tokens_list; the token type must fit the property " +
             "type) or a literal (value, e.g. \"12px\" or \"#FF0000\"); component_style properties take a reference " +
-            "instead. An existing value in the same scope is replaced. Returns the written property value.",
+            "instead. An enum property takes only a literal value from its values list (component_properties_get), " +
+            "without tokenId, alpha, adjustment or states; defaultValue applies when no value is set. " +
+            "An existing value in the same scope is replaced. Returns the written property value.",
         "components:variations:write",
         ChatToolKind.WRITE,
         appearanceId(),
@@ -111,7 +114,11 @@ internal val componentTools = listOf(
             required = false,
         ),
         text("tokenId", "Token ID from tokens_list; set either tokenId or value.", required = false),
-        text("value", "Literal value in the property type, used when tokenId is not set.", required = false),
+        text(
+            "value",
+            "Literal value in the property type, used when tokenId is not set; for an enum property one of its values.",
+            required = false,
+        ),
         text("alpha", "Opacity for a color value, as in component_editor_get.", required = false),
         text("adjustment", "Value adjustment, as in component_editor_get.", required = false),
         custom(

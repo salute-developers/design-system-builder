@@ -130,4 +130,14 @@ describe('withColorScheme', () => {
         const tone = axis('tone', 0, ['default'], true);
         expect(withColorScheme([tone], new Map())).toEqual([tone]);
     });
+
+    it('does not lock view by name when the role belongs to another variation', () => {
+        const state = axis('state', 0, ['default'], true);
+        const view = axis('view', 1, ['default']);
+        const result = withColorScheme([state, view], new Map([['view', 'view']]));
+        expect(result.map((item) => [item.name, item.isColorScheme])).toEqual([
+            ['state', true],
+            ['view', false],
+        ]);
+    });
 });

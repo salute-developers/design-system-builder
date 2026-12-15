@@ -1,30 +1,5 @@
 import { AndroidShadow, ShadowToken, IOSShadow, WebShadow } from './shadow';
-import { shadowTokens, getWebTokens, getIOSTokens, getAndroidTokens } from './default';
-import { PlatformsVariations, ThemeConfig, TokenType } from '../../types';
-
-export const createDefaultShadowTokens = (config: ThemeConfig): ShadowToken[] => {
-    const webTokens = getWebTokens(config);
-    const iosTokens = getIOSTokens(config);
-    const androidTokens = getAndroidTokens(config);
-
-    return shadowTokens.map((token) => {
-        const web = webTokens[token.name];
-        const ios = iosTokens[token.name];
-        const android = androidTokens[token.name];
-
-        if (web === undefined || ios === undefined || android === undefined) {
-            throw new Error(`Токен теней '${token.name}' не найден`);
-        }
-
-        const values = {
-            web: new WebShadow(web),
-            ios: new IOSShadow(ios),
-            android: new AndroidShadow(android),
-        };
-
-        return new ShadowToken(token, values);
-    });
-};
+import { PlatformsVariations, TokenType } from '../../types';
 
 export const createShadowTokens = (tokens: Array<TokenType>, platforms: PlatformsVariations['shadow']) =>
     tokens.map((token) => {

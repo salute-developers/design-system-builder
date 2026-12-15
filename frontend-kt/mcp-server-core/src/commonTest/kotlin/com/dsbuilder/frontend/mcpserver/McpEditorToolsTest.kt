@@ -88,6 +88,7 @@ class McpEditorToolsTest {
         val valueSchema = editorTokenTools.single { it.name == "token_value_update" }.inputSchema.getValue("value")
         assertFalse(valueSchema.required)
         assertFalse(valueSchema.nullable)
+        assertTrue("typography token it is an array with one object" in valueSchema.description.orEmpty())
         assertFalse(fixture.core.callTool("token_value_update", args).isError)
         assertEquals("""{"paletteId":"palette"}""", fixture.writes.single().body)
         assertTrue(fixture.core.callTool("token_value_update", JsonObject(args + ("value" to JsonNull))).isError)

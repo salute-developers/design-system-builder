@@ -91,6 +91,10 @@
       "group": "data"
     },
     {
+      "tokenName": "dark.syntax.default.pink",
+      "group": "syntax"
+    },
+    {
       "tokenName": "surface.default.transparent-accent-hover",
       "group": "accent"
     },

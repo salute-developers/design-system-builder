@@ -38,7 +38,7 @@ class RenameTypographyGroupUseCase(
             else -> null
         }
         if (invalid != null) return DsResult.Failure(invalid)
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = repository.lock(context.projectId, tenantId)) {
                 is TypographyStyleLock.Locked -> rename(lock.designSystemId, tenantId, group, name)
                 TypographyStyleLock.NotFound -> DsResult.Failure(DsFailure.NotFound)

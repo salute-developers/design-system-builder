@@ -1,0 +1,54 @@
+name: Validate IDE plugin
+
+on:
+  pull_request:
+    paths:
+      - 'frontend-kt/plugins/android-studio/**'
+      - 'frontend-kt/core-*/**'
+      - 'frontend-kt/feature-auth/**'
+      - 'frontend-kt/feature-ds/**'
+      - 'frontend-kt/feature-projects/**'
+      - 'frontend-kt/feature-theme/**'
+      - 'frontend-kt/build-system/**'
+      - 'frontend-kt/gradle/**'
+      - 'frontend-kt/build.gradle.kts'
+      - 'frontend-kt/settings.gradle.kts'
+      - 'frontend-kt/gradle.properties'
+      - 'frontend-kt/gradlew'
+      - 'frontend-kt/gradlew.bat'
+      - '.github/workflows/validate-ide-plugin.yml'
+      - '.github/workflows/verify-ide-plugin-compatibility.yml'
+      - '.github/workflows/publish-ide-plugin-release.yml'
+  push:
+    branches:
+      - dev
+      - master
+    paths:
+      - 'frontend-kt/plugins/android-studio/**'
+      - 'frontend-kt/core-*/**'
+      - 'frontend-kt/feature-auth/**'
+      - 'frontend-kt/feature-ds/**'
+      - 'frontend-kt/feature-projects/**'
+      - 'frontend-kt/feature-theme/**'
+      - 'frontend-kt/build-system/**'
+      - 'frontend-kt/gradle/**'
+      - 'frontend-kt/build.gradle.kts'
+      - 'frontend-kt/settings.gradle.kts'
+      - 'frontend-kt/gradle.properties'
+      - 'frontend-kt/gradlew'
+      - 'frontend-kt/gradlew.bat'
+      - '.github/workflows/validate-ide-plugin.yml'
+      - '.github/workflows/verify-ide-plugin-compatibility.yml'
+      - '.github/workflows/publish-ide-plugin-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ide-plugin-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ide-plugin-compatibility:
+    uses: ./.github/workflows/verify-ide-plugin-compatibility.yml

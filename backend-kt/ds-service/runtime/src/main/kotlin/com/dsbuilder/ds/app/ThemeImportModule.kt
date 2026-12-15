@@ -43,7 +43,7 @@ val themeImportModule = module {
             }
         }
     }
-    factory { ImportDesignSystemUseCase(get(), get(), get(), get(), get(), get(), IdempotentCreateExecutor(get())) }
+    factory { ImportDesignSystemUseCase(get(), get(), get(), get(), get(), IdempotentCreateExecutor(get())) }
 }
 
 private fun archiveFailure(

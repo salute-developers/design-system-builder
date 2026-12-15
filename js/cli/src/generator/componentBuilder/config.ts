@@ -1,7 +1,32 @@
-import type { ComponentAPI, ComponentVariation, Meta, State } from './type.ts';
-import { Props } from './props/index.ts';
+import {
+    buildRuntimeRules,
+    variationTreeOrder,
+    type RuntimeKey,
+    type RuntimeKeySpec,
+    type RuntimeRuleData,
+    type RuntimeSource,
+} from '../../web-mapping/index.ts';
+import type { CombinationConfig, ComponentAPI, ComponentVariation, Meta, State } from './type.ts';
+import { EnumProp, Props } from './props/index.ts';
 import { Variation } from './variation.ts';
 import { Default } from './default.ts';
+import { Combination, type CombinationMember } from './combination.ts';
+
+/** Правила рантайм-пропсов одной конфигурации и ключи из API-меты; `skipped` — значения вне списка. */
+export interface RuntimeSpecData {
+    keys: Record<string, RuntimeKeySpec>;
+    rules: RuntimeRuleData[];
+    skipped: Array<{ property: string; value: string }>;
+}
+
+/** Значения рантайм-пропсов набора свойств по ключам `runtimeProps` ядра. */
+const runtimeValuesOf = (props: Props): Record<string, string> =>
+    props
+        .getList()
+        .reduce<Record<string, string>>(
+            (acc, prop) => (prop instanceof EnumProp ? { ...acc, ...prop.getRuntimeValue() } : acc),
+            {},
+        );
 
 export class Config {
     private name: string;
@@ -14,6 +39,13 @@ export class Config {
 
     private invariants: Props;
 
+    private combinations: Combination[] = [];
+
+    private runtimeKeys: RuntimeKey[];
+
+    /** Имя конфигурации (`default`, `clear`): по нему выбираются шаблоны web-параметров. */
+    private configurationName: string | undefined;
+
     constructor(meta: Meta, configID?: string) {
         const { name, description, sources } = meta;
 
@@ -21,8 +53,11 @@ export class Config {
         this.description = description;
 
         const { api, configs, variations } = sources;
+        this.runtimeKeys = sources.runtimeProps ?? [];
 
-        const config = (configID ? configs.find((item) => item.id === configID) : configs[0])?.config;
+        const source = configID ? configs.find((item) => item.id === configID) : configs[0];
+        const config = source?.config;
+        this.configurationName = source?.name;
 
         if (!config) {
             this.variations = variations.map(({ id, name }) => new Variation(name, { id, styles: [] }, api));
@@ -32,11 +67,19 @@ export class Config {
             return;
         }
 
-        this.variations = config.variations.map((item) => {
-            const variation = this.getVariationName(variations, item.id);
+        // Порядок дерева «Структуры»: вариации в порядке модели, вариация с ролью цветовой схемы последней.
+        this.variations = variationTreeOrder(
+            config.variations.map((item) => {
+                const variation = this.getVariationName(variations, item.id);
 
-            return new Variation(variation, item, api);
-        });
+                return new Variation(variation, item, api);
+            }),
+            (item) => item.getID() === config.colorSchemeVariationID,
+        );
+
+        this.combinations = (config.combinations ?? [])
+            .map((item) => this.toCombination(item, api))
+            .filter((item): item is Combination => item !== null);
 
         this.invariants = new Props(config.invariantProps, api);
 
@@ -46,6 +89,10 @@ export class Config {
 
             return new Default(variation, item.variationID, style, item.styleID);
         });
+    }
+
+    public getConfigurationName() {
+        return this.configurationName;
     }
 
     public getName() {
@@ -66,6 +113,67 @@ export class Config {
 
     public getInvariants() {
         return this.invariants;
+    }
+
+    /** Пересечения вариаций; члены — в порядке дерева. */
+    public getCombinations() {
+        return this.combinations;
+    }
+
+    /** Значения `enum` по источникам: инвариант, стили вариаций, пересечения. */
+    private getRuntimeSources(): RuntimeSource[] {
+        const variations = this.variations.flatMap((variation) =>
+            (variation.getStyles() ?? []).map(
+                (style): RuntimeSource => ({
+                    kind: 'variation',
+                    when: { [variation.getName()]: variation.isFlag() ? true : style.getName() },
+                    values: runtimeValuesOf(style.getProps()),
+                }),
+            ),
+        );
+        const combinations = this.combinations.map(
+            (combination): RuntimeSource => ({
+                kind: 'combination',
+                when: combination.getWhen(),
+                values: runtimeValuesOf(combination.getProps()),
+            }),
+        );
+        const invariant: RuntimeSource = { kind: 'invariant', when: {}, values: runtimeValuesOf(this.invariants) };
+
+        return [invariant, ...variations, ...combinations].filter((source) => Object.keys(source.values).length > 0);
+    }
+
+    /**
+     * Ключи и правила рантайм-пропсов в общем порядке перекрытия; `null`, если у компонента нет рантайм-пропа в API-мете.
+     * Ключи берутся из меты, поэтому спецификация есть и у конфигурации без единого значения `enum`.
+     */
+    public getRuntimeSpec(): RuntimeSpecData | null {
+        if (this.runtimeKeys.length === 0) {
+            return null;
+        }
+        const keys = Object.fromEntries(
+            this.runtimeKeys.map((key): [string, RuntimeKeySpec] => [key.name, { values: key.values, default: key.default }]),
+        );
+        const { rules, skipped } = buildRuntimeRules(
+            this.getRuntimeSources(),
+            this.variations.map((variation) => variation.getName()),
+            keys,
+        );
+
+        return { keys, rules, skipped };
+    }
+
+    /** Пересечение по идентификаторам стилей; член, которого нет среди вариаций конфигурации, исключает пересечение. */
+    private toCombination(item: CombinationConfig, api: ComponentAPI[]) {
+        const members = this.variations.flatMap((variation): CombinationMember[] => {
+            const style = variation.getStyles()?.find((candidate) => item.styleIDs.includes(candidate.getID()));
+            return style ? [{ variation: variation.getName(), style: style.getName(), flag: variation.isFlag() }] : [];
+        });
+        if (members.length !== item.styleIDs.length || members.length < 2) {
+            return null;
+        }
+
+        return new Combination(members, item.props, api);
     }
 
     public getVariation(variationID?: string) {

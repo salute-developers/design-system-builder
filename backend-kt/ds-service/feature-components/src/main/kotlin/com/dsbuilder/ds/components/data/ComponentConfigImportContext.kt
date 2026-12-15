@@ -2,6 +2,8 @@ package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.application.ImportComponentConfig
 import com.dsbuilder.ds.components.domain.ComponentConfigImportResult
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
 
 internal class ComponentConfigImportContext(
@@ -13,6 +15,16 @@ internal class ComponentConfigImportContext(
     val platform: ComponentPlatformDb,
 ) {
     val report = ComponentConfigImportReport()
+
+    /** Типы выбранного Core уже прочитаны при разрешении свойств текущего пакета. */
+    val propertyTypes = hashMapOf<UUID, String>()
+
+    /** Токены в одной транзакции импорта; повторного SQL на каждое назначение нет. */
+    val tokenRows by lazy {
+        ComponentTokensTable.selectAll()
+            .where { ComponentTokensTable.designSystemId eq designSystemId }
+            .associateBy { it[ComponentTokensTable.id] }
+    }
     val styleToComponent = entries.associate { it.styleName to it.componentName }
     val interactionStates = linkedMapOf<String, UUID>()
     val componentStates = linkedMapOf<String, UUID>()
@@ -40,7 +52,7 @@ internal class ComponentConfigImportContext(
         if (created) newAppearances += appearance
     }
 
-    /** Дочерние компоненты со связью `REUSE` по родителю, прочитанные один раз на импорт. */
+    /** Дочерние компоненты существующих связей по родителю, прочитанные один раз на импорт. */
     val reuseChildren = hashMapOf<UUID, MutableSet<UUID>>()
 
     /** Цели ссылок на стили по паре (компонент, оформление). */
@@ -53,6 +65,7 @@ internal class ComponentConfigImportContext(
     val linkedProperties = hashMapOf<UUID, MutableSet<UUID>>()
     val paintTypes = linkedMapOf<String, MutableSet<String>>()
     val sync = ComponentConfigImportSync()
+    val combinationMembers = ImportedCombinationMembers(designSystemId, sync)
     val appearances = linkedSetOf<UUID>()
     val completed = mutableListOf<() -> Unit>()
 }
@@ -69,6 +82,7 @@ internal class ReferenceTarget(
 )
 
 internal data class PendingComponentStyleReference(
+    val propertyId: UUID,
     val reference: String,
     val source: ComponentStyleSource,
     /** Оформление, значение которого содержит ссылку: запись ссылки считается изменением этого оформления. */
@@ -97,8 +111,10 @@ internal class ComponentConfigImportReport {
     val typeMismatches = linkedSetOf<String>()
     val underivableVariationIds = linkedSetOf<String>()
 
-    fun reject(entry: ImportComponentConfig.Entry, reason: String) {
-        rejected += ComponentConfigImportResult.Rejection(entry.componentName, entry.styleName, reason)
+    fun reject(entry: ImportComponentConfig.Entry, reason: String, componentMissing: Boolean = false) {
+        rejected += ComponentConfigImportResult.Rejection(
+            entry.componentName, entry.styleName, reason, componentMissing,
+        )
     }
 
     fun toDomain(paintTypes: Map<String, Set<String>>) = ComponentConfigImportResult(

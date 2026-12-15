@@ -23,7 +23,7 @@ class UpdateVariationUseCase(
         id: UUID,
         command: ComponentModelRepository.VariationUpdate,
     ): DsResult<ComponentVariationSummary> = policy.read(context, ProjectScope.COMPONENT_VARIATIONS_WRITE) {
-        transactions.required(context) { guardEditorRules { update(context, id, command) } }
+        transactions.required(context.copy(journalBatch = true)) { guardEditorRules { update(context, id, command) } }
     }
 
     @Suppress("ReturnCount")

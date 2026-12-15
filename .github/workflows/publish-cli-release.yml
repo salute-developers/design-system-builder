@@ -92,6 +92,7 @@ jobs:
       - name: Build and check distributions
         working-directory: frontend-kt
         env:
+          DSBUILDER_API_URL: ${{ vars.VITE_API_GATEWAY_URL_PROM }}
           DSBUILDER_ANALYTICS_ENABLED: ${{ vars.DSBUILDER_ANALYTICS_ENABLED_PROM || 'false' }}
           DSBUILDER_METRICA_COUNTER_ID: ${{ vars.DSBUILDER_METRICA_COUNTER_ID_PROM }}
           DSBUILDER_METRICA_BASE_URL: ${{ vars.DSBUILDER_METRICA_BASE_URL_PROM }}
@@ -101,6 +102,10 @@ jobs:
           WEB_COUNTER_DEV: ${{ vars.VITE_METRICA_COUNTER_ID_DEV }}
           WEB_COUNTER_PROM: ${{ vars.VITE_METRICA_COUNTER_ID_PROM }}
         run: |
+          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
+            echo 'VITE_API_GATEWAY_URL_PROM must be configured for CLI release builds' >&2
+            exit 1
+          fi
           if [[ "$DSBUILDER_ANALYTICS_ENABLED" == true && ( ! "$DSBUILDER_METRICA_COUNTER_ID" =~ ^[1-9][0-9]*$ || "$DSBUILDER_METRICA_COUNTER_ID" == "$WEB_COUNTER_DEV" || "$DSBUILDER_METRICA_COUNTER_ID" == "$WEB_COUNTER_PROM" ) ]]; then
             echo 'CLI/MCP analytics requires an isolated positive counter distinct from web' >&2
             exit 1

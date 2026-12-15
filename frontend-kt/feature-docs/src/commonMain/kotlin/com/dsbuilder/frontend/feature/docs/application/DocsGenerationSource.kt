@@ -16,6 +16,7 @@ private val DEFAULT_DOCUMENTATION_PLATFORM = TargetPlatform.COMPOSE
 internal class DocsGenerationSource(
     private val projectContextReader: DocsProjectContextReader,
     private val platformAggregator: DocsPlatformAggregator,
+    private val designAggregator: DesignDocsAggregator,
 ) {
     /**
      * Явный `--platform` побеждает и допускает платформы без делегата (например, `design`);
@@ -77,16 +78,23 @@ internal class DocsGenerationSource(
      */
     suspend fun selectDocsTree(
         command: DocsGenerateCommand,
-        target: TargetPlatform?,
+        platform: PlatformSelection.Selected,
     ): DocsTreeSelection {
+        if (platform.documentation != DocumentationPlatform.DESIGN) {
+            command.designOption()?.let { return DocsTreeSelection.Failure("$it requires --platform design.") }
+        }
         if (command.docsDir != null) {
             return DocsTreeSelection.Selected(docsDir = command.docsDir, aggregatedBy = null)
         }
-        if (!command.aggregate || target == null) {
-            return DocsTreeSelection.Selected(docsDir = DEFAULT_DOCS_DIR, aggregatedBy = null)
+        val aggregation = when {
+            !command.aggregate -> DocsAggregationResult.Skipped
+            platform.documentation == DocumentationPlatform.DESIGN -> designAggregator.aggregate(
+                DesignDocsRequest(command.designCoreDir, command.designLayerDir, command.artifactVersion),
+            )
+            platform.target != null -> platformAggregator.aggregate(platform.target, command.toolOverride)
+            else -> DocsAggregationResult.Skipped
         }
-
-        return when (val aggregation = platformAggregator.aggregate(target, command.toolOverride)) {
+        return when (aggregation) {
             is DocsAggregationResult.Aggregated -> DocsTreeSelection.Selected(
                 docsDir = aggregation.docsDir,
                 aggregatedBy = aggregation.toolchain,
@@ -100,6 +108,13 @@ internal class DocsGenerationSource(
             is DocsAggregationResult.Failed -> DocsTreeSelection.Failure(aggregation.message)
         }
     }
+}
+
+private fun DocsGenerateCommand.designOption(): String? = when {
+    designCoreDir != null -> "--design-core"
+    designLayerDir != null -> "--design-layer"
+    artifactVersion != null -> "--artifact-version"
+    else -> null
 }
 
 /**

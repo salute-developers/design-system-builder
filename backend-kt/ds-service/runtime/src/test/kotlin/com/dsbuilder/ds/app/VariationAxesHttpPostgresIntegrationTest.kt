@@ -16,6 +16,7 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -129,6 +130,91 @@ class VariationAxesHttpPostgresIntegrationTest {
     }
 
     @Test
+    fun `legacy axis and attachment are one paged action reverted in one addressed command`() = withService {
+        val component = component("Button")
+        val system = designSystem("legacy", component)
+        val appearance = id(
+            post(
+                "/api/design-systems/$system/appearances",
+                """{"componentId":"$component","name":"default"}""",
+                admin = true,
+            ).bodyAsText(),
+        )
+        val baseAxis = createAxis(system, component, "base")
+        declareAxis(system, appearance, baseAxis, 0)
+        publish(system)
+        val axis = createAxis(system, component, "size")
+        val link = declareAxis(system, appearance, axis, 1)
+        DriverManager.getConnection(
+            service.postgres.jdbcUrl,
+            service.postgres.username,
+            service.postgres.password,
+        ).use {
+            it.createStatement().use { statement ->
+                statement.executeUpdate(
+                    """
+                    UPDATE entity_edit_states SET journal_action_id=NULL
+                    WHERE design_system_version_id=(SELECT id FROM design_system_versions
+                        WHERE design_system_id='$system' AND status='draft')
+                    """.trimIndent(),
+                )
+            }
+        }
+        suspend fun read(path: String) = json.parseToJsonElement(get(path).bodyAsText()).jsonObject
+        val root = "/api/design-systems/$system/changes"
+        val page = read("$root/actions?limit=1")
+        assertEquals(
+            "1",
+            page.getValue("summary").jsonObject.getValue("total").jsonPrimitive.content,
+            page.toString(),
+        )
+        val action = page.getValue("items").jsonArray.single().jsonObject
+        assertEquals(axis, action.getValue("entityId").jsonPrimitive.content)
+        assertEquals(link, action.getValue("relatedSubject").jsonObject.getValue("entityId").jsonPrimitive.content)
+        val actionId = action.getValue("actionId").jsonPrimitive.content
+        val snapshot = page.getValue("snapshot").jsonPrimitive.content
+        val detailPath = "$root/actions/$actionId?snapshot=$snapshot"
+        val first = read("$detailPath&limit=1")
+        assertEquals(1, first.getValue("items").jsonArray.size)
+        val next = first.getValue("nextCursor").jsonPrimitive.content
+        val second = read("$detailPath&limit=1&cursor=$next")
+        assertEquals(1, second.getValue("items").jsonArray.size)
+        assertNotEquals(first.getValue("items"), second.getValue("items"))
+        val details = read(detailPath).getValue("items").jsonArray
+        assertEquals(
+            setOf(axis, link),
+            details.map { it.jsonObject.getValue("entityId").jsonPrimitive.content }.toSet(),
+        )
+        val targets = kotlinx.serialization.json.JsonArray(
+            details.map { raw ->
+                val item = raw.jsonObject
+                JsonObject(
+                    mapOf(
+                        "entityType" to item.getValue("entityType"),
+                        "entityId" to item.getValue("entityId"),
+                        "expectedRevision" to item.getValue("editRevision"),
+                    ),
+                )
+            },
+        )
+        val body = JsonObject(
+            mapOf(
+                "draftId" to page.getValue("context").jsonObject.getValue("draftId"),
+                "targets" to targets,
+            ),
+        )
+        val reverted = post(
+            "$root/revert-by-address",
+            body.toString(),
+            owner = true,
+            idempotencyKey = "legacy-axis-pair-revert",
+        )
+        assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
+        assertEquals(listOf(baseAxis), axisIds(component, system))
+        assertTrue(read("$root/actions").getValue("items").jsonArray.isEmpty())
+    }
+
+    @Test
     fun `a created axis is a journal change and reverting it removes the axis`() = withService {
         val component = component("Button")
         val system = designSystem("alpha", component)
@@ -139,13 +225,7 @@ class VariationAxesHttpPostgresIntegrationTest {
         assertEquals("variation", change.getValue("entityType").jsonPrimitive.content)
         assertEquals("created", change.getValue("operation").jsonPrimitive.content.lowercase())
 
-        val reverted = post(
-            "/api/design-systems/$system/changes/${change.getValue("changeId").jsonPrimitive.content}/revert",
-            "{}",
-            owner = true,
-            idempotencyKey = "variation-axis-revert",
-            baseRevision = change.getValue("editRevision").jsonPrimitive.content,
-        )
+        val reverted = revertAxisChange(system, change, "variation-axis-revert")
         assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
         assertEquals(emptyList(), axisIds(component, system))
         assertEquals("0", query("SELECT count(*) FROM variations WHERE id = '$axis'"))
@@ -165,13 +245,7 @@ class VariationAxesHttpPostgresIntegrationTest {
 
         val journal = json.parseToJsonElement(get("/api/design-systems/$system/changes").bodyAsText()).jsonArray
         val change = journal.map { it.jsonObject }.first { it["entityId"]?.jsonPrimitive?.content == axis }
-        val reverted = post(
-            "/api/design-systems/$system/changes/${change.getValue("changeId").jsonPrimitive.content}/revert",
-            "{}",
-            owner = true,
-            idempotencyKey = "variation-rename-revert",
-            baseRevision = change.getValue("editRevision").jsonPrimitive.content,
-        )
+        val reverted = revertAxisChange(system, change, "variation-rename-revert")
         assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
         assertEquals(listOf("size"), axisNames(component, system))
     }
@@ -190,13 +264,7 @@ class VariationAxesHttpPostgresIntegrationTest {
 
         val journal = json.parseToJsonElement(get("/api/design-systems/$system/changes").bodyAsText()).jsonArray
         val change = journal.map { it.jsonObject }.first { it["entityId"]?.jsonPrimitive?.content == axis }
-        val reverted = post(
-            "/api/design-systems/$system/changes/${change.getValue("changeId").jsonPrimitive.content}/revert",
-            "{}",
-            owner = true,
-            idempotencyKey = "variation-axis-revert-conflict",
-            baseRevision = change.getValue("editRevision").jsonPrimitive.content,
-        )
+        val reverted = revertAxisChange(system, change, "variation-axis-revert-conflict")
         assertEquals(HttpStatusCode.Conflict, reverted.status, reverted.bodyAsText())
         assertEquals(listOf(axis), axisIds(component, system))
     }
@@ -436,9 +504,16 @@ class VariationAxesHttpPostgresIntegrationTest {
     private suspend fun revertAxis(system: String, axis: String, key: String): HttpResponse {
         val journal = json.parseToJsonElement(get("/api/design-systems/$system/changes").bodyAsText()).jsonArray
         val change = journal.map { it.jsonObject }.first { it["entityId"]?.jsonPrimitive?.content == axis }
+        return revertAxisChange(system, change, key)
+    }
+
+    private suspend fun revertAxisChange(system: String, change: JsonObject, key: String): HttpResponse {
+        val group = journalGroupRevertCommand(system, change) { path ->
+            json.parseToJsonElement(get(path).bodyAsText()).jsonObject
+        }
         return post(
-            "/api/design-systems/$system/changes/${change.getValue("changeId").jsonPrimitive.content}/revert",
-            "{}",
+            group?.path ?: "/api/design-systems/$system/changes/${change.getValue("changeId").jsonPrimitive.content}/revert",
+            group?.body ?: "{}",
             owner = true,
             idempotencyKey = key,
             baseRevision = change.getValue("editRevision").jsonPrimitive.content,
@@ -518,7 +593,7 @@ class VariationAxesHttpPostgresIntegrationTest {
     private fun withService(body: suspend VariationAxesHttpPostgresIntegrationTest.() -> Unit) {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 service = Service(postgres, this)
                 kotlinx.coroutines.runBlocking { body() }
             }
@@ -540,6 +615,12 @@ class VariationAxesHttpPostgresIntegrationTest {
         idempotencyKey?.let { header("Idempotency-Key", it) }
         contentType(ContentType.Application.Json)
         setBody(body)
+    }.also { response ->
+        if ((path.startsWith("/api/design-systems/catalog/") || path == "/api/design-systems") &&
+            response.status.value < 300
+        ) {
+            importFixtureCore(service.postgres)
+        }
     }
 
     private suspend fun patch(

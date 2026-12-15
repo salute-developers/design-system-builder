@@ -1,3 +1,4 @@
+import { CoreSettingsPanel, type CoreSaveState } from './CoreSettingsPanel';
 import type { FormEvent } from 'react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -10,6 +11,7 @@ import { formatThemeCount } from '../../modules/designSystems/domain/designSyste
 import { themesCacheKey } from '../../components/BuilderShell/ThemeSwitcher';
 import { isAccessDenied, useLoad } from '../../shared/data/useLoad';
 import { ThemesSettingsSection } from './ThemesSettingsSection';
+import { StyledSelect } from '../../components/Overlay/Overlay';
 
 /**
  * Настройки дизайн-системы: основное, темы и удаление. Открываются с обзора и из редактора темы (`embedded`):
@@ -21,6 +23,8 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
     const [params, setParams] = useSearchParams();
     // Настройки из опубликованной версии: темы этой версии и только чтение.
     const versionId = params.get('versionId') ?? undefined;
+    const pinnedCore = versionId && !embedded && params.get('section') === 'core';
+    const [coreSaveState, setCoreSaveState] = useState<CoreSaveState>({ disabled: true, saving: false });
     const project = useLoad((signal) => projectsApi.get(projectId, signal), [projectId], `project:${projectId}`);
     const system = useLoad(
         (signal) => designSystemsApi.get(projectId, designSystemId, signal),
@@ -31,6 +35,7 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
         (signal) => designSystemsApi.tenants(projectId, designSystemId, signal, versionId),
         [projectId, designSystemId, versionId],
         themesCacheKey({ projectId, designSystemId, tenantId: tenantId ?? '', versionId }),
+        !pinnedCore,
     );
     const [message, setMessage] = useState('');
     const [confirmation, setConfirmation] = useState('');
@@ -78,7 +83,21 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
                 }}
             />
         );
-    if (!project.data || !system.data || !themes.data)
+    if (pinnedCore && project.data && system.data && !system.data.isTechnical)
+        return (
+            <SettingsFrame
+                title="Библиотеки опубликованной версии"
+                sections={['Версии библиотек']}
+                saveForm={false}
+                entity={system.data.name}
+                projectName={project.data.name}
+                projectId={projectId}
+                back={back}
+            >
+                <CoreSettingsPanel projectId={projectId} designSystemId={designSystemId} versionId={versionId} />
+            </SettingsFrame>
+        );
+    if (!project.data || !system.data || (!themes.data && !system.data.isTechnical))
         return (
             <State
                 text="Загружаем настройки…"
@@ -107,17 +126,31 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
     // Изменения доступны в действующем проекте и черновике; опубликованная версия только для чтения.
     const allowed = (permission: Parameters<typeof can>[1]) => active && can(role, permission);
     const canWriteSystem = allowed('designSystems:write');
+    const loadedThemes = themes.data ?? [];
     const canDeleteSystem = allowed('designSystems:delete');
-    const themeCount = themes.data.length;
-    const sections: SettingsSection[] = ['Основное', 'Темы', ...(canDeleteSystem ? ['Опасная зона' as const] : [])];
+    const themeCount = loadedThemes.length;
+    const sections: SettingsSection[] = [
+        'Основное',
+        'Темы',
+        'Версии библиотек',
+        ...(canDeleteSystem ? ['Опасная зона' as const] : []),
+    ];
+    const savedName = system.data.name;
     const save = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (!canWriteSystem) return;
         const name = String(new FormData(event.currentTarget).get('name')).trim();
         if (!name) return setMessage('Введите название Design System.');
-        await designSystemsApi.update(projectId, designSystemId, { name });
-        setMessage('Сохранено');
-        system.reload();
+        const visibility = String(new FormData(event.currentTarget).get('visibility')) as 'private' | 'public';
+        try {
+            const changes: { name?: string; visibility: 'private' | 'public' } = { visibility };
+            if (name !== savedName) changes.name = name;
+            await designSystemsApi.update(projectId, designSystemId, changes);
+            setMessage('Сохранено');
+            system.reload();
+        } catch {
+            setMessage('Не удалось сохранить настройки. Повторите попытку.');
+        }
     };
     return (
         <SettingsFrame
@@ -133,7 +166,19 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
             ]}
             sections={sections}
             saveForm={canWriteSystem ? 'settings-general' : false}
-            sectionActions={{ danger: false }}
+            sectionActions={{
+                core: (
+                    <button
+                        className="ps-button ps-button-primary"
+                        type="submit"
+                        form="core-library-settings-form"
+                        disabled={!canWriteSystem || coreSaveState.disabled}
+                    >
+                        {coreSaveState.saving ? 'Сохраняем…' : 'Сохранить'}
+                    </button>
+                ),
+                danger: false,
+            }}
             aside={
                 <>
                     <div className="ps-aside-section-block">
@@ -150,10 +195,13 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
                         </dl>
                     </div>
                     <div className="ps-aside-section-block">
-                        <p className="ps-aside-section">Данные дизайн-системы</p>
+                        <p className="ps-aside-section">
+                            {params.get('section') === 'core' ? 'Версии библиотек' : 'Данные дизайн-системы'}
+                        </p>
                         <p className="ps-aside-note">
-                            Название используется в каталоге проекта и в навигации Theme. Темы дизайн-системы
-                            переименовываются, дублируются и удаляются в разделе «Темы».
+                            {params.get('section') === 'core'
+                                ? 'Выбранные библиотеки задают набор компонентов и свойств дизайн-системы. Канал stable содержит выпущенные версии, dev — версии в разработке.'
+                                : 'Название используется в каталоге проекта и в навигации Theme. Темы переименовываются, дублируются и удаляются в разделе «Темы».'}
                         </p>
                     </div>
                 </>
@@ -162,7 +210,15 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
             <section className="settings">
                 <form id="settings-general" className="settings-section" onSubmit={save}>
                     {canWriteSystem ? (
-                        <Field label="Название" name="name" required defaultValue={system.data.name} />
+                        <>
+                            <Field label="Название" name="name" required defaultValue={system.data.name} />
+                            <DesignSystemVisibilityField
+                                visibility={system.data.visibility ?? 'private'}
+                                projectId={projectId}
+                                designSystemId={designSystemId}
+                                onMessage={setMessage}
+                            />
+                        </>
                     ) : (
                         <>
                             <p className="entity-field">
@@ -176,7 +232,7 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
                 <ThemesSettingsSection
                     projectId={projectId}
                     designSystemId={designSystemId}
-                    themes={themes.data}
+                    themes={loadedThemes}
                     canWrite={allowed('tenants:write')}
                     canDelete={allowed('tenants:delete')}
                     highlightedId={params.get('theme')}
@@ -184,6 +240,14 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
                     confirmDeleteId={params.get('confirm') === 'delete' ? params.get('theme') : null}
                     openTenantId={tenantId}
                 />
+                <section id="settings-core" className="settings-section">
+                    <CoreSettingsPanel
+                        projectId={projectId}
+                        designSystemId={designSystemId}
+                        onSaveStateChange={setCoreSaveState}
+                        readOnly={!canWriteSystem}
+                    />
+                </section>
                 {canDeleteSystem && (
                     <section id="settings-danger" className="settings-section">
                         <h2 className="ps-danger-title">Опасная зона</h2>
@@ -222,5 +286,79 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
                 </Visible>
             </section>
         </SettingsFrame>
+    );
+};
+
+interface DesignSystemVisibilityFieldProps {
+    visibility: 'private' | 'public';
+    projectId: string;
+    designSystemId: string;
+    onMessage: (message: string) => void;
+}
+
+/** Доступность относится к ДС целиком; прямые ссылки намеренно не выбирают версию. */
+const DesignSystemVisibilityField = ({
+    visibility,
+    projectId,
+    designSystemId,
+    onMessage,
+}: DesignSystemVisibilityFieldProps) => {
+    const [selectedVisibility, setSelectedVisibility] = useState(visibility);
+    useEffect(() => setSelectedVisibility(visibility), [visibility]);
+    const copyLink = async (value: string) => {
+        try {
+            await navigator.clipboard.writeText(value);
+            onMessage('Ссылка скопирована');
+        } catch {
+            onMessage('Не удалось скопировать ссылку. Повторите попытку.');
+        }
+    };
+    return (
+        <section className="ds-visibility-settings" aria-label="Доступность дизайн-системы">
+            <label className="entity-field">
+                Доступность
+                <StyledSelect
+                    name="visibility"
+                    label="Доступность"
+                    value={selectedVisibility}
+                    describedBy="design-system-visibility-description"
+                    options={[
+                        { value: 'private', label: 'Приватная' },
+                        { value: 'public', label: 'Публичная' },
+                    ]}
+                    onChange={(value) => setSelectedVisibility(value === 'public' ? 'public' : 'private')}
+                />
+            </label>
+            <p id="design-system-visibility-description">
+                Опубликованные версии доступны без входа по прямой ссылке. Черновик доступен только участникам проекта с
+                соответствующими правами.
+            </p>
+            <p>До первой публикации по публичной ссылке не будет опубликованных данных.</p>
+            {visibility === 'public' && (
+                <div className="actions" aria-label="Прямые ссылки на дизайн-систему">
+                    <button
+                        type="button"
+                        className="ps-button"
+                        onClick={() =>
+                            void copyLink(
+                                new URL(window.location.pathname.replace(/\/settings\/?$/, ''), window.location.origin)
+                                    .href,
+                            )
+                        }
+                    >
+                        Скопировать ссылку
+                    </button>
+                    <button
+                        type="button"
+                        className="ps-button"
+                        onClick={() =>
+                            void copyLink(`dsbuilder://projects/${projectId}/design-systems/${designSystemId}`)
+                        }
+                    >
+                        Скопировать ссылку для CLI/MCP
+                    </button>
+                </div>
+            )}
+        </section>
     );
 };

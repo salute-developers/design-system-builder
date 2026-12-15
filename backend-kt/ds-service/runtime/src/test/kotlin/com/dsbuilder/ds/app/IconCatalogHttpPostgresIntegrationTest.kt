@@ -296,6 +296,7 @@ class IconCatalogHttpPostgresIntegrationTest {
                     """{"name":"Button","platform":"compose"}""",
                 ).bodyAsText(),
             )
+        importFixtureCore(postgres)
         val config = """{"colorSchemeVariationId":"view","invariants":{},"variations":[
             {"id":"view","name":"view","values":[{"name":"default","properties":{}}]},
             {"id":"size","name":"size","values":[{"name":"a","properties":{}}]}]}"""
@@ -311,6 +312,7 @@ class IconCatalogHttpPostgresIntegrationTest {
                 """{"componentId":"$component","name":"closedIcon","type":"icon"}""",
             ).bodyAsText(),
         )
+        importFixtureCore(postgres)
         val appearance = query(
             "SELECT id FROM appearances WHERE design_system_id = '$ds' ORDER BY created_at LIMIT 1",
         )
@@ -419,7 +421,12 @@ class IconCatalogHttpPostgresIntegrationTest {
     ) {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database), iconStorage = storage ?: InMemoryIconStorage(false)) }
+                application {
+                    partialCatalogModule(
+                        configuration(database),
+                        iconStorage = storage ?: InMemoryIconStorage(false),
+                    )
+                }
                 this@IconCatalogHttpPostgresIntegrationTest.postgres = database
                 this@IconCatalogHttpPostgresIntegrationTest.builder = this
                 this@IconCatalogHttpPostgresIntegrationTest.storage = storage ?: InMemoryIconStorage(false)

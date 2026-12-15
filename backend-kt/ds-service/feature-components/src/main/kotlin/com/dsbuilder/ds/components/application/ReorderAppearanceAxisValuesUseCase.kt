@@ -19,7 +19,7 @@ class ReorderAppearanceAxisValuesUseCase(
         appearanceId: UUID,
         axisId: UUID,
         valueIds: List<UUID>,
-    ): DsResult<EditorAxis> = modelMutate(policy, transactions, context) {
-        repository.reorderAxisValues(context.projectId, context.principal.globalAdmin, appearanceId, axisId, valueIds)
+    ): DsResult<EditorAxis> = modelMutate(policy, transactions, context.copy(journalBatch = true)) {
+        repository.reorderAxisValues(context.projectId, context.globalAdmin, appearanceId, axisId, valueIds)
     }
 }

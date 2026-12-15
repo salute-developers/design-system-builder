@@ -1,11 +1,6 @@
 package com.dsbuilder.frontend.plugin.androidstudio.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,7 +16,6 @@ import com.dsbuilder.frontend.plugin.androidstudio.auth.LoginUiState
 import com.sdds.compose.uikit.Button
 import com.sdds.serv.styles.basicbutton.BasicButtonStyles
 import com.sdds.serv.styles.basicbutton.style
-import com.sdds.serv.theme.SddsServTheme
 import kotlinx.coroutines.launch
 
 /**
@@ -67,16 +61,19 @@ public fun PluginRootScreen(mainState: MainScreenState) {
             LoginScreen(state = LoginUiState.Loading, onLoginClick = {})
 
         isLoggedIn ->
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = SddsServTheme.spacing.spacing4x,
-                            vertical = SddsServTheme.spacing.spacing2x,
-                        ),
-                    horizontalArrangement = Arrangement.End,
-                ) {
+            MainScreen(
+                state = mainState,
+                listProjects = PluginServices::listProjects,
+                listDesignSystems = PluginServices.listDesignSystems,
+                listTenants = PluginServices::listTenants,
+                getTokenCodeReference = PluginServices::tokenCodeReference,
+                getDesignSystemTokens = PluginServices.getDesignSystemTokens,
+                onSessionExpired = {
+                    mainState.reset()
+                    isLoggedIn = false
+                },
+                modifier = Modifier.fillMaxSize(),
+                toolbarActions = {
                     Button(
                         label = "Выйти",
                         onClick = {
@@ -89,21 +86,8 @@ public fun PluginRootScreen(mainState: MainScreenState) {
                         },
                         style = BasicButtonStyles.BasicButtonSSecondary.style(),
                     )
-                }
-                MainScreen(
-                    state = mainState,
-                    listProjects = PluginServices::listProjects,
-                    listDesignSystems = PluginServices.listDesignSystems,
-                    listTenants = PluginServices::listTenants,
-                    getTokenCodeReference = PluginServices::tokenCodeReference,
-                    getDesignSystemTokens = PluginServices.getDesignSystemTokens,
-                    onSessionExpired = {
-                        mainState.reset()
-                        isLoggedIn = false
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+                },
+            )
 
         else ->
             LoginScreen(state = loginState, onLoginClick = ::login)

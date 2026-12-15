@@ -158,11 +158,18 @@ React-компонентов. Метаданные связывают внутр
 (`ViewContainer`: вид берёт наборы переменных `viewContainer` темы пакета) генерируется только в пакет с темой: `generate:ds`
 или `generate:components` без `--package` при существующей `src/theme`; иначе генератор пропускает его с предупреждением.
 
+Инструменты только для этого репозитория — `import:plasma`, `seeds:update` и дополнения сидов — лежат в `local/` и в
+npm-пакет генератора не публикуются.
+
 `npm run seeds:update -- --from <пакет> --component=<X>[:<appearance>] [--dependency=<Родитель>:<Ребёнок>:reuse]` переносит
 названные компоненты и appearance из пакета компонентов в `component-seeds.json` ds-service, из которого заполняется каждая
 новая дизайн-система; остальные записи не меняются. Ссылка на токен из `token-definitions.json` пишется `token`, остальное —
 `value`, состояния — отдельными значениями с `state`, шаблоны web-параметров не пишутся. Пакет — результат импорта из ядра и
 sdds-serv, а не выгрузка стенда. После записи обновляется контрольная сумма в `ComponentSeedsResourceTest`.
+Поверх данных пакета команда накладывает дополнения сидов `local/data/seed-overrides.json` (`--overrides <файл>`): значения
+пересечений, которых нет в plasma (правило `TextField` `size: xs` + `labelPlacement: inner` → `labelPlacement: none`).
+Значение рантайм-пропа (`enum`) пишется литералом `value`, а не ссылкой на токен. `--overrides-only` накладывает дополнения
+на текущий файл сидов без пакета.
 
 `npm run import:plasma -- --component=<X>` читает конфиг `packages/sdds-serv/src/components/<X>/<X>.config.ts`
 и токены `packages/plasma-new-hope/src/components/<X>/<X>.tokens.ts` из клона plasma (`--plasma=`, `PLASMA_DIR`,

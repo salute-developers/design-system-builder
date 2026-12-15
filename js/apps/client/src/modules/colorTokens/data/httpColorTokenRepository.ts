@@ -99,6 +99,7 @@ const updateValues = (
             }>(
                 tokensPath(context, `/${encodeURIComponent(tokenId)}/values`),
                 {
+                    origins: update.origins,
                     members: update.members.map((member) => ({
                         ...member,
                         values: member.values.map((value) => ({

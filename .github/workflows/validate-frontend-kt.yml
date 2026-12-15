@@ -5,6 +5,10 @@ on:
     paths:
       - 'frontend-kt/**'
       - '.github/workflows/validate-frontend-kt.yml'
+      - '.github/workflows/validate-strictacode.yml'
+      - 'tools/strictacode'
+      - 'tools/strictacode-requirements.txt'
+      - '.verification/strictacode-baseline/frontend.json'
       - '.github/workflows/publish-cli-release.yml'
       - 'backend-kt/docker/minio/Dockerfile'
   push:
@@ -14,6 +18,10 @@ on:
     paths:
       - 'frontend-kt/**'
       - '.github/workflows/validate-frontend-kt.yml'
+      - '.github/workflows/validate-strictacode.yml'
+      - 'tools/strictacode'
+      - 'tools/strictacode-requirements.txt'
+      - '.verification/strictacode-baseline/frontend.json'
       - '.github/workflows/publish-cli-release.yml'
       - 'backend-kt/docker/minio/Dockerfile'
   workflow_dispatch:
@@ -21,8 +29,17 @@ on:
 permissions:
   contents: read
 
+env:
+  DSBUILDER_API_URL: ${{ vars[(github.base_ref || github.ref_name) == 'master' && 'VITE_API_GATEWAY_URL_PROM' || 'VITE_API_GATEWAY_URL_DEV'] }}
+
 jobs:
+  strictacode:
+    uses: ./.github/workflows/validate-strictacode.yml
+    with:
+      contour: frontend
+
   analysis:
+    needs: strictacode
     name: Analysis
     runs-on: macos-15
     steps:
@@ -33,11 +50,19 @@ jobs:
           java-version: '17'
       - name: Ensure wget for installer HTTPS contract tests
         run: brew list wget >/dev/null 2>&1 || brew install wget
+      - name: Require the selected backend URL
+        shell: bash
+        run: |
+          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
+            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
+            exit 1
+          fi
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew detektAll spotlessCheckAll
         working-directory: frontend-kt
 
   tests:
+    needs: strictacode
     name: Tests
     runs-on: macos-15
     steps:
@@ -48,11 +73,19 @@ jobs:
           java-version: '17'
       - name: Ensure wget for installer HTTPS contract tests
         run: brew list wget >/dev/null 2>&1 || brew install wget
+      - name: Require the selected backend URL
+        shell: bash
+        run: |
+          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
+            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
+            exit 1
+          fi
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew test
         working-directory: frontend-kt
 
   build:
+    needs: strictacode
     name: Build
     runs-on: macos-15
     steps:
@@ -66,11 +99,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.20.0'
+      - name: Require the selected backend URL
+        shell: bash
+        run: |
+          if [[ -z "${DSBUILDER_API_URL//[[:space:]]/}" ]]; then
+            echo 'Configure VITE_API_GATEWAY_URL_PROM for master or VITE_API_GATEWAY_URL_DEV for other branches' >&2
+            exit 1
+          fi
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew build :cli:linkReleaseExecutableMingwX64 :cli:npmPackCliNodeSmoke
+      - run: ./gradlew build :plugins:android-studio:buildPlugin :cli:linkReleaseExecutableMingwX64 :cli:npmPackCliNodeSmoke
         working-directory: frontend-kt
 
   cli-windows-installers:
+    needs: strictacode
     name: CLI delivery / Windows installers
     runs-on: windows-2022
     steps:
@@ -83,6 +124,7 @@ jobs:
         run: ./frontend-kt/cli/distribution/tests/install-windows.Tests.ps1
 
   cli-s3-integration:
+    needs: strictacode
     name: CLI delivery / MinIO
     runs-on: ubuntu-22.04
     timeout-minutes: 25

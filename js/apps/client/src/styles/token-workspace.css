@@ -83,6 +83,40 @@
     margin-left: auto;
 }
 
+.tw-platform-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--tw-outline);
+}
+.tw-platform-tabs > button {
+    display: grid;
+    width: 36px;
+    height: 32px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: var(--tw-radius-s);
+    background: transparent;
+    color: var(--tw-text-secondary);
+    cursor: pointer;
+}
+.tw-platform-tabs > button[aria-selected='true'] {
+    background: var(--tw-surface-selected);
+    color: var(--tw-text-primary);
+}
+.tw-platform-tabs > button:hover {
+    background: var(--tw-surface-selected);
+}
+.tw-platform-tabs svg {
+    width: 16px;
+    height: 16px;
+}
+.tw-platform-tabs > button:focus-visible {
+    outline: 1px solid var(--tw-accent);
+    outline-offset: -2px;
+}
+
 /* Кнопка-иконка `Builder/IconButton` 24×24 с иконкой 16. */
 .tw-icon-button {
     display: inline-flex;
@@ -1024,4 +1058,15 @@
     width: 16px;
     height: 16px;
     stroke-width: 1.8;
+}
+
+/* Смешанное значение занимает строку целиком: текст заглушки должен читаться. */
+.typography-field-row > .typography-overridable:has([data-platform-mixed='true']),
+.size-tokens-screen .st-shadow-fields > .st-layer-field:has([data-platform-mixed='true']) {
+    grid-column: 1 / -1;
+}
+.color-tokens-screen .swatch-button > svg,
+.size-tokens-screen .swatch-button > svg {
+    width: 16px;
+    height: 16px;
 }

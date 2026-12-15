@@ -88,6 +88,12 @@ E2E_GATEWAY_URL="${E2E_GATEWAY_URL:-http://localhost:8080}"
 mkdir -p "$E2E_ARTIFACTS_DIR"
 export E2E_ROOT E2E_RUN_ID E2E_ARTIFACTS_DIR E2E_CONTEXT_FILE E2E_GATEWAY_URL
 
+if [[ "${#selected_scenarios[@]}" == 1 && "${selected_scenarios[0]}" == "documentation-publication-lifecycle" ]]; then
+  exec env -i HOME="$HOME" PATH="$PATH" JAVA_HOME="${JAVA_HOME:-}" DSBUILDER_JAVA_HOME="${DSBUILDER_JAVA_HOME:-}" \
+    E2E_ROOT="$E2E_ROOT" E2E_RUN_ID="$E2E_RUN_ID" E2E_CONTEXT_FILE="$E2E_CONTEXT_FILE" \
+    E2E_ARTIFACTS_DIR="$E2E_ARTIFACTS_DIR" bash "$E2E_ROOT/isolated-documentation.sh"
+fi
+
 capture_failure_logs() {
   local exit_code=$?
   if [[ "$exit_code" -ne 0 ]] && command -v docker >/dev/null 2>&1; then

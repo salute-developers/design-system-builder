@@ -91,7 +91,8 @@ internal class ModelMcpTools(
 private fun compactComponentProperties(value: JsonElement): JsonElement {
     val envelope = value as? JsonObject ?: return value
     val properties = envelope["data"] as? JsonArray ?: return value
-    val propertyFields = setOf("id", "name", "type", "defaultValue")
+    // `values` есть только у свойства `enum`: без списка ИИ не выберет допустимое значение рантайм-пропа.
+    val propertyFields = setOf("id", "name", "type", "defaultValue", "values")
     val compact = JsonArray(
         properties.map { property ->
             val item = property as? JsonObject ?: return@map property
@@ -125,7 +126,8 @@ internal fun modelMcpTools(): List<McpToolDefinition> = modelToolOperations.map 
     if (operation != ModelReadOperation.COMPONENT && operation != ModelReadOperation.VERSIONS) {
         properties["version"] = McpToolInputDefinition(
             description = "Exact major.minor.patch or draft. Explicit value overrides the selected context version; " +
-                "without either, reads the draft. The result reports the actual selected version.",
+                "without either, public readers get the latest publication and project members get the draft. " +
+                "The result reports the actual selected version; anonymous draft reads are forbidden.",
         )
     }
     if (operation == ModelReadOperation.VERSIONS) {
@@ -133,7 +135,7 @@ internal fun modelMcpTools(): List<McpToolDefinition> = modelToolOperations.map 
             description = "Project ID; requires designSystemId, excludes URI.",
         )
         properties["designSystemId"] = McpToolInputDefinition(
-            description = "System ID from design_systems_list; requires projectId.",
+            description = "Explicit system ID from a direct link or authorized discovery; requires projectId.",
         )
     }
     val id = modelResourceArgument(operation)
@@ -146,8 +148,8 @@ internal fun modelMcpTools(): List<McpToolDefinition> = modelToolOperations.map 
     addModelFilters(operation, properties)
     if (operation == ModelReadOperation.COMPONENT_PROPERTIES) {
         properties["detail"] = McpToolInputDefinition(
-            description = "compact (default) returns IDs, names, types and default values; " +
-                "full includes platform parameters and metadata.",
+            description = "compact (default) returns IDs, names, types and default values, plus the allowed " +
+                "values of enum properties; full includes platform parameters and metadata.",
             allowedValues = listOf("compact", "full"),
         )
     }
@@ -159,6 +161,7 @@ internal fun modelMcpTools(): List<McpToolDefinition> = modelToolOperations.map 
 }
 
 private val modelFilters = mapOf(
+    ModelReadOperation.CHANGES to listOf("source"),
     ModelReadOperation.TENANTS to listOf("name", "query"),
     ModelReadOperation.TOKENS to listOf("type", "name", "query", "groupId"),
     ModelReadOperation.TOKEN_VALUES to listOf("tenantId", "mode", "platform"),
@@ -168,21 +171,29 @@ private val modelFilters = mapOf(
     ModelReadOperation.COMPONENT_STYLES to listOf("name"),
 )
 
+private val modelFilterDescriptions = mapOf(
+    "name" to "Exact case-sensitive resource name; cannot be combined with query.",
+    "query" to "Case-insensitive substring search; cannot be combined with name.",
+    "groupId" to "Stable token-group ID returned by token_groups_list.",
+    "parentId" to "Return only immediate children of this token-group ID.",
+    "tenantId" to "Stable theme ID returned by tenants_list.",
+    "shade" to "Exact palette shade filter.",
+)
+
 private fun addModelFilters(
     operation: ModelReadOperation,
     properties: MutableMap<String, McpToolInputDefinition>,
 ) {
     modelFilters[operation].orEmpty().forEach {
-        val description = when (it) {
-            "name" -> "Exact case-sensitive resource name; cannot be combined with query."
-            "query" -> "Case-insensitive substring search; cannot be combined with name."
-            "groupId" -> "Stable token-group ID returned by token_groups_list."
-            "parentId" -> "Return only immediate children of this token-group ID."
-            "tenantId" -> "Stable theme ID returned by tenants_list."
-            "shade" -> "Exact palette shade filter."
-            else -> "Optional server filter: $it."
+        val description = modelFilterDescriptions[it] ?: "Optional server filter: $it."
+        properties[it] = if (operation == ModelReadOperation.CHANGES && it == "source") {
+            McpToolInputDefinition(
+                description = "Journal section; a batch can belong to several sections.",
+                allowedValues = listOf("themes", "palette", "colors", "typography", "sizes", "components"),
+            )
+        } else {
+            McpToolInputDefinition(description = description)
         }
-        properties[it] = McpToolInputDefinition(description = description)
     }
     if (operation == ModelReadOperation.TOKEN_VALUES) {
         properties["mode"] = McpToolInputDefinition(
@@ -224,23 +235,24 @@ private fun modelDescription(name: String, operation: ModelReadOperation): Strin
     MODEL_DESCRIPTIONS.getValue(operation).replace("{tool}", name)
 
 private const val MODEL_DESCRIPTION_0 =
-    "List published model versions with server cursor pagination. Without context, first call projects_list, " +
-        "then design_systems_list(projectId), then pass both projectId and designSystemId here. " +
-        "Use each returned designSystem URI in subsequent reads. " +
-        "User session required; run dsbuilder auth login. " +
-        "Alternatively retain existing URI/workspace calls. No global selection is stored."
+    "List published model versions with server cursor pagination. For a public system, pass a direct " +
+        "designSystem URI or both projectId and designSystemId without login or catalog discovery. " +
+        "Authorized users may discover projects_list then design_systems_list(projectId). " +
+        "Use each returned designSystem URI in subsequent reads. No global selection is stored."
 private const val MODEL_DESCRIPTION_1 =
     "List token groups and subgroups in tree position order with server cursor pagination. " +
         "Use a group ID to filter tokens_list or palette_get."
 private const val MODEL_DESCRIPTION_2 =
     "List authoritative model data through {tool}. Filters and cursor pagination are applied by the server. " +
-        "An explicit version overrides the selected context version; without either, reads the draft."
+        "An explicit version overrides the context; without either, public readers get the latest publication " +
+        "and project members get the draft. Public reads need a direct URI or local configuration, not login."
 private const val MODEL_DESCRIPTION_3 =
     "Read authoritative model data through {tool}. This is one resource read, not a paged list. " +
-        "An explicit version overrides the selected context version; without either, reads the draft."
+        "An explicit version overrides the context; without either, public readers get the latest publication " +
+        "and project members get the draft. Public reads need a direct URI or local configuration, not login."
 private const val MODEL_DESCRIPTION_4 =
-    "Read current component metadata by " +
-        "componentId without selecting a configuration."
+    "Read component metadata in the selected design-system boundary by componentId, " +
+        "without selecting a configuration."
 private const val MODEL_DESCRIPTION_5 =
     "Read axes, declared values and defaults of one versioned configuration by appearanceId. " +
         "First call components_list, then component_configurations_list; pass this tool's value IDs to " +
@@ -254,7 +266,9 @@ private const val MODEL_DESCRIPTION_7 =
 private val MODEL_DESCRIPTIONS = mapOf(
     ModelReadOperation.VERSIONS to MODEL_DESCRIPTION_0,
     ModelReadOperation.TOKEN_GROUPS to MODEL_DESCRIPTION_1,
-    ModelReadOperation.CHANGES to MODEL_DESCRIPTION_2,
+    ModelReadOperation.CHANGES to "Read journal actions through {tool}. Each atomic batch is one item. " +
+        "Returns items, snapshot, version context and nextCursor. Pass cursor to continue the same list. " +
+        "Source filters are themes, palette, colors, typography, sizes and components.",
     ModelReadOperation.TENANTS to MODEL_DESCRIPTION_2,
     ModelReadOperation.TOKENS to MODEL_DESCRIPTION_2,
     ModelReadOperation.COMPONENTS to MODEL_DESCRIPTION_2,

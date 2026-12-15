@@ -6,6 +6,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.themes.domain.palette.PaletteOperationResult
 import com.dsbuilder.ds.themes.domain.palette.TenantPaletteState
 import com.dsbuilder.ds.themes.domain.palette.ThemePalette
@@ -31,9 +32,9 @@ class TenantPaletteMutator(
         view: (T, ThemePalette) -> R,
         effect: suspend (T, ThemePalette) -> Unit = { _, _ -> },
         operation: (TenantPaletteState, ThemePalette) -> PaletteOperationResult<T>,
-    ): DsResult<TenantPaletteMutation<R>> = when (val allowed = policy.require(context, ProjectScope.TENANTS_WRITE)) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.required(context) {
+    ): DsResult<TenantPaletteMutation<R>> {
+        policy.require(context, ProjectScope.TENANTS_WRITE).valueOr { return it }
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = repository.lock(context.projectId, tenantId, editRevision)) {
                 TenantPaletteLock.NotFound -> DsResult.Failure(DsFailure.NotFound)
                 is TenantPaletteLock.RevisionConflict ->

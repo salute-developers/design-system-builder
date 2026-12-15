@@ -16,9 +16,10 @@ paths:
           application/gzip:
             schema: { type: string, format: binary }
       responses:
-        '202': { description: Bundle accepted }
+        '202': { description: Bundle accepted. Identical archive bytes in this project reuse the retained bundle and job IDs. }
         '400': { description: Invalid bundle }
         '403': { description: Insufficient scope }
+        '503': { description: "Storage or database unavailable, or cleanup in progress. Retry the same archive." }
   /documentation/ingestion-jobs/{jobId}:
     get:
       tags: [Ingestion]

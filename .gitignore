@@ -168,3 +168,5 @@ e2e/artifacts/
 
 # Legacy local migration inventories (no longer used by startup).
 backend-kt/.monolith-infrastructure-*.json
+
+__pycache__/

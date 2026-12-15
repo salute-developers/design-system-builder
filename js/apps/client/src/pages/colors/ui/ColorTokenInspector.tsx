@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, useId } from 'react';
 import {
-    CloseOutline,
+    ArrowBackOutline,
     DisclosureRightOutline,
     LinkBrokenChainOutline,
     LinkOutline,
-    RotateCcwOutline,
     TrashOutline,
 } from '@salutejs/sdds-icons/16';
 
@@ -20,6 +19,9 @@ import {
 import { parseField, type FieldId } from '../colorTokenEditor';
 import {
     InspectorHeader,
+    TokenPlatformTabs,
+    platformPanelAttributes,
+    type TokenPlatform,
     SectionHeader,
     TokenEnabledButton,
     TokenEnabledNotice,
@@ -60,10 +62,10 @@ interface InspectorProps {
     onOpenPicker: (target: PickerTarget) => void;
     onCommit: (target: PickerTarget, value: string) => void;
     onOpacity: (target: PickerTarget, percent: number) => void;
-    /** «×» у строки платформы: значение снова строится из web. */
-    onRemovePlatform: (field: FieldId, platform: NativePlatform) => void;
-    /** Платформа предпросмотра: поля показывают и правят значения этой платформы. */
+    /** Конкретная платформа инспектора; общая область задаётся отдельно через editingPlatform. */
     platform: PaintPlatform;
+    editingPlatform?: TokenPlatform;
+    onSelectPlatform?: (platform: TokenPlatform) => void;
     onRelink: (context: ColorContext) => void;
     /** Разрыв связи подтемы: значения остаются, но перестают меняться вслед за режимами. */
     onUnlink: (context: ColorContext) => void;
@@ -91,7 +93,11 @@ interface InspectorProps {
 /** Инспектор токена по `tokenInspector` прототипа. */
 export const ColorTokenInspector = (props: InspectorProps) => {
     const { view, canDelete, openPicker, save } = props;
+    const platformPanelId = useId();
     const state = view.state;
+    const allPlatforms = props.editingPlatform === 'all';
+    const deleteLabel = state ? 'Удалить состояние' : 'Удалить токен';
+    const editableHeader = props.editable && !state;
     // Состояние по формуле правится только через значение токена.
     const editable = props.editable && !(state && view.formula);
     // Поле имени открыто: у опубликованного токена рядом предупреждение, что новое имя изменит переменную пакета.
@@ -129,22 +135,42 @@ export const ColorTokenInspector = (props: InspectorProps) => {
      * показывает значение Web, из которого платформа строится; правка записывает своё значение платформы, а «×»
      * снова строит его из Web. У связанной подтемы «×» нет: она наследует значения платформ режима.
      */
-    const field = (id: FieldId, label: string, value: ColorFieldValue, name: string, canRemove = true) => {
+    const field = (id: FieldId, label: string, value: ColorFieldValue, name: string) => {
         const platform = props.platform;
-        // Своё значение бывает только у iOS и Android: у Web и платформы без него поле показывает значение Web, а
-        // кнопка «Убрать своё значение» есть только у поля со своим значением.
+        // Поле показывает фактическое значение выбранной платформы.
         const native = platform as NativePlatform;
+        const values = [
+            value,
+            value.native?.ios ?? value.platforms.ios ?? value,
+            value.native?.android ?? value.platforms.android ?? value,
+        ];
+        const normalized = (field: ColorFieldValue) => {
+            const canonical = (value: string) => value.toUpperCase().replace(/#([0-9A-F]{6})FF\b/g, '#$1');
+            if (field.paint?.kind !== 'gradient') return canonical(field.value);
+            return JSON.stringify(field.paint.model, (_, value: unknown) =>
+                typeof value === 'number'
+                    ? Math.round(value * 10000) / 10000
+                    : typeof value === 'string'
+                      ? canonical(value)
+                      : value,
+            );
+        };
+        const mixed = allPlatforms && values.some((field) => normalized(field) !== normalized(value));
+        const mixedOpacity = allPlatforms && values.some((field) => field.opacity !== value.opacity);
         const own = value.platforms[native];
         // Построенное из Web поле показывает ошибки значения Web: его правят на Web.
-        const shown = own ? platform : 'web';
+        const shown = platform;
         const target = { field: id, platform };
         const platformName = platform === 'web' ? name : `${name}, ${PLATFORM_LABELS[platform]}`;
         return (
             <ColorField
-                key={id}
+                key={`${id}:${props.editingPlatform ?? platform}`}
+                mixed={mixed}
+                mixedOpacity={mixedOpacity}
+                hideOpacity={allPlatforms && values.some((field) => field.kind === 'gradient')}
                 label={label}
                 name={platformName}
-                value={own ?? value}
+                value={value.native?.[native] ?? own ?? value}
                 editable={editable}
                 pickerOpen={openPicker?.field === id && openPicker.platform === platform}
                 invalid={props.invalidField?.field === id && props.invalidField.platform === shown}
@@ -153,21 +179,6 @@ export const ColorTokenInspector = (props: InspectorProps) => {
                 onOpenPicker={() => props.onOpenPicker(target)}
                 onCommit={(next) => props.onCommit(target, next)}
                 onOpacity={(percent) => props.onOpacity(target, percent)}
-                trailing={
-                    editable &&
-                    own &&
-                    canRemove && (
-                        <button
-                            type="button"
-                            className="tw-icon-button ct-platform-button"
-                            aria-label={`Убрать своё значение ${PLATFORM_LABELS[platform]}: ${name}`}
-                            title={`Убрать своё значение ${PLATFORM_LABELS[platform]}: снова строится из Web`}
-                            onClick={() => props.onRemovePlatform(id, native)}
-                        >
-                            <CloseOutline />
-                        </button>
-                    )
-                }
             />
         );
     };
@@ -184,8 +195,8 @@ export const ColorTokenInspector = (props: InspectorProps) => {
                     title={view.displayName}
                     // Имя, описание, отключение и сброс принадлежат всему семейству: у состояния их правят в токене.
                     description={state ? '' : view.description}
-                    onRename={props.editable && !state ? props.onRename : undefined}
-                    onDescribe={props.editable && !state ? props.onDescribe : undefined}
+                    onRename={editableHeader ? props.onRename : undefined}
+                    onDescribe={editableHeader ? props.onDescribe : undefined}
                     onReset={state ? undefined : props.onReset}
                     resetDisabled={!props.editable || props.resetDisabled}
                     actions={
@@ -196,8 +207,8 @@ export const ColorTokenInspector = (props: InspectorProps) => {
                                 <button
                                     type="button"
                                     className="tw-icon-button"
-                                    title={state ? 'Удалить состояние' : 'Удалить токен'}
-                                    aria-label={state ? 'Удалить состояние' : 'Удалить токен'}
+                                    title={deleteLabel}
+                                    aria-label={deleteLabel}
                                     onClick={props.onDelete}
                                 >
                                     <TrashOutline />
@@ -207,107 +218,124 @@ export const ColorTokenInspector = (props: InspectorProps) => {
                     }
                 />
             </div>
-            {!state && <TokenEnabledNotice toggle={enabledToggle} name={view.displayName} />}
-            {state && (
-                <section className="ct-inspector-section tw-section ct-state-formula">
-                    <label className="ct-formula-switch">
-                        <input
-                            type="checkbox"
-                            role="switch"
-                            checked={Boolean(view.formula)}
-                            disabled={!props.editable || !view.formulaAvailable}
-                            onChange={(event) => props.onStateFormula?.(event.target.checked)}
-                        />
-                        <span>По формуле</span>
-                    </label>
-                    <p className="ct-formula-note">
-                        {!view.formulaAvailable
-                            ? 'Для группы нет формулы'
-                            : view.formula
-                              ? 'Значения считаются от значений токена'
-                              : 'Значения заданы вручную'}
-                    </p>
-                </section>
-            )}
-            {view.incomplete && (
-                <div className="ct-banner" role="status">
-                    <span>Нет значений в этой теме</span>
-                    {editable && (
-                        <button type="button" className="ct-inline-action" onClick={props.onFill}>
-                            Заполнить
-                        </button>
-                    )}
-                </div>
-            )}
-            <section className="ct-inspector-section tw-section">
-                <SectionHeader title="Темы по умолчанию" />
-                {field('light', 'Light', view.modes.light, 'Light')}
-                {field('dark', 'Dark', view.modes.dark, 'Dark')}
-            </section>
-            <section className="ct-inspector-section tw-section">
-                <SectionHeader
-                    title={
-                        <button
-                            type="button"
-                            className="ct-section-toggle"
-                            aria-expanded={subthemesShown}
-                            onClick={() => {
-                                setForcedOpen(false);
-                                setSubthemesOpen(!subthemesShown);
-                            }}
-                        >
-                            <DisclosureRightOutline />
-                            <span>Подтемы</span>
-                            {subthemeIssue && (
-                                <i
-                                    className="ct-section-issue"
-                                    role="img"
-                                    aria-label="Есть ошибка в подтемах"
-                                    title="Есть ошибка в подтемах"
-                                />
-                            )}
-                        </button>
-                    }
-                    actions={
-                        <button
-                            type="button"
-                            className="tw-icon-button"
-                            title="Сбросить подтемы"
-                            aria-label="Сбросить подтемы"
-                            disabled={!editable}
-                            onClick={props.onResetContexts}
-                        >
-                            <RotateCcwOutline />
-                        </button>
-                    }
+            {props.onSelectPlatform && (
+                <TokenPlatformTabs
+                    platform={props.editingPlatform ?? props.platform}
+                    onSelect={props.onSelectPlatform}
+                    panelId={platformPanelId}
                 />
-                {subthemesShown &&
-                    COLOR_CONTEXTS.map((context) => {
-                        const { linked, values } = view.contexts[context];
-                        return (
-                            <Fragment key={context}>
-                                <SectionHeader
-                                    title={CONTEXT_LABELS[context]}
-                                    actions={
-                                        <button
-                                            type="button"
-                                            className={`tw-icon-button context-link-toggle ${linked ? 'is-linked' : 'is-unlinked'}`}
-                                            title={linked ? LINKED_TIP : UNLINKED_TIP}
-                                            aria-label={linked ? 'Связь с Modes включена' : 'Связь с Modes отключена'}
-                                            aria-pressed={linked}
-                                            disabled={!editable}
-                                            onClick={() => (linked ? props.onUnlink : props.onRelink)(context)}
-                                        >
-                                            {linked ? <LinkOutline /> : <LinkBrokenChainOutline />}
-                                        </button>
-                                    }
-                                />
-                                {field(`${context}-light`, 'Light', values.light, 'Light', !linked)}
-                                {field(`${context}-dark`, 'Dark', values.dark, 'Dark', !linked)}
-                            </Fragment>
-                        );
-                    })}
-            </section>
+            )}
+            <div
+                {...platformPanelAttributes(
+                    platformPanelId,
+                    props.editingPlatform ?? props.platform,
+                    Boolean(props.onSelectPlatform),
+                )}
+            >
+                {!state && <TokenEnabledNotice toggle={enabledToggle} name={view.displayName} />}
+                {state && (
+                    <section className="ct-inspector-section tw-section ct-state-formula">
+                        <label className="ct-formula-switch">
+                            <input
+                                type="checkbox"
+                                role="switch"
+                                checked={Boolean(view.formula)}
+                                disabled={!props.editable || !view.formulaAvailable}
+                                onChange={(event) => props.onStateFormula?.(event.target.checked)}
+                            />
+                            <span>По формуле</span>
+                        </label>
+                        <p className="ct-formula-note">
+                            {!view.formulaAvailable
+                                ? 'Для группы нет формулы'
+                                : view.formula
+                                  ? 'Значения считаются от значений токена'
+                                  : 'Значения заданы вручную'}
+                        </p>
+                    </section>
+                )}
+                {view.incomplete && (
+                    <div className="ct-banner" role="status">
+                        <span>Нет значений в этой теме</span>
+                        {editable && (
+                            <button type="button" className="ct-inline-action" onClick={props.onFill}>
+                                Заполнить
+                            </button>
+                        )}
+                    </div>
+                )}
+                <section className="ct-inspector-section tw-section">
+                    <SectionHeader title="Темы по умолчанию" />
+                    {field('light', 'Light', view.modes.light, 'Light')}
+                    {field('dark', 'Dark', view.modes.dark, 'Dark')}
+                </section>
+                <section className="ct-inspector-section tw-section">
+                    <SectionHeader
+                        title={
+                            <button
+                                type="button"
+                                className="ct-section-toggle"
+                                aria-expanded={subthemesShown}
+                                onClick={() => {
+                                    setForcedOpen(false);
+                                    setSubthemesOpen(!subthemesShown);
+                                }}
+                            >
+                                <DisclosureRightOutline />
+                                <span>Подтемы</span>
+                                {subthemeIssue && (
+                                    <i
+                                        className="ct-section-issue"
+                                        role="img"
+                                        aria-label="Есть ошибка в подтемах"
+                                        title="Есть ошибка в подтемах"
+                                    />
+                                )}
+                            </button>
+                        }
+                        actions={
+                            <button
+                                type="button"
+                                className="tw-icon-button"
+                                title="Сбросить подтемы"
+                                aria-label="Сбросить подтемы"
+                                disabled={!editable}
+                                onClick={props.onResetContexts}
+                            >
+                                <ArrowBackOutline aria-hidden="true" focusable="false" />
+                            </button>
+                        }
+                    />
+                    {subthemesShown &&
+                        COLOR_CONTEXTS.map((context) => {
+                            const { linked, values } = view.contexts[context];
+                            return (
+                                <Fragment key={context}>
+                                    <SectionHeader
+                                        title={CONTEXT_LABELS[context]}
+                                        actions={
+                                            <button
+                                                type="button"
+                                                className={`tw-icon-button context-link-toggle ${linked ? 'is-linked' : 'is-unlinked'}`}
+                                                title={linked ? LINKED_TIP : UNLINKED_TIP}
+                                                aria-label={
+                                                    linked ? 'Связь с Modes включена' : 'Связь с Modes отключена'
+                                                }
+                                                aria-pressed={linked}
+                                                disabled={!editable}
+                                                onClick={() => (linked ? props.onUnlink : props.onRelink)(context)}
+                                            >
+                                                {linked ? <LinkOutline /> : <LinkBrokenChainOutline />}
+                                            </button>
+                                        }
+                                    />
+                                    {field(`${context}-light`, 'Light', values.light, 'Light')}
+                                    {field(`${context}-dark`, 'Dark', values.dark, 'Dark')}
+                                </Fragment>
+                            );
+                        })}
+                </section>
+            </div>
         </>
     );
 };

@@ -1,9 +1,9 @@
 {
     "coreConfigExport": "lineSkeletonConfig",
-    "reexports": {
-        "runtime": [
-            "RectSkeleton",
-            "withSkeleton"
-        ]
-    }
+    "exports": [
+        "LineSkeleton",
+        "TextSkeleton",
+        "RectSkeleton",
+        "withSkeleton"
+    ]
 }

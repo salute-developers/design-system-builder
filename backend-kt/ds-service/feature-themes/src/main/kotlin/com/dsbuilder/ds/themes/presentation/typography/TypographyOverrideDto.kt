@@ -13,4 +13,6 @@ data class TypographyOverrideDto(
     val letterSpacingEm: Double? = null,
     /** Веса начертаний: `normal`, `medium`, `bold` → вес. */
     val weights: Map<String, Int> = emptyMap(),
+    /** Семейство шрифта платформы, если отличается от Web. */
+    val fontFamily: String? = null,
 )

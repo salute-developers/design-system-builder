@@ -1,8 +1,11 @@
+import { ValidationPage } from './pages/designSystems/ValidationPage';
 import type { ReactNode } from 'react';
 import { IconsPage } from './modules/icons';
 import { UserSettingsPage } from './pages/userSettings/UserSettingsPage';
 
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { DocumentationLoading } from './modules/documentation/DocumentationLoading';
+const DocumentationPage = lazy(() => import('./modules/documentation/DocumentationPage'));
 import {
     BrowserRouter as Router,
     Routes,
@@ -31,6 +34,7 @@ import { authService, designSystemsApi } from './api';
 import { AnalyticsConsent } from './analytics/AnalyticsConsent';
 import { AnalyticsNavigation } from './analytics/AnalyticsNavigation';
 import { getBaseName } from './utils/baseName';
+import { DocumentHistoryListener } from './modules/documentation/useDocumentNavigationGuard';
 import {
     CreateDesignSystemDialog,
     CreateProjectDialog,
@@ -44,6 +48,12 @@ import {
 
 const ProtectedRoute = () => {
     const isAuthenticated = authService.isAuthenticated();
+    const location = useLocation();
+    const directRead =
+        /^\/projects\/[^/]+\/design-systems\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?:\/themes\/[^/]+(?:\/(?:overview|colors|palette|shapes|typography|components(?:\/[^/]+)?|icons|versions))?)?\/?$/.test(
+            location.pathname,
+        );
+    if (!isAuthenticated && directRead) return <Outlet />;
 
     return isAuthenticated ? (
         <AnalyticsConsent>
@@ -59,6 +69,11 @@ const PublicRoute = ({ children }: { children: ReactNode }) => {
     const isAuthenticated = authService.isAuthenticated();
 
     return !isAuthenticated ? children : <Navigate to="/" />;
+};
+
+const ThemeSectionRedirect = ({ to }: { to: string }) => {
+    const { search } = useLocation();
+    return <Navigate to={`${to}${search}`} replace />;
 };
 
 const LegacyThemeRedirect = () => {
@@ -97,6 +112,7 @@ const LegacyThemeRedirect = () => {
 function App() {
     return (
         <Router basename={getBaseName()}>
+            <DocumentHistoryListener />
             <Routes>
                 <Route
                     path="/login"
@@ -118,6 +134,18 @@ function App() {
                     <Route path="projects/:projectId/icons" element={<IconsPage />} />
                     <Route path="projects/:projectId/design-systems/:designSystemId" element={<DesignSystemPage />} />
                     <Route
+                        path="projects/:projectId/design-systems/:designSystemId/documentation"
+                        element={<ThemeSectionRedirect to="design.md" />}
+                    />
+                    <Route
+                        path="projects/:projectId/design-systems/:designSystemId/documentation/design.md"
+                        element={
+                            <Suspense fallback={<DocumentationLoading />}>
+                                <DocumentationPage />
+                            </Suspense>
+                        }
+                    />
+                    <Route
                         path="projects/:projectId/design-systems/:designSystemId/settings"
                         element={<DesignSystemSettingsPage />}
                     />
@@ -129,8 +157,8 @@ function App() {
                         path="projects/:projectId/design-systems/:designSystemId/themes/:tenantId"
                         element={<Main />}
                     >
-                        <Route index element={<Navigate to="colors" replace />} />
-                        <Route path="overview" element={<Navigate to="../colors" replace />} />
+                        <Route index element={<ThemeSectionRedirect to="colors" />} />
+                        <Route path="overview" element={<ThemeSectionRedirect to="../colors" />} />
                         <Route path="palette" element={<Palette />} />
                         <Route path="colors" element={<Colors />} />
                         <Route path="shapes" element={<Shapes />} />
@@ -139,6 +167,7 @@ function App() {
                         <Route path="icons" element={<IconsPage embedded />} />
                         <Route path="changes" element={<DesignSystemChangesPage />} />
                         <Route path="versions" element={<DesignSystemVersionsPage />} />
+                        <Route path="validation" element={<ValidationPage />} />
                         <Route path="settings" element={<DesignSystemSettingsPage embedded />} />
                     </Route>
                     <Route path="/" element={<Main />}>

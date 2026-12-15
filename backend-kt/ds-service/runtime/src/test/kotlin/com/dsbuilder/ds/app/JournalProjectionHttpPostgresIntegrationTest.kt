@@ -45,7 +45,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
             lateinit var legacy: ExposedDraftChangeRepository
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0,
                             postgres.jdbcUrl,
@@ -138,6 +138,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
                 }
                 assertEquals(HttpStatusCode.Created, component.status)
                 val componentId = Json.parseToJsonElement(component.bodyAsText()).jsonObject.getValue("id")
+                importFixtureCore(postgres)
                 api.call("POST", "$root/design-system-components", """{"componentId":$componentId}""")
                 assertEquivalent(api, db, legacy, owner, tenant)
                 val foreignTenant = fixture.values.map { it.jsonObject }.first {
@@ -187,7 +188,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
             }
             integrationTestApplication {
                 application {
-                    module(
+                    partialCatalogModule(
                         DsServiceConfiguration(
                             0, postgres.jdbcUrl, postgres.username, postgres.password,
                             4, 5_000, null, false, false, null,
@@ -232,7 +233,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
         }
         val root = "/api/design-systems/$owner/changes"
         val summary = api.get("$root/summary").jsonObject
-        assertEquals(setOf("total"), summary.keys)
+        assertEquals(setOf("total", "sources"), summary.keys)
         assertEquals(expected.first.toString(), summary.getValue("total").jsonPrimitive.content)
         val marks = api.get("$root/token-ids?tenantId=$tenant").jsonObject.getValue("tokenIds").jsonArray
             .map { UUID.fromString(it.jsonPrimitive.content) }.toSet()

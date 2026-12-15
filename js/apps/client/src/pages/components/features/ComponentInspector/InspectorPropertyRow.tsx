@@ -1,4 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { numericPropertyTypes } from '../../../../controllers/componentBuilder/propertyTypes';
+import { useInspectorCompatibility } from '../../../../features/coreCompatibility/InspectorCompatibility';
+import { coreIssueText, issueMatchesSource, issueNodeId } from '../../../../features/coreCompatibility/model';
+import { useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 
 import {
@@ -8,6 +11,7 @@ import {
     bindableStates,
     isStateSetAllowed,
     stateKey,
+    EnumProp,
     type ComponentAPI,
     type Config,
     type PropUnion,
@@ -24,6 +28,7 @@ import {
     type TokenOption,
 } from '../../../../features/InspectorControls';
 import { TyGlyph } from '../../../../components/TyGlyph';
+import { PropertyWarningIndicator } from '../../../../features/coreCompatibility/PropertyWarningIndicator';
 import { IconPicker, useIconCatalog } from '../../../../modules/icons';
 
 import { InspectorStyleReference } from './InspectorStyleReference';
@@ -40,6 +45,7 @@ export interface InspectorTokenLists {
 }
 
 interface InspectorPropertyRowProps {
+    readOnly?: boolean;
     config: Config;
     api: ComponentAPI[];
     prop: PropUnion;
@@ -56,6 +62,10 @@ interface InspectorPropertyRowProps {
     /** Значение унаследовано пересечением от этого источника (`size: m`): без сброса собственной базы. */
     inheritedFrom?: string;
     inheritedStateSources?: Record<string, string>;
+    /** Только у `enum`: значение, которое применится при выбранном сочетании; подсказка пустого списка. */
+    appliedValue?: string;
+    /** В превью значение пришло из пересечения со стилем невыбранной вариации: текст предупреждения. */
+    previewWarning?: string;
 }
 
 /** Подпись набора состояний в порядке пунктов меню: `pressed + hovered`. */
@@ -106,6 +116,71 @@ const IconControl = ({
     return <IconPicker label={label} value={value} catalog={catalog.data} onChange={onChange} onClear={onClear} />;
 };
 
+/**
+ * Рантайм-проп (`enum`): выбор из списка ядра. Пустой список — значение не задано, подсказка называет значение, которое
+ * применится. Сохранённое значение вне списка видно с пометкой и заменяется выбором допустимого.
+ */
+/** Пункт списка с сохранённым значением из списка, но с поправкой или состояниями: его выбор должен записать литерал. */
+const UNCLEAN_OPTION = '\u0000stored';
+
+const EnumControl = ({
+    label,
+    value,
+    values,
+    applied,
+    unclean,
+    disabled,
+    onChange,
+}: {
+    label: string;
+    value: string;
+    values: readonly string[];
+    applied?: string;
+    /** Почему сохранённое значение из списка недопустимо: поправка, прозрачность, состояния или отчёт совместимости. */
+    unclean?: string;
+    disabled?: boolean;
+    onChange: (next: string) => void;
+}) => {
+    const outside = value !== '' && !values.includes(value);
+    const invalid = outside || (value !== '' && Boolean(unclean));
+    // Значение из списка с лишними полями показывается отдельным пунктом: выбор того же значения из списка — правка.
+    const stored = outside ? value : UNCLEAN_OPTION;
+    const hint = outside
+        ? `Значение «${value}» не входит в список допустимых`
+        : invalid
+          ? unclean
+          : !value && applied
+            ? `Применится: ${applied}`
+            : undefined;
+    return (
+        <div
+            className={`component-number-control component-enum-control${invalid ? ' is-invalid' : ''}${value ? '' : ' is-empty'}`}
+            data-tooltip={hint}
+            data-enum-invalid={invalid ? 'true' : undefined}
+        >
+            <select
+                aria-label={label}
+                aria-invalid={invalid || undefined}
+                value={invalid ? stored : value}
+                disabled={disabled}
+                onChange={(event) => onChange(event.target.value)}
+            >
+                <option value="">{applied ? `Не задано (${applied})` : 'Не задано'}</option>
+                {invalid && (
+                    <option value={stored} disabled>
+                        {`${value} — недопустимо`}
+                    </option>
+                )}
+                {values.map((item) => (
+                    <option key={item} value={item}>
+                        {item}
+                    </option>
+                ))}
+            </select>
+        </div>
+    );
+};
+
 /** «Очистить значение»: убирает свойство из источника, строка снова становится пустой. */
 const ClearButton = ({ label, onClear }: { label: string; onClear: () => void }) => (
     <button
@@ -131,8 +206,28 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
     const type = prop.getType();
     const label = humanizeName(prop.getName());
     const value = prop.getValue();
-    const text = value === undefined || value === null ? '' : String(value);
+    const text = String(value ?? '');
     const states = [...(prop.getStates() ?? [])].sort((a, b) => compareStates(a.state, b.state));
+    const compatibility = useInspectorCompatibility();
+    const issues =
+        compatibility?.issues.filter(
+            (i) => i.severity === 'blocking' && i.location.propertyId === id && issueMatchesSource(i, source),
+        ) ?? [];
+    const deprecated =
+        api.find((item) => item.id === id)?.deprecated ??
+        (compatibility?.issues.some((i) => i.code === 'CORE_PROPERTY_DEPRECATED' && i.location.propertyId === id)
+            ? {}
+            : undefined);
+    const focused = issues.find((i) => i.issueId === compatibility?.focused) ?? issues[0];
+    const issueAttributes = focused ? { id: issueNodeId(focused), tabIndex: -1, 'data-core-invalid': true } : {};
+
+    const readOnly = useRef(props.readOnly);
+    readOnly.current = props.readOnly;
+    const editable =
+        <Args extends unknown[]>(action: (...args: Args) => void) =>
+        (...args: Args) => {
+            if (!readOnly.current) action(...args);
+        };
 
     const isCombination = source.kind === 'combination';
     const composeStyleReference = type === 'component_style' && config.getPlatform() === 'compose';
@@ -147,7 +242,7 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
             : undefined;
     const ownsState = (key: string) =>
         !isCombination || Boolean(ownCombinationProp?.getStates()?.some((item) => stateKey(item.state) === key));
-    const update = (next: string) => {
+    const update = editable((next: string) => {
         if (isCombination) {
             if (next !== '' || isSet) props.onCombinationChange?.(id, next === '' ? null : next);
             return;
@@ -158,25 +253,38 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
             // Непривязанное свойство сначала привязывается к вариации, затем значение уходит автосохранением.
             setLinkError(undefined);
             onLinkProperty(id, variationID)
-                .then(() => {
-                    config.addToken(id, next, api, variationID, styleID);
-                    onConfigUpdate();
-                })
+                .then(
+                    editable(() => {
+                        config.addToken(id, next, api, variationID, styleID);
+                        onConfigUpdate();
+                    }),
+                )
                 .catch(() => setLinkError('Не удалось привязать свойство к вариации'));
             return;
         } else config.addToken(id, next, api, variationID, styleID);
         onConfigUpdate();
-    };
+    });
 
-    const removeValue = () => {
+    // Выбор из списка `enum` пишет чистый литерал: значения состояний пересечения удаляются, поправку и прозрачность
+    // сбрасывает сама запись значения (у стиля и инварианта — `EnumProp.setLiteral`).
+    const writeEnumLiteral = editable((next: string) => {
+        if (isCombination) {
+            ownCombinationProp?.getStates()?.forEach((state) => props.onCombinationChange?.(id, null, state.state));
+            props.onCombinationChange?.(id, next);
+            return;
+        }
+        update(next);
+    });
+
+    const removeValue = editable(() => {
         if (isCombination) return props.onCombinationChange?.(id, null);
         config.removeToken(id, variationID, styleID);
         onConfigUpdate();
-    };
+    });
 
     // У иконки своя кнопка «Очистить» в пикере.
     const clear =
-        isSet && !readOnlyStyleReference && type !== 'icon' ? (
+        !props.readOnly && isSet && !readOnlyStyleReference && type !== 'icon' ? (
             <ClearButton label={label} onClear={removeValue} />
         ) : null;
 
@@ -192,6 +300,7 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
         const linked = Boolean(resolved) || tokens.colors.some((option) => option.value === current);
         return (
             <ColorControl
+                readOnly={props.readOnly}
                 label={name}
                 value={current}
                 color={(linked ? resolved : current) || 'transparent'}
@@ -206,14 +315,15 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
 
     const propertyApi = api.find((item) => item.id === id);
     // Состояния предлагаются по признаку свойства из меты; без признака — прежнее правило (цвет без `focus`).
-    const offered = bindableStates(propertyApi, isCombination);
+    // У рантайм-пропа состояний нет.
+    const offered = type === 'enum' ? [] : bindableStates(propertyApi, isCombination);
     const bindingActions = offered.length ? (
         <StateBindingMenu
             label={label}
             states={offered}
             combinations={allowsCombinations(propertyApi)}
-            disabled={!text}
-            onAdd={(selected: string[]) => {
+            disabled={props.readOnly || !text}
+            onAdd={editable((selected: string[]) => {
                 const key = stateKey(selected);
                 if (states.some((item) => stateKey(item.state) === key)) return;
                 if (isCombination) {
@@ -222,7 +332,7 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
                 }
                 config.addTokenState(id, { state: selected, value: text }, variationID, styleID);
                 onConfigUpdate();
-            }}
+            })}
         />
     ) : null;
 
@@ -267,34 +377,88 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
                     />
                 );
             }
-            if (type === 'value') {
-                // Сырой CSS ядра (`3rem`, `calc(var(--plasma-avatar-size) …)`): строка как есть, без единиц и приведения.
-                return <NumberControl label={name} value={current} unit="" parse={rawValue} onCommit={onChange} />;
-            }
-            if (type === 'shape') {
-                return <TokenField label={name} value={current} options={tokens.shapes} mark="↔" onChange={onChange} />;
-            }
-            if (type === 'shadow') {
+            const options = api.find((item) => item.id === id)?.valueOptions;
+            if (type === 'value' && options?.length) {
+                const selected = options.find((option) => option.toLowerCase() === current.toLowerCase()) ?? current;
                 return (
+                    <select
+                        className="component-style-enum"
+                        aria-label={name}
+                        title={
+                            config.getName() === 'SelectItem' && prop.getName() === 'itemType'
+                                ? 'Тип элемента выбора: Single — одиночный выбор, Multiple — множественный.'
+                                : undefined
+                        }
+                        value={selected}
+                        onChange={(event) => onChange(event.target.value)}
+                    >
+                        {!options.includes(selected) && <option value={selected}>{selected || '—'}</option>}
+                        {options.map((option) => (
+                            <option key={option} value={option}>
+                                {option}
+                            </option>
+                        ))}
+                    </select>
+                );
+            }
+            const controls = new Map<typeof type, ReactNode>([
+                ['value', <NumberControl label={name} value={current} unit="" parse={rawValue} onCommit={onChange} />],
+                [
+                    'shape',
+                    <TokenField label={name} value={current} options={tokens.shapes} mark="↔" onChange={onChange} />,
+                ],
+                [
+                    'shadow',
                     <TokenField
                         label={name}
                         value={current}
                         options={tokens.shadows}
                         mark={<TyGlyph name="shadow" />}
                         onChange={onChange}
+                    />,
+                ],
+                [
+                    'typography',
+                    <TypographyCombo label={name} value={current} options={tokens.typography} onChange={onChange} />,
+                ],
+                [
+                    'icon',
+                    <IconControl
+                        label={name}
+                        value={current}
+                        onChange={onChange}
+                        onClear={props.readOnly ? undefined : clearIcon}
+                    />,
+                ],
+            ]);
+            if (prop instanceof EnumProp) {
+                return (
+                    <EnumControl
+                        label={name}
+                        value={current}
+                        values={prop.getValues()}
+                        applied={props.appliedValue}
+                        unclean={
+                            !isSet
+                                ? undefined
+                                : prop.hasExtras()
+                                  ? `Значение${current ? ` «${current}»` : ''} сохранено с поправкой, прозрачностью или состояниями: выберите значение из списка`
+                                  : issues.some((i) => i.code === 'CORE_ENUM_VALUE_UNAVAILABLE')
+                                    ? `Значение «${current}» недопустимо в выбранной версии библиотеки: выберите значение из списка`
+                                    : undefined
+                        }
+                        disabled={props.readOnly}
+                        // Пустой выбор у заданного значения — сброс; у пустой строки он ничего не записывает.
+                        onChange={(next) => (next === '' ? isSet && removeValue() : writeEnumLiteral(next))}
                     />
                 );
             }
-            if (type === 'typography') {
-                return <TypographyCombo label={name} value={current} options={tokens.typography} onChange={onChange} />;
-            }
-            if (type === 'icon') {
-                return <IconControl label={name} value={current} onChange={onChange} onClear={clearIcon} />;
-            }
             return (
-                <div className="component-number-control is-raw">
-                    <input aria-label={name} readOnly value={current} />
-                </div>
+                controls.get(type) ?? (
+                    <div className="component-number-control is-raw">
+                        <input aria-label={name} readOnly value={current} />
+                    </div>
+                )
             );
         })();
         return (
@@ -310,21 +474,22 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
             const key = stateKey(state.state);
             const name = stateLabel(state.state);
             const inheritedFrom = props.inheritedStateSources?.[key];
-            const remove = ownsState(key) ? (
-                <StateRemoveButton
-                    label={`${label} ${name}`}
-                    onRemove={() => {
-                        if (isCombination) return props.onCombinationChange?.(id, null, state.state);
-                        config.removeTokenState(id, key, variationID, styleID);
-                        onConfigUpdate();
-                    }}
-                />
-            ) : null;
-            const onChange = (next: string) => {
+            const remove =
+                !props.readOnly && ownsState(key) ? (
+                    <StateRemoveButton
+                        label={`${label} ${name}`}
+                        onRemove={editable(() => {
+                            if (isCombination) return props.onCombinationChange?.(id, null, state.state);
+                            config.removeTokenState(id, key, variationID, styleID);
+                            onConfigUpdate();
+                        })}
+                    />
+                ) : null;
+            const onChange = editable((next: string) => {
                 if (isCombination) return props.onCombinationChange?.(id, next, state.state, state.alpha);
                 config.updateTokenState(id, key, { ...state, value: next }, variationID, styleID);
                 onConfigUpdate();
-            };
+            });
             // Набор, который признак свойства не допускает, сервер не даст править (`states_not_supported`):
             // строка видна только для чтения и удаляется.
             const allowed = isStateSetAllowed(propertyApi, state.state);
@@ -369,19 +534,50 @@ export const InspectorPropertyRow = (props: InspectorPropertyRowProps) => {
     const layout = (controlNode: ReactNode, rows?: ReactNode) => (
         <div
             className={`component-variation-property-group-row ${props.inheritedFrom ? 'is-inherited' : ''}`}
+            {...issueAttributes}
+            data-core-deprecated={deprecated ? true : undefined}
+            data-preview-warning={props.previewWarning ? true : undefined}
             data-property={prop.getName()}
             data-property-type={type}
         >
             <div className="component-variation-style-row">
-                {/* Подсказка своя, а не `title`: нативная появляется с задержкой и не везде. */}
                 <span
-                    className="sdds-style-role-label"
                     data-tooltip={`${label} · ${props.inheritedFrom ?? sourceLabel(source)}`}
+                    className={`sdds-style-role-label${deprecated || issues.length || props.previewWarning ? ' has-deprecated-property' : ''}`}
                 >
+                    {issues.length > 0 ? (
+                        <PropertyWarningIndicator
+                            blocking
+                            message={issues.map(coreIssueText).join('\n')}
+                        />
+                    ) : deprecated || props.previewWarning ? (
+                        <PropertyWarningIndicator
+                            message={[
+                                deprecated && `Свойство устарело${deprecated.message ? `: ${deprecated.message}` : ''}`,
+                                props.previewWarning,
+                            ]
+                                .filter(Boolean)
+                                .join('\n')}
+                        />
+                    ) : null}
                     <b>{label}</b>
                 </span>
                 <div className="component-variation-property-value">
-                    {controlNode}
+                    {issues.some((issue) => issue.code === 'CORE_VALUE_TYPE_CONFLICT') ? (
+                        <div className="component-number-control is-raw core-invalid-control">
+                            <input
+                                aria-label={label}
+                                aria-invalid="true"
+                                readOnly
+                                value={
+                                    issues.find((issue) => issue.code === 'CORE_VALUE_TYPE_CONFLICT')?.storedValue
+                                        ?.literal ?? text
+                                }
+                            />
+                        </div>
+                    ) : (
+                        controlNode
+                    )}
                     {type !== 'color' && <span className="component-property-clear-slot">{clear}</span>}
                 </div>
             </div>

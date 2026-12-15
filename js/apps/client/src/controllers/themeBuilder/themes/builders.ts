@@ -1,48 +1,21 @@
 import {
     createColorTokens,
-    createDefaultColorTokens,
     createMockColorTokens,
     createGradientTokens,
-    createDefaultGradientTokens,
     createMockGradientTokens,
     createMockShadowTokens,
-    createDefaultShadowTokens,
     createShadowTokens,
     createMockShapeTokens,
-    createDefaultShapeTokens,
     createShapeTokens,
     createMockTypographyTokens,
-    createDefaultTypographyTokens,
     createTypographyTokens,
     createFontFamilyTokens,
-    createDefaultFontFamilyTokens,
     createMockFontFamilyTokens,
-    createDefaultSpacingTokens,
     createSpacingTokens,
     createMockSpacingTokens,
 } from '../tokens';
-import type { PlatformsVariations, ThemeConfig, ThemeMeta, TokenType } from '../types';
+import type { PlatformsVariations, ThemeMeta, TokenType } from '../types';
 import { Theme } from '.';
-
-export const buildDefaultTheme = (config: ThemeConfig) => {
-    const color = createDefaultColorTokens(config);
-    const gradient = createDefaultGradientTokens(config);
-    const shadow = createDefaultShadowTokens(config);
-    const shape = createDefaultShapeTokens(config);
-    const spacing = createDefaultSpacingTokens(config);
-    const typography = createDefaultTypographyTokens(config);
-    const fontFamily = createDefaultFontFamilyTokens(config);
-
-    return new Theme(config.name, '0.1.0', {
-        color,
-        gradient,
-        shadow,
-        shape,
-        spacing,
-        typography,
-        fontFamily,
-    });
-};
 
 export const buildTheme = (meta: ThemeMeta, variations: PlatformsVariations, includeExtraTokens = false) => {
     const metaGrouped = meta.tokens.reduce((acc, token) => {

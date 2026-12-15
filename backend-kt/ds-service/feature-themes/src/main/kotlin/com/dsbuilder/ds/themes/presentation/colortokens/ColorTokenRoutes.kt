@@ -10,6 +10,7 @@ import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.themes.application.colortokens.AddColorTokenState
+import com.dsbuilder.ds.themes.application.colortokens.ColorTokenEditOrigin
 import com.dsbuilder.ds.themes.application.colortokens.ColorTokenMutation
 import com.dsbuilder.ds.themes.application.colortokens.ColorTokenUseCases
 import com.dsbuilder.ds.themes.application.colortokens.ColorTokenValue
@@ -137,11 +138,20 @@ private fun MoveColorTokenRequest.toCommand(): MoveColorToken? =
     uuid(groupId)?.let { MoveColorToken(editRevision, it, position, name) }
 
 /** Команда изменения или `null`, если идентификатор, платформа или режим не разобраны. */
+@Suppress("ReturnCount") // Неверные координаты участников и источников отклоняются до создания команды.
 fun UpdateColorTokenValuesRequest.toCommand(): UpdateColorTokenValues? {
     val values = members.associate { member ->
         (uuid(member.tokenId) ?: return null) to (member.values.toValues() ?: return null)
     }
-    return if (values.size == members.size) UpdateColorTokenValues(editRevision, values) else null
+    if (origins.size > 200) return null
+    val sources = origins.map { origin ->
+        ColorTokenEditOrigin(
+            uuid(origin.tokenId) ?: return null,
+            ThemeTokenPlatform.fromWire(origin.platform) ?: return null,
+            ThemeTokenMode.fromWire(origin.mode) ?: return null,
+        )
+    }.distinct()
+    return if (values.size == members.size) UpdateColorTokenValues(editRevision, values, sources) else null
 }
 
 private fun List<ColorTokenValueItem>.toValues(): List<ColorTokenValue>? = map { item ->

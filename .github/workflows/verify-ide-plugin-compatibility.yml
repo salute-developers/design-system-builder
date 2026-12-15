@@ -1,0 +1,48 @@
+name: Verify IDE plugin compatibility
+
+on:
+  workflow_call:
+    inputs:
+      plugin-version:
+        type: string
+        default: '0.1.0-dev'
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    name: Android Studio ${{ matrix.android-studio }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        android-studio:
+          - '2024.3.2.15'
+          - '2025.1.4.8'
+          - '2025.2.2.7'
+          - '2025.3.4.7'
+          - '2026.1.4.8'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify the plugin against Android Studio
+        working-directory: frontend-kt
+        env:
+          IDE_PLUGIN_VERSION: ${{ inputs.plugin-version }}
+          IDE_VERIFICATION_VERSION: ${{ matrix.android-studio }}
+        run: >-
+          ./gradlew :plugins:android-studio:verifyPlugin
+          "-PidePluginVersion=$IDE_PLUGIN_VERSION"
+          "-PidePluginVerificationVersion=$IDE_VERIFICATION_VERSION"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ide-plugin-verification-${{ matrix.android-studio }}
+          path: frontend-kt/plugins/android-studio/build/reports/pluginVerifier/
+          if-no-files-found: warn

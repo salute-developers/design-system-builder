@@ -167,7 +167,12 @@ internal fun ApplicationCall.requireInternalAccess(expectedApiKey: String?) {
 }
 
 internal suspend fun ApplicationCall.respondProjectError(error: Throwable) {
-    application.environment.log.error("Projects request failed", error)
+    if (error is IdentityProviderUnavailableException) {
+        // Сообщения cause могут содержать URL Keycloak с персональными данными.
+        application.environment.log.error("Projects request failed: identity provider unavailable")
+    } else {
+        application.environment.log.error("Projects request failed", error)
+    }
     when (error) {
         is InvalidProjectRequestException -> respond(HttpStatusCode.BadRequest, ErrorResponse(error.message.orEmpty()))
         is ForbiddenProjectActionException -> respond(HttpStatusCode.Forbidden, ErrorResponse(error.message.orEmpty()))

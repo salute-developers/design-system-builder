@@ -77,9 +77,18 @@ private fun Route.sizeTokenUpdateRoute(evaluator: PolicyEvaluator, useCases: Siz
         val baseRevisions = body.baseRevisions.orEmpty().entries.associate { (platform, revision) ->
             (ThemeTokenPlatform.fromWire(platform) ?: return@put call.respondFailure(BASE_REVISION)) to revision
         }
+        if (body.writePlatforms != null && body.writePlatforms.size !in 1..3) return@put call.respondFailure(BODY)
+        val writePlatforms = body.writePlatforms?.map { platform ->
+            ThemeTokenPlatform.fromWire(platform) ?: return@put call.respondFailure(BODY)
+        }?.toSet()
+        if (writePlatforms != null && writePlatforms.size != body.writePlatforms?.size) {
+            return@put call.respondFailure(BODY)
+        }
         val command = UpdateSizeTokenValue(
             SizeValueInput(body.valuePx, body.layers, body.fallbackElevation, body.platforms),
             baseRevisions,
+            writePlatforms,
+            body.preserveAndroidLayers,
         )
         val repeatable = call.repeatableThemeMutation(context, body) { value: UpdatedSizeToken ->
             value.toResponse()

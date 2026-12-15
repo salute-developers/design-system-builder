@@ -129,7 +129,8 @@ internal val editorComponentTools: List<McpToolDefinition> = listOf(
     editorTool(
         "component_property_set",
         "Set a literal, token binding or nested style reference for base, style or combination and " +
-            "state set. States must come from the existing catalog.",
+            "state set. States must come from the existing catalog. An enum property takes only a literal " +
+            "value from its values list (component_properties_get), without token, alpha, adjustment or states.",
         mapOf(
             "appearanceId" to editorString(required = true),
             "propertyId" to editorString(required = true),

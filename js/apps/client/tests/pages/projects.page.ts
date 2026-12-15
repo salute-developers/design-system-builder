@@ -32,7 +32,7 @@ export class ProjectsPage {
     }
 
     async openCreateDialog(): Promise<void> {
-        await this.page.goto(this.catalogURL);
+        await this.page.goto(this.catalogURL, { waitUntil: 'commit' });
         await this.createLink.click();
         await this.nameInput.waitFor({ state: 'visible' });
     }

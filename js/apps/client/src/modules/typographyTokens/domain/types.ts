@@ -50,6 +50,7 @@ export const TYPOGRAPHY_OVERRIDE_PLATFORMS: ReadonlyArray<{ id: TypographyOverri
 
 /** Свои значения платформы у стиля: только поля, которые отличаются от веба. */
 export interface TypographyOverride {
+    fontFamily?: string;
     sizePx?: number;
     lineHeightPx?: number;
     letterSpacingEm?: number;
@@ -89,7 +90,9 @@ export interface TypographyStyles {
 /** Правка стиля: размеры — на экране токена, веса и семейство — на всех экранах. */
 export interface TypographyStyleChange {
     /** Своё значение платформы: размеры и веса пишутся только в неё. */
-    platform?: TypographyOverridePlatform;
+    platform?: TypographyPlatform;
+    /** Перезаписать изменённые поля на всех платформах. */
+    allPlatforms?: boolean;
     size?: number;
     lineHeight?: number;
     letterSpacing?: number;

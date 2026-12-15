@@ -1,7 +1,10 @@
 package com.dsbuilder.ds.components.data
 
+import com.dsbuilder.ds.core.data.lockDraftSubjects
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insertReturning
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
 
 /** Записи редакций, общие для операций редактора оформления: создание объявлений и tombstone-удаления. */
@@ -230,6 +233,24 @@ internal object EditorWrites {
             it[styleId] = row[AppearanceCombinationMembersTable.styleId]
             it[position] = row[AppearanceCombinationMembersTable.position]
         }
+    }
+
+    /** Удаляет все платформенные поправки значения инварианта [ipvId], заблокировав их строки черновика. */
+    fun removeInvariantAdjustments(designSystemId: UUID, ipvId: UUID) {
+        val adjustments = InvariantPlatformParamAdjustmentsTable.selectAll()
+            .where { InvariantPlatformParamAdjustmentsTable.ipvId eq ipvId }.toList()
+        val ids = adjustments.map { it[InvariantPlatformParamAdjustmentsTable.id] }
+        check(lockDraftSubjects(designSystemId, "invariant-platform-param-adjustment", ids))
+        adjustments.forEach { removeInvariantAdjustment(designSystemId, it) }
+    }
+
+    /** Удаляет все платформенные поправки значения вариации [vpvId], заблокировав их строки черновика. */
+    fun removeVariationAdjustments(designSystemId: UUID, vpvId: UUID) {
+        val adjustments = VariationPlatformParamAdjustmentsTable.selectAll()
+            .where { VariationPlatformParamAdjustmentsTable.vpvId eq vpvId }.toList()
+        val ids = adjustments.map { it[VariationPlatformParamAdjustmentsTable.id] }
+        check(lockDraftSubjects(designSystemId, "variation-platform-param-adjustment", ids))
+        adjustments.forEach { removeVariationAdjustment(designSystemId, it) }
     }
 
     fun removeVariationAdjustment(designSystemId: UUID, row: ResultRow) {

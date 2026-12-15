@@ -37,6 +37,24 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         command: StyleCombinationRepository.Create,
     ): StyleCombination? {
         if (!canWriteReferences(projectId, systemAdmin, command)) return null
+        // Значение `enum` проверяется раньше типа: отказ называет допустимые значения выбранного Core.
+        EnumValueGuard.check(
+            command.propertyId,
+            EnumValueGuard.stored(
+                command.tokenId,
+                command.value,
+                command.alpha,
+                command.adjustment,
+                command.stateSetId,
+            ),
+        )
+        validateCoreAssignment(
+            command.propertyId,
+            command.appearanceId,
+            command.tokenId,
+            command.value,
+            command.stateSetId,
+        )
         IconValueGuard.check(command.propertyId, command.tokenId, command.value, null)
         val designSystemId = ComponentAppearancesTable.selectAll()
             .where { ComponentAppearancesTable.id eq command.appearanceId }
@@ -90,10 +108,10 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         }
         val existing = StyleCombinationsTable.selectAll().where {
             (StyleCombinationsTable.id eq id) and
-                ComponentOwnership.writableProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
+                ComponentOwnership.linkedProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
                 ComponentOwnership.writableAppearance(StyleCombinationsTable.appearanceId, projectId, systemAdmin)
         }.singleOrNull() ?: return null
-        checkIcon(existing, command)
+        validateUpdate(existing, command)
         val designSystemId = existing[StyleCombinationsTable.designSystemId]
         val changedPaths = buildSet {
             if (command.value != null) add("/value")
@@ -128,6 +146,21 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         return find(projectId, systemAdmin, id)
     }
 
+    private fun validateUpdate(existing: ResultRow, command: StyleCombinationRepository.Update) {
+        // Значение `enum` проверяется раньше типа: отказ называет допустимые значения выбранного Core.
+        checkEnum(existing, command)
+        checkIcon(existing, command)
+        validateCoreAssignment(
+            existing[StyleCombinationsTable.propertyId],
+            existing[StyleCombinationsTable.appearanceId],
+
+            if (command.tokenIdPresent) command.tokenId else existing[StyleCombinationsTable.tokenId],
+            command.value ?: existing[StyleCombinationsTable.value],
+            command.stateSetId ?: existing[StyleCombinationsTable.stateSetId],
+            StyleReferenceWriter.Source.Combination(existing[StyleCombinationsTable.id]),
+        )
+    }
+
     /** Значение свойства-иконки проверяется по каталогу; сохранённое значение принимается повторно. */
     private fun checkIcon(existing: ResultRow, command: StyleCombinationRepository.Update) = IconValueGuard.check(
         existing[StyleCombinationsTable.propertyId],
@@ -135,6 +168,21 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         command.value,
         existing[StyleCombinationsTable.value],
     )
+
+    /** Значение свойства `enum` после записи поверх сохранённых полей — только литерал из списка. */
+    private fun checkEnum(existing: ResultRow, command: StyleCombinationRepository.Update) {
+        val token = if (command.tokenIdPresent) command.tokenId else existing[StyleCombinationsTable.tokenId]
+        EnumValueGuard.check(
+            existing[StyleCombinationsTable.propertyId],
+            EnumValueGuard.stored(
+                token,
+                command.value ?: existing[StyleCombinationsTable.value],
+                if (command.alphaPresent) command.alpha else existing[StyleCombinationsTable.alpha],
+                if (command.adjustmentPresent) command.adjustment else existing[StyleCombinationsTable.adjustment],
+                command.stateSetId ?: existing[StyleCombinationsTable.stateSetId],
+            ),
+        )
+    }
 
     override suspend fun delete(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
         if (!lockComponentSubject(
@@ -149,7 +197,7 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         }
         val existing = StyleCombinationsTable.selectAll().where {
             (StyleCombinationsTable.id eq id) and
-                ComponentOwnership.writableProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
+                ComponentOwnership.linkedProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
                 ComponentOwnership.writableAppearance(StyleCombinationsTable.appearanceId, projectId, systemAdmin)
         }.singleOrNull() ?: return false
         val designSystemId = existing[StyleCombinationsTable.designSystemId]
@@ -303,11 +351,11 @@ private fun canWriteReferences(
     projectId: ProjectId,
     systemAdmin: Boolean,
     command: StyleCombinationRepository.Create,
-): Boolean = ComponentOwnership.canWriteProperty(projectId, systemAdmin, command.propertyId) &&
+): Boolean = ComponentOwnership.canUseProperty(projectId, systemAdmin, command.propertyId) &&
     ComponentOwnership.canWriteAppearance(projectId, systemAdmin, command.appearanceId) &&
     ComponentOwnership.canReadStateSet(projectId, systemAdmin, command.stateSetId) &&
     (command.tokenId == null || ComponentOwnership.canReadToken(projectId, systemAdmin, command.tokenId))
 
 private fun canWrite(projectId: ProjectId, systemAdmin: Boolean, value: StyleCombination): Boolean =
-    ComponentOwnership.canWriteProperty(projectId, systemAdmin, value.propertyId) &&
+    ComponentOwnership.canUseProperty(projectId, systemAdmin, value.propertyId) &&
         ComponentOwnership.canWriteAppearance(projectId, systemAdmin, value.appearanceId)

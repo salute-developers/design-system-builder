@@ -44,17 +44,18 @@ export const boxShadow = (layers: readonly ShadowLayer[]) =>
         .map((layer) => `${layer.offsetX}px ${layer.offsetY}px ${layer.blur}px ${layer.spread}px ${rgba(layer.color)}`)
         .join(', ');
 
+const layerDimensions = ['offsetX', 'offsetY', 'blur', 'spread'] as const;
+
 export const sameLayers = (a: readonly ShadowLayer[], b: readonly ShadowLayer[]) =>
     a.length === b.length &&
-    a.every(
-        (layer, index) =>
-            layer.offsetX === b[index].offsetX &&
-            layer.offsetY === b[index].offsetY &&
-            layer.blur === b[index].blur &&
-            layer.spread === b[index].spread &&
-            layer.color.toUpperCase() === b[index].color.toUpperCase() &&
-            (layer.colorRef ?? '') === (b[index].colorRef ?? ''),
-    );
+    a.every((layer, index) => {
+        const other = b[index];
+        return (
+            layerDimensions.every((field) => layer[field] === other[field]) &&
+            layer.color.toUpperCase() === other.color.toUpperCase() &&
+            (layer.colorRef ?? '') === (other.colorRef ?? '')
+        );
+    });
 
 /** Значение токена в форме операции изменения. */
 export const tokenValue = (token: SizeToken): SizeTokenValue | null => {
@@ -79,10 +80,27 @@ export const withValue = (token: SizeToken, value: SizeTokenValue | undefined): 
             const layers = value.platforms[platform];
             if (layers) platforms[platform] = { layers };
         });
-        return { ...token, layers: value.layers, fallbackElevation: value.fallbackElevation, platforms };
+        const native = { ...token.native };
+        const elevationOnly =
+            value.fallbackElevation !== token.fallbackElevation &&
+            sameLayers(value.layers, token.layers) &&
+            (['ios', 'android'] as const).every((platform) => {
+                const current = token.platforms[platform]?.layers;
+                const next = value.platforms[platform];
+                return current && next ? sameLayers(current, next) : current === next;
+            });
+        for (const platform of value.writeLayerPlatforms ?? value.writePlatforms ?? (['ios', 'android'] as const)) {
+            if (platform !== 'web' && !elevationOnly)
+                native[platform] = { layers: value.platforms[platform] ?? value.layers };
+        }
+        return { ...token, layers: value.layers, fallbackElevation: value.fallbackElevation, platforms, native };
     }
     if (token.kind !== 'shadow' && value.kind === 'dimension') {
-        return { ...token, valuePx: value.valuePx, platforms: { ...value.platforms } };
+        const native = { ...token.native };
+        for (const platform of value.writePlatforms ?? (['ios', 'android'] as const)) {
+            if (platform !== 'web') native[platform] = value.platforms[platform] ?? value.valuePx;
+        }
+        return { ...token, valuePx: value.valuePx, platforms: { ...value.platforms }, native };
     }
     return token;
 };

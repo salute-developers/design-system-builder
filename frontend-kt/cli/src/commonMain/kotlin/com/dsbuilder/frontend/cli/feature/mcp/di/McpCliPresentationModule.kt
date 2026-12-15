@@ -19,6 +19,7 @@ public fun mcpCliPresentationModule(): Module = module {
         McpServeCliCommand(
             runtime = get<ClientRuntime>(),
             docsReadUseCases = get<DocsReadUseCases>(),
+            designDocumentUseCases = get(),
             componentReadUseCases = get<ComponentReadUseCases>(),
             modelReadUseCase = get<ReadDesignSystemModelUseCase>(),
             listProjectsUseCase = get(),

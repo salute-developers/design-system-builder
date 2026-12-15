@@ -1,1 +1,5 @@
 lang: javascript
+loader:
+  exclude:
+    # Локальное средство сравнения со Storybook (npm run parity), в сборку клиента не входит.
+    - tests/parity

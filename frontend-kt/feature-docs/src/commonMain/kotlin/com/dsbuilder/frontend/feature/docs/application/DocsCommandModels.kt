@@ -42,6 +42,9 @@ public sealed interface DocsInitResult {
  * @property platform платформа документации; `null` — взять из project config.
  * @property aggregate запускать ли платформенную агрегацию перед сборкой пакета.
  * @property toolOverride путь платформенного инструмента из `--tool`.
+ * @property designCoreDir каталог общего слоя документации дизайна.
+ * @property designLayerDir каталог дополнений вертикали.
+ * @property artifactVersion версия публикуемой документации дизайна.
  */
 public data class DocsGenerateCommand(
     public val docsDir: String? = null,
@@ -49,6 +52,9 @@ public data class DocsGenerateCommand(
     public val platform: String? = null,
     public val aggregate: Boolean = true,
     public val toolOverride: String? = null,
+    public val designCoreDir: String? = null,
+    public val designLayerDir: String? = null,
+    public val artifactVersion: String? = null,
 )
 
 /**

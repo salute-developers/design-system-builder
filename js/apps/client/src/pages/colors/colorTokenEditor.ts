@@ -1,4 +1,7 @@
-import type { ColorTokenStructure } from '../../modules/colorTokens/application/colorTokenRepository';
+import type {
+    ColorTokenEditOrigin,
+    ColorTokenStructure,
+} from '../../modules/colorTokens/application/colorTokenRepository';
 import { getDraftAutosaveRevision, setDraftAutosaveActivity } from '../../api/draftAutosaveActivity';
 import {
     acceptTokenValueDetached,
@@ -159,6 +162,8 @@ export interface ColorTokenSession {
      * перезагрузки темы накладываются только они: правки того же токена из другого места не затираются.
      */
     edited: Map<string, Set<string>>;
+    /** Исходные поля текущего сохранения, отдельно от пересчитанных участников. */
+    editOrigins: Map<string, Map<string, ColorTokenEditOrigin>>;
     /**
      * Признаки своего значения платформы, заданные на экране и ещё не подтверждённые сервером: `<имя с
      * режимом>:<платформа>` → признак. Подтверждённые признаки берутся из прочитанного состояния.
@@ -283,6 +288,7 @@ export const colorTokenSession = (context: ColorTokenContext): ColorTokenSession
         overlay: null,
         loadedNames: new Set(),
         edited: new Map(),
+        editOrigins: new Map(),
         overrides: new Map(),
         detachments: new Map(),
         groups: [],
@@ -313,6 +319,7 @@ export const colorTokenSession = (context: ColorTokenContext): ColorTokenSession
             setDraftAutosaveActivity(context, 'color-tokens', session.autosave.overall().state);
             const unsaved = new Set(session.autosave.unsavedKeys());
             [...session.edited.keys()].forEach((key) => unsaved.has(key) || session.edited.delete(key));
+            [...session.editOrigins.keys()].forEach((key) => unsaved.has(key) || session.editOrigins.delete(key));
             notify(session);
         },
         onConfirmed: (payload, result) => {
@@ -337,6 +344,13 @@ export const colorTokenSession = (context: ColorTokenContext): ColorTokenSession
             confirmedValues.set(session, confirmed);
             const name = names.get(payload.tokenId);
             const parsed = name ? parseMemberName(name) : null;
+            if (parsed) {
+                const pending = session.editOrigins.get(tokenId(parsed));
+                for (const origin of payload.update.origins ?? []) {
+                    const address = `${origin.tokenId}:${origin.platform}:${origin.mode}`;
+                    if (pending?.get(address) === origin) pending.delete(address);
+                }
+            }
             if (result.type && parsed)
                 adoptFamilyType(session, { group: parsed.group, name: parsed.name }, result.type);
         },
@@ -572,7 +586,8 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
                     ),
                 }))
                 .filter((member) => member.values.length > 0);
-            return members.length ? { tokenId: payload.tokenId, update: { members } } : null;
+            const origins = [...(session.editOrigins.get(tokenId(key))?.values() ?? [])];
+            return members.length ? { tokenId: payload.tokenId, update: { members, origins } } : null;
         });
 
     const detach = (key: ColorTokenKey, mode: ColorMode, context: ColorContext, state: ColorState | null = null) => {
@@ -599,6 +614,18 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
         hasStateFormula(key.group) &&
         COLOR_MODES.every((mode) => !isDetached(session, `${mode}.${key.group}.default.${key.name}-${state}`));
 
+    const markOrigin = (key: ColorTokenKey, token: Token, platform: PaintPlatform) => {
+        const parsed = parseMemberName(token.getName());
+        if (!parsed?.mode) return;
+        const name = token.getName().slice(parsed.mode.length + 1);
+        const definition = session.definitions.get(name);
+        if (!definition) return;
+        const origins = session.editOrigins.get(tokenId(key)) ?? new Map<string, ColorTokenEditOrigin>();
+        const origin: ColorTokenEditOrigin = { tokenId: definition.id, platform, mode: parsed.mode };
+        origins.set(`${origin.tokenId}:${origin.platform}:${origin.mode}`, origin);
+        session.editOrigins.set(tokenId(key), origins);
+    };
+
     const markEdited = (key: ColorTokenKey, name: string) => {
         const id = tokenId(key);
         session.edited.set(id, (session.edited.get(id) ?? new Set()).add(name));
@@ -616,9 +643,10 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
     });
 
     /** Значения платформ определения: свои значения как есть, остальные — построенные из web. */
-    const applyPaint = (token: Token, { web, own }: MemberPaint) => {
-        token.setValue('web' as never, web as never);
+    const applyPaint = (token: Token, { web, own }: MemberPaint, platforms: readonly PaintPlatform[] = PLATFORMS) => {
+        if (platforms.includes('web')) token.setValue('web' as never, web as never);
         for (const platform of NATIVE_PLATFORMS) {
+            if (!platforms.includes(platform)) continue;
             const ownValue = own[platform];
             const value = ownValue ?? deriveNative(web, platform, stopResolver(token.getName()));
             token.setValue(platform as never, value as never);
@@ -643,6 +671,7 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
         mode: ColorMode,
         state: ColorState,
         webChanged: boolean,
+        platforms: readonly PaintPlatform[] = PLATFORMS,
     ) => {
         const parsed = parseMemberName(token.getName());
         const target = findColorToken(theme().theme, `${token.getName()}-${state}`);
@@ -670,21 +699,28 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
         const stateWeb = webChanged ? web : target.getValue('web' as never);
         if (stateWeb === undefined) return;
         markEdited({ group: parsed.group, name: parsed.name }, target.getName());
-        applyPaint(target, { web: stateWeb, own });
+        applyPaint(target, { web: stateWeb, own }, platforms);
     };
 
     /**
      * Значение определения и его состояний, которые считаются формулой. Состояния с ручным значением не меняются.
      */
-    const writeField = (key: ColorTokenKey, mode: ColorMode, token: Token | undefined, paint: MemberPaint) => {
+    const writeField = (
+        key: ColorTokenKey,
+        mode: ColorMode,
+        token: Token | undefined,
+        paint: MemberPaint,
+        platforms: readonly PaintPlatform[] = PLATFORMS,
+    ) => {
         if (!token) return;
         markEdited(key, token.getName());
         const webChanged = JSON.stringify(token.getValue('web' as never)) !== JSON.stringify(paint.web);
-        applyPaint(token, paint);
+        applyPaint(token, paint, platforms);
         const parsed = parseMemberName(token.getName());
         if (!parsed || parsed.state) return;
         COLOR_STATES.forEach((state) => {
-            if (stateFormula(key, state)) recomputeState(token, paint, mode, state, webChanged);
+            if (stateFormula(key, state))
+                recomputeState(token, paint, mode, state, platforms.includes('web') && webChanged, platforms);
         });
     };
 
@@ -745,22 +781,33 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
 
     return {
         /**
-         * Хранимое значение платформы поля: web — общее значение (iOS и Android без своих строк перестраиваются),
+         * Хранимое значение выбранной платформы; scope=all перестраивает все платформы без сохранения своих значений.
          * iOS или Android — своё значение этой платформы, `undefined` — своё значение снова строится из web. Новое
          * значение определения переносится в связанные подтемы вместе со своими значениями платформ, правка подтемы
          * снимает её связь.
          */
-        setValue(view: ColorTokenView, field: FieldId, platform: PaintPlatform, value: unknown) {
+        setValue(
+            view: ColorTokenView,
+            field: FieldId,
+            platform: PaintPlatform,
+            value: unknown,
+            scope: PaintPlatform | 'all' = platform,
+        ) {
             const { context, mode } = parseField(field);
             const state = view.state ?? null;
             // Состояние по формуле правится только через значение токена.
             if (state && stateFormula(view.key, state)) return;
             const token = memberToken(view.key, mode, context, state);
             if (!token) return;
+            const platforms = scope === 'all' ? PLATFORMS : [platform];
+            for (const originPlatform of platforms) markOrigin(view.key, token, originPlatform);
             // `undefined` у платформы — своего значения нет, оно строится из web.
             const { web, own } = paintOf(token);
-            const next = platform === 'web' ? { web: value, own } : { web, own: { ...own, [platform]: value } };
-            writeField(view.key, mode, token, next);
+            const next =
+                platform === 'web'
+                    ? { web: value, own: scope === 'all' ? {} : own }
+                    : { web, own: { ...own, [platform]: value } };
+            writeField(view.key, mode, token, next, platforms);
             // Ручная правка подтемы разрывает её связь с режимами явно, даже если значение совпало.
             if (context) for (const item of COLOR_MODES) detach(view.key, item, context, state);
             if (!context)
@@ -771,20 +818,27 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
                             target.mode,
                             memberToken(view.key, target.mode, target.context, state),
                             next,
+                            platforms,
                         );
                 }
             schedule(view.key);
         },
 
         /** Правка значения поля строкой: HEX, ссылка или слои градиента. */
-        setField(view: ColorTokenView, field: FieldId, value: string) {
-            this.setValue(view, field, 'web', webValue(value));
+        setField(view: ColorTokenView, field: FieldId, value: string, scope: PaintPlatform | 'all' = 'web') {
+            this.setValue(view, field, 'web', webValue(value), scope);
         },
 
         /** Значение выбора цвета для платформы. */
-        setPaint(view: ColorTokenView, field: FieldId, platform: PaintPlatform, paint: Paint) {
+        setPaint(
+            view: ColorTokenView,
+            field: FieldId,
+            platform: PaintPlatform,
+            paint: Paint,
+            scope: PaintPlatform | 'all' = platform,
+        ) {
             const value = writePaint(paint, platform);
-            this.setValue(view, field, platform, typeof value === 'string' ? webValue(value) : value);
+            this.setValue(view, field, platform, typeof value === 'string' ? webValue(value) : value, scope);
         },
 
         /**
@@ -798,14 +852,24 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
         },
 
         /** Новая прозрачность значения: у ссылки — прозрачность ссылки, у HEX — альфа-канал. */
-        setOpacity(view: ColorTokenView, field: FieldId, percent: number, platform: PaintPlatform = 'web') {
+        setOpacity(
+            view: ColorTokenView,
+            field: FieldId,
+            percent: number,
+            platform: PaintPlatform = 'web',
+            scope: PaintPlatform | 'all' = platform,
+        ) {
             const { context, mode } = parseField(field);
             const base = context ? view.contexts[context].values[mode] : view.modes[mode];
+            if (scope === 'all') {
+                for (const target of PLATFORMS) this.setOpacity(view, field, percent, target, target);
+                return;
+            }
             // Без своего значения платформы прозрачность меняется у значения Web, из которого она строится.
-            const current = platform === 'web' ? base : (base.platforms[platform] ?? base);
+            const current = platform === 'web' ? base : (base.native?.[platform] ?? base.platforms[platform] ?? base);
             if (!current) return;
             const opacity = Math.max(0, Math.min(100, Math.round(percent))) / 100;
-            this.setValue(view, field, platform, webValue(withStopOpacity(current.value, opacity)));
+            this.setValue(view, field, platform, webValue(withStopOpacity(current.value, opacity)), scope);
         },
 
         /** Восстанавливает наследование подтемы от значений режимов вместе со своими значениями платформ. */
@@ -819,7 +883,10 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
             const state = view.state ?? null;
             for (const mode of COLOR_MODES) {
                 const member = memberToken(view.key, mode, context, state);
-                if (member) session.detachments.set(member.getName(), false);
+                if (member) {
+                    session.detachments.set(member.getName(), false);
+                    markOrigin(view.key, member, 'web');
+                }
                 const source = memberToken(view.key, inheritedMode(context, mode), null, state);
                 if (source) writeField(view.key, mode, member, paintOf(source));
             }

@@ -11,26 +11,34 @@ import {
 } from 'react';
 
 import { ComposePreviewFrame, ComposePreviewFrameProps } from './ComposePreviewFrame';
+import { useModelPreviewUrl } from './useModelPreviewUrl';
+import type { EditorContextKey } from '../api/editorContracts';
 import { HostLayer, SlotRoot } from './ComposePreviewHost.styles';
 import type { PreviewPayloadInput, PreviewComponentDescription, PreviewPluginPlatform } from './types';
 
 /** Что область превью просит показать в общем iframe плагина. */
 export interface ComposePreviewHostRequest {
+    onExampleChange?: (change: import('./types').PreviewExampleChange) => void;
     /** Получатель кадра: область превью конкретного компонента. Смена получателя скрывает прежний кадр до `success`. */
     owner: string;
     /** Без payload область показывает состояние загрузки. */
     payload?: PreviewPayloadInput;
     /** Story, которую описывает `describe`; без него — story по умолчанию. */
     storyId?: string;
+    /** Компонент, который описывает `describe` до первого payload. */
+    componentId?: string;
     onDescription?: (description: PreviewComponentDescription) => void;
     onDescriptionError?: (error: Error) => void;
 }
 
 /**
- * Хост плагина превью одной платформы в разделе компонентов: одна сессия и один iframe на раздел и платформу. Область превью отдаёт ему свой узел,
+ * Хост плагина превью одной платформы. Область превью отдаёт ему свой узел,
  * и iframe позиционируется над ним; сам iframe в DOM не переносится, иначе браузер загрузил бы плагин заново.
  */
 export interface ComposePreviewHost {
+    coreRelease?: { releaseId: string };
+    /** Адрес той же сборки, которую использует общий iframe. */
+    pluginUrl?: string;
     /** Показывает iframe над `slot` и отправляет payload (и `describe` при смене компонента) в общую сессию. */
     render(request: ComposePreviewHostRequest, slot: HTMLElement): void;
     /** Скрывает iframe, если его сейчас показывает `owner`. Сессия и iframe остаются. */
@@ -48,21 +56,49 @@ const hostContexts: Record<PreviewPluginPlatform, Context<ComposePreviewHost | u
 export const useComposePreviewHost = (platform: PreviewPluginPlatform = 'compose') =>
     useContext(hostContexts[platform]);
 
+/** Пока модель перечитывается после смены Core, скрывает общий хост от компонентов старой модели. */
+export const ComposePreviewModelProvider = ({
+    context,
+    modelCore,
+    reload,
+    children,
+}: {
+    context: EditorContextKey | null;
+    modelCore?: string;
+    reload: () => void;
+    children: ReactNode;
+}) => {
+    const host = useComposePreviewHost();
+    const url = useModelPreviewUrl(context, modelCore, host ?? {}, reload);
+    return <hostContexts.compose.Provider value={url ? host : undefined}>{children}</hostContexts.compose.Provider>;
+};
+
+/** Состояние разрешения URL отдельно от работающего iframe. */
+const locationContexts = {
+    compose: createContext<{ error?: string; loading?: boolean }>({}),
+    web: createContext<{ error?: string; loading?: boolean }>({}),
+};
+export const usePreviewLocationStatus = (platform: PreviewPluginPlatform) => useContext(locationContexts[platform]);
+
 type FrameOptions = Pick<ComposePreviewFrameProps, 'timeoutMs' | 'loadManifest' | 'createSession'>;
 
 interface ComposePreviewHostProviderProps extends FrameOptions {
+    coreRelease?: ComposePreviewHost['coreRelease'];
     /** Платформа плагина: `compose` (по умолчанию) или `web`. У каждой платформы свой хост, сессия и iframe. */
     platform?: PreviewPluginPlatform;
     /** Адрес плагина; без него хоста нет. Смена адреса уничтожает сессию и iframe. */
     pluginUrl?: string;
     /** Контекст дизайн-системы: при смене сессия и iframe создаются заново. */
     scope?: string;
+    error?: string;
+    loading?: boolean;
     /** Запустить плагин сразу, до первой области превью: у дизайн-системы есть Compose-компоненты. */
     preload?: boolean;
     children: ReactNode;
 }
 
 interface ActiveRequest {
+    layerKey: string;
     request: ComposePreviewHostRequest;
     slot: HTMLElement;
 }
@@ -71,6 +107,9 @@ export const ComposePreviewHostProvider = ({
     platform = 'compose',
     pluginUrl,
     scope = '',
+    coreRelease,
+    error,
+    loading,
     preload = false,
     children,
     ...frameOptions
@@ -82,32 +121,41 @@ export const ComposePreviewHostProvider = ({
     // Без предзагрузки плагин запускается при первой области превью и дальше живёт до смены контекста.
     const [requestedKey, setRequestedKey] = useState<string>();
 
+    const coreReleaseId = coreRelease?.releaseId;
     const host = useMemo<ComposePreviewHost>(
         () => ({
+            pluginUrl,
+            coreRelease: coreReleaseId ? { releaseId: coreReleaseId } : undefined,
             render: (request, slot) => {
-                setActive({ request, slot });
+                setActive({ request, slot, layerKey });
                 setRequestedKey(layerKeyRef.current);
             },
-            hide: (owner) => setActive((current) => (current?.request.owner === owner ? undefined : current)),
+            hide: (owner) =>
+                setActive((current) =>
+                    current?.layerKey === layerKey && current.request.owner === owner ? undefined : current,
+                ),
         }),
-        [],
+        [pluginUrl, layerKey, coreReleaseId],
     );
 
     const HostContext = hostContexts[platform];
+    const LocationContext = locationContexts[platform];
 
     return (
-        <HostContext.Provider value={pluginUrl ? host : undefined}>
-            {children}
-            {pluginUrl && (preload || requestedKey === layerKey) && (
-                <ComposePreviewHostFrame
-                    key={layerKey}
-                    platform={platform}
-                    pluginUrl={pluginUrl}
-                    active={active}
-                    {...frameOptions}
-                />
-            )}
-        </HostContext.Provider>
+        <LocationContext.Provider value={{ error, loading }}>
+            <HostContext.Provider value={pluginUrl ? host : undefined}>
+                {children}
+                {pluginUrl && (preload || requestedKey === layerKey) && (
+                    <ComposePreviewHostFrame
+                        key={layerKey}
+                        platform={platform}
+                        pluginUrl={pluginUrl}
+                        active={active?.layerKey === layerKey ? active : undefined}
+                        {...frameOptions}
+                    />
+                )}
+            </HostContext.Provider>
+        </LocationContext.Provider>
     );
 };
 
@@ -152,6 +200,8 @@ const ComposePreviewHostFrame = ({ platform, pluginUrl, active, ...frameOptions 
                 payload={active?.request.payload}
                 subscriber={active?.request.owner}
                 storyId={active?.request.storyId}
+                componentId={active?.request.componentId}
+                onExampleChange={(change) => activeRef.current?.request.onExampleChange?.(change)}
                 onDescription={onDescription}
                 onDescriptionError={onDescriptionError}
                 {...frameOptions}
@@ -226,6 +276,7 @@ const followSlot = (layer: HTMLElement, slot: HTMLElement) => {
 let nextSlotId = 0;
 
 interface ComposePreviewSlotProps {
+    onExampleChange?: (change: import('./types').PreviewExampleChange) => void;
     /** Платформа плагина: область показывает iframe хоста этой платформы. По умолчанию `compose`. */
     platform?: PreviewPluginPlatform;
     pluginUrl: string;
@@ -235,6 +286,8 @@ interface ComposePreviewSlotProps {
     payload?: PreviewPayloadInput;
     /** Story, которую описывает `describe`; при смене описание запрашивается заново. */
     storyId?: string;
+    /** Компонент, который описывает `describe` до первого payload: область ждёт описание, показывая загрузку. */
+    componentId?: string;
     onDescription?: (description: PreviewComponentDescription) => void;
     onDescriptionError?: (error: Error) => void;
 }
@@ -249,8 +302,10 @@ export const ComposePreviewSlot = ({
     owner,
     payload,
     storyId,
+    componentId,
     onDescription,
     onDescriptionError,
+    onExampleChange,
 }: ComposePreviewSlotProps) => {
     const host = useComposePreviewHost(platform);
     const slotRef = useRef<HTMLDivElement>(null);
@@ -261,8 +316,11 @@ export const ComposePreviewSlot = ({
     useLayoutEffect(() => {
         const slot = slotRef.current;
         if (!host || !slot) return;
-        host.render({ owner: subscriber, payload, storyId, onDescription, onDescriptionError }, slot);
-    }, [host, subscriber, payload, storyId, onDescription, onDescriptionError]);
+        host.render(
+            { owner: subscriber, payload, storyId, componentId, onDescription, onDescriptionError, onExampleChange },
+            slot,
+        );
+    }, [host, subscriber, payload, storyId, componentId, onDescription, onDescriptionError, onExampleChange]);
 
     useLayoutEffect(() => {
         if (!host) return;
@@ -277,6 +335,8 @@ export const ComposePreviewSlot = ({
                 payload={payload}
                 subscriber={subscriber}
                 storyId={storyId}
+                componentId={componentId}
+                onExampleChange={onExampleChange}
                 onDescription={onDescription}
                 onDescriptionError={onDescriptionError}
             />

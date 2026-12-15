@@ -1,5 +1,6 @@
 package com.dsbuilder.ds.themes.data
 
+import com.dsbuilder.ds.core.application.DraftChangeCandidateIndex
 import com.dsbuilder.ds.core.application.DraftChangeHandler
 import com.dsbuilder.ds.core.application.DraftSubjectChange
 import com.dsbuilder.ds.core.data.lockDraftSubject
@@ -15,14 +16,15 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.core.LongColumnType
 import org.jetbrains.exposed.v1.core.UUIDColumnType
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.security.MessageDigest
 import java.util.UUID
-
-/** Рассчитанные ступени принадлежат перестроению; отличающиеся от расчёта ручные цвета — отдельным правкам. */
+/** Шаблон и перестроение дают предыдущее значение растяжки; ручные цвета остаются отдельными правками. */
 internal fun withPaletteRebuildJournal(handlers: List<DraftChangeHandler>): List<DraftChangeHandler> {
     val ramps = handlers.single { it.entityType == "palette-ramp" }
     val steps = handlers.single { it.entityType == "palette-step" }
@@ -31,7 +33,7 @@ internal fun withPaletteRebuildJournal(handlers: List<DraftChangeHandler>): List
         when (delegate.entityType) {
             "palette-ramp" -> object : DraftChangeHandler by delegate {
                 // Представление растяжки зависит и от редакций ступеней: одного источника недостаточно.
-                override val candidateIndex: com.dsbuilder.ds.core.application.DraftChangeCandidateIndex? = null
+                override val candidateIndex: DraftChangeCandidateIndex? = null
                 override fun canRemoveCreated(versionId: UUID, entityId: UUID): Boolean =
                     projection.canRemoveCreated(versionId, entityId)
 
@@ -41,6 +43,13 @@ internal fun withPaletteRebuildJournal(handlers: List<DraftChangeHandler>): List
                     previousSequenceNumber: Long,
                     entityId: UUID,
                 ) = projection.ramp(designSystemId, sequenceNumber, previousSequenceNumber, entityId)
+
+                override fun describeEntities(
+                    designSystemId: UUID,
+                    sequenceNumber: Long,
+                    previousSequenceNumber: Long,
+                    entityIds: Set<UUID>,
+                ) = projection.rampsByIds(designSystemId, sequenceNumber, previousSequenceNumber, entityIds)
 
                 override fun describe(
                     designSystemId: UUID,
@@ -64,13 +73,20 @@ internal fun withPaletteRebuildJournal(handlers: List<DraftChangeHandler>): List
                         ?: delegate.revert(versionId, entityId, removeStableEntity)
             }
             "palette-step" -> object : DraftChangeHandler by delegate {
-                override val candidateIndex: com.dsbuilder.ds.core.application.DraftChangeCandidateIndex? = null
+                override val candidateIndex: DraftChangeCandidateIndex? = null
                 override fun describeEntity(
                     designSystemId: UUID,
                     sequenceNumber: Long,
                     previousSequenceNumber: Long,
                     entityId: UUID,
                 ) = projection.step(designSystemId, sequenceNumber, previousSequenceNumber, entityId)
+
+                override fun describeEntities(
+                    designSystemId: UUID,
+                    sequenceNumber: Long,
+                    previousSequenceNumber: Long,
+                    entityIds: Set<UUID>,
+                ) = projection.stepsByIds(designSystemId, sequenceNumber, previousSequenceNumber, entityIds)
 
                 override fun describe(
                     designSystemId: UUID,
@@ -144,6 +160,27 @@ private class PaletteRebuildProjection(
         }
     }
 
+    fun rampsByIds(owner: UUID, sequence: Long, previous: Long, ids: Set<UUID>): List<DraftSubjectChange> {
+        val changes = rampHandler.describeEntities(owner, sequence, previous, ids)
+        val plans = plans(changes, sequence, previous)
+        return changes.mapNotNull { plans[it.entityId]?.change() ?: it.takeUnless(::implicitTemplate) }
+    }
+
+    fun stepsByIds(owner: UUID, sequence: Long, previous: Long, ids: Set<UUID>): List<DraftSubjectChange> {
+        val parents = StablePaletteSteps.selectAll().where { StablePaletteSteps.id inList ids }
+            .associate { it[StablePaletteSteps.id] to it[StablePaletteSteps.rampId] }
+        val plans = plans(
+            rampHandler.describeEntities(owner, sequence, previous, parents.values.toSet()),
+            sequence,
+            previous,
+        )
+        val changes = stepHandler.describeEntities(owner, sequence, previous, ids).associateBy { it.entityId }
+        return ids.mapNotNull { id ->
+            val plan = plans[parents[id]]
+            if (plan == null) changes[id] else plan.steps.singleOrNull { it.id == id }?.let(plan::manualChange)
+        }
+    }
+
     fun steps(owner: UUID, sequence: Long, previous: Long, limit: Int?): List<DraftSubjectChange> {
         val changes = stepHandler.describe(owner, sequence, previous, limit)
         val plans = plans(rampHandler.describe(owner, sequence, previous), sequence, previous)
@@ -193,7 +230,7 @@ private class PaletteRebuildProjection(
         }
     }
 
-    private fun restoreRamp(version: UUID, entity: UUID, owner: UUID, plan: RebuildPlan): Boolean = when {
+    private fun restoreRamp(version: UUID, entity: UUID, owner: UUID, plan: RampJournalPlan): Boolean = when {
         plan.createdRamp -> {
             // Ручные ступени проверены до удаления; каскадный FK не служит защитой от их потери.
             rampHandler.revert(version, entity, removeStableEntity = true)
@@ -229,7 +266,7 @@ private class PaletteRebuildProjection(
         }
     }
 
-    private fun stepPlan(boundary: JournalBoundary, entity: UUID): RebuildPlan? {
+    private fun stepPlan(boundary: JournalBoundary, entity: UUID): RampJournalPlan? {
         val ramp = StablePaletteSteps.selectAll().where { StablePaletteSteps.id eq entity }
             .singleOrNull()?.get(StablePaletteSteps.rampId) ?: return null
         val plans = plans(
@@ -240,13 +277,31 @@ private class PaletteRebuildProjection(
         return plans.values.firstOrNull { ramp -> ramp.steps.any { it.id == entity } }
     }
 
-    private fun plans(changes: List<DraftSubjectChange>, sequence: Long, previous: Long): Map<UUID, RebuildPlan> {
-        val rebuilt = changes.filter { it.currentValue?.text("origin") == "rebuild" }
-        if (rebuilt.isEmpty()) return emptyMap()
-        val children = children(rebuilt.map { it.entityId }, sequence, previous)
-        val tenants = rebuilt.map { UUID.fromString(requireNotNull(it.currentValue).text("tenant_id")) }.distinct()
+    private fun plans(changes: List<DraftSubjectChange>, sequence: Long, previous: Long): Map<UUID, RampJournalPlan> {
+        val projected = changes.filter { change ->
+            val origin = change.currentValue?.text("origin")
+            origin == "rebuild" || (origin == "template" && !implicitTemplate(change))
+        }
+        if (projected.isEmpty()) return emptyMap()
+        val children = children(projected.map { it.entityId }, sequence, previous)
+        // Нужны только исходные растяжки этой порции, а не весь шаблон каждой темы.
+        val sources = projected.flatMap { change ->
+            val after = requireNotNull(change.currentValue)
+            listOf(change.previousValue ?: defaultRamp(after), after).map { value ->
+                Triple(
+                    UUID.fromString(value.text("tenant_id")),
+                    requireNotNull(ThemePaletteType.fromWire(value.text("source_type"))),
+                    value.text("source_shade"),
+                )
+            }
+        }.distinct()
         val template = TenantPaletteTemplateTable.selectAll()
-            .where { TenantPaletteTemplateTable.tenantId inList tenants }
+            .where {
+                sources.map { (tenant, type, shade) ->
+                    (TenantPaletteTemplateTable.tenantId eq tenant) and
+                        (TenantPaletteTemplateTable.type eq type) and (TenantPaletteTemplateTable.shade eq shade)
+                }.reduce { left, right -> left or right }
+            }
             .groupBy {
                 Triple(
                     it[TenantPaletteTemplateTable.tenantId],
@@ -257,18 +312,22 @@ private class PaletteRebuildProjection(
             .mapValues { (_, rows) ->
                 rows.associate { it[TenantPaletteTemplateTable.step] to it[TenantPaletteTemplateTable.value] }
             }
-        return rebuilt.mapNotNull { change ->
+        return projected.mapNotNull { change ->
             val after = requireNotNull(change.currentValue)
             val before = change.previousValue ?: defaultRamp(after)
             val tenant = UUID.fromString(after.text("tenant_id"))
             fun source(value: JsonObject) =
                 template[Triple(tenant, value.text("source_type"), value.text("source_shade"))].orEmpty()
-            val anchorStep = after["anchor_step"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-            val generated = PaletteRampRebuilder.rebuild(source(after), anchorStep, after.text("anchor_value"))
-                ?: return@mapNotNull null
+            val generated = if (after.text("origin") == "rebuild") {
+                val anchorStep = after["anchor_step"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                PaletteRampRebuilder.rebuild(source(after), anchorStep, after.text("anchor_value"))
+                    ?: return@mapNotNull null
+            } else {
+                source(after)
+            }
             val steps = children[change.entityId].orEmpty()
             val baseline = source(before) + steps.mapNotNull { step -> step.before?.let { step.number to it } }
-            change.entityId to RebuildPlan(change, before, after, steps, generated, baseline)
+            change.entityId to RampJournalPlan(change, before, after, steps, generated, baseline)
         }.toMap()
     }
 }
@@ -303,7 +362,7 @@ private fun restoreGeneratedSteps(version: UUID, steps: List<JournalPaletteStep>
 
 private data class JournalPaletteStep(val id: UUID, val number: Int, val before: String?, val after: String?)
 
-private data class RebuildPlan(
+private data class RampJournalPlan(
     val original: DraftSubjectChange,
     val before: JsonObject,
     val after: JsonObject,
@@ -319,10 +378,12 @@ private data class RebuildPlan(
     fun change(): DraftSubjectChange {
         val beforeValue = JsonObject(before + ("steps" to colors(baseline)))
         val afterValue = JsonObject(after + ("steps" to colors(generated)))
+        val previousValue = beforeValue.takeUnless { createdRamp }
         return original.copy(
-            previousValue = beforeValue.takeUnless { createdRamp },
+            previousValue = previousValue,
             currentValue = afterValue,
-            changedPaths = original.changedPaths + "/steps",
+            changedPaths = (previousValue?.keys.orEmpty() + afterValue.keys)
+                .filter { previousValue?.get(it) != afterValue[it] }.mapTo(sortedSetOf()) { "/$it" },
             comparisonRevision = comparisonRevision(original, steps),
         )
     }

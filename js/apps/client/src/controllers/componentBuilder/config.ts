@@ -1,10 +1,11 @@
 import type { ComponentAPI, ComponentPlatform, ComponentVariation, Meta, State } from './type';
-import { Props } from './props';
+import { EnumProp, Props } from './props';
 import { Variation } from './variation';
 import { Default } from './default';
 
 /** Значения свойств, действующие, когда выбраны все стили из `styleIDs`. */
 export interface Combination {
+    authoredId?: string;
     styleIDs: string[];
     props: Props;
 }
@@ -29,7 +30,13 @@ export class Config {
 
     private variationNames = new Map<string, string>();
 
+    /** Роль цветовой схемы из модели оформления; `undefined` — данные без роли, она узнаётся по имени. */
+    private colorSchemeVariationID?: string | null;
+
     private readonly platform: ComponentPlatform;
+    private readonly coreReleaseId?: string;
+    private readonly coreSelectionRevision?: number;
+    private readonly componentId?: string;
 
     constructor(meta: Meta, configID?: string) {
         const { name, description, sources } = meta;
@@ -40,6 +47,9 @@ export class Config {
         const { api, configs, variations } = sources;
         this.previewMetadata = meta.preview;
         this.platform = meta.platform ?? 'web';
+        this.coreReleaseId = meta.serverBinding?.coreReleaseId;
+        this.coreSelectionRevision = meta.serverBinding?.coreSelectionRevision;
+        this.componentId = meta.serverBinding?.componentId;
 
         const appearance = configID ? configs.find((item) => item.id === configID) : configs[0];
         const config = appearance?.config;
@@ -56,6 +66,7 @@ export class Config {
 
         // Имя оси в конфигурации важнее имени вариации каталога: ось может быть переименована только здесь.
         this.variationNames = new Map(config.variations.flatMap((item) => (item.name ? [[item.id, item.name]] : [])));
+        this.colorSchemeVariationID = config.colorSchemeVariationID;
         this.variations = config.variations.map((item) => {
             const variation = this.getVariationName(variations, item.id);
 
@@ -65,6 +76,7 @@ export class Config {
         this.invariants = new Props(config.invariantProps, api);
         this.combinations = (config.combinations ?? []).map((item) => ({
             styleIDs: item.styleIDs,
+            authoredId: item.authoredId,
             props: new Props(item.props, api),
         }));
 
@@ -96,6 +108,14 @@ export class Config {
     /** Имена вариаций из каталога компонента по ID: не зависят от переименования оси в конфигурации. */
     public getCatalogVariationNames(): ReadonlyMap<string, string> {
         return new Map(this.meta.sources.variations.map(({ id, name }) => [id, name]));
+    }
+
+    /**
+     * ID вариации с ролью цветовой схемы оформления. `null` — роль не назначена, `undefined` — данные о роли не пришли
+     * (прежний сервер, локальные данные).
+     */
+    public getColorSchemeVariationID() {
+        return this.colorSchemeVariationID;
     }
 
     public getCombinations() {
@@ -133,6 +153,16 @@ export class Config {
 
     public getInvariants() {
         return this.invariants;
+    }
+
+    /** Core той модели, из которой построено оформление; не входит в конфигурацию генератора. */
+    /** Ревизия исходной модели, которую сохраняют вместе с локальной правкой. */
+    public getCoreSelectionRevision() {
+        return this.coreSelectionRevision;
+    }
+
+    public getCoreReleaseId() {
+        return this.coreReleaseId;
     }
 
     public getPlatform() {
@@ -201,7 +231,9 @@ export class Config {
         const props = this.getProps(variationID, styleID);
         const prop = props?.getProp(tokenID);
 
-        prop?.setValue(value);
+        // Значение `enum` — только литерал: прежние поправка, прозрачность и состояния записи сбрасываются.
+        if (prop instanceof EnumProp) prop.setLiteral(String(value));
+        else prop?.setValue(value);
         this.revision += 1;
     }
 
@@ -294,6 +326,7 @@ export class Config {
         const newInvariantProps = this.invariants.getList().map((item) => ({
             id: item.getID(),
             value: item.getValue(),
+            alpha: item.getAlpha(),
             states: item.getStates(),
             adjustment: item.getAdjustment(),
         }));
@@ -310,6 +343,7 @@ export class Config {
                     .map((prop) => ({
                         id: prop.getID(),
                         value: prop.getValue(),
+                        alpha: prop.getAlpha(),
                         states: prop.getStates(),
                         adjustment: prop.getAdjustment(),
                     })),

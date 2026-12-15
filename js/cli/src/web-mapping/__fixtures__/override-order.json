@@ -1,0 +1,355 @@
+[
+    {
+        "name": "вариация перекрывает инвариант, пересечение перекрывает обоих",
+        "variations": [
+            {
+                "name": "size",
+                "colorScheme": false
+            },
+            {
+                "name": "view",
+                "colorScheme": true
+            }
+        ],
+        "invariant": {
+            "labelPlacement": "outer"
+        },
+        "styles": {
+            "size=xs": {
+                "labelPlacement": "inner"
+            }
+        },
+        "combinations": [
+            {
+                "members": {
+                    "size": "xs",
+                    "view": "accent"
+                },
+                "values": {
+                    "labelPlacement": "none"
+                }
+            }
+        ],
+        "cases": [
+            {
+                "selected": {
+                    "size": "xs",
+                    "view": "accent"
+                },
+                "expected": {
+                    "labelPlacement": "none"
+                }
+            },
+            {
+                "selected": {
+                    "size": "xs",
+                    "view": "default"
+                },
+                "expected": {
+                    "labelPlacement": "inner"
+                }
+            },
+            {
+                "selected": {
+                    "size": "m",
+                    "view": "default"
+                },
+                "expected": {
+                    "labelPlacement": "outer"
+                }
+            }
+        ]
+    },
+    {
+        "name": "пересечение перекрывает вариацию",
+        "variations": [
+            {
+                "name": "size",
+                "colorScheme": false
+            },
+            {
+                "name": "view",
+                "colorScheme": true
+            }
+        ],
+        "invariant": {},
+        "styles": {
+            "size=xs": {
+                "labelPlacement": "inner"
+            }
+        },
+        "combinations": [
+            {
+                "members": {
+                    "size": "xs",
+                    "view": "accent"
+                },
+                "values": {
+                    "labelPlacement": "none"
+                }
+            }
+        ],
+        "cases": [
+            {
+                "selected": {
+                    "size": "xs",
+                    "view": "accent"
+                },
+                "expected": {
+                    "labelPlacement": "none"
+                }
+            },
+            {
+                "selected": {
+                    "size": "xs",
+                    "view": "default"
+                },
+                "expected": {
+                    "labelPlacement": "inner"
+                }
+            },
+            {
+                "selected": {
+                    "size": "m",
+                    "view": "accent"
+                },
+                "expected": {}
+            }
+        ]
+    },
+    {
+        "name": "цветовая схема последней по роли, а не по имени view",
+        "variations": [
+            {
+                "name": "tone",
+                "colorScheme": true
+            },
+            {
+                "name": "size",
+                "colorScheme": false
+            },
+            {
+                "name": "view",
+                "colorScheme": false
+            }
+        ],
+        "invariant": {},
+        "styles": {
+            "tone=accent": {
+                "labelPlacement": "none"
+            },
+            "size=xs": {
+                "labelPlacement": "inner"
+            },
+            "view=accent": {
+                "labelPlacement": "outer"
+            }
+        },
+        "combinations": [],
+        "cases": [
+            {
+                "selected": {
+                    "tone": "accent",
+                    "size": "xs",
+                    "view": "accent"
+                },
+                "expected": {
+                    "labelPlacement": "none"
+                }
+            },
+            {
+                "selected": {
+                    "tone": "default",
+                    "size": "xs",
+                    "view": "accent"
+                },
+                "expected": {
+                    "labelPlacement": "outer"
+                }
+            },
+            {
+                "selected": {
+                    "tone": "default",
+                    "size": "xs",
+                    "view": "default"
+                },
+                "expected": {
+                    "labelPlacement": "inner"
+                }
+            }
+        ]
+    },
+    {
+        "name": "без роли у всех вариаций цветовая схема — вариация с именем view",
+        "variations": [
+            {
+                "name": "view",
+                "colorScheme": false
+            },
+            {
+                "name": "size",
+                "colorScheme": false
+            }
+        ],
+        "invariant": {},
+        "styles": {
+            "view=accent": {
+                "labelPlacement": "none"
+            },
+            "size=xs": {
+                "labelPlacement": "inner"
+            }
+        },
+        "combinations": [],
+        "cases": [
+            {
+                "selected": {
+                    "view": "accent",
+                    "size": "xs"
+                },
+                "expected": {
+                    "labelPlacement": "none"
+                }
+            },
+            {
+                "selected": {
+                    "view": "default",
+                    "size": "xs"
+                },
+                "expected": {
+                    "labelPlacement": "inner"
+                }
+            }
+        ]
+    },
+    {
+        "name": "пересечения равной длины по ключу членов, длинное пересечение после коротких",
+        "variations": [
+            {
+                "name": "size",
+                "colorScheme": false
+            },
+            {
+                "name": "labelPlacement",
+                "colorScheme": false
+            },
+            {
+                "name": "view",
+                "colorScheme": true
+            }
+        ],
+        "invariant": {},
+        "styles": {},
+        "combinations": [
+            {
+                "members": {
+                    "size": "xs",
+                    "labelPlacement": "outer",
+                    "view": "default"
+                },
+                "values": {
+                    "labelPlacement": "outer"
+                }
+            },
+            {
+                "members": {
+                    "size": "xs",
+                    "view": "accent"
+                },
+                "values": {
+                    "labelPlacement": "none"
+                }
+            },
+            {
+                "members": {
+                    "labelPlacement": "outer",
+                    "size": "xs"
+                },
+                "values": {
+                    "labelPlacement": "inner"
+                }
+            }
+        ],
+        "cases": [
+            {
+                "selected": {
+                    "size": "xs",
+                    "labelPlacement": "outer",
+                    "view": "accent"
+                },
+                "expected": {
+                    "labelPlacement": "none"
+                }
+            },
+            {
+                "selected": {
+                    "size": "xs",
+                    "labelPlacement": "outer",
+                    "view": "default"
+                },
+                "expected": {
+                    "labelPlacement": "outer"
+                }
+            },
+            {
+                "selected": {
+                    "size": "xs",
+                    "labelPlacement": "inner",
+                    "view": "default"
+                },
+                "expected": {}
+            }
+        ]
+    },
+    {
+        "name": "ключи членов сравниваются по кодовым единицам, а не по локали",
+        "variations": [
+            {
+                "name": "Tone",
+                "colorScheme": false
+            },
+            {
+                "name": "size",
+                "colorScheme": false
+            },
+            {
+                "name": "view",
+                "colorScheme": true
+            }
+        ],
+        "invariant": {},
+        "styles": {},
+        "combinations": [
+            {
+                "members": {
+                    "size": "m",
+                    "view": "accent"
+                },
+                "values": {
+                    "labelPlacement": "inner"
+                }
+            },
+            {
+                "members": {
+                    "Tone": "x",
+                    "view": "accent"
+                },
+                "values": {
+                    "labelPlacement": "none"
+                }
+            }
+        ],
+        "cases": [
+            {
+                "selected": {
+                    "Tone": "x",
+                    "size": "m",
+                    "view": "accent"
+                },
+                "expected": {
+                    "labelPlacement": "inner"
+                }
+            }
+        ]
+    }
+]

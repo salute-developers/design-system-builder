@@ -136,27 +136,34 @@ Endpoint MUST принимать `multipart/form-data` с ровно одной 
 После успешной авторизации, приемочной валидации и ownership-проверки сервис MUST сохранить исходный `tar.gz` byte-for-byte в configured S3-compatible bucket и MUST записать его metadata отдельно от содержимого archive.
 
 #### Scenario: Raw bundle сохранен
-- **WHEN** все синхронные проверки успешно завершены
+- **WHEN** все синхронные проверки успешно завершены и сервис впервые принимает этот архив в проекте
 - **THEN** сервис SHALL выполнить S3 `PutObject` исходных compressed bytes по уникальному object key, включающему trusted `projectId` и новый `bundleId`
 - **AND** сервис SHALL сохранить bucket, object key, SHA-256, compressed/uncompressed sizes, manifest snapshot, actor audit context и время загрузки
 
 #### Scenario: S3 временно недоступен
 - **WHEN** S3 `PutObject` завершается timeout или server error
 - **THEN** сервис MUST вернуть `503 Service Unavailable`
-- **AND** database transaction создания bundle/job MUST NOT начинаться
+- **AND** сервис MUST сохранить резерв для повтора, не создавая готовое к обработке задание
 
-#### Scenario: Повторная загрузка одинакового archive
-- **WHEN** клиент повторно загружает archive с тем же SHA-256 без согласованного idempotency contract
-- **THEN** сервис SHALL создать новый bundle с новым `bundleId`
-- **AND** ранее сохраненный raw bundle MUST NOT быть перезаписан
+#### Scenario: Повторная и одновременная загрузка одного архива
+- **WHEN** после авторизации и проверки принадлежности ДС поступают запросы с одинаковым SHA-256 исходных compressed bytes в одном проекте
+- **THEN** для активной или обрабатываемой публикации каждый успешный ответ SHALL вернуть одни и те же `bundleId` и `jobId`
+- **AND** при одновременной первой загрузке SHALL появиться один raw object, одно задание обработки и один префикс публикации
+- **AND** повтор после публикации MUST сохранить активный указатель и содержимое S3
+
+#### Scenario: Повтор ранее заменённого архива
+- **WHEN** получен архив заменённой публикации, а очистка её объектов ещё не начиналась
+- **THEN** сервис SHALL атомарно отменить ожидающую очистку и повторно поставить прежнее задание в очередь с теми же идентификаторами
+- **AND** активный указатель SHALL переключиться только после успешной обработки
+- **AND** если очистка уже началась, сервис SHALL вернуть 503 для повтора после её окончания
+- **AND** после полной очистки допустима новая загрузка с новыми идентификаторами
 
 #### Scenario: Persistence завершается ошибкой
-- **WHEN** S3 object сохранен, но database transaction не может создать metadata и job
-- **THEN** сервис MUST отдельным чтением проверить наличие committed bundle metadata
-- **AND** сервис MUST попытаться удалить сохраненный object через S3 `DeleteObject` только если отсутствие metadata подтверждено
-- **AND** при подтвержденном commit сервис MUST сохранить object и вернуть успешный результат с ранее сгенерированными identifiers
-- **AND** при недоступной проверке сервис MUST сохранить object для последующей reconciliation
-- **AND** при подтвержденном отсутствии metadata или недоступной проверке сервис MUST NOT возвращать успешный ответ
+- **WHEN** S3 object сохранён, но commit создания metadata и job не подтверждён
+- **THEN** сервис SHALL отдельным чтением проверить committed metadata и вернуть прежние идентификаторы при подтверждённом commit
+- **AND** при отсутствии подтверждения сервис SHALL вернуть 503
+- **AND** при rollback резерв, зафиксированный до `PutObject`, SHALL сохранить идентификаторы для повтора
+- **AND** повтор SHALL использовать тот же ключ S3 и при уже существующем объекте проверить SHA-256 и размер
 
 ### Requirement: S3 configuration и readiness
 Documentation service MUST получать endpoint, region, bucket, credentials, path-style mode, prefix и timeouts S3 client из environment/application configuration и MUST проверять доступность configured bucket без автоматического создания production bucket.

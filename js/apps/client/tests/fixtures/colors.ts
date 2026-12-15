@@ -23,7 +23,8 @@ export const test = base.extend<Fixtures>({
                 prepareColorData(tokenValues, initialTheme.id)),
         );
     },
-    changedColor: async ({ colorData, tokenValues, versionsApi, initialTheme }, use) => {
+    changedColor: async ({ colorData, tokenValues, versionsApi, initialTheme, publicationSystem }, use) => {
+        void publicationSystem;
         await versionsApi.publish('0.1.0', 'QA color baseline');
         expect(await versionsApi.changes()).toEqual([]);
         const value = exactValue(

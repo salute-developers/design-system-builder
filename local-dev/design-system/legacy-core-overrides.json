@@ -1,0 +1,565 @@
+{
+    "schemaVersion": 1,
+    "manifest": "compose-seed-manifest.json",
+    "historicalCore": {
+        "libraryId": "uikit-compose",
+        "platform": "compose",
+        "version": "0.57.0-dev.98c5181ab1436859ae2c27045a38c01b396293cc",
+        "apiMetaSha256": "d7c5aa6b49582294022346815e5a4a149fb4d565268a71d8aee392c6b25dfea4"
+    },
+    "validatedCoreApiMetaSha256": "1457b62d34448f7ab302cb0721c673e4574511c850a033ff54c70932b63f33e1",
+    "sourceTreeSha256": "7a3e385e839254845bae839821565b012454dd6a053fd4e81fe59c4ff5afe0ab",
+    "operations": [
+        {
+            "op": "replace",
+            "file": "meta.json",
+            "path": "/components/12/componentName",
+            "expected": "bottom-sheet",
+            "value": "modal-bottom-sheet",
+            "reason": "Имя компонента соответствует API целевого Core; имя оформления сохраняется."
+        },
+        {
+            "op": "rename",
+            "file": "segment_item_config.json",
+            "path": "/props/disableAlpha",
+            "to": "disabledAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Переименование параметра по API Core, см. CORE_COMPATIBILITY.md."
+        },
+        {
+            "op": "rename",
+            "file": "switch_config.json",
+            "path": "/props/toggleThumbPadding",
+            "to": "togglePadding",
+            "expected": {
+                "type": "dimension",
+                "value": 2
+            },
+            "reason": "Переименование параметра по API Core, см. CORE_COMPATIBILITY.md."
+        },
+        {
+            "op": "rename",
+            "file": "text_field_config.json",
+            "path": "/props/disableAlpha",
+            "to": "disabledAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Переименование параметра по API Core, см. CORE_COMPATIBILITY.md."
+        },
+        {
+            "op": "rename",
+            "file": "text_field_clear_config.json",
+            "path": "/props/disableAlpha",
+            "to": "disabledAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Переименование параметра по API Core, см. CORE_COMPATIBILITY.md."
+        },
+        {
+            "op": "rename",
+            "file": "text_area_config.json",
+            "path": "/props/disableAlpha",
+            "to": "disabledAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Переименование параметра по API Core, см. CORE_COMPATIBILITY.md."
+        },
+        {
+            "op": "rename",
+            "file": "text_area_clear_config.json",
+            "path": "/props/disableAlpha",
+            "to": "disabledAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Переименование параметра по API Core, см. CORE_COMPATIBILITY.md."
+        },
+        {
+            "op": "rename",
+            "file": "tab_item_default_config.json",
+            "path": "/variations/0/props/startContentPadding",
+            "to": "iconPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 8
+            },
+            "reason": "Переименование параметра по API Core, см. CORE_COMPATIBILITY.md."
+        },
+        {
+            "op": "remove",
+            "file": "avatar_config.json",
+            "path": "/variations/0/props/extraOffsetX",
+            "expected": {
+                "type": "dimension",
+                "value": 0
+            },
+            "reason": "Removed extra-slot offset; it is NOT a statusOffset alias. Existing statusOffsetX is retained unchanged."
+        },
+        {
+            "op": "remove",
+            "file": "avatar_config.json",
+            "path": "/variations/0/props/extraOffsetY",
+            "expected": {
+                "type": "dimension",
+                "value": 0
+            },
+            "reason": "Removed extra-slot offset; it is NOT a statusOffset alias. Existing statusOffsetY is retained unchanged."
+        },
+        {
+            "op": "remove",
+            "file": "avatar_config.json",
+            "path": "/variations/1/props/extraOffsetX",
+            "expected": {
+                "type": "dimension",
+                "value": 2
+            },
+            "reason": "Removed extra-slot offset; it is NOT a statusOffset alias. Existing statusOffsetX is retained unchanged."
+        },
+        {
+            "op": "remove",
+            "file": "avatar_config.json",
+            "path": "/variations/1/props/extraOffsetY",
+            "expected": {
+                "type": "dimension",
+                "value": 2
+            },
+            "reason": "Removed extra-slot offset; it is NOT a statusOffset alias. Existing statusOffsetY is retained unchanged."
+        },
+        {
+            "op": "remove",
+            "file": "avatar_config.json",
+            "path": "/variations/2/props/extraOffsetX",
+            "expected": {
+                "type": "dimension",
+                "value": 2
+            },
+            "reason": "Removed extra-slot offset; it is NOT a statusOffset alias. Existing statusOffsetX is retained unchanged."
+        },
+        {
+            "op": "remove",
+            "file": "avatar_config.json",
+            "path": "/variations/2/props/extraOffsetY",
+            "expected": {
+                "type": "dimension",
+                "value": 2
+            },
+            "reason": "Removed extra-slot offset; it is NOT a statusOffset alias. Existing statusOffsetY is retained unchanged."
+        },
+        {
+            "op": "remove",
+            "file": "avatar_config.json",
+            "path": "/variations/3/props/extraOffsetX",
+            "expected": {
+                "type": "dimension",
+                "value": 1
+            },
+            "reason": "Removed extra-slot offset; it is NOT a statusOffset alias. Existing statusOffsetX is retained unchanged."
+        },
+        {
+            "op": "remove",
+            "file": "avatar_config.json",
+            "path": "/variations/3/props/extraOffsetY",
+            "expected": {
+                "type": "dimension",
+                "value": 1
+            },
+            "reason": "Removed extra-slot offset; it is NOT a statusOffset alias. Existing statusOffsetY is retained unchanged."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/0/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/0/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/1/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/1/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/2/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 4
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/2/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 4
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/3/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 1.5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/3/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 2.5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/4/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 0
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "counter_config.json",
+            "path": "/variations/4/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 0
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/0/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/0/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/1/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/1/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/2/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 4
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/2/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 4
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/3/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 1.5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/3/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 2.5
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/4/props/paddingTop",
+            "expected": {
+                "type": "dimension",
+                "value": 0
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "segment_item_counter_config.json",
+            "path": "/variations/4/props/paddingBottom",
+            "expected": {
+                "type": "dimension",
+                "value": 0
+            },
+            "reason": "Core Counter supports horizontal padding and minHeight; vertical content is centered. Existing minHeight is retained."
+        },
+        {
+            "op": "remove",
+            "file": "overlay_config.json",
+            "path": "/props/blurRadius",
+            "expected": {
+                "type": "dimension",
+                "value": 16.0
+            },
+            "reason": "Core Overlay has only backgroundColor. A blur override cannot be represented; no substitution with another component is made."
+        },
+        {
+            "op": "remove",
+            "file": "progress_bar_config.json",
+            "path": "/props/disableAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Core ProgressBar exposes no disabled-alpha style parameter."
+        },
+        {
+            "op": "remove",
+            "file": "text_field_config.json",
+            "path": "/props/prefixPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 6.0
+            },
+            "reason": "PrefixSuffixWrapper uses a fixed4dp gap; this legacy6dp override has no public Core parameter."
+        },
+        {
+            "op": "remove",
+            "file": "text_field_config.json",
+            "path": "/props/suffixPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 6.0
+            },
+            "reason": "PrefixSuffixWrapper uses a fixed4dp gap; this legacy6dp override has no public Core parameter."
+        },
+        {
+            "op": "remove",
+            "file": "text_field_clear_config.json",
+            "path": "/props/prefixPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 6.0
+            },
+            "reason": "PrefixSuffixWrapper uses a fixed4dp gap; this legacy6dp override has no public Core parameter."
+        },
+        {
+            "op": "remove",
+            "file": "text_field_clear_config.json",
+            "path": "/props/suffixPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 6.0
+            },
+            "reason": "PrefixSuffixWrapper uses a fixed4dp gap; this legacy6dp override has no public Core parameter."
+        },
+        {
+            "op": "remove",
+            "file": "text_area_config.json",
+            "path": "/props/prefixPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 6.0
+            },
+            "reason": "PrefixSuffixWrapper uses a fixed4dp gap; this legacy6dp override has no public Core parameter."
+        },
+        {
+            "op": "remove",
+            "file": "text_area_config.json",
+            "path": "/props/suffixPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 6.0
+            },
+            "reason": "PrefixSuffixWrapper uses a fixed4dp gap; this legacy6dp override has no public Core parameter."
+        },
+        {
+            "op": "remove",
+            "file": "text_area_clear_config.json",
+            "path": "/props/prefixPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 6.0
+            },
+            "reason": "PrefixSuffixWrapper uses a fixed4dp gap; this legacy6dp override has no public Core parameter."
+        },
+        {
+            "op": "remove",
+            "file": "text_area_clear_config.json",
+            "path": "/props/suffixPadding",
+            "expected": {
+                "type": "dimension",
+                "value": 6.0
+            },
+            "reason": "PrefixSuffixWrapper uses a fixed4dp gap; this legacy6dp override has no public Core parameter."
+        },
+        {
+            "op": "remove",
+            "file": "list_item_normal_config.json",
+            "path": "/props/disableAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Core ListItem exposes no disabled-alpha style parameter."
+        },
+        {
+            "op": "remove",
+            "file": "list_item_tight_config.json",
+            "path": "/props/disableAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Core ListItem exposes no disabled-alpha style parameter."
+        },
+        {
+            "op": "remove",
+            "file": "dropdown_menu_list_normal_config.json",
+            "path": "/props/scrollBarStyle",
+            "expected": {
+                "type": "component_style",
+                "value": "scroll-bar.s"
+            },
+            "reason": "List has no scrollbar parameter. Both parent DropdownMenu configurations already carry the identical scroll-bar.s reference."
+        },
+        {
+            "op": "remove",
+            "file": "dropdown_menu_item_normal_config.json",
+            "path": "/props/disableAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Core ListItem exposes no disabled-alpha style parameter."
+        },
+        {
+            "op": "remove",
+            "file": "dropdown_menu_list_tight_config.json",
+            "path": "/props/scrollBarStyle",
+            "expected": {
+                "type": "component_style",
+                "value": "scroll-bar.s"
+            },
+            "reason": "List has no scrollbar parameter. Both parent DropdownMenu configurations already carry the identical scroll-bar.s reference."
+        },
+        {
+            "op": "remove",
+            "file": "dropdown_menu_item_tight_config.json",
+            "path": "/props/disableAlpha",
+            "expected": {
+                "type": "float",
+                "value": 0.4
+            },
+            "reason": "Core ListItem exposes no disabled-alpha style parameter."
+        },
+        {
+            "op": "remove",
+            "file": "form_item_config.json",
+            "path": "/props/captionSpacing",
+            "expected": {
+                "type": "dimension",
+                "value": 4.0
+            },
+            "reason": "No captionSpacing parameter in Core. It coexists with captionPadding in this package, so they must not be merged; existing captionPadding is retained."
+        },
+        {
+            "op": "replace",
+            "file": "switch_config.json",
+            "path": "/props/toggleTrackColor/default",
+            "expected": "surface.default.transparent.tertiary",
+            "value": "surface.default.transparent-tertiary",
+            "reason": "Исправление ссылки на существующий токен исходной темы sdds_serv 0.9.0: разделитель типа поверхности — дефис, как в остальных конфигурациях."
+        },
+        {
+            "op": "replace",
+            "file": "switch_config.json",
+            "path": "/props/toggleThumbColor/default",
+            "expected": "surface.on-dark.solid.default",
+            "value": "surface.on-dark.solid-default",
+            "reason": "Исправление ссылки на существующий токен исходной темы sdds_serv 0.9.0: разделитель типа поверхности — дефис, как в остальных конфигурациях."
+        }
+    ]
+}

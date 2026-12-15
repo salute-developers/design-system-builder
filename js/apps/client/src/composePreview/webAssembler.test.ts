@@ -44,6 +44,8 @@ describe('assembler for the WEB platform', () => {
         expect(payload.platform).toBe('WEB');
         expect(payload).not.toHaveProperty('web');
         expect(payload.component.variations).toEqual({ view: 'accent', size: 'l', shape: 'rounded' });
+        // Имя открытой конфигурации: по нему web-плагин выбирает шаблоны многозначных свойств.
+        expect(payload.component.configuration).toBe('default');
         expect(payload.component.properties.backgroundColor).toEqual({
             base: { type: 'tokenRef', tokenId: 'surface.default.accent' },
             states: [

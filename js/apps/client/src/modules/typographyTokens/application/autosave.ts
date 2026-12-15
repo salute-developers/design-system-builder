@@ -35,9 +35,9 @@ export interface TypographyAutosaveDeps {
     retryMaxMs?: number;
 }
 
-/** Очередь сохранения стилей темы: одна операция на стиль экрана после паузы, операции по одной. */
+/** Очередь стилей темы: соседние правки одной области объединяются, смена области сохраняет порядок команд. */
 export interface TypographyAutosave {
-    /** Ставит правку стиля [key] в очередь; правки одного стиля объединяются; [values] — значения стиля. */
+    /** Ставит правку [key] в очередь; объединяются только соседние правки той же области. */
     schedule(key: string, tokenId: string, change: TypographyStyleChange, values: TypographyValueAddress[]): void;
     /** Неотправленные правки стиля [key] или `null`. */
     pending(key: string): TypographyStyleChange | null;
@@ -53,6 +53,7 @@ export interface TypographyAutosave {
 }
 
 interface Entry {
+    key: string;
     tokenId: string;
     change: TypographyStyleChange;
     values: TypographyValueAddress[];
@@ -80,7 +81,8 @@ export const createTypographyAutosave = ({
     retryBaseMs = 1_000,
     retryMaxMs = 30_000,
 }: TypographyAutosaveDeps): TypographyAutosave => {
-    const entries = new Map<string, Entry>();
+    const entries = new Map<number, Entry>();
+    let sequence = 0;
     let chain: Promise<unknown> = Promise.resolve();
     let disposed = false;
 
@@ -90,12 +92,14 @@ export const createTypographyAutosave = ({
         return result;
     };
 
-    const send = async (key: string) => {
+    const send = async (key: number) => {
         const entry = entries.get(key);
-        if (!entry || entry.timer || entry.state !== 'pending' || disposed) return;
+        if (!entry || entry.timer || entry.state !== 'pending' || disposed || entries.keys().next().value !== key)
+            return;
         const { version, change, tokenId, values } = entry;
         if (isEmptyChange(change)) {
             entries.delete(key);
+            drain();
             onChange();
             return;
         }
@@ -105,7 +109,7 @@ export const createTypographyAutosave = ({
             const result = await repository.update(context, tokenId, change, values);
             if (disposed) return;
             settle(key, entry, version, change);
-            onSaved(key, result, change);
+            onSaved(entry.key, result, change);
         } catch (raw) {
             if (disposed) return;
             const error = asOperationError(raw);
@@ -113,7 +117,7 @@ export const createTypographyAutosave = ({
                 // Неверное значение не отправляется снова: отправленная часть снимается, ошибка показывается у поля,
                 // а правки, сделанные во время отправки, остаются в очереди.
                 settle(key, entry, version, change);
-                onRejected(key, error);
+                onRejected(entry.key, error);
             } else if (entry.version === version) {
                 entry.state = 'error';
                 entry.error = error;
@@ -123,11 +127,12 @@ export const createTypographyAutosave = ({
                 entry.state = 'pending';
             }
         }
+        drain();
         onChange();
     };
 
     /** Автоматический повтор: 1 с, затем удвоение до 30 с; ручной «Повторить» отправляет сразу. */
-    const retryLater = (key: string, entry: Entry) => {
+    const retryLater = (key: number, entry: Entry) => {
         entry.attempts += 1;
         const delay = Math.min(retryBaseMs * 2 ** (entry.attempts - 1), retryMaxMs);
         entry.timer = setTimeout(() => {
@@ -139,7 +144,7 @@ export const createTypographyAutosave = ({
     };
 
     /** Снимает отправленную правку: запись уходит, если после отправки правок не было или они уже отправлены. */
-    const settle = (key: string, entry: Entry, version: number, sent: TypographyStyleChange) => {
+    const settle = (key: number, entry: Entry, version: number, sent: TypographyStyleChange) => {
         entry.attempts = 0;
         if (entry.version === version) {
             entries.delete(key);
@@ -149,7 +154,7 @@ export const createTypographyAutosave = ({
         if (isEmptyChange(entry.change) && !entry.timer) entries.delete(key);
     };
 
-    const dispatch = (key: string) => {
+    const dispatch = (key: number) => {
         const entry = entries.get(key);
         if (!entry) return;
         if (entry.timer) clearTimeout(entry.timer);
@@ -161,12 +166,21 @@ export const createTypographyAutosave = ({
         void enqueue(() => send(key));
     };
 
+    const drain = () => {
+        const first = entries.entries().next().value;
+        if (first && !first[1].timer && first[1].state === 'pending') void enqueue(() => send(first[0]));
+    };
+
     return {
         schedule(key, tokenId, change, values) {
             if (disposed) return;
-            const entry = entries.get(key);
+            const last = [...entries].pop();
+            const adjacent = last?.[1].key === key ? last : undefined;
+            const id = adjacent?.[0] ?? ++sequence;
+            const entry = adjacent?.[1];
             const merged = entry ? mergeChanges(entry.change, change) : change;
             const next: Entry = entry ?? {
+                key,
                 tokenId,
                 change,
                 values,
@@ -183,14 +197,17 @@ export const createTypographyAutosave = ({
             next.state = 'pending';
             next.error = null;
             next.version += 1;
-            next.timer = setTimeout(() => dispatch(key), delayMs);
-            entries.set(key, next);
+            next.timer = setTimeout(() => dispatch(id), delayMs);
+            entries.set(id, next);
             onChange();
         },
-        pending: (key) => entries.get(key)?.change ?? null,
-        entries: () => [...entries].map(([key, entry]) => ({ key, change: entry.change })),
+        pending: (key) => {
+            const pending = [...entries.values()].filter((entry) => entry.key === key);
+            return pending.length ? pending.reduce((change, entry) => mergeChanges(change, entry.change), {}) : null;
+        },
+        entries: () => [...entries.values()].map((entry) => ({ key: entry.key, change: entry.change })),
         retry(key) {
-            const keys = key ? [key] : [...entries.keys()];
+            const keys = [...entries].filter(([, entry]) => !key || entry.key === key).map(([id]) => id);
             keys.forEach((item) => {
                 const entry = entries.get(item);
                 if (!entry || entry.state === 'saving') return;
@@ -221,14 +238,14 @@ export const createTypographyAutosave = ({
     };
 };
 
-const isEmptyChange = (change: TypographyStyleChange) =>
-    Object.values(change).every(
+const isEmptyChange = ({ platform: _platform, allPlatforms: _allPlatforms, ...fields }: TypographyStyleChange) =>
+    Object.values(fields).every(
         (value) => value === undefined || (typeof value === 'object' && Object.keys(value).length === 0),
     );
 
 /** Правка без частей, которые уже отправлены с теми же значениями. */
 const subtract = (current: TypographyStyleChange, sent: TypographyStyleChange): TypographyStyleChange => {
-    const rest: TypographyStyleChange = {};
+    const rest: TypographyStyleChange = { platform: current.platform, allPlatforms: current.allPlatforms };
     (['size', 'lineHeight', 'letterSpacing', 'fontFamily'] as const).forEach((field) => {
         if (current[field] !== undefined && current[field] !== sent[field])
             Object.assign(rest, { [field]: current[field] });

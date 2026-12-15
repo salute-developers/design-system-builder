@@ -11,6 +11,7 @@ import com.dsbuilder.ds.core.application.TokenValueWritePolicy
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.UniqueKeyLockRepository
 import com.dsbuilder.ds.core.application.prepareAll
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.core.domain.TokenValueShape
 import com.dsbuilder.ds.tokens.domain.TokenValue
 
@@ -37,31 +38,30 @@ class CreateTokenValueUseCase(
         context: DsRequestContext,
         command: CreateTokenValue,
         idempotencyKey: String? = null,
-    ): DsResult<TokenValue> =
-        when (val allowed = policy.require(context, ProjectScope.TOKENS_WRITE)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                var prepared = command
-                repeatedCreates.execute(
-                    context = context,
-                    key = idempotencyKey,
-                    operation = "create-token-value",
-                    requestBody = command,
-                    find = { id -> repository.findAccessible(context.projectId, id) },
-                    create = { create(context, prepared) },
-                    id = TokenValue::id,
-                    validateCreate = {
-                        when (val result = validate(context, command)) {
-                            is DsResult.Failure -> result.error
-                            is DsResult.Success -> null.also { prepared = result.value }
-                        }
-                    },
-                ).also { result ->
-                    val tokenId = (result as? DsResult.Success)?.value?.tokenId
-                    tokenId?.let { token -> writePolicies.forEach { it.afterWrite(token) } }
-                }
+    ): DsResult<TokenValue> {
+        policy.require(context, ProjectScope.TOKENS_WRITE).valueOr { return it }
+        return transactions.required(context) {
+            var prepared = command
+            repeatedCreates.execute(
+                context = context,
+                key = idempotencyKey,
+                operation = "create-token-value",
+                requestBody = command,
+                find = { id -> repository.findAccessible(context.projectId, id) },
+                create = { create(context, prepared) },
+                id = TokenValue::id,
+                validateCreate = {
+                    when (val result = validate(context, command)) {
+                        is DsResult.Failure -> result.error
+                        is DsResult.Success -> null.also { prepared = result.value }
+                    }
+                },
+            ).also { result ->
+                val tokenId = (result as? DsResult.Success)?.value?.tokenId
+                tokenId?.let { token -> writePolicies.forEach { it.afterWrite(token) } }
             }
         }
+    }
 
     /**
      * Команда с хранимой формой значения или отказ. Принадлежность токена и темы проверяется до правил записи: они
@@ -82,7 +82,9 @@ class CreateTokenValueUseCase(
     private fun CreateTokenValue.write(): TokenValueWrite? {
         val token = tokenId ?: return null
         val tenant = tenantId ?: return null
-        return platform?.let { TokenValueWrite(token, tenant, it.wireValue, paletteId != null, value) }
+        return platform?.let {
+            TokenValueWrite(token, tenant, it.wireValue, paletteId != null, value, valueProvided = value != null)
+        }
     }
 
     private suspend fun create(context: DsRequestContext, command: CreateTokenValue): TokenValue? {

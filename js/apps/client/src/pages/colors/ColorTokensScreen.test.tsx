@@ -25,6 +25,8 @@ import { loadThemeEditor } from '../../api/themeEditorRepository';
 import { DesignSystem, type Config, type Theme } from '../../controllers';
 import {
     ColorTokenOperationError,
+    readPaint,
+    writePaint,
     type ColorTokenRepository,
     type TokenGroupDto,
     type TokenGroupRepository,
@@ -1260,7 +1262,6 @@ describe('ColorTokensScreen', () => {
         expect(screen.getByTestId('color-token-row-text.accent')).toHaveAttribute('draggable', 'false');
         fireEvent.doubleClick(screen.getByTestId('color-token-row-text.accent'));
         expect(screen.queryByRole('textbox', { name: /Новое имя/ })).toBeNull();
-        expect(screen.getByText('Только просмотр')).toBeInTheDocument();
 
         // Вкладка «Доступность» пока скрыта по решению команды.
         expect(screen.queryByRole('button', { name: 'Доступность' })).toBeNull();
@@ -1537,6 +1538,7 @@ describe('ColorTokensScreen: градиенты', () => {
         repository.updateValues.mockResolvedValue({ editRevision: 0, type: 'gradient' });
         const { theme } = await renderScreen();
         expect(screen.queryByRole('button', { name: 'Платформа' })).toBeNull();
+        fireEvent.click(within(inspector()).getByRole('tab', { name: 'Все платформы' }));
 
         const picker = openPicker('Dark');
         fireEvent.click(within(picker).getByRole('button', { name: 'Gradient' }));
@@ -1576,6 +1578,7 @@ describe('ColorTokensScreen: градиенты', () => {
         darkGradient();
         repository.updateValues.mockResolvedValue({ editRevision: 0, type: 'color' });
         await renderScreen();
+        fireEvent.click(within(inspector()).getByRole('tab', { name: 'Все платформы' }));
         expect(field('Dark')).toHaveValue('Линейный · 45°');
 
         fireEvent.click(within(openPicker('Dark')).getByRole('button', { name: 'Solid' }));
@@ -1606,6 +1609,7 @@ describe('ColorTokensScreen: градиенты', () => {
         darkGradient();
         repository.updateValues.mockResolvedValue({ editRevision: 0, type: 'gradient' });
         await renderScreen();
+        fireEvent.click(within(inspector()).getByRole('tab', { name: 'Все платформы' }));
         const picker = openPicker('Dark');
         const type = within(picker).getByRole('combobox', { name: 'Gradient type' });
 
@@ -1636,7 +1640,8 @@ describe('ColorTokensScreen: градиенты', () => {
 
         fireEvent.change(type, { target: { value: 'conic' } });
         commitNumber(picker, 'Начальный угол', '90');
-        expect(field('Dark')).toHaveValue('Конический · 90°');
+        expect(field('Dark')).toHaveValue('');
+        expect(field('Dark')).toHaveAttribute('placeholder', 'Переопределено в платформе');
         expect(
             within(picker).getByText(
                 'На Android начальный угол 90° передаётся сдвигом стопов: в формате angular угла нет',
@@ -1733,7 +1738,7 @@ describe('ColorTokensScreen: градиенты', () => {
         expect(lastUpdate()('accent-0', 'web', 'light')).toBeUndefined();
         // OnLight наследует Light вместе со своим значением платформы; у связанной подтемы нет «×».
         expect(lastUpdate()('accent-2', 'ios', 'light')).toMatchObject({ overridden: true });
-        expect(within(inspector()).getAllByRole('button', { name: 'Убрать своё значение iOS: Light' })).toHaveLength(1);
+        expect(within(inspector()).queryByRole('button', { name: 'Убрать своё значение iOS: Light' })).toBeNull();
         fireEvent.click(within(inspector()).getAllByRole('button', { name: 'Выбор цвета: Light, iOS' })[0]);
         const picker = screen.getByRole('dialog', { name: /^Color picker: .*, iOS$/ });
         expect(within(picker).getByText('своё значение: правки меняют только iOS')).toBeInTheDocument();
@@ -1749,23 +1754,28 @@ describe('ColorTokensScreen: градиенты', () => {
         commitLight('#123456');
         await waitFor(() => expect(repository.updateValues).toHaveBeenCalledTimes(2));
         expect(lastUpdate()('accent-0', 'web', 'light')?.value).toEqual(['#123456']);
-        expect(lastUpdate()('accent-0', 'android', 'light')).toMatchObject({ value: ['#123456'], overridden: false });
+        expect(lastUpdate()('accent-0', 'android', 'light')).toBeUndefined();
         expect(lastUpdate()('accent-0', 'ios', 'light')).toBeUndefined();
 
         choosePlatform('iOS');
         expect(field('Light, iOS')).toHaveValue('445566');
-        fireEvent.click(within(inspector()).getAllByRole('button', { name: 'Убрать своё значение iOS: Light' })[0]);
+        fireEvent.click(within(inspector()).getByRole('tab', { name: 'Все платформы' }));
+        expect(field('Light')).toHaveValue('');
+        expect(field('Light')).toHaveAttribute('placeholder', 'Переопределено в платформе');
+        commitLight('#123456');
         await waitFor(() =>
             expect(lastUpdate()('accent-0', 'ios', 'light')).toMatchObject({ value: ['#123456'], overridden: false }),
         );
+        choosePlatform('iOS');
         expect(field('Light, iOS')).toHaveValue('123456');
     });
 
     it('выбор цвета Android у Conic — без начального угла', async () => {
         familyType = 'gradient';
+        const paint = readPaint(['conic-gradient(from 30deg at 50% 50%, #1A9E32 0%, #FFFFFF 100%)'], 'web')!;
         storedValue = (name, platform, mode) =>
-            name === 'text.default.accent' && mode === 'dark' && platform === 'web'
-                ? { value: ['conic-gradient(from 30deg at 50% 50%, #1A9E32 0%, #FFFFFF 100%)'] }
+            name === 'text.default.accent' && mode === 'dark'
+                ? { value: writePaint(paint, platform as 'web' | 'ios' | 'android') }
                 : undefined;
         await renderScreen();
         choosePlatform('Android');
@@ -1776,7 +1786,7 @@ describe('ColorTokensScreen: градиенты', () => {
         expect(within(picker).getByRole('group', { name: 'Центр градиента' })).toBeInTheDocument();
         expect(within(picker).queryByRole('slider', { name: 'Начальный угол' })).toBeNull();
         // Без своего значения поле показывает Web, из которого строится Android; угол Android задаётся выбором цвета.
-        expect(field('Dark, Android')).toHaveValue('Конический · 30°');
+        expect(field('Dark, Android')).toHaveValue('Конический · 0°');
     });
 
     it('переименовывает токен на месте в заголовке инспектора', async () => {

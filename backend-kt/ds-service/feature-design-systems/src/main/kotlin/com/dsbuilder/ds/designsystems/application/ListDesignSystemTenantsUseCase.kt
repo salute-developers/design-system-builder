@@ -5,8 +5,9 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import com.dsbuilder.ds.designsystems.domain.DesignSystemTenantSummary
 
@@ -17,16 +18,15 @@ class ListDesignSystemTenantsUseCase(
     private val repository: DesignSystemAggregateRepository,
 ) {
     /** Performs the execute operation. */
-    suspend fun execute(context: DsRequestContext, id: DesignSystemId): DsResult<List<DesignSystemTenantSummary>> =
-        when (val allowed = policy.require(context, ProjectScope.TENANTS_READ)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.readOnly(
-                context,
-                ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, id.value),
-            ) { selected ->
-                repository.pageTenants(selected.projectId, id, selected.readQuery)
-                    ?.let { DsResult.Success(it.items, readPage = it.page) }
-                    ?: DsResult.Failure(DsFailure.NotFound)
-            }
+    suspend fun execute(context: DsRequestContext, id: DesignSystemId): DsResult<List<DesignSystemTenantSummary>> {
+        policy.require(context, ProjectScope.TENANTS_READ).valueOr { return it }
+        return transactions.readDesignSystem(
+            context,
+            id.value,
+        ) { selected ->
+            repository.pageTenants(selected.projectId, id, selected.readQuery)
+                ?.let { DsResult.Success(it.items, readPage = it.page) }
+                ?: DsResult.Failure(DsFailure.NotFound)
         }
+    }
 }

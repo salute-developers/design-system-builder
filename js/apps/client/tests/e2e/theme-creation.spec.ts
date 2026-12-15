@@ -45,7 +45,7 @@ test(
             await expect(createTheme.error).toHaveCount(0);
             await expect(createTheme.createButton).toBeEnabled();
             await createTheme.cancelLink.click();
-            await page.reload();
+            await page.reload({ waitUntil: 'commit' });
             await expect(systems.emptyThemes).toBeVisible();
             expect(await themesApi.list()).toEqual([]);
             expect(themeCreations()).toBe(0);
@@ -82,6 +82,7 @@ test(
                 (response) => isApiResponse(response, themesApi.createURL, 'POST'),
                 () => createTheme.createButton.click(),
                 'Создание темы',
+                30_000,
             );
             expect(response.status()).toBe(201);
             expect(response.request().postDataJSON()).toEqual({
@@ -97,9 +98,10 @@ test(
         await test.step('Редактор и независимые чтения после reload подтверждают сохранение', async () => {
             const editorURL = systemURL + '/themes/' + encodeURIComponent(themeId) + '/colors';
             const editorReady = page.getByRole('main').getByText('Text & Icons', { exact: true });
-            await pageReadiness.run('Загрузка редактора после создания Theme', () =>
-                expect(editorReady, 'Тема загрузилась, редактор цветов готов').toBeVisible({ timeout: 30_000 }),
-            );
+            await pageReadiness.section('Загрузка редактора после создания Theme', editorReady, {
+                requiredReads: ['project', 'palette', 'tokens', 'token-values', 'tenants'],
+                expectedURL: editorURL,
+            });
             await expect(page).toHaveURL(editorURL);
             await expect(
                 page.getByRole('navigation', { name: 'Навигация темы' }).getByText(name, { exact: true }),
@@ -108,16 +110,17 @@ test(
             const observed = page.waitForResponse((response) =>
                 isApiResponse(response, themesApi.detailURL(themeId), 'GET'),
             );
-            const [response] = await Promise.all([observed, page.reload()]);
+            const [response] = await Promise.all([observed, page.reload({ waitUntil: 'commit' })]);
             expect(response.status()).toBe(200);
             expect(
                 new URL(response.url()).searchParams.has('versionId'),
                 'После reload читается активный черновик, а не опубликованная версия',
             ).toBe(false);
             expect(await response.json()).toMatchObject({ ...expected, id: themeId });
-            await pageReadiness.run('Загрузка редактора после reload', () =>
-                expect(editorReady, 'После reload редактор цветов готов').toBeVisible({ timeout: 30_000 }),
-            );
+            await pageReadiness.section('Загрузка редактора после reload', editorReady, {
+                requiredReads: ['project', 'palette', 'tokens', 'token-values', 'tenants'],
+                expectedURL: editorURL,
+            });
             await expect(page).toHaveURL(editorURL);
             expect(await themesApi.list()).toEqual([{ id: themeId, designSystemId: createdSystem.id, name }]);
         });
@@ -142,7 +145,7 @@ test(
         await expect(createTheme.error).toHaveText('Theme с таким названием уже существует.');
         await expect(page).toHaveURL(systemURL + '/themes/new');
         await createTheme.cancelLink.click();
-        await page.reload();
+        await page.reload({ waitUntil: 'commit' });
         await expect(systems.card(initialTheme.name)).toBeVisible();
         await expect(systems.card('theme a')).toHaveCount(0);
         expect(await themesApi.list(), 'Исходная тема сохранилась без дубликата').toEqual([initialTheme]);

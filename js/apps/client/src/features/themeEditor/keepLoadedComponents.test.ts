@@ -65,6 +65,44 @@ describe('keepUnchangedComponents', () => {
         expect(result[0].getConfigurations().map((item) => item.name)).toContain('default-copy');
     });
 
+    it('replaces the component when only a secondary appearance intersection changes', () => {
+        const meta = structuredClone(buttonMeta());
+        const secondary = structuredClone(meta.sources.configs[0]);
+        secondary.id = 'tight';
+        secondary.name = 'tight';
+        meta.sources.configs.push(secondary);
+        secondary.config.combinations = [{ styleIDs: ['size-m', 'view-default'], props: [] }];
+        const current = new Config(structuredClone(meta));
+        const nextMeta = structuredClone(meta);
+        nextMeta.sources.configs[1].config.combinations = [
+            {
+                styleIDs: ['size-m', 'view-default'],
+                props: [{ id: meta.sources.api[0].id, value: 99 }],
+            },
+        ];
+        const next = new Config(nextMeta);
+        expect(keepUnchangedComponents([current], [next])[0]).toBe(next);
+    });
+
+    it.each(['invariant', 'style'] as const)(
+        'replaces a secondary appearance when only its %s base alpha changes', (kind) => {
+            const meta = structuredClone(buttonMeta());
+            meta.sources.api[0].type = 'color';
+            const secondary = structuredClone(meta.sources.configs[0]);
+            secondary.id = 'tight';
+            secondary.name = 'tight';
+            const property = { id: 'height', value: 'text.default.primary', alpha: 0.4 };
+            if (kind === 'invariant') secondary.config.invariantProps = [property];
+            else secondary.config.variations[0].styles![0].props = [property];
+            meta.sources.configs.push(secondary);
+            const current = new Config(structuredClone(meta));
+            property.alpha = 0.8;
+            const next = new Config(structuredClone(meta));
+
+            expect(keepUnchangedComponents([current], [next])[0]).toBe(next);
+        },
+    );
+
     it('заменяет незагруженную заготовку компонента загруженным экземпляром', () => {
         const stub = new Config({
             ...structuredClone(buttonMeta()),

@@ -1,3 +1,4 @@
+import { getDsReadBoundary } from '../api/dsReadBoundary';
 import type { DraftRefreshOptions } from '../api/editorContracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
@@ -8,7 +9,7 @@ import { applyDraftChanges, pendingDraftTokens, setActiveDraftContext } from '..
 import { loadThemeEditor, loadThemeShell } from '../api/themeEditorRepository';
 import { EditorSectionData } from '../features/themeEditor/EditorSectionData';
 import { sectionTokenTypes, type EditorSection } from '../features/themeEditor/editorSections';
-import { notifyEditorDataInvalidated } from '../api/draftInvalidationStream';
+import { notifyEditorDataInvalidated, subscribeEditorDataRefresh } from '../api/draftInvalidationStream';
 import { invalidateEditorReads } from '../api/editorReads';
 import type {
     EditorContextKey,
@@ -78,6 +79,7 @@ export const useDesignSystem = (
     const [theme, setTheme] = useState<Theme | null>(null);
     const [components, setComponents] = useState<Config[] | null>(null);
     const [composeComponents, setComposeComponents] = useState<Config[]>([]);
+    const [hasComposeComponents, setHasComposeComponents] = useState(false);
     const [hasConfiguredComponents, setHasConfiguredComponents] = useState(false);
     const [tokenDefinitions, setTokenDefinitions] = useState<TokenDefinitionDto[]>([]);
     const [colorTokenGroups, setColorTokenGroups] = useState<ThemeEditorSnapshot['colorTokenGroups']>();
@@ -123,6 +125,18 @@ export const useDesignSystem = (
     useEffect(() => {
         void sectionLoader.current?.();
     }, [sectionKey]);
+
+    // Просьба перечитать черновик (например, после хода ИИ-ассистента с записью) приходит без события потока: курсор
+    // черновика не меняется, поэтому счётчик журнала перечитывается по отдельной ревизии, как после локальной отмены.
+    const refreshContext = typeof designSystemProjectId === 'object' ? designSystemProjectId : undefined;
+    const refreshContextKey = refreshContext
+        ? `${refreshContext.projectId}:${refreshContext.designSystemId}:${refreshContext.versionId ?? ''}`
+        : '';
+    useEffect(() => {
+        if (!refreshContext) return;
+        // Подписка зависит только от ключа контекста: объект контекста пересоздаётся при каждом рендере.
+        return subscribeEditorDataRefresh(refreshContext, () => setRefreshRevision((revision) => revision + 1));
+    }, [refreshContextKey]);
 
     useEffect(() => {
         const revalidate = () => {
@@ -171,8 +185,8 @@ export const useDesignSystem = (
             setPaletteError(null);
             tenantRef.current = typeof designSystemProjectId === 'object' ? designSystemProjectId.tenantId : undefined;
             if (typeof designSystemProjectId === 'object') {
-                const historicalMode = Boolean(designSystemProjectId.versionId);
-                setActiveDraftContext(historicalMode ? null : designSystemProjectId);
+                let historicalMode = Boolean(designSystemProjectId.versionId);
+                setActiveDraftContext(null);
                 setDesignSystem(null);
                 setHasConfiguredComponents(false);
                 setTheme(null);
@@ -196,6 +210,9 @@ export const useDesignSystem = (
                         composeComponentsData: snapshot.composeComponentsData,
                     });
                     setDesignSystem(nextDesignSystem);
+                    setHasComposeComponents(
+                        snapshot.hasComposeComponents ?? Boolean(snapshot.composeComponentsData?.length),
+                    );
                     setHasConfiguredComponents(
                         snapshot.hasComponents ??
                             Boolean(snapshot.componentsData.length || snapshot.composeComponentsData?.length),
@@ -266,15 +283,22 @@ export const useDesignSystem = (
                     const snapshot = selectionRef.current
                         ? await loadThemeShell(designSystemProjectId, controller.signal)
                         : await loadThemeEditor(designSystemProjectId, controller.signal);
+                    const selectedBoundary = getDsReadBoundary(
+                        designSystemProjectId.projectId,
+                        designSystemProjectId.designSystemId,
+                    );
+                    historicalMode = historicalMode || Boolean(selectedBoundary?.versionId);
+                    setActiveDraftContext(historicalMode ? null : designSystemProjectId);
                     if (controller.signal.aborted) return;
                     applySnapshot(snapshot, true, true);
                     if (selectionRef.current) {
                         const sections = new EditorSectionData(designSystemProjectId, snapshot, controller.signal);
                         // Только восстановление реально неподтверждённых правок нуждается в данных скрытой зоны.
                         const pendingTypes = new Set(
-                            Object.values(pendingDraftTokens(snapshot.designSystem.name, '0.1.0')).map(
-                                (change) => change.type,
-                            ),
+                            (historicalMode
+                                ? []
+                                : Object.values(pendingDraftTokens(snapshot.designSystem.name, '0.1.0'))
+                            ).map((change) => change.type),
                         );
                         for (const zone of ['colors', 'typography', 'shapes'] as const) {
                             const types = sectionTokenTypes[zone] ?? [];
@@ -424,6 +448,7 @@ export const useDesignSystem = (
         theme,
         components,
         hasConfiguredComponents,
+        hasComposeComponents,
         composeComponents,
         tokenDefinitions,
         colorTokenGroups,

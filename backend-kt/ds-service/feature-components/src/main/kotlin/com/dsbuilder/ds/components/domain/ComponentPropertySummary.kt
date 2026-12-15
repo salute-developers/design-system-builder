@@ -23,4 +23,6 @@ data class ComponentPropertySummary(
     val updatedAt: Instant,
     /** Признак поддержки состояний; `null` — мета его ещё не сообщила. */
     val stateSupport: PropertyStateSupport? = null,
+    /** Упорядоченный список допустимых значений; есть только у типа `enum`. */
+    val enumValues: List<String>? = null,
 )

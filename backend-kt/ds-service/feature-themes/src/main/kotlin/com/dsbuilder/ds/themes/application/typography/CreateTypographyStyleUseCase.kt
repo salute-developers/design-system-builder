@@ -35,7 +35,7 @@ class CreateTypographyStyleUseCase(
         val allowed = policy.requireAll(context, ProjectScope.TENANTS_WRITE, ProjectScope.TOKENS_WRITE)
         if (allowed is DsResult.Failure) return allowed
         invalidStyleName(style.group, style.size)?.let { return DsResult.Failure(it) }
-        return transactions.required(context) {
+        return transactions.required(context.copy(journalBatch = true)) {
             when (val lock = repository.lock(context.projectId, tenantId)) {
                 is TypographyStyleLock.Locked -> create(lock.designSystemId, tenantId, style)
                 TypographyStyleLock.NotFound -> DsResult.Failure(DsFailure.NotFound)

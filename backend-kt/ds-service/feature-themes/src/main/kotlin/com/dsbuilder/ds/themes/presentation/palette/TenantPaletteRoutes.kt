@@ -7,7 +7,7 @@ import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.themes.application.palette.TenantPaletteMutation
@@ -51,7 +51,7 @@ fun Route.tenantPaletteRoutes(evaluator: PolicyEvaluator, useCases: TenantPalett
 
 private fun Route.paletteReadRoutes(evaluator: PolicyEvaluator, useCases: TenantPaletteUseCases) {
     get {
-        val context = call.modelReadContext(evaluator) ?: return@get
+        val context = call.modelRequestContext(evaluator) ?: return@get
         val tenantId = call.parameters["tenantId"]?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return@get call.respondFailure(INVALID_TENANT)
         when (val result = useCases.get.execute(context, tenantId)) {

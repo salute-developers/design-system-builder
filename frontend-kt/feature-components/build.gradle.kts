@@ -40,3 +40,19 @@ kotlin {
         getByName("mingwX64Main").dependsOn(nativeMain)
     }
 }
+
+// Производный backend-ресурс создаётся тем же кодеком, что используется при components push.
+tasks.withType<Test>().configureEach {
+    systemProperty("composeSeed.root", providers.gradleProperty("composeSeedRoot")
+        .getOrElse(rootProject.projectDir.parentFile.absolutePath))
+}
+
+tasks.register<Test>("generateComposeSeed") {
+    val source = tasks.named<Test>("jvmTest")
+    dependsOn("jvmTestClasses")
+    testClassesDirs = source.get().testClassesDirs
+    classpath = source.get().classpath
+    filter { includeTestsMatching("*.ComposeSeedResourceTest") }
+    systemProperty("composeSeed.update", "true")
+    outputs.upToDateWhen { false }
+}

@@ -35,7 +35,7 @@ class SaveTenantTokenValuesUseCase(
         is DsResult.Success -> if (command.values.hasDuplicateKey()) {
             DsResult.Failure(DsFailure.InvalidRequest("invalid_body"))
         } else {
-            transactions.required(context) {
+            transactions.required(context.copy(journalBatch = true)) {
                 val stored = command.copy(values = checks.storedForm(command.values))
                 when (val outcome = repository.saveTokenValues(context.projectId, id, stored)) {
                     // Тема уже заблокирована сохранением; отказ проверки откатывает транзакцию целиком.

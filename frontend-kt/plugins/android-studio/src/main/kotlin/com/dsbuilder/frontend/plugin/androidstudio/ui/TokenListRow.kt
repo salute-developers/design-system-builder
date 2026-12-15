@@ -23,7 +23,6 @@ import com.sdds.icons.compose.CopyOutline24
 import com.sdds.icons.compose.SddsIcons
 import com.sdds.serv.styles.accordion.style
 import com.sdds.serv.styles.divider.style
-import com.sdds.serv.styles.iconbutton.IconButtonStyles
 import com.sdds.serv.styles.iconbutton.style
 import com.sdds.serv.styles.listitem.ListItemStyles
 import com.sdds.serv.styles.listitem.style
@@ -49,14 +48,6 @@ internal fun TokenRow(
     )
 }
 
-private enum class CopyStatus(val label: String, val style: IconButtonStyles) {
-    IDLE("Копировать код", IconButtonStyles.IconButtonSSecondary),
-    LOADING("Загрузка…", IconButtonStyles.IconButtonSSecondary),
-    COPIED("Скопировано", IconButtonStyles.IconButtonSPositive),
-    UNAVAILABLE("Нет ссылки", IconButtonStyles.IconButtonSNegative),
-    FAILED("Ошибка", IconButtonStyles.IconButtonSNegative),
-}
-
 /**
  * Иконка-кнопка копирования: клик запрашивает code-ссылку токена и копирует её в буфер обмена.
  * Результат виден по цвету кнопки и короткой подписи слева от неё (в состоянии покоя подписи нет).
@@ -74,10 +65,10 @@ private fun CopyCodeReferenceAction(
         if (status != CopyStatus.IDLE) {
             Text(
                 text = status.label,
-                textColor = if (isError) {
-                    SddsServTheme.colors.textDefaultNegative
-                } else {
-                    SddsServTheme.colors.textDefaultSecondary
+                textColor = when {
+                    isError -> SddsServTheme.colors.textDefaultNegative
+                    status == CopyStatus.COPIED -> SddsServTheme.colors.textDefaultPositive
+                    else -> SddsServTheme.colors.textDefaultSecondary
                 },
                 style = SddsServTheme.typography.bodyXsNormal,
             )
@@ -91,9 +82,9 @@ private fun CopyCodeReferenceAction(
                     status = copyCodeReference(item, resolve)
                 }
             },
-            style = status.style.style(),
+            style = status.iconStyle.style(),
             enabled = status != CopyStatus.LOADING,
-            iconContentDescription = CopyStatus.IDLE.label,
+            iconContentDescription = "Копировать код",
         )
     }
 }

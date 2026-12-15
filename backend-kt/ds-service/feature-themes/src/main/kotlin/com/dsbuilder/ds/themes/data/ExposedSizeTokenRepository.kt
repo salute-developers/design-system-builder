@@ -58,6 +58,7 @@ class ExposedSizeTokenRepository(
         values: List<SizeWrittenValue>,
         baseRevisions: Map<ThemeTokenPlatform, Long>,
     ) {
+        preserveTokenCreation(designSystemId, listOf(tokenId))
         val entities = values.associate { value ->
             value.platform to stableThemeValue(designSystemId, tenantId, tokenId, value.platform)
         }
@@ -116,6 +117,7 @@ class ExposedSizeTokenRepository(
                 ),
                 setOf("/"),
             )
+            registerTokenCreation(designSystemId, listOf(entity), null)
             tenants.forEach { tenant ->
                 written.sortedBy { it.platform }.forEach { value ->
                     val valueId = stableThemeValue(designSystemId, tenant, entity, value.platform)
@@ -135,6 +137,7 @@ class ExposedSizeTokenRepository(
     }
 
     override suspend fun rename(designSystemId: UUID, tokenId: UUID, name: String, references: Set<UUID>) {
+        preserveTokenCreation(designSystemId, listOf(tokenId))
         referenceBinders.forEach { it.bind(designSystemId, tokenId, references) }
         reviseThemeToken(tokenId, setOf("/name", "/display_name")) {
             it.copy(name = name, displayName = SizeTokenNaming.displayName(name))
@@ -143,6 +146,7 @@ class ExposedSizeTokenRepository(
 
     override suspend fun delete(designSystemId: UUID, tokenIds: List<UUID>) {
         if (tokenIds.isEmpty()) return
+        preserveTokenCreation(designSystemId, tokenIds)
         val ids = tokenIds.toSet()
         // Редакция удаляемого определения не является базовой редакцией каждого зависимого значения и ссылки
         // компонента; надгробия определений сравниваются с базовой редакцией запроса и попадают в метаданные.

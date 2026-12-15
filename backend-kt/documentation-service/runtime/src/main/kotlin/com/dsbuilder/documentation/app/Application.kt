@@ -377,7 +377,7 @@ private fun createCleanupRuntime(
     )
 }
 
-private fun createCleanupPolicy(environment: EnvironmentConfiguration) = PublicationCleanupPolicy(
+internal fun createCleanupPolicy(environment: EnvironmentConfiguration) = PublicationCleanupPolicy(
     gracePeriod = Duration.ofSeconds(environment.positiveLong(CLEANUP_GRACE_SECONDS, DEFAULT_CLEANUP_GRACE_SECONDS)),
     leaseDuration = Duration.ofSeconds(environment.positiveLong(CLEANUP_LEASE_SECONDS, DEFAULT_CLEANUP_LEASE_SECONDS)),
     retryInitialDelay = Duration.ofSeconds(
@@ -456,7 +456,7 @@ private fun createStorage(
     prefix = environment.value(S3_PREFIX, EMPTY_PREFIX),
 )
 
-private fun createS3Client(environment: EnvironmentConfiguration): S3Client {
+internal fun createS3Client(environment: EnvironmentConfiguration): S3Client {
     val requestTimeout = Duration.ofMillis(environment.long(S3_REQUEST_TIMEOUT, DEFAULT_S3_REQUEST_TIMEOUT))
     val clientBuilder = createS3ClientBuilder(environment, requestTimeout)
     environment.optional(S3_ENDPOINT)?.let { clientBuilder.endpointOverride(URI.create(it)) }
@@ -499,7 +499,7 @@ private fun createArchiveLimits(environment: EnvironmentConfiguration) = Archive
     maxManifestBytes = environment.int(MAX_MANIFEST_BYTES, DEFAULT_MAX_MANIFEST_BYTES),
 )
 
-private class EnvironmentConfiguration {
+internal class EnvironmentConfiguration {
     fun value(name: String, default: String): String = optional(name) ?: default
     fun optional(name: String): String? = System.getenv(name)?.takeIf(String::isNotBlank)
     fun long(name: String, default: Long): Long = optional(name)?.toLong() ?: default

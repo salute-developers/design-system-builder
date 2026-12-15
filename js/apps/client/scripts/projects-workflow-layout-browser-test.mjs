@@ -83,6 +83,11 @@ const send = (res, value) => {
 };
 const server = createServer(async (req, res) => {
     const path = req.url.split('?')[0];
+    if (!realStackMode && req.method === 'GET' && path.endsWith('/changes/actions')) return send(res, {
+        items: [], context: { designSystemId: 'ds-1', draftId: 'draft-1', draftRevision: 0 },
+        snapshot: 'draft-1/0', nextCursor: null,
+        summary: { total: 0, sources: { themes: 0, palette: 0, colors: 0, typography: 0, sizes: 0, components: 0 } },
+    });
     if (process.env.DEBUG_LAYOUT) console.error(req.method, req.url);
     if (realStackMode && path.startsWith('/api/')) {
         const upstream = await fetch(`${apiBaseUrl}${req.url}`, {

@@ -12,6 +12,26 @@ import kotlin.test.assertTrue
 class MergeEngineTest {
 
     @Test
+    fun hiddenSiblingWithDuplicateInputPathKeepsTheVisiblePage() {
+        val page = NavigationNode(title = "Button", path = "button.md", subjects = listOf("components.button"))
+        val core = Structure("1.0", listOf(page, page.copy(title = "Draft")))
+        val user = Structure("1.0", listOf(NavigationNode("Draft", hidden = true)))
+
+        val visible = MergeEngine.merge(core, user).navigation.single()
+        assertEquals("Button", visible.title)
+        assertEquals(page.subjects, visible.subjects)
+    }
+
+    @Test
+    fun matchedMobilePageInheritsTheGroupWhenUserSubjectsAreAbsent() {
+        val page = NavigationNode("Button", subjects = listOf("components.button"), path = "button.md")
+        val core = Structure("1.0", listOf(NavigationNode("Group", items = listOf(page))))
+        val user = Structure("1.0", listOf(NavigationNode("Group", items = listOf(page.copy(subjects = null)))))
+
+        assertTrue(MergeEngine.merge(core, user).navigation.single().items.single().subjects.isEmpty())
+    }
+
+    @Test
     fun coreLeafWithoutUserOverrideKeepsCoreSource() {
         val core = Structure(
             schemaVersion = "1.0",

@@ -23,6 +23,12 @@ internal object NodeWorkspaceFileSystem : WorkspaceFileSystem {
     override fun absolutePath(path: String): String =
         nodePath.resolve(path) as String
 
+    override fun canonicalPath(path: String): String = nodeFs.realpathSync(path) as String
+
+    override fun deleteRecursively(path: String) {
+        nodeFs.rmSync(path, js("{ recursive: true, force: true }"))
+    }
+
     override fun exists(path: String): Boolean = nodeFs.existsSync(path) as Boolean
 
     override fun createDirectories(path: String) {

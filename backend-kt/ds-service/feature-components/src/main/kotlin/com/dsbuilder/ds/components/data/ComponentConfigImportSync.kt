@@ -21,10 +21,10 @@ import java.util.UUID
 internal class ComponentConfigImportSync {
     private val retained = mutableMapOf<ComponentRevisionTable, MutableSet<UUID>>()
 
-    /** Граница черновика каждой дизайн-системы импорта: блокировка и чтение выполняются один раз на систему. */
+    /** Граница записи каждой дизайн-системы импорта: блокировка и чтение выполняются один раз на систему. */
     private val drafts = mutableMapOf<UUID, ResultRow>()
 
-    /** Граница черновика дизайн-системы: блокировка и чтение выполняются один раз на импорт. */
+    /** Граница записи дизайн-системы: блокировка и чтение выполняются один раз на импорт. */
     fun draft(owner: UUID): ResultRow = drafts.getOrPut(owner) { componentDraft(owner) }
 
     /** Оформление, в которое импорт пишет сейчас: все изменения этого класса относятся к нему. */
@@ -201,6 +201,9 @@ internal class ComponentConfigImportSync {
      */
     private val createdIds = hashSetOf<UUID>()
 
+    /** Сущность создана этим импортом и изначально не имеет дочерних строк. */
+    fun createdDuringImport(id: UUID): Boolean = id in createdIds
+
     @Suppress("UNCHECKED_CAST")
     private fun scopeOf(view: Table, address: Array<out Pair<Column<*>, Any?>>): Scope? {
         val column = SNAPSHOT_SCOPES[view] ?: return null
@@ -264,6 +267,9 @@ internal class ComponentConfigImportSync {
         val desired = InsertStatement<Number>(table).also { table.body(it) }.values.toMap()
         if (entityId in fresh) {
             markChanged()
+            // Пакетная запись идёт мимо replaceRevision: изменённые имена вариаций и значений оформления
+            // отмечаются здесь.
+            VariationCoreGuard.touchRevision(table, entityId)
             if (buffered.add(table to entityId)) {
                 batch(owner).revision(table, entityColumn, entityId) { statement ->
                     desired.forEach { (column, value) -> statement[column as Column<Any?>] = value }
@@ -288,6 +294,7 @@ internal class ComponentConfigImportSync {
             return
         }
         markChanged()
+        VariationCoreGuard.touchRevision(table, entityId)
         replacements[table to entityId] = PendingRevision(entityColumn, entityId, owner, desired)
     }
 
@@ -314,6 +321,7 @@ internal class ComponentConfigImportSync {
     ) {
         if (!retained(table, id)) {
             markChanged()
+            VariationCoreGuard.touchRevision(table, id)
             val values = InsertStatement<Number>(table).also { table.body(it) }.values.toMap()
             removals[table to id] = PendingRevision(entityColumn, id, owner, values)
         }

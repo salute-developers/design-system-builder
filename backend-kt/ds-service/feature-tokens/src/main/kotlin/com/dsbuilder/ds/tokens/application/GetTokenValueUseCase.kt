@@ -7,6 +7,7 @@ import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TokenValueReadPolicy
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.tokens.domain.TokenValue
 import java.util.UUID
 
@@ -21,13 +22,12 @@ class GetTokenValueUseCase(
     private val readPolicies: List<TokenValueReadPolicy> = emptyList(),
 ) {
     /** Performs the execute operation. */
-    suspend fun execute(context: DsRequestContext, id: UUID): DsResult<TokenValue> =
-        when (val allowed = policy.require(context, ProjectScope.TOKENS_READ)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.readOnly(context) {
-                repository.findAccessible(context.projectId, id)
-                    ?.let { DsResult.Success(readPolicies.published(context.projectId, listOf(it)).single()) }
-                    ?: DsResult.Failure(DsFailure.NotFound)
-            }
+    suspend fun execute(context: DsRequestContext, id: UUID): DsResult<TokenValue> {
+        policy.require(context, ProjectScope.TOKENS_READ).valueOr { return it }
+        return transactions.readOnly(context) {
+            repository.findAccessible(context.projectId, id)
+                ?.let { DsResult.Success(readPolicies.published(context.projectId, listOf(it)).single()) }
+                ?: DsResult.Failure(DsFailure.NotFound)
         }
+    }
 }

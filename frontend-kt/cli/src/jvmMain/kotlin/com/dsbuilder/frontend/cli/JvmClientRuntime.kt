@@ -17,6 +17,8 @@ import com.dsbuilder.frontend.core.workspace.WorkspaceFileSystem
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import okio.BufferedSink
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import okio.buffer
 import okio.sink
 import java.io.File
@@ -65,6 +67,12 @@ private object JvmWorkspaceFileSystem : WorkspaceFileSystem {
     override fun resolve(parent: String, child: String): String = File(parent, child).normalize().path
 
     override fun absolutePath(path: String): String = File(path).absoluteFile.normalize().path
+
+    override fun canonicalPath(path: String): String = FileSystem.SYSTEM.canonicalize(path.toPath()).toString()
+
+    override fun deleteRecursively(path: String) {
+        FileSystem.SYSTEM.deleteRecursively(path.toPath())
+    }
 
     override fun exists(path: String): Boolean = File(path).exists()
 

@@ -5,8 +5,8 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
 import java.util.UUID
 
 /** Читает свойства компонента вместе с именами его платформенных параметров. */
@@ -24,17 +24,14 @@ class GetComponentPropertiesWithPlatformParamsUseCase(
         designSystemId: UUID,
     ): DsResult<List<ComponentPropertyWithPlatformParams>> =
         policy.read(context, ProjectScope.COMPONENT_VARIATIONS_READ) {
-            transactions.readOnly(
-                context,
-                ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, designSystemId),
-            ) { selected ->
-                val linked = links.listAccessible(selected.projectId, selected.principal.globalAdmin)
+            transactions.readDesignSystem(context, designSystemId) { selected ->
+                val linked = links.listAccessible(selected.projectId, selected.globalAdmin)
                     .any { it.designSystemId == designSystemId && it.componentId == componentId }
-                if (!linked) return@readOnly DsResult.Failure(DsFailure.NotFound)
-                val properties = components.properties(selected.projectId, selected.principal.globalAdmin, componentId)
-                    ?: return@readOnly DsResult.Failure(DsFailure.NotFound)
+                if (!linked) return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
+                val properties = components.properties(selected.projectId, selected.globalAdmin, componentId)
+                    ?: return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
                 val propertyIds = properties.mapTo(mutableSetOf()) { it.id }
-                val params = model.listPlatformParams(selected.projectId, selected.principal.globalAdmin)
+                val params = model.listPlatformParams(selected.projectId, selected.globalAdmin)
                     .filter { it.propertyId in propertyIds }
                     .groupBy { it.propertyId }
                 DsResult.Success(properties.map { ComponentPropertyWithPlatformParams(it, params[it.id].orEmpty()) })

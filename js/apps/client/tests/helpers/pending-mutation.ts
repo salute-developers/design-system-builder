@@ -1,4 +1,4 @@
-import type { Page, Request, Response as BrowserResponse } from '@playwright/test';
+import { test, type Page, type Request, type Response as BrowserResponse } from '@playwright/test';
 
 type FinishedWrite = Readonly<{ status: number; elapsedMs: number }>;
 const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -10,7 +10,7 @@ async function finishBrowserWrite(response: BrowserResponse | null, started: num
     return { status: response.status(), elapsedMs: Math.round(performance.now() - started) };
 }
 
-function within<T>(operation: Promise<T>, milliseconds: number, message: string): Promise<T> {
+export function within<T>(operation: Promise<T>, milliseconds: number, message: string): Promise<T> {
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(message)), milliseconds);
         operation.then(
@@ -37,11 +37,15 @@ export class PendingMutation {
     }
 
     watchBrowserWrites(gatewayBaseURL: string, projectId: string): () => void {
-        const scope = new URL(`api/projects/${encodeURIComponent(projectId)}/design-systems/`, gatewayBaseURL);
+        const scope = new URL(`api/projects/${encodeURIComponent(projectId)}/design-systems`, gatewayBaseURL);
         const onRequest = (request: Request) => {
             if (!writeMethods.has(request.method())) return;
             const url = new URL(request.url());
-            if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+            if (
+                url.origin !== scope.origin ||
+                (url.pathname !== scope.pathname && !url.pathname.startsWith(scope.pathname + '/'))
+            )
+                return;
             const started = performance.now();
             const finished = request.response().then((response) => finishBrowserWrite(response, started));
             this.remember(finished);
@@ -56,14 +60,38 @@ export class PendingMutation {
         action: () => Promise<void>,
         label: string,
         responseTimeoutMs = 15_000,
+        settlementTimeoutMs = 0,
     ): Promise<BrowserResponse> {
         this.requireOpen();
-        const observed = within(
-            this.page.waitForResponse(matches, { timeout: 60_000 }),
-            responseTimeoutMs,
-            `${label}: ответ не получен за ${responseTimeoutMs} ms; очистка отдельно проверит отправленные запросы.`,
-        );
+        const responsePromise = this.page.waitForResponse(matches, {
+            timeout: Math.max(60_000, responseTimeoutMs + settlementTimeoutMs),
+        });
+        const timeoutMessage = `${label}: ответ не получен за ${responseTimeoutMs} ms; очистка отдельно проверит отправленные запросы.`;
+        const observed = within(responsePromise, responseTimeoutMs, timeoutMessage);
         const outcomes = await Promise.allSettled([observed, Promise.resolve().then(action)]);
+        const first = outcomes[0];
+        if (
+            settlementTimeoutMs > 0 &&
+            first?.status === 'rejected' &&
+            first.reason instanceof Error &&
+            first.reason.message === timeoutMessage &&
+            outcomes[1]?.status === 'fulfilled'
+        ) {
+            test.info().annotations.push({
+                type: 'late-mutation',
+                description: label + ': ожидание исходного запроса',
+            });
+            console.warn('[e2e:mutation] ' + label + ': ждём исходный запрос без повторного действия.');
+            const deadline = performance.now() + settlementTimeoutMs;
+            const late = await within(responsePromise, settlementTimeoutMs, label + ': поздний ответ не получен.');
+            await within(
+                finishBrowserWrite(late, performance.now()),
+                Math.max(0, deadline - performance.now()),
+                label + ': тело позднего ответа не завершилось.',
+            );
+            console.info('[e2e:mutation] Исходный запрос завершён; HTTP ' + late.status());
+            return late;
+        }
         const failures = outcomes.filter((outcome) => outcome.status === 'rejected').map((outcome) => outcome.reason);
         if (failures.length === 1) throw failures[0];
         if (failures.length > 1) {

@@ -28,14 +28,41 @@ export interface JournalChangedField {
     after: JournalValue;
     /** Пути отмены параметра, если они отличаются от [path]; пустой список — параметр отменяется с записью. */
     revertPaths?: string[];
+    /** Предметные координаты поля, независимые от человекочитаемой подписи. */
+    platform?: string;
+    mode?: string;
+    tokenId?: string;
+    tenantId?: string;
+    role?: 'direct' | 'derived' | 'other';
 }
+
+/** Координаты подробного предметного поля; не выводятся из его переведённой подписи. */
+export const journalFieldCoordinates = (
+    change: DraftChangeDto | undefined,
+): Pick<JournalChangedField, 'platform' | 'mode' | 'tokenId' | 'tenantId'> => {
+    const state = change?.currentValue ?? change?.previousValue;
+    const tokenId = state?.token_id ?? state?.tokenId;
+    const tenantId = state?.tenant_id ?? state?.tenantId;
+    return {
+        platform: typeof state?.platform === 'string' ? state.platform : undefined,
+        mode: typeof state?.mode === 'string' ? state.mode : undefined,
+        tokenId: change?.entityType === 'token' ? change.entityId : typeof tokenId === 'string' ? tokenId : undefined,
+        tenantId: typeof tenantId === 'string' ? tenantId : undefined,
+    };
+};
+
+/** Название параметра значения с контекстом светлого или тёмного режима. */
+export const journalParameterLabel = (label: string, mode: unknown) =>
+    mode === 'light' || mode === 'dark' ? `${label} · ${mode === 'light' ? 'Светлый режим' : 'Темный режим'}` : label;
 
 const fieldLabels: Record<string, string> = {
     name: 'Название',
+    content: 'Markdown',
     displayname: 'Отображаемое название',
     description: 'Описание',
-    enabled: 'Используется',
+    enabled: 'Включён',
     value: 'Значение',
+    reference: 'Вложенный стиль',
     type: 'Тип',
     colorconfig: 'Цвета темы',
     profile: 'Цветовой профиль',
@@ -69,6 +96,7 @@ const fieldLabels: Record<string, string> = {
     blur: 'Размытие',
     spread: 'Растяжение тени',
     radius: 'Радиус',
+    cornerradius: 'Радиус, px',
     borderradius: 'Радиус скругления',
     borderwidth: 'Толщина границы',
     padding: 'Внутренний отступ',
@@ -107,6 +135,7 @@ const fieldLabels: Record<string, string> = {
     strokesaturation: 'Насыщенность границ',
     fillsaturation: 'Насыщенность заливки',
     overridden: 'Своё значение платформы',
+    detached: 'Своё значение подтемы',
     label: 'Название',
     code: 'Код группы',
     groupid: 'Группа',
@@ -145,8 +174,10 @@ const technicalFields = new Set([
     'platform',
     'mode',
     'paletteid',
+    'combinationkey',
 ]);
 const referenceFields = new Set(['defaultstyleid', 'statesetids', 'groupid', 'parentid']);
+const defaultTokenValueFlags = new Set(['/overridden', '/detached']);
 const isTechnical = (name: string) => {
     const normalized = normalize(name);
     if (referenceFields.has(normalized)) return false;
@@ -187,7 +218,8 @@ const fieldLabel = (path: string[], tokenType?: VariationType) => {
             if (tokenType === 'typography' && part === 'size') return 'Font size';
             return fieldLabels[normalize(part)] ?? (/[а-яё]/i.test(part) ? part : 'Параметр');
         });
-    return [...new Set(labels)].join(' · ') || 'Значение';
+    return [...new Set(labels)].join(' · ') ||
+        (tokenType === 'shape' ? 'Радиус, px' : tokenType === 'spacing' ? 'Отступ, px' : 'Значение');
 };
 
 const flattenChange = (
@@ -277,10 +309,22 @@ export const presentChangedFields = (
                 ? change.changedPaths
                 : [...new Set([...Object.keys(change.previousValue ?? {}), ...Object.keys(change.currentValue ?? {})])];
             const mode = (change.currentValue ?? change.previousValue)?.mode;
-            const fields = paths.flatMap((path) => {
-                const parts = segments(path);
-                return flattenChange(parts, atPath(previous, parts), atPath(current, parts), tokenType);
-            });
+            const fields = paths
+                .flatMap((path) => {
+                    const parts = segments(path);
+                    return flattenChange(parts, atPath(previous, parts), atPath(current, parts), tokenType);
+                })
+                // Начальные false-флаги новой записи не являются переключением наследования.
+                .filter((entry) => !(
+                    change.entityType === 'token-value' && change.operation === 'created' &&
+                    entry.after === false && defaultTokenValueFlags.has(entry.path)
+                ))
+                // `kind: round` — дискриминатор native-радиуса, а не редактируемое значение.
+                .filter((entry) => !(
+                    change.entityType === 'token-value' && tokenType === 'shape' &&
+                    entry.path === '/value/kind' &&
+                    [entry.before, entry.after].every((value) => value == null || value === 'round')
+                ));
             // Значение цвета или градиента — строками параметров редактора; пути хранимого значения — для их отмены.
             const valuePaths = fields.map(({ path }) => path).filter((path) => /^\/value(?:\/|$)/.test(path));
             const paint =
@@ -295,10 +339,7 @@ export const presentChangedFields = (
             return [...(paint ?? []), ...fields.filter(({ path }) => !paint || !valuePaths.includes(path))].map(
                 (entry) => ({
                     ...entry,
-                    label:
-                        change.entityType === 'token-value' && (mode === 'light' || mode === 'dark')
-                            ? `${entry.label} · ${mode === 'light' ? 'Светлый режим' : 'Темный режим'}`
-                            : entry.label,
+                    label: change.entityType === 'token-value' ? journalParameterLabel(entry.label, mode) : entry.label,
                 }),
             );
         })
@@ -313,7 +354,7 @@ export const presentChangedFields = (
 export const journalValueText = (value: JournalValue, label = '') => {
     if (value && typeof value === 'object') return value.text;
     value = normalizedColorValue(value);
-    if (value === null || value === undefined || value === '') return 'Не задано';
+    if (value == null || value === '') return 'Не задано';
     if (typeof value === 'string') {
         const palette = /^\[(general|additional)\.([a-zA-Z0-9]+)\.(\d+)\](?:\[(\d+(?:\.\d+)?)\])?$/.exec(value);
         if (palette) {

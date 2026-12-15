@@ -1,0 +1,144 @@
+name: Product UI E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Набор тестов"
+        type: choice
+        options: [full, failed]
+        default: full
+      source_run_id:
+        description: "ID исходного запуска (только для failed)"
+        type: string
+        default: ""
+      source_run_attempt:
+        description: "Номер попытки; пусто — последняя завершённая"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  product-e2e:
+    cache-mode: none
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    env:
+      E2E_MODE: ${{ inputs.mode }}
+      E2E_SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+      E2E_SOURCE_ATTEMPT: ${{ inputs.source_run_attempt }}
+      E2E_RUN_ID: ${{ github.run_id }}
+      E2E_RUN_ATTEMPT: ${{ github.run_attempt }}
+    steps:
+      - name: Checkout CI control
+        uses: actions/checkout@v4
+        with:
+          path: ci-control
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.20.0"
+      - name: Prepare diagnostics
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-artifacts"
+          echo 'Подготовка runner; тесты ещё не запускались.' > "$RUNNER_TEMP/e2e-artifacts/preparation.log"
+      - name: Check CI utilities
+        timeout-minutes: 2
+        run: node --test ci-control/js/apps/client/tests/ci/*.test.mjs
+      - name: Check archive sanitization
+        timeout-minutes: 2
+        run: python3 -m unittest discover -s ci-control/js/apps/client/tests/ci -p 'test_*.py' -v
+      - name: Resolve tested commit and source attempt
+        id: source
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci-control/js/apps/client/tests/ci/source.mjs "$RUNNER_TEMP/e2e-artifacts"
+      - name: Checkout tested code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Check runner tools
+        timeout-minutes: 2
+        run: |
+          python3 --version
+          ruby --version
+          unzip -v | head -n 2
+          docker compose version
+          docker info --format '{{.ServerVersion}}'
+      - name: Check CI lifecycle
+        timeout-minutes: 2
+        run: node ci-control/js/apps/client/tests/ci/lifecycle-check.mjs
+      - name: Install client dependencies
+        timeout-minutes: 15
+        working-directory: app/js/apps/client
+        run: npm ci --no-progress 2>&1 | tee "$RUNNER_TEMP/e2e-artifacts/npm-install.log"
+      - name: Check Playwright reporting and selection
+        timeout-minutes: 3
+        run: node ci-control/js/apps/client/tests/ci/playwright-check.mjs "$GITHUB_WORKSPACE/app/js/apps/client"
+      - name: Install Chromium
+        timeout-minutes: 10
+        working-directory: app/js/apps/client
+        run: npx --no-install playwright install --with-deps chromium 2>&1 | tee "$RUNNER_TEMP/e2e-artifacts/chromium-install.log"
+      - name: Check sanitized HTML viewer
+        timeout-minutes: 3
+        run: node ci-control/js/apps/client/tests/ci/sanitize-report-check.mjs "$GITHUB_WORKSPACE/app/js/apps/client"
+      - name: Prepare localhost and run tests
+        timeout-minutes: 210
+        run: bash ci-control/js/apps/client/tests/ci/run.sh "$E2E_MODE" "$GITHUB_WORKSPACE/app" "$RUNNER_TEMP/e2e-artifacts"
+      - name: Ensure environment cleanup
+        if: always()
+        timeout-minutes: 8
+        run: |
+          if [[ -f "$RUNNER_TEMP/e2e-artifacts/stack-owned.txt" ]]; then
+            bash ci-control/js/apps/client/tests/ci/run.sh cleanup "$GITHUB_WORKSPACE/app" "$RUNNER_TEMP/e2e-artifacts"
+          fi
+      - name: Final summary
+        if: always()
+        timeout-minutes: 2
+        run: |
+          if [[ -f "$RUNNER_TEMP/e2e-artifacts/input.json" ]]; then
+            version=unknown
+            if [[ -f app/js/apps/client/node_modules/playwright/package.json ]]; then
+              version=$(node -p "require('./app/js/apps/client/node_modules/playwright/package.json').version")
+            fi
+            node ci-control/js/apps/client/tests/ci/results.mjs finalize "$RUNNER_TEMP/e2e-artifacts" "$version"
+          else
+            echo 'Подготовка не завершена: тесты не запускались, стек не создавался.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Sanitize artifacts
+        if: always()
+        timeout-minutes: 3
+        run: python3 ci-control/js/apps/client/tests/ci/sanitize.py "$RUNNER_TEMP/e2e-artifacts" "$RUNNER_TEMP/e2e-safe-artifacts"
+      - name: Upload reports and logs
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/e2e-safe-artifacts/
+            !${{ runner.temp }}/e2e-safe-artifacts/rerun/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload rerun data
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-rerun-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e2e-safe-artifacts/rerun/
+          if-no-files-found: ignore
+          retention-days: 7

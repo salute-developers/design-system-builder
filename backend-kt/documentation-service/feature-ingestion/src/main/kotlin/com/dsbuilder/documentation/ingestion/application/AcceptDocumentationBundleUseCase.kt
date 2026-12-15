@@ -34,13 +34,21 @@ class AcceptDocumentationBundleUseCase(
         actor: ActorContext,
         inspected: InspectedBundle,
     ): AcceptanceResult {
-        val identifiers = AcceptanceIdentifiers(
-            bundleId = ids.next(),
-            jobId = ids.next(),
-        )
-        val stored = storeRawBundle(source, actor.projectId, identifiers.bundleId)
-            ?: return rejected(AcceptanceFailure.UNAVAILABLE, STORAGE_UNAVAILABLE)
-        return persistAcceptance(source, actor, inspected, stored, identifiers)
+        val plan = try {
+            transactions.transaction {
+                bundleRepository.prepare(
+                    actor.projectId,
+                    source.sha256,
+                    AcceptanceResult.Accepted(ids.next(), ids.next()),
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return rejected(AcceptanceFailure.UNAVAILABLE, PERSISTENCE_UNAVAILABLE)
+        }
+        if (!plan.requiresUpload) return plan.ids
+        return persistAcceptance(source, actor, inspected, plan.ids)
     }
 
     private fun authorize(actor: ActorContext): AcceptanceResult.Rejected? =
@@ -60,28 +68,30 @@ class AcceptDocumentationBundleUseCase(
         OwnershipResult.UNAVAILABLE -> rejected(AcceptanceFailure.UNAVAILABLE, DB_SERVICE_UNAVAILABLE)
     }
 
+    // Отказ адаптера должен откатить резерв и сохранить внешнюю категорию STORAGE_UNAVAILABLE.
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun storeRawBundle(
         source: BundleSource,
         projectId: String,
         bundleId: String,
-    ): StoredBundle? = try {
+    ): StoredBundle = try {
         storage.put(source, projectId, bundleId)
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
-        null
+    } catch (failure: Exception) {
+        throw StorageUnavailable(failure)
     }
 
     private suspend fun persistAcceptance(
         source: BundleSource,
         actor: ActorContext,
         inspected: InspectedBundle,
-        stored: StoredBundle,
-        identifiers: AcceptanceIdentifiers,
-    ): AcceptanceResult {
-        val acceptedAt = clock.now()
-        return try {
-            transactions.transaction {
+        identifiers: AcceptanceResult.Accepted,
+    ): AcceptanceResult = try {
+        transactions.transaction {
+            if (bundleRepository.takeReservation(actor.projectId, source.sha256, identifiers)) {
+                val stored = storeRawBundle(source, actor.projectId, identifiers.bundleId)
+                val acceptedAt = clock.now()
                 bundleRepository.create(source.toBundle(actor, inspected, stored, identifiers.bundleId, acceptedAt))
                 jobRepository.create(
                     IngestionJob(
@@ -92,43 +102,29 @@ class AcceptDocumentationBundleUseCase(
                     ),
                 )
             }
-            identifiers.accepted()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            reconcilePersistenceFailure(stored, identifiers)
         }
+        identifiers
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: StorageUnavailable) {
+        rejected(AcceptanceFailure.UNAVAILABLE, STORAGE_UNAVAILABLE)
+    } catch (_: Exception) {
+        reconcilePersistenceFailure(identifiers)
     }
 
-    private suspend fun reconcilePersistenceFailure(
-        stored: StoredBundle,
-        identifiers: AcceptanceIdentifiers,
-    ): AcceptanceResult = when (readPersistenceState(identifiers.bundleId)) {
-        PersistenceState.COMMITTED -> identifiers.accepted()
-        PersistenceState.ROLLED_BACK -> {
-            deleteOrphan(stored)
+    private suspend fun reconcilePersistenceFailure(ids: AcceptanceResult.Accepted): AcceptanceResult = try {
+        if (bundleRepository.exists(ids.bundleId)) {
+            ids
+        } else {
             rejected(AcceptanceFailure.UNAVAILABLE, PERSISTENCE_UNAVAILABLE)
         }
-        PersistenceState.UNKNOWN -> rejected(AcceptanceFailure.UNAVAILABLE, PERSISTENCE_STATE_UNKNOWN)
-    }
-
-    private suspend fun readPersistenceState(bundleId: String): PersistenceState = try {
-        if (bundleRepository.exists(bundleId)) PersistenceState.COMMITTED else PersistenceState.ROLLED_BACK
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        PersistenceState.UNKNOWN
+        rejected(AcceptanceFailure.UNAVAILABLE, PERSISTENCE_STATE_UNKNOWN)
     }
 
-    private suspend fun deleteOrphan(stored: StoredBundle) {
-        try {
-            storage.delete(stored)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Object остается orphan candidate для reconciliation.
-        }
-    }
+    private class StorageUnavailable(cause: Throwable) : RuntimeException(cause)
 
     private fun BundleSource.toBundle(
         actor: ActorContext,
@@ -154,12 +150,6 @@ class AcceptDocumentationBundleUseCase(
         failure: AcceptanceFailure,
         diagnostic: AcceptanceDiagnostic,
     ) = AcceptanceResult.Rejected(failure, listOf(diagnostic))
-
-    private data class AcceptanceIdentifiers(val bundleId: String, val jobId: String) {
-        fun accepted() = AcceptanceResult.Accepted(bundleId, jobId)
-    }
-
-    private enum class PersistenceState { COMMITTED, ROLLED_BACK, UNKNOWN }
 
     private companion object {
 

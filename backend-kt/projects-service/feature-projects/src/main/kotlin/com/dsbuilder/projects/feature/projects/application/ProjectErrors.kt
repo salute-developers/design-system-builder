@@ -1,6 +1,9 @@
 package com.dsbuilder.projects.feature.projects.application
 
-internal sealed class ProjectServiceException(message: String) : RuntimeException(message)
+internal sealed class ProjectServiceException(message: String, cause: Throwable? = null) : RuntimeException(
+    message,
+    cause,
+)
 
 internal class ProjectNotFoundException(projectId: String) :
     ProjectServiceException("Project '$projectId' was not found")
@@ -17,8 +20,8 @@ internal class AccessKeyNotFoundException(projectId: String, keyId: String) :
 internal class RegisteredIdentityUserNotFoundException(email: String) :
     ProjectServiceException("Registered user with email '$email' was not found")
 
-internal open class IdentityProviderException(message: String) :
-    ProjectServiceException(message)
+internal open class IdentityProviderException(message: String, cause: Throwable? = null) :
+    ProjectServiceException(message, cause)
 
-internal class IdentityProviderUnavailableException :
-    IdentityProviderException("Identity provider is temporarily unavailable")
+internal class IdentityProviderUnavailableException(cause: Throwable? = null) :
+    IdentityProviderException("Identity provider is temporarily unavailable", cause)

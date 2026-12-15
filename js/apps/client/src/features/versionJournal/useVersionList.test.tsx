@@ -75,3 +75,10 @@ describe('общая загрузка версий', () => {
         expect(result.current.versions).toEqual(versions);
     });
 });
+
+it('загружает версии ДС без обязательной темы', async () => {
+    listVersions.mockResolvedValueOnce(versions);
+    const { result } = renderHook(() => useVersionList({ ...context, tenantId: '' }));
+    await waitFor(() => expect(result.current.versions).toEqual(versions));
+    expect(listVersions).toHaveBeenCalledWith({ ...context, tenantId: '' }, expect.any(AbortSignal));
+});

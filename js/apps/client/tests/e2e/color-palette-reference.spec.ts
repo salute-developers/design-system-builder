@@ -31,7 +31,7 @@ test(
         });
 
         await test.step('Выбрать Blue #500 именно текущей темы и подтвердить сохранение', async () => {
-            await expect(page).toHaveURL(editorURL);
+            await expect(page).toHaveURL(editorURL + '?tokenId=' + encodeURIComponent(colorData.accent.id));
             await expect(colors.breadcrumb.getByText(initialTheme.name, { exact: true })).toBeVisible();
             const blue = colors.libraryStep('Blue', 500, linkedColor.blueHex);
             await expect(blue).toBeVisible();
@@ -44,7 +44,7 @@ test(
         await test.step('После reload сохранена ссылка Blue, а не отдельный HEX', async () => {
             await colors.reload();
             await colors.token('textAccent').click();
-            await expect(page).toHaveURL(editorURL);
+            await expect(page).toHaveURL(editorURL + '?tokenId=' + encodeURIComponent(colorData.accent.id));
             await expect(colors.light).toHaveValue('Blue 500');
             await expect(colors.lightSwatch).toHaveCSS('--swatch-color', linkedColor.blueHex);
             await colors.openLight();

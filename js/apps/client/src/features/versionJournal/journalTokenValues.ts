@@ -26,10 +26,11 @@ export const journalValueStructureChanged = (previous: unknown, current: unknown
     if (Array.isArray(previous) || Array.isArray(current)) {
         if (!Array.isArray(previous) || !Array.isArray(current) || previous.length !== current.length) return true;
         const serialized = current.map((value) => JSON.stringify(value));
+        const existing = new Set(serialized);
         return previous.some((value, index) => {
             const encoded = JSON.stringify(value);
             const same = encoded === serialized[index];
-            const moved = !same && serialized.some((candidate, other) => other !== index && candidate === encoded);
+            const moved = !same && existing.has(encoded);
             return moved || journalValueStructureChanged(value, current[index]);
         });
     }

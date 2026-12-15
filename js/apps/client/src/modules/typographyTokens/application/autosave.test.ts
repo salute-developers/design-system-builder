@@ -23,6 +23,40 @@ describe('автосохранение стилей типографии', () =>
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
+    it('сохраняет порядок Web, All, Web и не возвращает старое поле при повторном входе в область', async () => {
+        const { autosave, repository } = setup(ok);
+        autosave.schedule('screen-l|body.m|web', 'tok', { platform: 'web', size: 16 }, values);
+        await vi.advanceTimersByTimeAsync(100);
+        autosave.schedule('screen-l|body.m', 'tok', { allPlatforms: true, size: 20 }, values);
+        await vi.advanceTimersByTimeAsync(100);
+        autosave.schedule('screen-l|body.m|web', 'tok', { platform: 'web', lineHeight: 30 }, values);
+        await vi.advanceTimersByTimeAsync(400);
+        await autosave.flush();
+        expect(vi.mocked(repository.update).mock.calls.map((call) => call[2])).toEqual([
+            { platform: 'web', size: 16 },
+            { allPlatforms: true, size: 20 },
+            { platform: 'web', lineHeight: 30 },
+        ]);
+        expect(autosave.hasUnsaved()).toBe(false);
+    });
+
+    it('более поздняя область не обгоняет сетевой повтор предыдущей', async () => {
+        const { autosave, repository } = setup(ok);
+        vi.mocked(repository.update).mockRejectedValueOnce(network());
+        autosave.schedule('web', 'tok', { platform: 'web', size: 16 }, values);
+        autosave.schedule('all', 'tok', { allPlatforms: true, size: 20 }, values);
+        await vi.advanceTimersByTimeAsync(400);
+        expect(repository.update).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1_000);
+        await autosave.flush();
+        expect(vi.mocked(repository.update).mock.calls.map((call) => call[2])).toEqual([
+            { platform: 'web', size: 16 },
+            { platform: 'web', size: 16 },
+            { allPlatforms: true, size: 20 },
+        ]);
+        expect(autosave.hasUnsaved()).toBe(false);
+    });
+
     it('объединяет правки одного стиля и отправляет одну операцию через 400 мс со значениями стиля', async () => {
         const { autosave, repository, onSaved } = setup(ok);
         autosave.schedule('screen-l|body.m', 'tok', { size: 17 }, values);

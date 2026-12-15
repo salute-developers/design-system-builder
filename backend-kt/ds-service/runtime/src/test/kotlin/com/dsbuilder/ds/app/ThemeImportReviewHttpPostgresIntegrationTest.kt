@@ -31,7 +31,7 @@ class ThemeImportReviewHttpPostgresIntegrationTest {
     fun `new themes retain all 864 historical color values in a legacy catalog`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val historical = Json.parseToJsonElement(
                     requireNotNull(
                         javaClass.getResourceAsStream("/v15-gradient-fixture.json"),
@@ -74,7 +74,7 @@ class ThemeImportReviewHttpPostgresIntegrationTest {
     fun `single gradient layers match arrays and rejected color reports original source`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
-                application { module(configuration(postgres)) }
+                application { partialCatalogModule(configuration(postgres)) }
                 val api = JournalHttpFixture(client, "review-project")
                 val results = listOf(false, true).map { single ->
                     val response = upload(client, archive(gradientFiles(single)))

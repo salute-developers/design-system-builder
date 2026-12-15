@@ -13,6 +13,24 @@ class SizePlatformValuesTest {
     private val soft = listOf(ShadowLayer(0, 4, 14, -4, "#08080814"), ShadowLayer(0, 1, 4, -1, "#0000000A"))
 
     @Test
+    fun `накопленная правка Web и Elevation сохраняет фактические слои и признак Android`() {
+        for (overridden in listOf(false, true)) {
+            val stored = SizeStoredValue(SizePlatformValues.shadow(ThemeTokenPlatform.ANDROID, soft, 0), overridden)
+            val web = soft.map { it.copy(blur = 16) }
+            val value = SizeTokenValue.Shadow(web, 2)
+            val written = SizePlatformValues.write(SizeTokenKind.SHADOW, value, stored)
+            val android = written.single { it.platform == ThemeTokenPlatform.ANDROID }
+            assertEquals(soft, SizePlatformValues.readShadow(ThemeTokenPlatform.ANDROID, android.value))
+            assertEquals(overridden, android.overridden)
+            assertEquals(2, SizePlatformValues.readFallbackElevation(android.value))
+            assertEquals(
+                web,
+                SizePlatformValues.readShadow(ThemeTokenPlatform.WEB, written.value(ThemeTokenPlatform.WEB)),
+            )
+        }
+    }
+
+    @Test
     fun `rem без лишних нулей`() {
         assertEquals("0.75rem", SizePlatformValues.rem(12))
         assertEquals("0rem", SizePlatformValues.rem(0))

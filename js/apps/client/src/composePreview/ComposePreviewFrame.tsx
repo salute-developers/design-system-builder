@@ -4,12 +4,26 @@ import { loadComposePreviewManifest } from './manifest';
 import { ComposePreviewResultError, ComposePreviewSession, ComposePreviewTimeoutError } from './session';
 import { isDebugMode } from '../utils/debugMode';
 
-import { PreviewPayloadInput, PreviewComponentDescription, PreviewFailureDetails, PreviewPluginPlatform } from './types';
+import {
+    PreviewPayloadInput,
+    PreviewComponentDescription,
+    PreviewFailureDetails,
+    PreviewPluginPlatform,
+} from './types';
 import type { LoadedComposePreviewManifest } from './types';
 import { ComposeFailureDetails } from './ComposeFailureDetails';
-import { FailureState, FailureStateCard, FailureStateText, FailureStateTitle, FrameRoot, PreviewIframe, Status } from './ComposePreviewFrame.styles';
+import {
+    FailureState,
+    FailureStateCard,
+    FailureStateText,
+    FailureStateTitle,
+    FrameRoot,
+    PreviewIframe,
+    Status,
+} from './ComposePreviewFrame.styles';
 
 export interface ComposePreviewFrameProps {
+    onExampleChange?: (change: import('./types').PreviewExampleChange) => void;
     pluginUrl: string;
     /** Платформа плагина: манифест другой платформы отклоняется. По умолчанию `compose`. */
     platform?: PreviewPluginPlatform;
@@ -22,6 +36,8 @@ export interface ComposePreviewFrameProps {
     subscriber?: string;
     /** Story, которую описывает `describe`; при смене описание запрашивается заново. Без него — story по умолчанию. */
     storyId?: string;
+    /** Компонент, который описывает `describe` до первого payload; при payload описывается его компонент. */
+    componentId?: string;
     timeoutMs?: number;
     onDescription?: (description: PreviewComponentDescription) => void;
     onDescriptionError?: (error: Error) => void;
@@ -30,7 +46,8 @@ export interface ComposePreviewFrameProps {
         plugin: LoadedComposePreviewManifest,
         targetWindow: Window,
         timeoutMs?: number,
-    ) => Pick<ComposePreviewSession, 'waitUntilReady' | 'send' | 'describeComponent' | 'reload' | 'dispose'>;
+    ) => Pick<ComposePreviewSession, 'waitUntilReady' | 'send' | 'describeComponent' | 'reload' | 'dispose'> &
+        Partial<Pick<ComposePreviewSession, 'onExampleChange'>>;
 }
 
 type FrameStatus = 'loading' | 'ready' | 'rendering' | 'success' | 'failure';
@@ -62,8 +79,11 @@ const FRAME_LABELS: Record<PreviewPluginPlatform, { title: string; loading: stri
     web: { title: 'Web component preview', loading: 'Loading web preview…', rendering: 'Rendering web preview…' },
 };
 
-const defaultCreateSession: NonNullable<ComposePreviewFrameProps['createSession']> = (plugin, targetWindow, timeoutMs) =>
-    new ComposePreviewSession(plugin, { targetWindow, timeoutMs });
+const defaultCreateSession: NonNullable<ComposePreviewFrameProps['createSession']> = (
+    plugin,
+    targetWindow,
+    timeoutMs,
+) => new ComposePreviewSession(plugin, { targetWindow, timeoutMs });
 
 export const ComposePreviewFrame = ({
     pluginUrl,
@@ -71,12 +91,16 @@ export const ComposePreviewFrame = ({
     payload,
     subscriber = '',
     storyId,
+    componentId: describedComponentId,
     timeoutMs,
     onDescription,
     onDescriptionError,
+    onExampleChange,
     loadManifest = loadComposePreviewManifest,
     createSession = defaultCreateSession,
 }: ComposePreviewFrameProps) => {
+    const onExampleChangeRef = useRef(onExampleChange);
+    onExampleChangeRef.current = onExampleChange;
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const sessionRef = useRef<ReturnType<NonNullable<ComposePreviewFrameProps['createSession']>>>();
     const latestRequestRef = useRef<string>();
@@ -124,6 +148,9 @@ export const ComposePreviewFrame = ({
                 if (cancelled || !iframe.contentWindow) return;
                 const session = createSession(plugin, iframe.contentWindow, timeoutMs);
                 sessionRef.current = session;
+                session.onExampleChange?.((change) => {
+                    if (change.requestId === latestRequestRef.current) onExampleChangeRef.current?.(change);
+                });
                 initialLoadPendingRef.current = true;
                 iframe.src = plugin.entrypointUrl.href;
                 return session.waitUntilReady();
@@ -149,7 +176,8 @@ export const ComposePreviewFrame = ({
         };
     }, [pluginUrl, platform, timeoutMs, loadManifest, createSession, generation]);
 
-    const componentId = payload?.component.id;
+    // Web-превью ждёт описание до первого payload: связанные компоненты story становятся известны только из него.
+    const componentId = payload?.component.id ?? describedComponentId;
     useEffect(() => {
         const session = sessionRef.current;
         if (!session || !readyVersion || !sessionReadyRef.current || !componentId) return;
@@ -205,7 +233,9 @@ export const ComposePreviewFrame = ({
             .then((rendered) => {
                 if (latestRequestRef.current !== requestId) return;
                 if (rendered.type === 'success') {
-                    rendered.warnings?.forEach(({ code, message }) => console.warn(`Preview warning ${code}: ${message}`));
+                    rendered.warnings?.forEach(({ code, message }) =>
+                        console.warn(`Preview warning ${code}: ${message}`),
+                    );
                 }
                 setRenderedFor(requestedFor);
                 setStatus('success');

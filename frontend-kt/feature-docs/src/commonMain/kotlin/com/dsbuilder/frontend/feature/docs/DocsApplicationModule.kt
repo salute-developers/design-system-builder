@@ -4,6 +4,7 @@ import com.dsbuilder.frontend.core.application.RuntimeRequestResolver
 import com.dsbuilder.frontend.core.platform.PlatformCapabilityRunner
 import com.dsbuilder.frontend.core.platform.PlatformDelegateRegistry
 import com.dsbuilder.frontend.core.workspace.WorkspaceFileSystem
+import com.dsbuilder.frontend.feature.docs.application.DesignDocsAggregator
 import com.dsbuilder.frontend.feature.docs.application.DocsCodec
 import com.dsbuilder.frontend.feature.docs.application.DocsFileSystem
 import com.dsbuilder.frontend.feature.docs.application.DocsGenerateUseCase
@@ -17,6 +18,7 @@ import com.dsbuilder.frontend.feature.docs.application.DocsPublishUseCase
 import com.dsbuilder.frontend.feature.docs.application.DocsReadRemoteSource
 import com.dsbuilder.frontend.feature.docs.application.DocsReadUseCases
 import com.dsbuilder.frontend.feature.docs.application.DocsStructureReader
+import com.dsbuilder.frontend.feature.docs.data.FilesystemDesignDocsAggregator
 import com.dsbuilder.frontend.feature.docs.data.FilesystemPlatformContextReader
 import com.dsbuilder.frontend.feature.docs.data.FilesystemStructureReader
 import com.dsbuilder.frontend.feature.docs.data.FilesystemValidationEngine
@@ -34,6 +36,16 @@ import org.koin.dsl.module
  * Создаёт Koin module для прикладного слоя фичи `docs`.
  */
 public fun docsApplicationModule(): Module = module {
+    single<com.dsbuilder.frontend.feature.docs.application.DesignDocumentRemoteSource> {
+        com.dsbuilder.frontend.feature.docs.data.HttpDesignDocumentRemoteSource(get())
+    }
+    single {
+        com.dsbuilder.frontend.feature.docs.application.DesignDocumentUseCases(
+            RuntimeRequestResolver(get(), get(), get()),
+            get(),
+        )
+    }
+
     // Shared JSON codec
     single<Json> {
         Json {
@@ -50,6 +62,7 @@ public fun docsApplicationModule(): Module = module {
     single<DocsFileSystem> { GzipDocsFileSystem(get<WorkspaceFileSystem>()) }
     single<DocsValidationEngine> { FilesystemValidationEngine(get<WorkspaceFileSystem>()) }
     single<DocsHttpClient> { HttpDocsPublisher(get<WorkspaceFileSystem>(), get(), get()) }
+    single<DesignDocsAggregator> { FilesystemDesignDocsAggregator(get(), get(), get()) }
     single<DocsPlatformAggregator> {
         PlatformDelegateDocsAggregator(
             registry = get<PlatformDelegateRegistry>(),
@@ -71,6 +84,7 @@ public fun docsApplicationModule(): Module = module {
             fileSystem = get(),
             validationEngine = get<DocsValidationEngine>(),
             platformAggregator = get<DocsPlatformAggregator>(),
+            designAggregator = get<DesignDocsAggregator>(),
         )
     }
     single { DocsInitUseCase(get(), get()) }

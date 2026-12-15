@@ -17,4 +17,6 @@ data class CreatePropertyRequest(
     val description: String? = null,
     /** Accepted for compatibility and ignored: the platform is defined by the component. */
     val platform: String? = null,
+    /** Упорядоченный список допустимых значений: обязателен у `enum`, запрещён у других типов. */
+    val values: List<String>? = null,
 )

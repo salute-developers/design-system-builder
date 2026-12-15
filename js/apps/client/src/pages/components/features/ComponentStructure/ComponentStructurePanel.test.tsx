@@ -125,6 +125,29 @@ describe('ComponentStructurePanel', () => {
     });
     afterEach(cleanup);
 
+    it('раскрывает свёрнутую вариацию из ссылки на проблему и подсвечивает её строку', async () => {
+        const panel = (focusedVariationId?: string) => (
+            <ComponentStructurePanel
+                config={new Config(meta)}
+                structure={{ context, run: vi.fn(async () => undefined) }}
+                selection={{}}
+                onSelectionChange={vi.fn()}
+                onConfigurationSelect={vi.fn()}
+                focusedVariationId={focusedVariationId}
+            />
+        );
+        const { rerender } = render(panel());
+        const group = await screen.findByRole('region', { name: 'Вариация size' });
+        fireEvent.click(within(group).getByRole('button', { name: 'size' }));
+        expect(group).toHaveClass('is-collapsed');
+        expect(group).not.toHaveAttribute('data-core-invalid');
+        rerender(panel('size'));
+        await waitFor(() => expect(group).toHaveFocus());
+        expect(group).not.toHaveClass('is-collapsed');
+        expect(group).toHaveAttribute('data-core-invalid', 'true');
+        expect(screen.getByRole('region', { name: 'Вариация view' })).not.toHaveAttribute('data-core-invalid');
+    });
+
     it('lists configurations with the protected default and opens another one', async () => {
         const { onConfigurationSelect } = renderPanel();
         const configurations = screen.getByRole('region', { name: 'Конфигурации' });

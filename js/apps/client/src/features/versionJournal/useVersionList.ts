@@ -24,7 +24,7 @@ export const useVersionList = (
         request.current?.abort();
         const controller = new AbortController();
         request.current = controller;
-        if (!projectId || !designSystemId || !tenantId || !enabled) {
+        if (!projectId || !designSystemId || !enabled) {
             setState({ key, versions: [], loading: false });
             return;
         }
@@ -35,7 +35,7 @@ export const useVersionList = (
         }));
         try {
             const versions = await versionJournalRepository.listVersions(
-                { projectId, designSystemId, tenantId },
+                { projectId, designSystemId, tenantId: tenantId ?? '' },
                 controller.signal,
             );
             if (!controller.signal.aborted) setState({ key, versions, loading: false });

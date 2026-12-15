@@ -1,3 +1,4 @@
+import { choose } from './rendering';
 import { useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -11,10 +12,12 @@ export const EditorVersionSelect = ({
     context,
     draftId,
     selectedVersion,
+    publishedOnly = false,
 }: {
     context: EditorContextKey;
     draftId?: string;
     selectedVersion?: string;
+    publishedOnly?: boolean;
 }) => {
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
@@ -26,8 +29,16 @@ export const EditorVersionSelect = ({
 
     const { versions, loading, error: loadError, reload } = useVersionList(context, draftId, true, opened);
 
+    const requestedVersion = searchParams.get('version');
+    const publicationVersion = requestedVersion && requestedVersion !== 'draft' ? requestedVersion : undefined;
+    const selectedId =
+        versionId ??
+        (publicationVersion
+            ? (versions.find((item) => item.version === publicationVersion)?.id ?? `version:${publicationVersion}`)
+            : undefined);
+    const displayVersion = versionId ? selectedVersion : publicationVersion;
     const selectVersion = async (selected: string) => {
-        if (selected === (versionId ?? 'draft')) return;
+        if (selected === (selectedId ?? 'draft')) return;
         setSwitching(true);
         setError(undefined);
         try {
@@ -36,13 +47,21 @@ export const EditorVersionSelect = ({
                 if (hasPersistedComponentMutation(context)) throw new Error('pending component');
             }
             const next = new URLSearchParams(searchParams);
+            next.delete('version');
             if (selected === 'draft') next.delete('versionId');
             else next.set('versionId', selected);
             const pathname =
                 selected !== 'draft' && location.pathname.endsWith('/settings')
                     ? location.pathname.replace(/\/settings$/, '/colors')
                     : location.pathname;
-            navigate({ pathname, search: next.toString() });
+            navigate({
+                pathname: choose(
+                    publishedOnly,
+                    pathname,
+                    `/projects/${context.projectId}/design-systems/${context.designSystemId}`,
+                ),
+                search: next.toString(),
+            });
         } catch {
             setError('Есть несохранённые изменения. Дождитесь сохранения и повторите выбор версии.');
         } finally {
@@ -51,22 +70,21 @@ export const EditorVersionSelect = ({
     };
 
     const options = [
-        { value: 'draft', label: 'Черновик' },
+        ...choose(publishedOnly, [{ value: 'draft', label: 'Черновик' }], []),
         ...[...versions]
             .sort((left, right) => right.sequenceNumber - left.sequenceNumber)
             .map((version) => ({ value: version.id, label: `v${version.version}` })),
     ];
-    if (versionId && !versions.some(({ id }) => id === versionId)) {
+    if (selectedId && !versions.some(({ id }) => id === selectedId)) {
         options.push({
-            value: versionId,
-            label:
-                !opened && selectedVersion
-                    ? `v${selectedVersion}`
-                    : !opened
-                      ? 'Опубликованная версия'
-                      : loading
-                        ? 'Загрузка версии…'
-                        : 'Версия недоступна',
+            value: selectedId,
+            label: displayVersion
+                ? `v${displayVersion}`
+                : !opened
+                  ? 'Опубликованная версия'
+                  : loading
+                    ? 'Загрузка версии…'
+                    : 'Версия недоступна',
         });
     }
     return (
@@ -74,7 +92,7 @@ export const EditorVersionSelect = ({
             <StyledSelect
                 className="editor-version-select"
                 label="Версия редактора"
-                value={versionId ?? 'draft'}
+                value={selectedId ?? 'draft'}
                 options={options}
                 disabled={switching}
                 onOpen={() => setOpened(true)}

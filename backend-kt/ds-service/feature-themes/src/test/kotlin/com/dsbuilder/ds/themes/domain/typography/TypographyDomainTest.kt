@@ -2,7 +2,10 @@ package com.dsbuilder.ds.themes.domain.typography
 
 import com.dsbuilder.ds.themes.domain.ThemeTokenPlatform
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -112,6 +115,64 @@ class TypographyDomainTest {
         assertEquals("ultraLight", TypographyPlatformValues.IOS_WEIGHTS[200])
         assertEquals("bold", TypographyPlatformValues.IOS_WEIGHTS[700])
         assertEquals("heavy", TypographyPlatformValues.IOS_WEIGHTS[800])
+    }
+
+    @Test
+    fun `хранимая форма — массив из одного объекта`() {
+        val style = json("""{"fontSize":"1.125rem"}""")
+        assertEquals(json("""[{"fontSize":"1.125rem"}]"""), TypographyPlatformValues.storedForm(style))
+        assertEquals(
+            json("""[{"fontSize":"1.125rem"}]"""),
+            TypographyPlatformValues.storedForm(json("""[{"fontSize":"1.125rem"}]""")),
+        )
+        assertNull(TypographyPlatformValues.storedForm(JsonPrimitive("1.125rem")))
+        assertNull(TypographyPlatformValues.storedForm(JsonPrimitive("""[{"fontSize":"1.125rem"}]""")))
+        assertNull(TypographyPlatformValues.storedForm(JsonPrimitive(16)))
+        assertNull(TypographyPlatformValues.storedForm(JsonPrimitive(true)))
+        assertNull(TypographyPlatformValues.storedForm(json("[]")))
+        assertNull(TypographyPlatformValues.storedForm(json("""[{"fontSize":"1rem"},{"fontSize":"2rem"}]""")))
+        assertNull(TypographyPlatformValues.storedForm(json("""["1rem"]""")))
+    }
+
+    @Test
+    fun `значение, сохранённое строкой, разбирается как JSON`() {
+        val stored = JsonPrimitive("""[{"fontSize":"1.125rem","lineHeight":"1.375rem"}]""")
+        assertEquals(
+            json("""{"fontSize":"1.125rem","lineHeight":"1.375rem"}"""),
+            TypographyPlatformValues.objectOf(stored),
+        )
+        assertEquals(
+            json("""{"fontSize":"1rem"}"""),
+            TypographyPlatformValues.objectOf(JsonPrimitive("""{"fontSize":"1rem"}""")),
+        )
+        assertEquals(JsonObject(emptyMap()), TypographyPlatformValues.objectOf(JsonPrimitive("1.125rem")))
+        assertEquals(JsonObject(emptyMap()), TypographyPlatformValues.objectOf(JsonPrimitive("16")))
+        assertEquals(18.0, TypographyPlatformValues.read(mapOf(ThemeTokenPlatform.WEB to stored)).sizePx)
+
+        val written = TypographyPlatformValues.write(
+            stored,
+            ThemeTokenPlatform.WEB,
+            TypographyTokenChange(lineHeightPx = 24.0),
+        )
+        assertEquals(json("""[{"fontSize":"1.125rem","lineHeight":"1.5rem"}]"""), written)
+    }
+
+    @Test
+    fun `строка внутри массива — реальная форма испорченного значения в базе — разбирается как JSON`() {
+        // Общая запись оборачивает строку в массив, поэтому испорченное значение лежит в базе как ["[{...}]"].
+        val stored = JsonArray(listOf(JsonPrimitive("""[{"fontSize":"1.125rem","lineHeight":"1.375rem"}]""")))
+        assertEquals(18.0, TypographyPlatformValues.read(mapOf(ThemeTokenPlatform.WEB to stored)).sizePx)
+
+        val written = TypographyPlatformValues.write(
+            stored,
+            ThemeTokenPlatform.WEB,
+            TypographyTokenChange(lineHeightPx = 24.0),
+        )
+        assertEquals(json("""[{"fontSize":"1.125rem","lineHeight":"1.5rem"}]"""), written)
+        assertEquals(
+            JsonObject(emptyMap()),
+            TypographyPlatformValues.objectOf(JsonArray(listOf(JsonPrimitive("a"), JsonPrimitive("b")))),
+        )
     }
 
     @Test

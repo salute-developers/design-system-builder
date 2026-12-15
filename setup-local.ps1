@@ -9,7 +9,8 @@ param(
     [switch]$SkipIcons,
     [string]$ComponentsPackage,
     [string]$ThemePackage,
-    [switch]$SkipDesignSystem
+    [switch]$SkipDesignSystem,
+    [switch]$SkipDocumentation
 )
 
 $ErrorActionPreference = 'Stop'
@@ -150,8 +151,8 @@ function Initialize-ProjectsLookupClient {
     $realmManagement = @(Invoke-Json 'GET' "$clientUrl`?clientId=realm-management" $headers $null | Where-Object { $null -ne $_ })[0]
     if (-not $realmManagement) { throw 'Keycloak realm-management client is missing' }
     $roles = @(Invoke-Json 'GET' "$clientUrl/$($realmManagement.id)/roles" $headers $null) |
-        Where-Object { $_.name -in @('query-users', 'view-users') }
-    if (@($roles).Count -ne 2) { throw 'Keycloak query-users/view-users roles are missing' }
+        Where-Object { $_.name -in @('query-users', 'view-users', 'view-clients') }
+    if (@($roles).Count -ne 3) { throw 'Keycloak query-users/view-users/view-clients roles are missing' }
     Invoke-Json 'POST' "$base/users/$($serviceAccount.id)/role-mappings/clients/$($realmManagement.id)" `
         $headers @($roles) | Out-Null
 }
@@ -173,8 +174,9 @@ function Invoke-SetupTool([string]$script, [string[]]$arguments, [string[]]$moun
         '--mount', 'type=volume,source=dsbuilder-local-gradle,target=/root/.gradle',
         '-w', '/workspace', '-e', "DSBUILDER_GATEWAY_URL=$gateway", '-e', "GATEWAY_URL=$gateway")
     foreach ($name in @('DSBUILDER_PROJECT_USERNAME', 'DSBUILDER_PROJECT_PASSWORD', 'DSBUILDER_PROJECT_NAME',
-            'DSBUILDER_REALM', 'DSBUILDER_CLIENT_ID', 'DSBUILDER_CLIENT_SECRET',
-            'DSBUILDER_LOCAL_USERNAME', 'DSBUILDER_LOCAL_PASSWORD')) {
+            'DSBUILDER_REALM', 'DSBUILDER_PROJECT_CLIENT_ID', 'DSBUILDER_CLIENT_ID', 'DSBUILDER_CLIENT_SECRET',
+            'DSBUILDER_LOCAL_USERNAME', 'DSBUILDER_LOCAL_PASSWORD',
+            'DSBUILDER_WEB_CORE_VERSION', 'DSBUILDER_WEB_CORE_CHANNEL', 'DSBUILDER_WEB_CORE_LIBRARY')) {
         $value = [Environment]::GetEnvironmentVariable($name)
         if ($null -ne $value) { $dockerArgs += @('-e', "$name=$value") }
     }
@@ -186,6 +188,9 @@ function Invoke-SetupTool([string]$script, [string[]]$arguments, [string[]]$moun
 }
 
 Import-LocalEnvironment
+if (-not $Down -and $env:DSBUILDER_WEB_API_META -and [string]::IsNullOrWhiteSpace($env:DSBUILDER_WEB_CORE_VERSION)) {
+    throw 'Set DSBUILDER_WEB_CORE_VERSION to the exact version used to generate the Web API meta before setup'
+}
 Invoke-Checked 'Docker Compose availability' 'docker' @('compose', 'version')
 
 if ($Down) {
@@ -205,44 +210,32 @@ if ($Reset) {
 
 Write-SetupLog 'Building and starting Kotlin backend in Linux containers'
 $env:DS_FLYWAY_ADOPT_EXISTING = 'false'
-Invoke-BackendCompose @('up', '--build', '-d')
-# The gateway mounts nginx.local.conf as a single file: after a checkout replaces the file the running container keeps
-# the old one, and a recreated ds-service gets a new address. A restart picks up both.
-Invoke-BackendCompose @('restart', 'gateway')
+Invoke-BackendCompose @('up', '--build', '--remove-orphans', '-d')
 Initialize-ProjectsLookupClient
 
 Write-SetupLog 'Building local setup tools container'
 Invoke-Checked 'Local setup tools build' 'docker' @('build', '-t', $toolsImage,
     '-f', (Join-Path $root 'local-dev/Dockerfile.setup-tools'), (Join-Path $root 'local-dev'))
 
-Write-SetupLog 'Preparing the project and global Web API through the gateway'
-$metaMounts = @()
-$metaEnvironment = @()
-if ($env:DSBUILDER_WEB_API_META) {
-    if (-not (Test-Path -LiteralPath $env:DSBUILDER_WEB_API_META -PathType Leaf)) {
-        throw "Web API metadata file not found: $env:DSBUILDER_WEB_API_META"
-    }
-    $meta = Convert-InputPath $env:DSBUILDER_WEB_API_META '/input/web-api-meta.json' ([ref]$metaMounts)
-    $metaEnvironment += "DSBUILDER_WEB_API_META=$meta"
-}
-Invoke-SetupTool 'local-dev/bootstrap-base-in-container.sh' @() $metaMounts $metaEnvironment
-
-Write-SetupLog 'Starting the client'
-Invoke-ClientCompose @('up', '-d', '--build', 'client')
-
-# Each plugin is published by the CLI as CI does it: the backend stores the files in the MinIO bucket of its
-# platform (compose-preview, web-preview) and imports the API meta of the platform from the archive.
-function Publish-PreviewPlugin([string]$platform, [string]$title, [string]$archive, [bool]$explicit, [string]$bundled) {
+# Preview publication links each plugin to its registered Core release and stores files in its local MinIO bucket.
+function Publish-PreviewPlugin([string]$platform, [string]$title, [string]$archive, [bool]$explicit, [string]$bundled, [string]$channel) {
     if (-not $archive) { $archive = Join-Path $root $bundled }
     if ($archive -match '^https?://' -or (Test-Path -LiteralPath $archive -PathType Leaf)) {
         $mounts = @()
         $source = Convert-InputPath $archive "/input/$(Split-Path $bundled -Leaf)" ([ref]$mounts)
+        $published = $false
         try {
             Write-SetupLog "Publishing the $title"
-            Invoke-SetupTool 'publish-preview-plugin.sh' @('--platform', $platform, '--from', $source) $mounts
+            $toolArgs = @('--platform', $platform, '--channel', $channel, '--from', $source)
+            if ($platform -eq 'compose') { $toolArgs += '--register-core' }
+            Invoke-SetupTool 'publish-preview-plugin.sh' $toolArgs $mounts
+            $published = $true
         } catch {
             if ($explicit) { throw }
-            Write-SetupLog "The bundled $title could not be published: $_"
+            Write-SetupLog "The bundled $title could not be published. See local-dev/README.md for archive requirements. $_"
+        }
+        if ($published -and $platform -eq 'compose' -and -not $SkipDesignSystem) {
+            Invoke-SetupTool 'ensure-local-preview-core.sh' @('--archive', $source) $mounts
         }
     } else {
         if ($explicit) { throw "$title archive not found: $archive" }
@@ -250,11 +243,60 @@ function Publish-PreviewPlugin([string]$platform, [string]$title, [string]$archi
     }
 }
 
-if (-not $SkipPlugin) {
-    Publish-PreviewPlugin 'compose' 'Compose preview plugin' $PluginZip $pluginWasExplicit 'local-dev/compose-preview/preview-compose-plugin.zip'
-    Publish-PreviewPlugin 'react' 'web preview plugin' $WebPluginZip $webPluginWasExplicit 'local-dev/web-preview/preview-web-plugin.zip'
-}
+$webPreviewDownload = $null
+$composePreviewDownload = $null
+try {
+    $composeSource = if ($PluginZip) { $PluginZip } else { Join-Path $root 'local-dev/compose-preview/preview-compose-plugin.zip' }
+    if (-not $SkipPlugin -and ($composeSource -match '^https?://' -or
+        (Test-Path -LiteralPath $composeSource -PathType Leaf))) {
+        $composePreviewDownload = [IO.Path]::GetTempFileName()
+        if ($composeSource -match '^https?://') {
+            Invoke-WebRequest -Uri $composeSource -OutFile $composePreviewDownload -UseBasicParsing -TimeoutSec 120
+        } else {
+            Copy-Item -LiteralPath $composeSource -Destination $composePreviewDownload
+        }
+        $PluginZip = $composePreviewDownload
+    }
+    # Bootstrap and publication share one snapshot, even if the original ZIP changes.
+    $webSource = if ($WebPluginZip) { $WebPluginZip } else { Join-Path $root 'local-dev/web-preview/preview-web-plugin.zip' }
+    $webSourceIsUrl = $webSource -match '^https?://'
+    if (-not $SkipPlugin -and -not $env:DSBUILDER_WEB_API_META -and
+        ($webSourceIsUrl -or (Test-Path -LiteralPath $webSource -PathType Leaf))) {
+        $webPreviewDownload = [IO.Path]::GetTempFileName()
+        if ($webSourceIsUrl) {
+            Write-SetupLog 'Downloading the Web preview archive'
+            Invoke-WebRequest -Uri $webSource -OutFile $webPreviewDownload -UseBasicParsing -TimeoutSec 120
+        } else {
+            Copy-Item -LiteralPath $webSource -Destination $webPreviewDownload
+        }
+        $WebPluginZip = $webPreviewDownload
+    }
 
+    Write-SetupLog 'Preparing the project and global Web API through the gateway'
+    $metaMounts = @()
+    $projectClientId = Get-Setting 'DSBUILDER_PROJECT_CLIENT_ID' 'dsbuilder-api'
+    $metaEnvironment = @("DSBUILDER_PROJECT_CLIENT_ID=$projectClientId")
+    if ($env:DSBUILDER_WEB_API_META) {
+        if (-not (Test-Path -LiteralPath $env:DSBUILDER_WEB_API_META -PathType Leaf)) {
+            throw "Web API metadata file not found: $env:DSBUILDER_WEB_API_META"
+        }
+        $meta = Convert-InputPath $env:DSBUILDER_WEB_API_META '/input/web-api-meta.json' ([ref]$metaMounts)
+        $metaEnvironment += "DSBUILDER_WEB_API_META=$meta"
+    } elseif ($WebPluginZip) {
+        $archive = Convert-InputPath $WebPluginZip '/input/preview-web-plugin.zip' ([ref]$metaMounts)
+        $metaEnvironment += "WEB_PREVIEW_PLUGIN_ZIP=$archive"
+    }
+    Invoke-SetupTool 'local-dev/bootstrap-base-in-container.sh' @() $metaMounts $metaEnvironment
+
+    Write-SetupLog 'Starting the client'
+    Invoke-ClientCompose @('up', '-d', '--build', 'client')
+
+    if (-not $SkipPlugin) {
+        $composeChannel = if ($env:DSBUILDER_COMPOSE_CORE_CHANNEL) { $env:DSBUILDER_COMPOSE_CORE_CHANNEL } else { 'dev' }
+        $webChannel = if ($env:DSBUILDER_WEB_CORE_CHANNEL) { $env:DSBUILDER_WEB_CORE_CHANNEL } else { 'dev' }
+        Publish-PreviewPlugin 'compose' 'Compose preview plugin' $PluginZip $pluginWasExplicit 'local-dev/compose-preview/preview-compose-plugin.zip' $composeChannel
+        Publish-PreviewPlugin 'react' 'web preview plugin' $WebPluginZip $webPluginWasExplicit 'local-dev/web-preview/preview-web-plugin.zip' $webChannel
+    }
 # The icon catalog is loaded as CI does it: the backend stores the SVG files in the MinIO bucket of the Compose
 # preview plugin and replaces the catalog in one transaction. Without -Icons the bundled starter set is used.
 function Publish-IconCatalog {
@@ -289,6 +331,9 @@ if (-not $SkipDesignSystem -and $componentsWereExplicit) {
         $mounts = @()
         $package = Convert-InputPath $ComponentsPackage '/input/components' ([ref]$mounts)
         $seedArgs = @('--package', $package)
+        $coreArchive = if ($PluginZip) { $PluginZip } else { Join-Path $root 'local-dev/compose-preview/preview-compose-plugin.zip' }
+        $coreSource = Convert-InputPath $coreArchive '/input/core-preview-plugin.zip' ([ref]$mounts)
+        $seedArgs += @('--core-archive', $coreSource)
         if ($themeWasExplicit) {
             if ($ThemePackage) {
                 $theme = Convert-InputPath $ThemePackage '/input/theme' ([ref]$mounts)
@@ -302,6 +347,17 @@ if (-not $SkipDesignSystem -and $componentsWereExplicit) {
     }
 }
 
+if (-not $SkipDesignSystem -and -not $SkipDocumentation) {
+    Write-SetupLog 'Ensuring Compose documentation for the existing demo design system'
+    Invoke-SetupTool 'publish-local-documentation.sh' @('--if-missing') @()
+}
+
 Write-SetupLog 'Local setup is ready'
 Write-SetupLog 'API gateway: http://localhost:8080'
 Write-SetupLog 'Client: http://localhost:3002'
+
+} finally {
+    foreach ($download in @($webPreviewDownload, $composePreviewDownload)) {
+        if ($download) { Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue }
+    }
+}

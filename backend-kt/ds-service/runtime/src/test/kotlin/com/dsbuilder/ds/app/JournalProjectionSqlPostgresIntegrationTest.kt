@@ -16,6 +16,43 @@ import kotlin.test.assertFalse
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class JournalProjectionSqlPostgresIntegrationTest {
     @Test
+    fun `persisted numeric scale alone stays invisible exactly as in the generic reader`() {
+        IsolatedPostgresDatabase.create().use { postgres ->
+            val db = Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
+            transaction(db = db) {
+                val fixture = JournalProjectionSqlFixture(1, baselineValues = true, baselineValue = """[{"x":1}]""")
+                BatchJdbc().query(
+                    "INSERT INTO token_value_revisions(token_value_id,design_system_id,design_system_version_id," +
+                        "version_sequence_number,value) SELECT id,design_system_id,?::uuid,1,'[{\"x\":1.0}]'::jsonb " +
+                        "FROM token_values WHERE design_system_id=?",
+                    fixture.draft,
+                    fixture.owner,
+                )
+                for (projected in listOf(false, true)) {
+                    val reader = com.dsbuilder.ds.designsystems.data.ExposedDraftChangeRepository(
+                        com.dsbuilder.ds.themes.data.themeDraftChangeHandlers() +
+                            com.dsbuilder.ds.tokens.data.tokenDraftChangeHandlers(),
+                        listOf(com.dsbuilder.ds.themes.data.themeDraftChangePolicy()),
+                        journalProjections = if (projected) listOf(ThemeJournalCandidateProjection()) else emptyList(),
+                    )
+                    kotlinx.coroutines.runBlocking {
+                        assertEquals(
+                            emptySet(),
+                            reader.changedTokenIds(
+                                com.dsbuilder.ds.core.domain.ProjectId("project"),
+                                false,
+                                com.dsbuilder.ds.designsystems.domain.DesignSystemId(fixture.owner),
+                                null,
+                                fixture.existingTenant,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun `projection excludes only unchanged creation values and preserves JSON distinctions`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             val db = Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
@@ -39,6 +76,25 @@ class JournalProjectionSqlPostgresIntegrationTest {
                 val ids = mutableListOf<UUID>()
                 val projection = ThemeJournalCandidateProjection()
                 projection.visit(fixture.scope) { ids.addAll(it) }
+                for (tenant in listOf(fixture.newTenant, fixture.existingTenant)) {
+                    val handlers = com.dsbuilder.ds.themes.data.themeDraftChangeHandlers() +
+                        com.dsbuilder.ds.tokens.data.tokenDraftChangeHandlers()
+                    fun repository(
+                        projected: Boolean,
+                    ) = com.dsbuilder.ds.designsystems.data.ExposedDraftChangeRepository(
+                        handlers,
+                        listOf(com.dsbuilder.ds.themes.data.themeDraftChangePolicy()),
+                        journalProjections = if (projected) listOf(projection) else emptyList(),
+                    )
+                    kotlinx.coroutines.runBlocking {
+                        val owner = com.dsbuilder.ds.designsystems.domain.DesignSystemId(fixture.owner)
+                        val project = com.dsbuilder.ds.core.domain.ProjectId("project")
+                        assertEquals(
+                            repository(false).changedTokenIds(project, false, owner, null, tenant),
+                            repository(true).changedTokenIds(project, false, owner, null, tenant),
+                        )
+                    }
+                }
                 assertEquals(
                     setOf(
                         numericScale,
@@ -100,7 +156,12 @@ class JournalProjectionSqlPostgresIntegrationTest {
 }
 
 /** Минимальная реальная схема: одна новая тема и одна существующая на предыдущей границе. */
-internal class JournalProjectionSqlFixture(capacity: Int = 32, tokenType: String = "spacing") {
+internal class JournalProjectionSqlFixture(
+    capacity: Int = 32,
+    tokenType: String = "spacing",
+    baselineValues: Boolean = false,
+    baselineValue: String = "[1]",
+) {
     val owner: UUID = UUID.randomUUID()
     private val base = UUID.randomUUID()
     val draft: UUID = UUID.randomUUID()
@@ -152,6 +213,24 @@ version_sequence_number, name, type) SELECT id, '$owner', '$base', 0, 'fixture.'
 '$tokenType' FROM tokens WHERE design_system_id='$owner'
             """.trimIndent(),
         )
+        if (baselineValues) {
+            exec(
+                """
+                INSERT INTO token_values(id,design_system_id,token_id,tenant_id,platform,mode)
+                SELECT gen_random_uuid(),design_system_id,id,'$existingTenant','web','light'
+                FROM tokens WHERE design_system_id='$owner'
+                """.trimIndent(),
+            )
+            exec(
+                """
+                INSERT INTO token_value_revisions(token_value_id,design_system_id,design_system_version_id,
+                    version_sequence_number,value)
+                SELECT id,design_system_id,'$base',0,${literal(
+                    baselineValue,
+                )} FROM token_values WHERE design_system_id='$owner'
+                """.trimIndent(),
+            )
+        }
         exec(
             """
 INSERT INTO design_system_versions(id, design_system_id, status, sequence_number, revision,
@@ -227,9 +306,11 @@ token_values WHERE design_system_id='$owner' ON CONFLICT DO NOTHING
         exec(
             """
 INSERT INTO token_value_revisions(token_value_id, design_system_id, design_system_version_id,
-version_sequence_number, value, overridden) SELECT id, '$owner', '$draft', 1, '[1]'::jsonb,
-false FROM token_values WHERE design_system_id='$owner' AND id NOT IN (SELECT token_value_id
-FROM token_value_revisions WHERE design_system_id='$owner')
+version_sequence_number, value, overridden) SELECT entity.id, '$owner', '$draft', 1, '[1]'::jsonb,
+false FROM token_values entity WHERE entity.design_system_id='$owner' AND NOT EXISTS (
+    SELECT 1 FROM token_value_revisions revision
+    WHERE revision.design_system_id='$owner' AND revision.token_value_id=entity.id
+)
             """.trimIndent(),
         )
     }

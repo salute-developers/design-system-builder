@@ -31,9 +31,12 @@ public data class HttpMutationRequest(
     public val baseRevision: Long? = null,
     /** Идентификатор клиента для метаданных записи. */
     public val clientId: String? = null,
+    /** Ожидаемая ревизия Core выбранной модели. */
+    public val coreSelectionRevision: Long? = null,
 ) {
     init {
         require(idempotencyKey.isNotBlank()) { "idempotencyKey is required." }
+        require(coreSelectionRevision == null || coreSelectionRevision >= 0)
         require(baseRevision == null || baseRevision >= 0) { "baseRevision must be non-negative." }
     }
 }
@@ -81,9 +84,10 @@ internal suspend fun executeMutation(
     val response = client.request(url) {
         expectSuccess = false
         method = HttpMethod.parse(command.method.name)
-        header(HttpHeaders.Authorization, credential.authorizationValue())
+        credential.authorizationValue()?.let { header(HttpHeaders.Authorization, it) }
         header("Idempotency-Key", command.idempotencyKey)
         command.baseRevision?.let { header("X-DS-Base-Revision", it) }
+        command.coreSelectionRevision?.let { header("X-DS-Core-Selection-Revision", it) }
         command.clientId?.let { header("X-DS-Client-Id", it) }
         command.body?.let {
             contentType(ContentType.Application.Json)
@@ -109,12 +113,14 @@ private fun String.redact(credential: BackendCredential): String {
 
 /** Одно представление учётных данных для всех HTTP-операций. */
 internal fun BackendCredential.secretValue(): String = when (this) {
+    BackendCredential.Anonymous -> ""
     is BackendCredential.PersonalAccessToken -> value
     is BackendCredential.Bearer -> accessToken
     is BackendCredential.ServiceToken -> accessToken
 }
 
-internal fun BackendCredential.authorizationValue(): String {
+internal fun BackendCredential.authorizationValue(): String? {
+    if (this == BackendCredential.Anonymous) return null
     return "Bearer ${secretValue()}"
 }
 

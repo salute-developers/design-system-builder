@@ -11,13 +11,14 @@ export const TYPOGRAPHY_MESSAGES = {
 
 /** Предупреждение Figma: высота строки меньше размера шрифта. Значение допустимо и сохраняется. */
 export const lineHeightWarning = (sizePx: number, lineHeightPx: number) =>
-    lineHeightPx > 0 && sizePx > 0 && lineHeightPx < sizePx ? TYPOGRAPHY_MESSAGES.lineHeightBelowSize : null;
+    lineHeightPx > 0 && lineHeightPx < sizePx ? TYPOGRAPHY_MESSAGES.lineHeightBelowSize : null;
 
 /** Первое нарушение правил значения стиля: поле и текст; `null` — правка допустима. */
 export const validateChange = (change: TypographyStyleChange): { field: TypographyField; message: string } | null => {
-    if (change.size !== undefined && !(change.size > 0)) return { field: 'size', message: TYPOGRAPHY_MESSAGES.size };
-    if (change.lineHeight !== undefined && !(change.lineHeight > 0))
-        return { field: 'lineHeight', message: TYPOGRAPHY_MESSAGES.size };
+    for (const field of ['size', 'lineHeight'] as const) {
+        const value = change[field];
+        if (value !== undefined && !(value > 0)) return { field, message: TYPOGRAPHY_MESSAGES.size };
+    }
     if (change.letterSpacing !== undefined && !(change.letterSpacing >= -0.2 && change.letterSpacing <= 1))
         return { field: 'letterSpacing', message: TYPOGRAPHY_MESSAGES.letterSpacing };
     const weight = definedEntries(change.weights).find(

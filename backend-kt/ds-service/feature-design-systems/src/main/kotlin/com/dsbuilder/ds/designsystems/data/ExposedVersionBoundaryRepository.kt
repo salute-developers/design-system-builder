@@ -76,7 +76,19 @@ class ExposedVersionBoundaryRepository : VersionBoundaryRepository {
     }
 
     override suspend fun initializeDraft(designSystemId: DesignSystemId): VersionBoundary =
-        insertBoundary(designSystemId, DesignSystemVersionStatus.DRAFT, sequenceNumber = 1)
+        insertBoundary(designSystemId, DesignSystemVersionStatus.DRAFT, sequenceNumber = 1).also { draft ->
+            org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager.current().exec(
+                "INSERT INTO design_system_version_core_releases(version_id, platform, release_id, selection_mode) " +
+                    "SELECT ?, binding.platform, binding.release_id, binding.selection_mode " +
+                    "FROM design_system_version_core_releases binding " +
+                    "JOIN design_system_versions boundary ON boundary.id = binding.version_id " +
+                    "WHERE boundary.design_system_id = ? AND boundary.status = 'baseline'",
+                listOf(
+                    org.jetbrains.exposed.v1.core.UUIDColumnType() to draft.id.value,
+                    org.jetbrains.exposed.v1.core.UUIDColumnType() to designSystemId.value,
+                ),
+            )
+        }
 
     private fun insertBoundary(
         designSystemId: DesignSystemId,

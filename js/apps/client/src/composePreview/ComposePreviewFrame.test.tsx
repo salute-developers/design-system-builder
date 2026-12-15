@@ -177,6 +177,49 @@ describe('ComposePreviewFrame', () => {
         );
     });
 
+    it('describes a component before its first payload and does not describe it again for its payload', async () => {
+        const session = {
+            waitUntilReady: vi.fn().mockResolvedValue(undefined),
+            send: vi.fn().mockReturnValue({
+                requestId: 'render',
+                result: Promise.resolve({ type: 'success', requestId: 'render' }),
+            }),
+            describeComponent: vi.fn((componentId: string) => ({
+                requestId: `description:${componentId}`,
+                result: Promise.resolve({ protocolVersion: 1, componentId, storyId: 'Default', properties: [] }),
+            })),
+            reload: vi.fn(),
+            dispose: vi.fn(),
+        };
+        const onDescription = vi.fn();
+        const loadManifest = vi.fn().mockResolvedValue(loadedManifest);
+        const createSession = vi.fn().mockReturnValue(session);
+        const frame = (payload?: PreviewPayloadInput) => (
+            <ComposePreviewFrame
+                pluginUrl="https://plugin.example/"
+                payload={payload}
+                componentId="BasicButton"
+                onDescription={onDescription}
+                loadManifest={loadManifest}
+                createSession={createSession}
+            />
+        );
+        const { rerender } = render(frame());
+
+        await waitFor(() =>
+            expect(onDescription).toHaveBeenCalledWith(expect.objectContaining({ componentId: 'BasicButton' })),
+        );
+        expect(session.describeComponent).toHaveBeenCalledTimes(1);
+        expect(session.describeComponent).toHaveBeenLastCalledWith('BasicButton');
+        expect(session.send).not.toHaveBeenCalled();
+
+        rerender(frame(BASIC_BUTTON_PREVIEW_FIXTURE));
+
+        await waitFor(() => expect(session.send).toHaveBeenCalledTimes(1));
+        // Payload того же компонента не запрашивает описание повторно.
+        expect(session.describeComponent).toHaveBeenCalledTimes(1);
+    });
+
     it('does not treat the first iframe load after ready as a plugin reload', async () => {
         // Web-плагин шлёт ready при старте скрипта, раньше события load у iframe.
         const session = {

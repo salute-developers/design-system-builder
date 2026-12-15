@@ -79,7 +79,7 @@ fun Route.propertyRoutes(
                 .getOrNull() ?: return@post call.respondFailure(DsFailure.InvalidRequest("invalid_body"))
             val componentId = request.componentId?.toUuidOrNull()
             if (
-                payload.hasInvalidNull("name", "type", "defaultValue", "description") ||
+                payload.hasInvalidNull("name", "type", "defaultValue", "description", "values") ||
                 (request.componentId != null && componentId == null) ||
                 !request.name.validName() || request.type !in propertyTypes ||
                 !request.description.validDescription()
@@ -92,6 +92,7 @@ fun Route.propertyRoutes(
                 request.type,
                 request.defaultValue?.trim(),
                 request.description?.trim(),
+                request.values,
             )
             when (
                 val result = create.execute(
@@ -137,6 +138,8 @@ fun Route.propertyRoutes(
                 "defaultValue" in payload,
                 request.description?.trim(),
                 "description" in payload,
+                request.values,
+                "values" in payload,
             )
             val mutation = call.repeatableMutation(
                 context,

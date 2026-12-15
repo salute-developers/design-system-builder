@@ -8,9 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.S3Client
-import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
+import software.amazon.awssdk.services.s3.model.S3Exception
 import java.nio.file.Path
 
 /** S3-compatible immutable storage исходных compressed bundles. */
@@ -24,17 +25,20 @@ class S3RawBundleStorage(private val client: S3Client, private val bucket: Strin
     ): StoredBundle = withContext(Dispatchers.IO) {
         val relative = "projects/$projectId/documentation/bundles/$bundleId/bundle.tar.gz"
         val key = if (prefix.isEmpty()) relative else "$prefix/$relative"
-        client.putObject(
-            PutObjectRequest.builder().bucket(bucket).key(key).contentLength(source.compressedSize)
-                .metadata(mapOf("sha256" to source.sha256)).ifNoneMatch("*").build(),
-            RequestBody.fromFile(Path.of(source.location)),
-        )
+        try {
+            client.putObject(
+                PutObjectRequest.builder().bucket(bucket).key(key).contentLength(source.compressedSize)
+                    .metadata(mapOf("sha256" to source.sha256)).ifNoneMatch("*").build(),
+                RequestBody.fromFile(Path.of(source.location)),
+            )
+        } catch (failure: S3Exception) {
+            if (failure.statusCode() != PRECONDITION_FAILED) throw failure
+            val existing = client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build())
+            check(existing.contentLength() == source.compressedSize && existing.metadata()["sha256"] == source.sha256) {
+                "Reserved raw bundle differs from the uploaded archive"
+            }
+        }
         StoredBundle(bucket, key)
-    }
-
-    override suspend fun delete(stored: StoredBundle) = withContext(Dispatchers.IO) {
-        client.deleteObject(DeleteObjectRequest.builder().bucket(stored.bucket).key(stored.key).build())
-        Unit
     }
 
     /** Проверяет доступность заранее созданного bucket. */
@@ -47,5 +51,9 @@ class S3RawBundleStorage(private val client: S3Client, private val bucket: Strin
         } catch (_: Exception) {
             false
         }
+    }
+
+    private companion object {
+        const val PRECONDITION_FAILED = 412
     }
 }

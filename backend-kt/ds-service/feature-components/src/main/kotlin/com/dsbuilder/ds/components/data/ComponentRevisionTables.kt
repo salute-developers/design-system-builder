@@ -311,7 +311,21 @@ internal object ComponentStyleReferenceStyleRevisionsTable :
     val styleId = uuid("style_id")
 }
 
+/** Окно наполнения принадлежит только создаваемой ДС и закрывается до открытия черновика. */
+internal fun componentBaselineOpen(designSystemId: UUID): Boolean =
+    org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager.current().exec(
+        "SELECT current_setting('ds.baseline_seed', true) = ?",
+        listOf(org.jetbrains.exposed.v1.core.TextColumnType() to designSystemId.toString()),
+    ) { rows -> rows.next() && rows.getBoolean(1) } == true
+
+/** Базовая граница в проверяемом окне новой ДС; иначе активный черновик с обычными блокировками. */
 internal fun componentDraft(designSystemId: UUID): ResultRow {
+    if (componentBaselineOpen(designSystemId)) {
+        return ComponentVersionBoundariesTable.selectAll().where {
+            (ComponentVersionBoundariesTable.designSystemId eq designSystemId) and
+                (ComponentVersionBoundariesTable.status eq ComponentVersionBoundaryStatus.BASELINE)
+        }.single()
+    }
     lockDesignSystemMutation(designSystemId)
     return ComponentVersionBoundariesTable.selectAll().where {
         (ComponentVersionBoundariesTable.designSystemId eq designSystemId) and
@@ -327,6 +341,7 @@ internal fun lockComponentSubject(
     entityId: UUID,
 ): Boolean {
     val stable = stableTable.selectAll().where { idColumn eq entityId }.singleOrNull() ?: return false
+    if (componentBaselineOpen(stable[designSystemColumn])) return true
     return lockDraftSubject(stable[designSystemColumn], entityType, entityId)
 }
 
@@ -360,6 +375,7 @@ internal fun <T : ComponentRevisionTable> T.replaceRevision(
     }
     val effectivePaths = changedPaths ?: if (deleted) setOf("/deleted") else null
     if (effectivePaths == null) write() else SubjectMutationPaths.with(effectivePaths, write)
+    VariationCoreGuard.touchRevision(this, entityId)
 }
 
 /** Заменяет редакции уже заблокированных сущностей, сохраняя предметные проверки и журнал каждой строки. */

@@ -90,6 +90,13 @@ class IsolatedPostgresDatabase private constructor(private val databaseName: Str
             val postgres = PostgreSQLContainer<Nothing>("postgres:17-alpine")
             val statistics = System.getenv("DS_QUERY_PERFORMANCE_STATS") == "true"
             if (statistics) postgres.withCommand("postgres", "-c", "shared_preload_libraries=pg_stat_statements")
+            val planLog = System.getenv("DS_EDITOR_BUNDLE_PLAN_LOG").orEmpty()
+            if (statistics && planLog.isNotBlank()) {
+                val destination = File(planLog).absoluteFile
+                destination.parentFile.mkdirs()
+                destination.writeText("")
+                postgres.withLogConsumer { frame -> destination.appendText(frame.utf8String) }
+            }
             var initialized = false
             try {
                 postgres.start()

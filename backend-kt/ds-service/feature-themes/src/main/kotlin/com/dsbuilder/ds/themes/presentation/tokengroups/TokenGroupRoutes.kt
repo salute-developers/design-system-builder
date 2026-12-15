@@ -8,7 +8,7 @@ import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
 import com.dsbuilder.ds.core.presentation.dsPathDesignSystemId
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
 import com.dsbuilder.ds.themes.application.colortokens.ColorTokenMutation
@@ -33,7 +33,7 @@ import kotlin.coroutines.cancellation.CancellationException
 /** Регистрирует список групп токенов дизайн-системы и операции над ними в теме. */
 fun Route.tokenGroupRoutes(evaluator: PolicyEvaluator, useCases: TokenGroupUseCases) {
     get(dsRoutePath("/api/design-systems/{designSystemId}/token-groups")) {
-        val context = call.modelReadContext(evaluator) ?: return@get
+        val context = call.modelRequestContext(evaluator) ?: return@get
         val designSystemId = uuid(call.dsPathDesignSystemId())
             ?: return@get call.respondFailure(invalidId("дизайн-системы"))
         val kind = call.groupKind() ?: return@get

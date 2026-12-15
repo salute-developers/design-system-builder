@@ -9,6 +9,8 @@ export interface PropertyChange {
     stateNames: string[];
     value?: string | number;
     adjustment?: string | number;
+    /** Прозрачность сохранённой записи: правка её не задаёт, но сброс у `enum` должен дойти до сервера. */
+    alpha?: number;
 }
 
 export interface DefaultChange {
@@ -41,6 +43,7 @@ const flattenProperties = (config: ComponentConfig) => {
             stateNames: [] as string[],
             value: property.value,
             adjustment: property.adjustment,
+            alpha: property.alpha,
         };
         values.set(propertyKey(variationId, styleId, property.id, []), base);
         property.states?.forEach((state) => {

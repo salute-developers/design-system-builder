@@ -1,6 +1,9 @@
 import { expect } from '@playwright/test';
 import type { BrowserContextOptions } from '@playwright/test';
+import { getAuthStorageKeys } from '../../src/api/authStorageKeys.ts';
 import type { Environment } from '../config/environment.ts';
+
+export type ReadPolicy = Readonly<{ timeoutMs: number; attempts: 1 | 2 }>;
 
 type TrackWrite = (send: () => Promise<Response>) => Promise<Response>;
 
@@ -49,9 +52,10 @@ async function httpRequest(
     allowed: readonly number[],
     timeout: number,
     trackWrite?: TrackWrite,
+    readAttempts: 1 | 2 = 2,
 ): Promise<Response> {
     const isRead = options.method === 'GET';
-    const maxAttempts = isRead ? 2 : 1;
+    const maxAttempts = isRead ? readAttempts : 1;
     const deadline = performance.now() + timeout * maxAttempts;
     const label = options.method + ' ' + new URL(url).pathname;
     for (let attempt = 1; ; attempt += 1) {
@@ -87,7 +91,9 @@ async function httpRequest(
         }
         if (!allowed.includes(response.status)) {
             await response.body?.cancel();
-            throw new Error(label + ': HTTP ' + response.status + '.');
+            throw new Error(
+                label + ': HTTP ' + response.status + '; ' + Math.round(performance.now() - started) + ' ms.',
+            );
         }
         if (attempt > 1) {
             console.info(
@@ -106,13 +112,22 @@ export function authenticatedRequest(
     allowed: readonly number[],
     data?: unknown,
     idempotencyKey?: string,
+    readPolicy?: ReadPolicy,
+    writeTimeoutMs = 30_000,
 ): Promise<Response> {
     const headers = new Headers({ Authorization: 'Bearer ' + session.accessToken, 'Cache-Control': 'no-store' });
     if (idempotencyKey) headers.set('Idempotency-Key', idempotencyKey);
     const body = JSON.stringify(data);
     if (body !== undefined) headers.set('Content-Type', 'application/json');
     const trackWrite = method === 'GET' ? undefined : session.trackWrite;
-    return httpRequest(url, { method, headers, body }, allowed, method === 'GET' ? 10000 : 30000, trackWrite);
+    return httpRequest(
+        url,
+        { method, headers, body },
+        allowed,
+        method === 'GET' ? (readPolicy?.timeoutMs ?? 10000) : writeTimeoutMs,
+        trackWrite,
+        readPolicy?.attempts ?? 2,
+    );
 }
 
 export async function authenticate(environment: Environment): Promise<Session> {
@@ -170,6 +185,8 @@ export async function authenticate(environment: Environment): Promise<Session> {
         const roles = [data.realm_access, ...Object.values(data.resource_access ?? {})].flatMap((access) =>
             Array.isArray(access?.roles) ? access.roles : [],
         );
+        const client = new URL(environment.clientBaseURL);
+        const keys = getAuthStorageKeys(client);
         return {
             accessToken: token.access_token,
             subject: data.sub,
@@ -178,11 +195,11 @@ export async function authenticate(environment: Environment): Promise<Session> {
                 cookies: [],
                 origins: [
                     {
-                        origin: new URL(environment.clientBaseURL).origin,
+                        origin: client.origin,
                         localStorage: [
-                            { name: 'auth.access_token', value: token.access_token },
-                            { name: 'auth.refresh_token', value: token.refresh_token },
-                            { name: 'auth.expires_at', value: String(expiresAt) },
+                            { name: keys.accessToken, value: token.access_token },
+                            { name: keys.refreshToken, value: token.refresh_token },
+                            { name: keys.expiresAt, value: String(expiresAt) },
                         ],
                     },
                 ],

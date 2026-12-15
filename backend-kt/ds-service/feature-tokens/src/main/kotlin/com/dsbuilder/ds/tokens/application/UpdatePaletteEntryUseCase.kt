@@ -6,6 +6,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.tokens.domain.PaletteEntry
 import java.util.UUID
 
@@ -18,12 +19,10 @@ class UpdatePaletteEntryUseCase(
     /** Performs the execute operation. */
     suspend fun execute(context: DsRequestContext, id: UUID, value: String): DsResult<PaletteEntry> {
         if (!context.principal.globalAdmin) return DsResult.Failure(DsFailure.Forbidden)
-        return when (val allowed = policy.require(context, ProjectScope.TOKENS_WRITE)) {
-            is DsResult.Failure -> allowed
-            is DsResult.Success -> transactions.required(context) {
-                repository.updateValue(id, value)?.let { DsResult.Success(it) }
-                    ?: DsResult.Failure(DsFailure.NotFound)
-            }
+        policy.require(context, ProjectScope.TOKENS_WRITE).valueOr { return it }
+        return transactions.required(context) {
+            repository.updateValue(id, value)?.let { DsResult.Success(it) }
+                ?: DsResult.Failure(DsFailure.NotFound)
         }
     }
 }

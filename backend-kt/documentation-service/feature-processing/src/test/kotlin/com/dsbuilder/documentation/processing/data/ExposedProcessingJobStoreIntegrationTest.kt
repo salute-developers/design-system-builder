@@ -277,10 +277,19 @@ class ExposedProcessingJobStoreIntegrationTest {
             Duration.ofMinutes(5),
         )
 
+        val scoped = ExposedPublicationCleanupRepository(database, "publication-bucket", "old-publication")
+        sql("UPDATE documentation_assets SET storage_key = 'publications/old/content.md' WHERE id = 'other-asset'")
+        assertNull(scoped.preview("old-publication"))
+        sql("UPDATE documentation_assets SET storage_key = 'publications/other/asset.svg' WHERE id = 'other-asset'")
+        assertEquals(4, requireNotNull(scoped.preview("old-publication")).size)
+
         val claims = listOf("cleanup-a", "cleanup-b").map { worker ->
             async { cleanupStore.claim(worker, policy) }
         }.awaitAll().filterNotNull()
         val claim = claims.single()
+        sql("UPDATE documentation_assets SET storage_key = 'publications/old/content.md' WHERE id = 'other-asset'")
+        assertNull(scoped.target(claim))
+        sql("UPDATE documentation_assets SET storage_key = 'publications/other/asset.svg' WHERE id = 'other-asset'")
         val target = requireNotNull(cleanupStore.target(claim))
 
         assertEquals(

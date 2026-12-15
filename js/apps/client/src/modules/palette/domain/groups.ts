@@ -24,6 +24,7 @@ const MODE_PREFIX = /^(light|dark)\./;
 export const defaultGroupForToken = (tokenName: string): SystemGroupKey => {
     const name = tokenName.replace(MODE_PREFIX, '');
     if (name.startsWith('data.')) return 'data';
+    if (name.startsWith('syntax.')) return 'syntax';
     const last = name.split('.').pop() ?? '';
     if (/accent|promo/.test(last)) return 'accent';
     if (/positive|negative|warning|info/.test(last)) return 'status';

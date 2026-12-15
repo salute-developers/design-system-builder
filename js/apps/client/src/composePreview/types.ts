@@ -11,6 +11,7 @@ export const PREVIEW_MESSAGE_TYPES = {
     result: 'sdds.preview.result',
     describe: 'sdds.preview.describe',
     description: 'sdds.preview.description',
+    exampleChanged: 'sdds.preview.exampleChanged',
 } as const;
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -89,6 +90,8 @@ export type PreviewThemeValue =
     | { type: 'fontFamily'; family?: string; faces: PreviewFontFace[]; allowFallback: boolean };
 export interface PreviewComponent {
     id: string;
+    /** Имя конфигурации компонента (`clear`); передаётся в payload `WEB`. */
+    configuration?: string;
     variations: Record<string, string>;
     properties: Record<string, PreviewPropertyValue>;
 }
@@ -136,6 +139,11 @@ export interface PreviewComponentDescription {
     properties: PreviewExamplePropertyDescription[];
     /** Story компонента; `storyId` — описанная. Нет у плагина без выбора story. */
     stories?: PreviewStoryDescription[];
+    /**
+     * Компоненты, стили которых нужны story компонента в `styles` (web-плагин): вложенные компоненты story и связи
+     * `compose`. Нет у плагина, который их не объявляет.
+     */
+    relatedComponents?: string[];
 }
 export interface PreviewStoryDescription {
     id: string;
@@ -226,4 +234,10 @@ export interface PreviewDescriptionEnvelope {
     protocolVersion?: number;
     requestId?: string;
     result: PreviewComponentDescriptionResult;
+}
+
+/** Совместимое необязательное событие аргументов текущего Compose-примера. */
+export interface PreviewExampleChange {
+    requestId: string;
+    props: Record<string, string | number | boolean>;
 }

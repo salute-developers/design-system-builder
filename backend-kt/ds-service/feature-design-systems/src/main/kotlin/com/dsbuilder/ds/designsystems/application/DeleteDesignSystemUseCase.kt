@@ -5,6 +5,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 
 /** Deletes one design system owned by the trusted project. */
@@ -14,15 +15,14 @@ class DeleteDesignSystemUseCase(
     private val repository: DesignSystemRepository,
 ) {
     /** Performs the execute operation. */
-    suspend fun execute(context: DsRequestContext, id: DesignSystemId): DsResult<Unit> =
-        when (val authorization = accessPolicy.require(context, "design-systems:delete")) {
-            is DsResult.Failure -> authorization
-            is DsResult.Success -> transactions.required(context) {
-                if (repository.deleteOwned(context.projectId, id)) {
-                    DsResult.Success(Unit)
-                } else {
-                    DsResult.Failure(DsFailure.NotFound)
-                }
+    suspend fun execute(context: DsRequestContext, id: DesignSystemId): DsResult<Unit> {
+        accessPolicy.require(context, "design-systems:delete").valueOr { return it }
+        return transactions.required(context) {
+            if (repository.deleteOwned(context.projectId, id)) {
+                DsResult.Success(Unit)
+            } else {
+                DsResult.Failure(DsFailure.NotFound)
             }
         }
+    }
 }

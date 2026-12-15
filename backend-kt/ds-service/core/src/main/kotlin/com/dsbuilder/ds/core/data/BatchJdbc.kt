@@ -55,6 +55,53 @@ class BatchJdbc {
         }
     }
 
+    /**
+     * Обходит результат одного SQL-запроса серверным курсором, передавая не больше [batchSize] строк за раз.
+     * Транзакция остаётся открытой; [consume] может адресно читать предметные значения текущей порции.
+     * Диагностика исключает время вложенного обработчика и не считает одну проекцию повторными запросами.
+     */
+    fun <T> visit(
+        sql: String,
+        args: List<Any?>,
+        batchSize: Int = 500,
+        decode: (ResultSet) -> T,
+        consume: (List<T>) -> Unit,
+    ) {
+        require(batchSize in 1..1000)
+        var sqlNanos = 0L
+        val started = System.nanoTime()
+        try {
+            connection.prepareStatement(sql).use { statement ->
+                statement.fetchSize = batchSize
+                args.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+                statement.executeQuery().use { rows ->
+                    sqlNanos += System.nanoTime() - started
+                    sqlNanos += visitRows(rows, batchSize, decode, consume)
+                }
+            }
+        } finally {
+            transaction.getUserData(activeTransactionDiagnostics)?.recordExecution(1, 1, sqlNanos)
+        }
+    }
+
+    private fun <T> visitRows(
+        rows: ResultSet,
+        batchSize: Int,
+        decode: (ResultSet) -> T,
+        consume: (List<T>) -> Unit,
+    ): Long {
+        var sqlNanos = 0L
+        while (true) {
+            val started = System.nanoTime()
+            val batch = mutableListOf<T>()
+            while (batch.size < batchSize && rows.next()) batch.add(decode(rows))
+            sqlNanos += System.nanoTime() - started
+            if (batch.isEmpty()) break
+            consume(batch)
+        }
+        return sqlNanos
+    }
+
     private fun <T> results(statement: PreparedStatement, decode: (ResultSet) -> T): List<T> {
         val rows = mutableListOf<T>()
         var result = statement.execute()

@@ -8,13 +8,21 @@ import type {
     PropConfig,
     PropType,
     StyleConfig,
+    ConfigurationAdjustment,
+    WebToken,
 } from './generator/componentBuilder/type.ts';
 import {
     basePropertyParams,
+    colorSchemeVariationName,
     composeOf,
+    RUNTIME_PROP_TYPE,
+    runtimeKeysOf,
+    variationCoreProblem,
+    describeVariationProblem,
+    configurationPairTemplates,
     toComponentName,
     type ApiMetaComponent,
-    type StyleTemplates,
+    type WebAdapterStyle,
     type WebAdapter,
 } from './web-mapping/index.ts';
 
@@ -39,22 +47,44 @@ interface NativeValue {
     states?: Array<{ state: string[]; value: unknown }>;
 }
 
-interface NativeBinding {
+/** Вид вариации: перечисление, флаг или перечисление с ролью цветовой схемы (`view`). */
+export interface NativeBinding {
     name: string;
-    type: 'enum' | 'boolean';
+    type: 'enum' | 'boolean' | 'view';
     values?: Array<string | boolean>;
     defaultValue?: string | boolean;
 }
 
-interface NativeConfig {
+/** Ссылка на значение вариации в `binding` записи. */
+export interface NativeBindingRef {
+    name: string;
+    value: string | boolean;
+}
+
+/**
+ * Запись цветовой схемы в `view` выгрузки (`ConfigCodec.encode` frontend-kt). Ключ записи — `authoredId` значения (или
+ * его имя), а не имя стиля: вариацию и стиль задаёт `binding` записи.
+ */
+export interface NativeViewEntry {
     props?: Record<string, NativeValue>;
+    binding?: NativeBindingRef[];
+}
+
+export interface NativeVariationEntry {
+    id: string;
+    binding: NativeBindingRef[];
+    /** Стиль без значений выгрузка отдаёт без поля. */
+    props?: Record<string, NativeValue>;
+    /** Пересечения со схемой: `binding` вариации + `binding` записи. */
+    view?: Record<string, NativeViewEntry>;
+}
+
+export interface NativeConfig {
+    props?: Record<string, NativeValue>;
+    /** Значения вариации цветовой схемы без пересечений. */
+    view?: Record<string, NativeViewEntry>;
     bindings?: NativeBinding[];
-    variations?: Array<{
-        id: string;
-        binding: Array<{ name: string; value: string | boolean }>;
-        /** Стиль без значений выгрузка отдаёт без поля. */
-        props?: Record<string, NativeValue>;
-    }>;
+    variations?: NativeVariationEntry[];
 }
 
 interface PackageMeta {
@@ -78,7 +108,7 @@ const readJson = async <T>(path: string): Promise<T> => JSON.parse(await readFil
  */
 const stripScreen = (value: string) => value.replace(/^screen-\w+\./, '');
 
-/** Значение в форме генератора: строкой, как его отдавала legacy-выгрузка. */
+/** Значение в форме генератора: строкой, как его отдавала legacy-выгрузка; значение `enum` — литерал как есть. */
 const toValue = (value: unknown, type: string): string | undefined => {
     if (value === undefined || value === null) {
         return undefined;
@@ -114,6 +144,120 @@ const toPropType = (type: string): PropType => (type === 'gradient' ? 'color' : 
 
 const styleId = (variation: string, style: string | boolean) => `${variation}:${String(style)}`;
 
+/** Вариация цветовой схемы: по роли (вид `view`), без роли у всех вариаций — по имени `view`. */
+const colorScheme = (bindings: NativeBinding[]): { colorSchemeVariationID?: string } => {
+    const name = colorSchemeVariationName(bindings.map((item) => ({ name: item.name, colorScheme: item.type === 'view' })));
+    return name ? { colorSchemeVariationID: name } : {};
+};
+
+const membersKey = (binding: NativeBindingRef[]) =>
+    binding
+        .map(({ name, value }) => `${name}=${String(value)}`)
+        .sort()
+        .join('|');
+
+/**
+ * Сводит значения цветовой схемы из `view` выгрузки к обычным записям `variations`: корневой `view[k]` — одиночная
+ * запись вариации схемы со стилем из `binding` записи, `variations[i].view[k]` — пересечение `variations[i].binding` и
+ * `binding` записи. Ключ записи — `authoredId` значения, стилем он служит только у записи без `binding`. Вариация, на
+ * которую ссылаются записи `view`, — вариация схемы и при типе `enum` в выгрузке: её вид становится `view`.
+ * Конфигурация без `view` возвращается как есть.
+ */
+export const normalizeNativeView = (native: NativeConfig): NativeConfig => {
+    const hasView =
+        Object.keys(native.view ?? {}).length > 0 ||
+        (native.variations ?? []).some((entry) => Object.keys(entry.view ?? {}).length > 0);
+    if (!hasView) {
+        return native;
+    }
+    const bindings = native.bindings ?? [];
+    const viewEntries = [
+        ...Object.values(native.view ?? {}),
+        ...(native.variations ?? []).flatMap((entry) => Object.values(entry.view ?? {})),
+    ];
+    const schemeNames = new Set(viewEntries.flatMap((entry) => (entry.binding ?? []).map((ref) => ref.name)));
+    const normalizedBindings = bindings.map((binding): NativeBinding =>
+        schemeNames.has(binding.name) && binding.type !== 'view' ? { ...binding, type: 'view' } : binding,
+    );
+    const scheme = colorScheme(normalizedBindings).colorSchemeVariationID;
+    const refOf = (key: string, entry: NativeViewEntry, where: string): NativeBindingRef[] => {
+        if (entry.binding && entry.binding.length > 0) return entry.binding;
+        if (!scheme) {
+            throw new Error(`view entry "${key}"${where} has no binding, and the config has no color scheme variation.`);
+        }
+        return [{ name: scheme, value: key }];
+    };
+
+    const result: NativeVariationEntry[] = [];
+    const byMembers = new Map<string, NativeVariationEntry>();
+    const add = (entry: NativeVariationEntry) => {
+        const key = membersKey(entry.binding);
+        const existing = byMembers.get(key);
+        if (existing) {
+            existing.props = { ...(existing.props ?? {}), ...(entry.props ?? {}) };
+            return;
+        }
+        byMembers.set(key, entry);
+        result.push(entry);
+    };
+    for (const { view: _view, ...entry } of native.variations ?? []) {
+        add({ ...entry, props: { ...(entry.props ?? {}) } });
+    }
+    for (const [key, entry] of Object.entries(native.view ?? {})) {
+        add({ id: key, binding: refOf(key, entry, ''), props: { ...(entry.props ?? {}) } });
+    }
+    for (const host of native.variations ?? []) {
+        for (const [key, entry] of Object.entries(host.view ?? {})) {
+            add({
+                id: `${host.id}.${key}`,
+                binding: [...host.binding, ...refOf(key, entry, ` of variation "${host.id}"`)],
+                props: { ...(entry.props ?? {}) },
+            });
+        }
+    }
+
+    const { view: _rootView, ...rest } = native;
+    return { ...rest, ...(native.bindings ? { bindings: normalizedBindings } : {}), variations: result };
+};
+
+/**
+ * Стили вариации так, как их видит генератор: перечисленные в `bindings[].values`, а у булевой вариации, чьи значения
+ * не перечислены, — `true` (есть у флага всегда) и значения её одиночных записей. Флаг — единственный стиль `true`.
+ */
+const variationStyleValues = (binding: NativeBinding, entries: NativeVariationEntry[]): Array<string | boolean> =>
+    binding.values ??
+    [
+        ...new Set(
+            [
+                true,
+                ...entries
+                    .filter((entry) => entry.binding.length === 1 && entry.binding[0].name === binding.name)
+                    .map((entry) => entry.binding[0].value),
+            ].map(String),
+        ),
+    ].map((value) => (value === 'true' ? true : value));
+
+/**
+ * Отказ до записи файлов, если вариация отдаст ядру значение, которого его проп не принимает: имя вариации — проп
+ * ядра, имя стиля — его значение (`variationCoreProblem`). Стили вариации — те же, что получит конфиг
+ * (`variationStyleValues`): булева вариация с записями `true` и `false` не флаг.
+ */
+export const assertVariationsFitCore = (name: string, natives: NativeConfig[], apiMeta: ApiMetaComponent | undefined) => {
+    for (const native of natives) {
+        for (const binding of native.bindings ?? []) {
+            const styles = variationStyleValues(binding, native.variations ?? []).map(String);
+            const problem = variationCoreProblem(apiMeta, { name: binding.name, styles });
+            if (problem) {
+                throw new Error(
+                    `Component ${name}: variation "${binding.name}" conflicts with core prop "${problem.coreProp}": ` +
+                        `${describeVariationProblem(problem)}. Rename the variation or its styles, or declare the prop ` +
+                        'in runtimeProps of the core.',
+                );
+            }
+        }
+    }
+};
+
 /** Конфигурация одного appearance в модели генератора. */
 const toConfig = (styleName: string, native: NativeConfig): Config => {
     const bindings = native.bindings ?? [];
@@ -124,11 +268,7 @@ const toConfig = (styleName: string, native: NativeConfig): Config => {
         const own = single.filter((entry) => entry.binding[0].name === binding.name);
         // У булевой вариации значения не перечислены, а запись без свойств native-формат не хранит.
         // Стиль `true` у флага есть всегда, как в legacy-модели: генератор пишет его и пустым.
-        const values =
-            binding.values ??
-            [...new Set([true, ...own.map((entry) => entry.binding[0].value)].map(String))].map((value) =>
-                value === 'true' ? true : value,
-            );
+        const values = variationStyleValues(binding, entries);
         const styles: StyleConfig[] = values.map((value) => {
             const entry = own.find((item) => String(item.binding[0].value) === String(value));
             return {
@@ -152,12 +292,15 @@ const toConfig = (styleName: string, native: NativeConfig): Config => {
         name: styleName,
         id: styleName,
         config: {
+            // Выключенный по умолчанию флаг (`defaultValue = false` булевой вариации) в `defaults` не выводится.
             defaultVariations: bindings
                 .filter((binding) => binding.defaultValue !== undefined)
+                .filter((binding) => !(binding.type === 'boolean' && String(binding.defaultValue) === 'false'))
                 .map((binding) => ({ variationID: binding.name, styleID: styleId(binding.name, binding.defaultValue!) })),
             invariantProps: Object.entries(native.props ?? {}).map(([name, prop]) => toPropConfig(name, prop)),
             variations,
             ...(combinations.length > 0 ? { combinations } : {}),
+            ...colorScheme(bindings),
         },
     };
 };
@@ -178,7 +321,7 @@ const valuesOf = (native: NativeConfig): Array<[string, NativeValue]> => [
 const toApi = (
     natives: Array<{ styleName: string; native: NativeConfig }>,
     apiMeta: ApiMetaComponent | undefined,
-    templates: Map<string, StyleTemplates>,
+    templates: Map<string, WebAdapterStyle>,
 ): ComponentAPI[] => {
     const typeByProperty = new Map<string, string>();
     for (const { native } of natives) {
@@ -186,27 +329,42 @@ const toApi = (
             if (!typeByProperty.has(name)) typeByProperty.set(name, value.type);
         }
     }
-    // Шаблон параметра в выгрузке принадлежит конфигурации, а API в модели генератора один на
-    // компонент; внутри компонента шаблоны appearance совпадают, поэтому берётся первый.
-    const templateOf = (property: string, param: string) => {
+    // Шаблон параметра принадлежит конфигурации, а API в модели генератора один на компонент: в API лежат шаблоны,
+    // выбранные без имени конфигурации, и шаблоны конфигураций, которые от них отличаются (`clear` у Range).
+    // Выбор записи адаптера — общее правило `configurationPairTemplates` модуля `web-mapping`.
+    const styles = Object.fromEntries(templates);
+    const adjustmentOf = ({ base, byVariation }: ReturnType<typeof configurationPairTemplates>): ConfigurationAdjustment => ({
+        adjustment: base ?? null,
+        ...(byVariation ? { variationAdjustments: byVariation } : {}),
+    });
+    const templateOf = (
+        property: string,
+        param: string,
+    ): Pick<WebToken, 'adjustment' | 'variationAdjustments' | 'configurationAdjustments'> => {
+        const common = configurationPairTemplates(styles, undefined, property, param);
+        const own: Record<string, ConfigurationAdjustment> = {};
         for (const { styleName } of natives) {
-            const template = templates.get(styleName)?.[property]?.[param];
-            if (template) return template;
+            const pair = configurationPairTemplates(styles, styleName, property, param);
+            if (pair.base !== common.base || JSON.stringify(pair.byVariation) !== JSON.stringify(common.byVariation)) {
+                own[styleName] = adjustmentOf(pair);
+            }
         }
-        return null;
+        return { ...adjustmentOf(common), ...(Object.keys(own).length > 0 ? { configurationAdjustments: own } : {}) };
     };
 
     return [...typeByProperty]
         .map(([name, type]): ComponentAPI | null => {
-            const web = basePropertyParams(apiMeta, name)
-                .map((param) => ({ name: param.paramName, adjustment: templateOf(name, param.paramName) }));
+            const params = basePropertyParams(apiMeta, name);
+            const web = params.map((param) => ({ name: param.paramName, ...templateOf(name, param.paramName) }));
             if (web.length === 0) {
                 return null;
             }
+            // Рантайм-проп определяет мета ядра: его значение в конфиг не пишется при любом типе в выгрузке.
+            const isRuntime = params.some((param) => param.type === RUNTIME_PROP_TYPE);
             return {
                 id: name,
                 name,
-                type: toPropType(type),
+                type: isRuntime ? 'enum' : toPropType(type),
                 variations: null,
                 platformMappings: { xml: null, compose: null, ios: null, web },
             };
@@ -240,7 +398,7 @@ export async function readComponentsMeta({
         }
         configsByComponent.get(entry.componentName)!.push({
             styleName: entry.styleName,
-            native: await readJson<NativeConfig>(join(componentsDirectory, entry.config)),
+            native: normalizeNativeView(await readJson<NativeConfig>(join(componentsDirectory, entry.config))),
         });
     }
 
@@ -248,7 +406,13 @@ export async function readComponentsMeta({
         const name = nameOf(kebab);
         const entry = adapter.get(kebab);
         const natives = configsByComponent.get(kebab)!;
-        const templates = new Map(Object.entries(entry?.styles ?? {}).map(([style, { templates }]) => [style, templates ?? {}]));
+        const templates = new Map(Object.entries(entry?.styles ?? {}));
+        assertVariationsFitCore(
+            name,
+            natives.map(({ native }) => native),
+            apiMetaByName.get(name),
+        );
+        const runtimeProps = runtimeKeysOf(apiMetaByName.get(name));
         const bindingNames = [...new Set(natives.flatMap(({ native }) => (native.bindings ?? []).map((item) => item.name)))];
 
         return {
@@ -264,6 +428,7 @@ export async function readComponentsMeta({
                 api: toApi(natives, apiMetaByName.get(name), templates),
                 variations: bindingNames.map((variation) => ({ id: variation, name: variation })),
                 configs: natives.map(({ styleName, native }) => toConfig(styleName, native)),
+                ...(runtimeProps.length > 0 ? { runtimeProps } : {}),
             },
         };
     });

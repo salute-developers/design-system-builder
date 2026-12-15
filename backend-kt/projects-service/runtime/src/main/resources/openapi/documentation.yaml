@@ -306,9 +306,21 @@ paths:
         - $ref: '#/components/parameters/XInternalApiKey'
         - $ref: '#/components/parameters/XUserId'
         - $ref: '#/components/parameters/XSystemAdmin'
+        - name: X-Refresh-Actor
+          in: header
+          description: Recheck the account and its current administrative role before resolving project membership.
+          schema: {type: boolean, default: false}
+        - name: X-Verified-OAuth-Client
+          in: header
+          description: The authorized party from the initiating user's verified JWT. Used only during a fresh access check to resolve effective roles for that OAuth client.
+          schema: {type: string}
       responses:
         '200':
           description: Access granted
+          headers:
+            X-Actor-Refreshed:
+              description: Present after a successful fresh account check.
+              schema: {type: boolean}
           content:
             application/json:
               schema:

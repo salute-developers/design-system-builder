@@ -15,8 +15,10 @@ data class UpdateTypographyStyleRequest(
     val weights: Map<String, Int>? = null,
     /** Семейство шрифта: имя токена `fontFamily`. */
     val fontFamily: String? = null,
-    /** Платформа своего значения: `ios` или `android`; без неё правка относится к вебу. */
+    /** Единственная изменяемая платформа: `web`, `ios` или `android`. */
     val platform: String? = null,
     /** Базовые редакции значений токенов стиля; приоритетнее заголовка `X-DS-Base-Revision`. */
     val baseRevisions: List<TypographyBaseRevisionDto>? = null,
+    /** Изменённые поля применяются ко всем платформам, включая собственные значения. */
+    val allPlatforms: Boolean = false,
 )

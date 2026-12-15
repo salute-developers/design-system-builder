@@ -4,7 +4,16 @@ test(
     'PLASMABLDR-T791: VER-UI-001 Журнал и точный переход к источнику',
     { annotation: { type: 'zephyr', description: 'PLASMABLDR-T791' } },
     async ({ page, colors, changedColor, journal, createdSystem, initialTheme, editorURL }) => {
-        await journal.open();
+        await test.step('Дождаться исходного редактора цветов перед открытием журнала', async () => {
+            await colors.open();
+            await expect(colors.token('textAccent')).toBeVisible();
+            await expect(colors.tokenName).toHaveText('textAccent');
+            await expect(colors.light).toHaveValue('3366CC');
+        });
+        await test.step('Открыть журнал из готового редактора', async () => {
+            await journal.navigationButton.click();
+            await expect(journal.list).toBeVisible();
+        });
         await expect(colors.breadcrumb.getByText(createdSystem.name, { exact: true })).toBeVisible();
         await expect(colors.breadcrumb.getByText(initialTheme.name, { exact: true })).toBeVisible();
         const filters = page.getByRole('complementary', { name: 'Фильтры журнала', exact: true });
@@ -22,10 +31,7 @@ test(
             ).toBeVisible();
         }
         await expect(journal.list.getByRole('article')).toHaveCount(1);
-        const entry = journal.list.getByRole('button', {
-            name: 'Цвет: textAccent Цвет · Светлый режим · Web',
-            exact: true,
-        });
+        const entry = journal.colorChange('textAccent');
         await entry.click();
         const details = page.getByRole('complementary', { name: 'Подробности изменения', exact: true });
         await expect(details.getByText('Цвет: textAccent', { exact: true })).toBeVisible();
@@ -37,7 +43,9 @@ test(
         sourceURL.searchParams.set('tokenId', changedColor.accent.id);
         await expect(page).toHaveURL(sourceURL.href);
         await expect(colors.token('textAccent')).toHaveClass(/\bis-selected\b/u);
-        await expect(colors.token('textPromoMinor')).not.toHaveClass(/\bis-selected\b/u);
+        await expect(page.getByRole('button', { name: /^textPromoMinor(?: Отключён)?$/u })).not.toHaveClass(
+            /\bis-selected\b/u,
+        );
         await expect(colors.tokenName).toHaveText('textAccent');
         await expect(colors.light).toHaveValue('3366CC');
         await journal.navigationButton.click();

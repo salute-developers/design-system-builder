@@ -41,9 +41,51 @@ class FakeAdmin(BaseHTTPRequestHandler):
         if path == "" and state["readiness_failures"]:
             state["readiness_failures"] -= 1
             return self.respond(503)
+        state["requests"].append((self.command, path))
+        if path == "" and self.command == "GET":
+            return self.respond(200, state["realm"])
         if path == "" and self.command == "PUT":
-            state["realm"] = json.loads(body)
+            state["realm"].update(json.loads(body))
             return self.respond(204)
+        if state["deny_plugin_roles"] and path.endswith("/scope-mappings/realm"):
+            return self.respond(403, {"error": "fixture-secret-must-not-be-logged"})
+        if path == "/client-scopes":
+            if self.command == "POST":
+                scope = json.loads(body)
+                scope["id"] = "scope-" + str(len(state["scopes"]))
+                state["scopes"][scope["id"]] = scope
+                return self.respond(201)
+            return self.respond(200, list(state["scopes"].values()))
+        if path.startswith("/client-scopes/"):
+            parts = path.split("/")
+            if parts[3:] == ["scope-mappings"] and self.command == "GET":
+                return self.respond(200, {})
+            mappers = state["scope_mappers"].setdefault(parts[2], [])
+            if self.command == "POST":
+                mapper = json.loads(body)
+                mapper["id"] = "mapper-" + str(len(mappers))
+                mappers.append(mapper)
+                return self.respond(201)
+            if self.command == "PUT":
+                mapper = next(m for m in mappers if m["id"] == parts[5])
+                mapper.update(json.loads(body))
+                return self.respond(204)
+            return self.respond(200, mappers)
+        if path.startswith("/roles-by-id/") and path.endswith("/composites"):
+            state["default_composites"].update(role["name"] for role in json.loads(body))
+            return self.respond(204)
+        if path == "/users" and self.command == "GET":
+            query = parse_qs(split.query)
+            first, maximum = int(query["first"][0]), int(query["max"][0])
+            state["user_pages"].append(first)
+            return self.respond(200, state["users"][first:first + maximum])
+        if path.startswith("/users/") and path.endswith("/role-mappings/realm/composite"):
+            user_id = path.split("/")[2]
+            assigned = set(state["user_roles"].get(user_id, set()))
+            assigned.update(state["mappings"].get(path.removesuffix("/composite"), set()))
+            if "user" in assigned:
+                assigned.update(state["composites"])
+            return self.respond(200, [{"name": role} for role in assigned])
         if path == "/users/profile":
             state["profile"] = json.loads(body)
             return self.respond(204)
@@ -63,11 +105,33 @@ class FakeAdmin(BaseHTTPRequestHandler):
             if not tail and self.command == "PUT":
                 state["clients"][client_id].update(json.loads(body))
                 return self.respond(204)
-            if tail == ["protocol-mappers", "models"]:
+            if tail[:1] == ["scope-mappings"]:
+                state["client_roles"].setdefault(client_id, set()).update(
+                    role["name"] for role in json.loads(body))
+                return self.respond(204)
+            if tail and tail[0] in ("default-client-scopes", "optional-client-scopes"):
+                scopes = state["assignments"].setdefault((client_id, tail[0]), set())
+                if self.command == "GET":
+                    return self.respond(200, [{"id": scope_id} for scope_id in scopes])
+                if self.command == "DELETE":
+                    # В Keycloak 26 удаление scope снимает назначение независимо от группы.
+                    for group in ("default-client-scopes", "optional-client-scopes"):
+                        state["assignments"].get((client_id, group), set()).discard(tail[1])
+                else:
+                    scopes.add(tail[1])
+                return self.respond(204)
+            if tail[:2] == ["protocol-mappers", "models"]:
                 mappers = state["mappers"].setdefault(client_id, [])
                 if self.command == "POST":
-                    mappers.append(json.loads(body))
+                    mappers.append(dict(json.loads(body), id="local-" + str(len(mappers))))
                     return self.respond(201)
+                if self.command in ("PUT", "DELETE"):
+                    mapper = next(m for m in mappers if m["id"] == tail[2])
+                    if self.command == "PUT":
+                        mapper.update(json.loads(body))
+                    else:
+                        mappers.remove(mapper)
+                    return self.respond(204)
                 return self.respond(200, mappers)
             if tail == ["service-account-user"]:
                 return self.respond(200, {"id": "user-" + client_id})
@@ -93,6 +157,7 @@ class FakeAdmin(BaseHTTPRequestHandler):
     do_GET = handle_api
     do_POST = handle_api
     do_PUT = handle_api
+    do_DELETE = handle_api
 
 
 class BootstrapTest(unittest.TestCase):
@@ -102,6 +167,17 @@ class BootstrapTest(unittest.TestCase):
             "clients": {"management": {"id": "management", "clientId": "realm-management"}},
             "mappers": {}, "roles": {"offline_access": {"id": "offline-role", "name": "offline_access"}},
             "composites": set(), "mappings": {}, "login_forms": [],
+            "realm": {"defaultRole": {"id": "default-role", "name": "default-roles-fixture"}},
+            "default_composites": {"existing-default"}, "requests": [],
+            "scopes": {"roles-scope": {"id": "roles-scope", "name": "roles", "protocol": "openid-connect"}},
+            "scope_mappers": {"roles-scope": [{
+                "id": "realm-mapper", "name": "realm roles", "protocol": "openid-connect",
+                "protocolMapper": "oidc-usermodel-realm-role-mapper", "config": {
+                    "claim.name": "realm_access.roles", "multivalued": "true", "jsonType.label": "String",
+                    "access.token.claim": "true",
+                },
+            }]}, "assignments": {}, "client_roles": {},
+            "users": [], "user_roles": {}, "user_pages": [], "deny_plugin_roles": False,
             "readiness_failures": 0, "expire_token": False, "deny_roles": False,
         }
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
@@ -148,7 +224,7 @@ class BootstrapTest(unittest.TestCase):
         self.assertEqual("dsbuilder", studio["attributes"]["login_theme"])
         self.assertEqual("keep", studio["attributes"]["external-attribute"])
         self.assertTrue(all(len(mappers) == 1 for mappers in state["mappers"].values()))
-        self.assertEqual([{"query-users", "view-users"}], list(state["mappings"].values()))
+        self.assertEqual([{"query-users", "view-users", "view-clients"}], list(state["mappings"].values()))
         self.assertEqual("ENABLED", state["profile"]["unmanagedAttributePolicy"])
         self.assertFalse(state["realm"]["registrationAllowed"])
         self.assertTrue(state["realm"]["offlineSessionMaxLifespanEnabled"])
@@ -177,6 +253,96 @@ class BootstrapTest(unittest.TestCase):
         self.run_bootstrap()
         self.assertEqual("existing-user-role", self.server.state["roles"]["user"]["id"])
         self.assertEqual({"existing-composite", "offline_access"}, self.server.state["composites"])
+
+    def test_new_installation_configures_default_roles_and_plugin_permissions(self):
+        self.run_bootstrap()
+        state = self.server.state
+        figma_id = self.client("dsbuilder-figma-plugin")["id"]
+        scope_ids = {scope["name"]: scope["id"] for scope in state["scopes"].values()}
+        self.assertEqual({"existing-default", "offline_access"}, state["default_composites"])
+        self.assertIn("offline_access", state["composites"])
+        self.assertIn("system_admin", state["roles"])
+        self.assertNotIn("system_admin", state["composites"] | state["default_composites"])
+        self.assertFalse(self.client("dsbuilder-figma-plugin")["fullScopeAllowed"])
+        self.assertEqual({"user", "offline_access", "system_admin"}, state["client_roles"][figma_id])
+        self.assertEqual({scope_ids["roles"]}, state["assignments"][(figma_id, "default-client-scopes")])
+        self.assertEqual({scope_ids["offline_access"]}, state["assignments"][(figma_id, "optional-client-scopes")])
+        mapper, = state["scope_mappers"][scope_ids["roles"]]
+        self.assertEqual("oidc-usermodel-realm-role-mapper", mapper["protocolMapper"])
+        self.assertEqual("realm_access.roles", mapper["config"]["claim.name"])
+        self.assertEqual("true", mapper["config"]["access.token.claim"])
+
+    def test_existing_installation_repairs_scopes_mapper_and_preserves_custom_settings(self):
+        self.run_bootstrap()
+        state = self.server.state
+        figma = self.client("dsbuilder-figma-plugin")
+        figma_id = figma["id"]
+        roles_id = next(s["id"] for s in state["scopes"].values() if s["name"] == "roles")
+        offline_id = next(s["id"] for s in state["scopes"].values() if s["name"] == "offline_access")
+        state["assignments"][(figma_id, "default-client-scopes")] = {"custom-default", offline_id}
+        state["assignments"][(figma_id, "optional-client-scopes")] = {"custom-optional", roles_id}
+        state["client_roles"][figma_id] = {"custom-role"}
+        figma["attributes"]["external"] = "keep"
+        mapper = state["scope_mappers"][roles_id][0]
+        mapper["config"].update({"access.token.claim": "false", "claim.name": "wrong", "custom": "keep"})
+        state["scope_mappers"][roles_id].append({"id": "custom", "name": "custom-mapper"})
+        self.run_bootstrap()
+        state["requests"].clear()
+        self.run_bootstrap()
+        self.assertFalse(any(method in ("DELETE", "PUT") and "-client-scopes/" in path
+                             for method, path in state["requests"]))
+        self.assertEqual({roles_id, "custom-default"}, state["assignments"][(figma_id, "default-client-scopes")])
+        self.assertEqual({offline_id, "custom-optional"}, state["assignments"][(figma_id, "optional-client-scopes")])
+        self.assertEqual({"user", "offline_access", "system_admin", "custom-role"}, state["client_roles"][figma_id])
+        self.assertEqual("keep", figma["attributes"]["external"])
+        self.assertEqual(2, len(state["scopes"]))
+        self.assertEqual(2, len(state["scope_mappers"][roles_id]))
+        self.assertEqual("keep", mapper["config"]["custom"])
+        self.assertEqual("wrong", mapper["config"]["claim.name"])
+        self.assertEqual("false", mapper["config"]["access.token.claim"])
+        dedicated, = [m for m in state["mappers"][figma_id] if m["name"] == "dsbuilder-figma-realm-roles"]
+        self.assertEqual("realm_access.roles", dedicated["config"]["claim.name"])
+        self.assertEqual("true", dedicated["config"]["access.token.claim"])
+
+    def test_missing_shared_mapper_is_configured_only_on_figma(self):
+        state = self.server.state
+        state["scopes"].clear()
+        state["scope_mappers"].clear()
+        self.run_bootstrap()
+        self.run_bootstrap()
+        self.assertTrue(all(not mappers for mappers in state["scope_mappers"].values()))
+        figma_id = self.client("dsbuilder-figma-plugin")["id"]
+        self.assertEqual(["dsbuilder-api-audience", "dsbuilder-figma-realm-roles"],
+                         [m["name"] for m in state["mappers"][figma_id]])
+
+    def test_existing_users_backfilled_across_pages_without_granting_admin_or_touching_service_accounts(self):
+        state = self.server.state
+        state["users"] = [{"id": f"person-{index}"} for index in range(101)] + [
+            {"id": "inherited"}, {"id": "service", "serviceAccountClientId": "fixture-service"},
+        ]
+        state["user_roles"]["inherited"] = {"user"}
+        state["user_roles"]["person-0"] = {"system_admin", "custom-role"}
+        self.run_bootstrap()
+        self.assertEqual([0, 100], state["user_pages"])
+        for index in range(101):
+            self.assertEqual({"offline_access"}, state["mappings"][f"/users/person-{index}/role-mappings/realm"])
+        self.assertNotIn("/users/inherited/role-mappings/realm", state["mappings"])
+        self.assertNotIn("/users/service/role-mappings/realm", state["mappings"])
+        self.assertEqual({"system_admin", "custom-role"}, state["user_roles"]["person-0"])
+        state["requests"].clear()
+        self.run_bootstrap()
+        self.assertFalse(any(method == "POST" and path.startswith("/users/person-")
+                             for method, path in state["requests"]))
+
+    def test_plugin_permission_failure_is_reported_without_secrets_and_can_be_retried(self):
+        self.server.state["deny_plugin_roles"] = True
+        with self.assertRaisesRegex(bootstrap.BootstrapError, "HTTP 403") as result:
+            self.run_bootstrap()
+        self.assertNotIn("completed", self.output.getvalue())
+        self.assertNotIn("fixture-secret-must-not-be-logged", str(result.exception))
+        self.server.state["deny_plugin_roles"] = False
+        self.run_bootstrap()
+        self.assertIn("completed", self.output.getvalue())
 
     def test_waits_for_realm_and_refreshes_expired_token(self):
         self.server.state.update(readiness_failures=1, expire_token=True)

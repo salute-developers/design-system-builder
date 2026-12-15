@@ -26,6 +26,34 @@ class KeycloakIdentityUserLookupTest {
     )
 
     @Test
+    fun `refresh checks only the issuing client and observes role revocation`() = runBlocking {
+        var granted = true
+        val engine = MockEngine { request ->
+            val body = when (request.url.encodedPath) {
+                "/realms/dsbuilder/protocol/openid-connect/token" -> """{"access_token":"lookup"}"""
+                "/admin/realms/dsbuilder/users/actor" -> """{"id":"actor","enabled":true}"""
+                "/admin/realms/dsbuilder/users/actor/role-mappings/realm/composite" -> "[]"
+                "/admin/realms/dsbuilder/clients" -> when (request.url.parameters["clientId"]) {
+                    "builder" -> """[{"clientId":"builder","id":"issuing-client"}]"""
+                    else -> "[]"
+                }
+                "/admin/realms/dsbuilder/users/actor/role-mappings/clients/issuing-client/composite" ->
+                    if (granted) """[{"name":"system_admin"}]""" else "[]"
+                else -> error("Unexpected URL ${request.url}")
+            }
+            respond(body, headers = io.ktor.http.headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        HttpClient(engine) { install(ContentNegotiation) { json() } }.use { client ->
+            val lookup = KeycloakIdentityUserLookup(configuration, client)
+            assertEquals(true, lookup.activeAdmin("actor", true, "builder"))
+            assertEquals(false, lookup.activeAdmin("actor", true, "other"))
+            assertEquals(false, lookup.activeAdmin("actor", true, null))
+            granted = false
+            assertEquals(false, lookup.activeAdmin("actor", true, "builder"))
+        }
+    }
+
+    @Test
     fun `finds registered user by email`() = runBlocking {
         val client = HttpClient(
             MockEngine { request ->

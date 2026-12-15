@@ -1,3 +1,5 @@
+import type { TokenPlatform } from '../../components/tokenWorkspace/TokenPlatformMenu';
+
 import {
     editableName,
     notifySession,
@@ -44,11 +46,33 @@ export const createSizeTokenEditor = (session: SizeTokenSession) => {
         status: (tokenId: string) => tokenSaveStatus(session, tokenId),
 
         /** Новое значение токена из текущего: правка ставится в очередь автосохранения. */
-        update(tokenId: string, change: (value: SizeTokenValue) => SizeTokenValue) {
+        update(tokenId: string, change: (value: SizeTokenValue) => SizeTokenValue, scope: TokenPlatform = 'all') {
             if (readOnly()) return;
             const current = this.value(tokenId);
             if (!current) return;
-            session.edits.set(tokenId, change(current));
+            let next = change(current);
+            const platforms = ['web', 'ios', 'android'] as const;
+            const previous = session.edits.get(tokenId);
+            const elevationOnly =
+                next.kind === 'shadow' &&
+                current.kind === 'shadow' &&
+                next.fallbackElevation !== current.fallbackElevation &&
+                JSON.stringify(next.layers) === JSON.stringify(current.layers) &&
+                JSON.stringify(next.platforms) === JSON.stringify(current.platforms);
+            const selectedPlatforms = elevationOnly ? ['android' as const] : scope === 'all' ? platforms : [scope];
+            const writePlatforms = [
+                ...new Set([...(previous?.writePlatforms ?? (previous ? platforms : [])), ...selectedPlatforms]),
+            ];
+            if (scope === 'all' && next.kind === 'dimension') next = { ...next, platforms: {} };
+            if (next.kind === 'shadow') {
+                const earlier =
+                    previous?.kind === 'shadow'
+                        ? (previous.writeLayerPlatforms ?? previous.writePlatforms ?? platforms)
+                        : [];
+                const writeLayerPlatforms = [...new Set([...earlier, ...(elevationOnly ? [] : selectedPlatforms)])];
+                next = { ...next, writeLayerPlatforms };
+            }
+            session.edits.set(tokenId, { ...next, writePlatforms });
             session.rejected.delete(tokenId);
             session.autosave.schedule(tokenId, () => {
                 const value = session.edits.get(tokenId);

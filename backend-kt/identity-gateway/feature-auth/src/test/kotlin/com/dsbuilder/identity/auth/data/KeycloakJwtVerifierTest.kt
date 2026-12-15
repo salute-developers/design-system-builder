@@ -12,6 +12,20 @@ import kotlin.test.assertTrue
 
 class KeycloakJwtVerifierTest {
     @Test
+    fun `client administrator keeps the authorized party of the verified token`() = kotlinx.coroutines.runBlocking {
+        val token = JWT.decode(
+            JWT.create()
+                .withSubject("actor")
+                .withClaim("azp", "builder")
+                .withClaim("resource_access", mapOf("builder" to mapOf("roles" to listOf("system_admin"))))
+                .sign(Algorithm.HMAC256("test")),
+        )
+        val actor = assertIs<JwtVerificationResult.Valid>(verifierFor(token).verify("token")).actor
+        assertTrue(actor.isSystemAdmin)
+        assertEquals("builder", actor.oauthClient)
+    }
+
+    @Test
     fun `maps malformed token to invalid token`() {
         kotlinx.coroutines.runBlocking {
             val verifier = KeycloakJwtVerifier(
@@ -50,6 +64,27 @@ class KeycloakJwtVerifierTest {
 
             assertIs<JwtVerificationResult.Invalid>(result)
         }
+    }
+
+    @Test
+    fun `wrapped JWKS transport failure remains unavailable instead of invalid`() = kotlinx.coroutines.runBlocking {
+        val verifier = KeycloakJwtVerifier(
+            AuthConfiguration(
+                issuer = "http://localhost/realms/dsbuilder",
+                audience = "dsbuilder-api",
+                jwksUrl = "http://localhost/realms/dsbuilder/protocol/openid-connect/certs",
+                projectAccess = ProjectAccessConfiguration.AllowAuthenticated(
+                    role = com.dsbuilder.identity.auth.domain.model.ProjectRole.VIEWER,
+                ),
+            ),
+            tokenVerifier = {
+                throw com.auth0.jwt.exceptions.JWTVerificationException(
+                    "verification failed",
+                    SigningKeyNotFoundException("network", java.io.IOException("offline")),
+                )
+            },
+        )
+        assertEquals(JwtVerificationResult.Unavailable, verifier.verify("opaque-token"))
     }
 
     private fun verifierFor(token: com.auth0.jwt.interfaces.DecodedJWT) = KeycloakJwtVerifier(

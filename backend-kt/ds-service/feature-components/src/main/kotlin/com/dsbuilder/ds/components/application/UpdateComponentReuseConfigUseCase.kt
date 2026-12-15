@@ -21,7 +21,7 @@ class UpdateComponentReuseConfigUseCase(
         id: UUID,
         command: ComponentReuseConfigRepository.Update,
     ): DsResult<ComponentReuseConfig> = policy.read(context, ProjectScope.COMPONENTS_WRITE) {
-        transactions.required(context) {
+        transactions.required(context.copy(journalBatch = true)) {
             repository.updateAccessible(context.projectId, context.principal.globalAdmin, id, command)
                 ?.let { DsResult.Success(it) } ?: DsResult.Failure(DsFailure.NotFound)
         }

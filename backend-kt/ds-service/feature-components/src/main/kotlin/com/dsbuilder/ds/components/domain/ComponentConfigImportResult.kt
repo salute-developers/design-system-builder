@@ -38,5 +38,7 @@ data class ComponentConfigImportResult(
         val styleName: String,
         /** Reason carried by this contract. */
         val reason: String,
+        /** Причина для выбора другого Core при автоматическом заполнении. */
+        @kotlinx.serialization.Transient val componentMissing: Boolean = false,
     )
 }

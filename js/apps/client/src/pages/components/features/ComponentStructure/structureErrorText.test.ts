@@ -53,4 +53,34 @@ describe('structureErrorText', () => {
             'Не удалось сохранить изменения перед операцией',
         );
     });
+
+    it('объясняет отказ записи вариации, которая не подходит свойству компонента в библиотеке', () => {
+        const values = responseError(422, {
+            code: 'VARIATION_CORE_PROP_CONFLICT',
+            message: 'Variation conflicts with core prop',
+            details: {
+                coreProp: 'labelPlacement',
+                kind: 'values',
+                styles: ['compact'],
+                allowed: ['top', 'left', 'none'],
+            },
+        });
+        expect(structureErrorText(values)).toBe(
+            'Значения «compact» не подходят свойству «labelPlacement» в библиотеке: допустимы «top», «left», «none»',
+        );
+        const reserved = responseError(422, {
+            code: 'VARIATION_CORE_PROP_CONFLICT',
+            details: { coreProp: 'title', kind: 'reserved' },
+        });
+        expect(structureErrorText(reserved)).toBe(
+            'Имя занято свойством «title» компонента в библиотеке: переименуйте вариацию',
+        );
+        const flag = responseError(422, {
+            code: 'VARIATION_CORE_PROP_CONFLICT',
+            details: { coreProp: 'readOnly', kind: 'boolean' },
+        });
+        expect(structureErrorText(flag)).toBe(
+            'Свойство «readOnly» в библиотеке — флаг: у вариации может быть только значение «true»',
+        );
+    });
 });

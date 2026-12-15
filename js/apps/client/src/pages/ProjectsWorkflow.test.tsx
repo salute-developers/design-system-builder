@@ -7,6 +7,7 @@ import { UserSettingsPage } from './userSettings/UserSettingsPage';
 import { userSettingsApi } from '../modules/userSettings/data/userSettingsApi';
 import { themesApi } from '../modules/themes/data/themesApi';
 import { resetQueryCache } from '../shared/data/useLoad';
+import { clearDsReadBoundaries, rememberDsReadBoundary } from '../api/dsReadBoundary';
 import {
     CreateDesignSystemDialog,
     CreateProjectDialog,
@@ -65,6 +66,10 @@ const atCreateDesignSystem = (path = '/projects/project-1/design-systems/new') =
                     <Route path="design-systems/new" element={<CreateDesignSystemDialog />} />
                 </Route>
                 <Route path="/projects/:projectId/design-systems/:designSystemId" element={<DesignSystemPage />} />
+                <Route
+                    path="/projects/:projectId/design-systems/:designSystemId/settings"
+                    element={<DesignSystemSettingsPage />}
+                />
             </Routes>
         </MemoryRouter>,
     );
@@ -86,12 +91,19 @@ const at = (path: string, element: React.ReactNode) => {
 beforeEach(() => {
     vi.restoreAllMocks();
     resetQueryCache();
+    clearDsReadBoundaries();
+    rememberDsReadBoundary('/api/projects/project-1/design-systems/ds-1', {
+        designSystemId: 'ds-1',
+        accessMode: 'project',
+    });
     vi.spyOn(projectsApi, 'list').mockResolvedValue([]);
     vi.spyOn(userSettingsApi, 'tokens').mockResolvedValue([]);
-    vi.spyOn(userSettingsApi, 'scopes').mockResolvedValue({ scopes: [
-        { id: 'projects:read', title: 'Проекты', description: 'Просмотр проектов' },
-        { id: 'members:read', title: 'Участники', description: 'Просмотр участников' },
-    ] });
+    vi.spyOn(userSettingsApi, 'scopes').mockResolvedValue({
+        scopes: [
+            { id: 'projects:read', title: 'Проекты', description: 'Просмотр проектов' },
+            { id: 'members:read', title: 'Участники', description: 'Просмотр участников' },
+        ],
+    });
     vi.spyOn(projectsApi, 'memberCandidates').mockResolvedValue([]);
     vi.spyOn(designSystemsApi, 'list').mockResolvedValue([]);
     vi.spyOn(designSystemsApi, 'tenants').mockResolvedValue([]);
@@ -108,6 +120,79 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('project workflow', () => {
+    it('saves visibility below the name before the first publication', async () => {
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
+        const update = vi.spyOn(designSystemsApi, 'update').mockResolvedValue({
+            id: 'ds-1',
+            projectId: 'project-1',
+            name: 'System',
+            tenantCount: 0,
+            themePreviews: [],
+            visibility: 'public',
+        });
+        at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
+        const visibility = await screen.findByRole('button', { name: 'Доступность' });
+        expect(visibility).toHaveTextContent('Приватная');
+        expect(
+            screen.getByText('До первой публикации по публичной ссылке не будет опубликованных данных.'),
+        ).toBeInTheDocument();
+        const name = screen.getByRole('textbox', { name: /Название/ });
+        expect(name.compareDocumentPosition(visibility) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        fireEvent.click(visibility);
+        fireEvent.click(screen.getByRole('option', { name: 'Публичная' }));
+        fireEvent.submit(visibility.closest('form')!);
+        await waitFor(() => expect(update).toHaveBeenCalledWith('project-1', 'ds-1', { visibility: 'public' }));
+        expect(await screen.findByText('Сохранено')).toBeInTheDocument();
+    });
+
+    it('does not expose visibility controls without design-system write permission', async () => {
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('viewer'));
+        const update = vi.spyOn(designSystemsApi, 'update');
+        at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
+        expect(await screen.findByText('Изменять дизайн-систему может Maintainer или Owner.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Доступность' })).not.toBeInTheDocument();
+        expect(update).not.toHaveBeenCalled();
+    });
+
+    it('keeps visibility selection after a failed save', async () => {
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
+        vi.spyOn(designSystemsApi, 'update').mockRejectedValue(new Error('Unavailable'));
+        at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
+        const visibility = await screen.findByRole('button', { name: 'Доступность' });
+        fireEvent.click(visibility);
+        fireEvent.click(screen.getByRole('option', { name: 'Публичная' }));
+        fireEvent.submit(visibility.closest('form')!);
+        expect(await screen.findByText('Не удалось сохранить настройки. Повторите попытку.')).toBeInTheDocument();
+        expect(visibility).toHaveTextContent('Публичная');
+    });
+
+    it('copies versionless direct web and CLI links for a public system', async () => {
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
+        vi.mocked(designSystemsApi.get).mockResolvedValue({
+            id: 'ds-1',
+            projectId: 'project-1',
+            name: 'System',
+            tenantCount: 0,
+            themePreviews: [],
+            visibility: 'public',
+        });
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+        window.history.replaceState({}, '', '/projects/project-1/design-systems/ds-1/settings?section=general');
+        try {
+            at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
+            fireEvent.click(await screen.findByRole('button', { name: 'Скопировать ссылку' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Скопировать ссылку для CLI/MCP' }));
+            expect(writeText.mock.calls).toEqual([
+                [new URL('/projects/project-1/design-systems/ds-1', window.location.origin).href],
+                ['dsbuilder://projects/project-1/design-systems/ds-1'],
+            ]);
+        } finally {
+            vi.unstubAllGlobals();
+            window.history.replaceState({}, '', '/');
+        }
+    });
+
     it('anchors popovers to their trigger and clamps them inside small viewports', () => {
         expect(
             getAnchoredPopoverGeometry({
@@ -476,7 +561,7 @@ describe('project workflow', () => {
         expect(screen.queryByText('Platform')).not.toBeInTheDocument();
     });
 
-    it('retries every request used by a failed Design System catalog', async () => {
+    it('retries the failed system before requesting version-dependent themes', async () => {
         const loadProject = vi.spyOn(projectsApi, 'get').mockRejectedValue(new ApiError(500));
         vi.spyOn(projectsApi, 'list').mockResolvedValue([project('owner')]);
         const loadSystem = vi.spyOn(designSystemsApi, 'get').mockRejectedValue(new ApiError(500));
@@ -486,7 +571,7 @@ describe('project workflow', () => {
         await waitFor(() => {
             expect(loadProject).toHaveBeenCalledTimes(2);
             expect(loadSystem).toHaveBeenCalledTimes(2);
-            expect(loadThemes).toHaveBeenCalledTimes(2);
+            expect(loadThemes).not.toHaveBeenCalled();
         });
     });
 
@@ -825,7 +910,9 @@ describe('project workflow', () => {
         expect(await screen.findByText('CI')).toBeInTheDocument();
         expect(screen.getByText('projects:read')).toHaveClass('ps-scope-chip');
         expect(screen.getByText('projects:read').parentElement).toHaveClass('ps-scope-flow');
-        expect(document.querySelector('.ps-cli-head')).toHaveTextContent('НазваниеСтатусРазрешенияСрок действияДействия');
+        expect(document.querySelector('.ps-cli-head')).toHaveTextContent(
+            'НазваниеСтатусРазрешенияСрок действияДействия',
+        );
         fireEvent.click(screen.getAllByRole('button', { name: 'Создать ключ' }).at(-1)!);
         expect(screen.getByRole('dialog', { name: 'Создать ключ доступа' })).toBeInTheDocument();
         expect(screen.getByRole('dialog', { name: 'Создать ключ доступа' })).toHaveClass('ps-access-key-dialog');
@@ -1007,7 +1094,10 @@ describe('design system and Theme workflow', () => {
         expect(await screen.findByLabelText('Подтверждение удаления темы Brand')).toBeInTheDocument();
         expect(view.container.querySelector('.builder-embedded-content > .project-settings')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Темы' })).toHaveAttribute('aria-current', 'page');
-        expect(view.container.querySelector('.ds-theme-row.is-highlighted')).toHaveAttribute('data-theme-id', 'theme-1');
+        expect(view.container.querySelector('.ds-theme-row.is-highlighted')).toHaveAttribute(
+            'data-theme-id',
+            'theme-1',
+        );
     });
 
     it('shows design system settings read-only and themes without delete to an editor', async () => {
@@ -1028,7 +1118,8 @@ describe('design system and Theme workflow', () => {
                 },
             },
         ]);
-        const update = vi.spyOn(themesApi, 'update').mockResolvedValue({ ...{
+        const update = vi.spyOn(themesApi, 'update').mockResolvedValue({
+            ...{
                 id: 'theme-1',
                 designSystemId: 'ds-1',
                 name: 'Brand',
@@ -1041,7 +1132,9 @@ describe('design system and Theme workflow', () => {
                     accentDark: '#1A9E32',
                     surfaceDark: '#101010',
                 },
-            }, name: 'Brand 2' });
+            },
+            name: 'Brand 2',
+        });
         at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
         expect(await screen.findByText('Изменять дизайн-систему может Maintainer или Owner.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
@@ -1059,19 +1152,19 @@ describe('design system and Theme workflow', () => {
 
     it('keeps the copy in the themes section and reports a taken name on inline rename', async () => {
         const brand = {
-                id: 'theme-1',
-                designSystemId: 'ds-1',
-                name: 'Brand',
-                editRevision: 0,
-                colorConfig: { profile: 'sber' as const },
-                preview: {
-                    accentLight: '#108E26',
-                    onAccentLight: '#fff',
-                    surfaceLight: '#fff',
-                    accentDark: '#1A9E32',
-                    surfaceDark: '#101010',
-                },
-            };
+            id: 'theme-1',
+            designSystemId: 'ds-1',
+            name: 'Brand',
+            editRevision: 0,
+            colorConfig: { profile: 'sber' as const },
+            preview: {
+                accentLight: '#108E26',
+                onAccentLight: '#fff',
+                surfaceLight: '#fff',
+                accentDark: '#1A9E32',
+                surfaceDark: '#101010',
+            },
+        };
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('maintainer'));
         vi.spyOn(designSystemsApi, 'tenants').mockResolvedValue([brand]);
         const duplicate = vi
@@ -1180,29 +1273,29 @@ describe('design system and Theme workflow', () => {
         expect(screen.getByRole('button', { name: 'Создать' })).toBeDisabled();
     });
 
-    it('opens a newly created design system without a full-page skeleton flash', async () => {
+    it('opens themes immediately after creation without a full-page skeleton flash', async () => {
+        vi.spyOn(authService, 'getUserKey').mockReturnValue('owner-1');
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
         vi.spyOn(projectsApi, 'list').mockResolvedValue([project('owner')]);
         vi.spyOn(designSystemsApi, 'list').mockResolvedValue([]);
-        vi.spyOn(designSystemsApi, 'create').mockResolvedValue({
+        vi.spyOn(designSystemsApi, 'startCreation').mockResolvedValue({ id: 'operation', state: 'succeeded', system: {
             id: 'ds-new',
             projectId: 'project-1',
             name: 'New System',
             tenantCount: 0,
             themePreviews: [],
-        });
-        vi.spyOn(designSystemsApi, 'get').mockImplementation(() => new Promise(() => {}));
+        } });
+        vi.spyOn(designSystemsApi, 'get').mockResolvedValue({ id: 'ds-new', name: 'New System', projectId: 'project-1', tenantCount: 0, themePreviews: [] });
         vi.spyOn(designSystemsApi, 'tenants').mockImplementation(() => new Promise(() => {}));
         const view = atCreateDesignSystem();
         fireEvent.change(await screen.findByPlaceholderText('Название дизайн-системы'), {
             target: { value: 'New System' },
         });
         fireEvent.click(screen.getByRole('button', { name: 'Создать' }));
-        expect(await screen.findByText('Тем пока нет')).toBeInTheDocument();
+        expect(await screen.findAllByText('Создать тему')).not.toHaveLength(0);
+        expect(screen.queryByText('Выберите Core для нужных платформ')).not.toBeInTheDocument();
         expect(view.container.querySelector('.catalog-loading-grid')).not.toBeInTheDocument();
-        expect(screen.getByText('DS Builder').parentElement).toHaveTextContent(
-            'DS Builder/Проекты/Platform/New System',
-        );
+        expect(screen.getByText('DS Builder').parentElement).toHaveTextContent('DS Builder/Проекты/Platform/New System');
     });
 
     it('renders the current project in the project catalog breadcrumb', async () => {
@@ -1395,11 +1488,17 @@ describe('design system and Theme workflow', () => {
         const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected fetch'));
         at('/projects/project-1/design-systems/ds-1/settings', <DesignSystemSettingsPage />);
         expect(await screen.findByRole('navigation', { name: 'Разделы: Настройки дизайн-системы' })).toHaveTextContent(
-            'ОсновноеТемыОпасная зона',
+            'ОсновноеТемыВерсии библиотекОпасная зона',
         );
         // Публикации в npm нет: ни блока статуса, ни запросов к npm registry.
         expect(screen.queryByText('Публикация в npm')).not.toBeInTheDocument();
-        expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('registry.npmjs.org'))).toBe(false);
+        expect(
+            fetchSpy.mock.calls.some(
+                ([url]) =>
+                    new URL(url instanceof Request ? url.url : String(url), window.location.href).hostname ===
+                    'registry.npmjs.org',
+            ),
+        ).toBe(false);
         expect(screen.queryByText('Перенос')).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Опасная зона' }));
         expect(screen.queryByRole('link', { name: 'Готово' })).not.toBeInTheDocument();
@@ -1561,6 +1660,7 @@ describe('design system and Theme workflow', () => {
     });
 
     it('shows only the profile action in the rail and closes it with Escape', async () => {
+        vi.spyOn(authService, 'isAuthenticated').mockReturnValue(true);
         vi.spyOn(projectsApi, 'list').mockResolvedValue([]);
         vi.spyOn(authService, 'getCurrentUser').mockReturnValue({
             id: 'user-1',

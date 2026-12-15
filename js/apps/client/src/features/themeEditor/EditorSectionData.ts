@@ -508,6 +508,7 @@ export class EditorSectionData {
                 tenant: shell.tenant,
                 parameters: shell.parameters,
                 hasComponents: shell.hasComponents,
+                hasComposeComponents: shell.hasComposeComponents,
                 themeData: {
                     ...this.snapshot.themeData,
                     meta: { ...this.snapshot.themeData.meta, name: shell.tenant.name },

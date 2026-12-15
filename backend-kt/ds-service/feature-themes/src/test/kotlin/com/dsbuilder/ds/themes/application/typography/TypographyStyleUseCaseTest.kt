@@ -207,9 +207,18 @@ class TypographyStyleUseCaseTest {
         assertEquals(null, reset.style.overrides[IOS]?.sizePx)
 
         val family = UpdateTypographyStyle(fontFamily = "display", platform = IOS)
-        assertEquals("invalid_body", invalid(update.execute(editor, tenantA, token, family)).code)
-        val webPlatform = UpdateTypographyStyle(size = 18.0, platform = ThemeTokenPlatform.WEB)
-        assertEquals("invalid_body", invalid(update.execute(editor, tenantA, token, webPlatform)).code)
+        val ownFamily = success(update.execute(editor, tenantA, token, family))
+        assertEquals("display", ownFamily.style.overrides[IOS]?.fontFamily)
+        assertEquals("fontFamily.display", field(tenantA, "screen-l.body.m.normal", IOS, "fontFamilyRef"))
+        assertEquals(
+            "fontFamily.body",
+            field(tenantA, "screen-l.body.m.normal", ThemeTokenPlatform.WEB, "fontFamilyRef"),
+        )
+        val webPlatform = UpdateTypographyStyle(size = 19.0, platform = ThemeTokenPlatform.WEB)
+        val webOnly = success(update.execute(editor, tenantA, token, webPlatform))
+        assertEquals(19.0, webOnly.style.sizePx)
+        assertEquals("18", field(tenantA, "screen-l.body.m.normal", IOS, "size"))
+        assertEquals("18", field(tenantA, "screen-l.body.m.normal", ThemeTokenPlatform.ANDROID, "textSize"))
     }
 
     @Test

@@ -13,4 +13,6 @@ data class CreateDesignSystemRequest(
     val projectId: String? = null,
     /** Description carried by this contract. */
     val description: String? = null,
+    /** Явный выбор релиза Compose для стартовых стилей. */
+    val composeCoreReleaseId: String? = null,
 )

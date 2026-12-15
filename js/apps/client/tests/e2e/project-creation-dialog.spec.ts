@@ -36,7 +36,7 @@ test(
         await projects.cancelLink.click();
         await expect(projects.dialog).toBeHidden();
         await expect(page).toHaveURL(projects.catalogURL);
-        await page.reload();
+        await page.reload({ waitUntil: 'commit' });
         await expect(projects.createLink).toBeVisible();
         await expect(projects.card(name)).toHaveCount(0);
         expect(projectCreations(), 'Cancel не отправляет POST проекта').toBe(0);

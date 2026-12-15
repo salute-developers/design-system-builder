@@ -51,7 +51,7 @@ class ExpectedDraftPostgresIntegrationTest {
             integrationTestApplication {
                 lateinit var koin: Koin
                 application {
-                    module(configuration(database))
+                    partialCatalogModule(configuration(database))
                     koin = getKoin()
                 }
                 val fixture = prepare(client)
@@ -106,7 +106,7 @@ class ExpectedDraftPostgresIntegrationTest {
             integrationTestApplication {
                 lateinit var koin: Koin
                 application {
-                    module(configuration(database))
+                    partialCatalogModule(configuration(database))
                     koin = getKoin()
                 }
                 val fixture = prepare(client)

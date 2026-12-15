@@ -9,6 +9,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.yaml.snakeyaml.LoaderOptions
+import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,6 +35,113 @@ class OpenApiDocumentResourceTest {
                 .getValue("value").jsonObject.getValue("description").jsonPrimitive.content
             assertTrue("после предметной проверки" in input && "из одного элемента" in input)
         }
+    }
+
+    @Test
+    fun `journal reset accepts an optional source and describes affected sources for confirmation`() {
+        val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
+        val request = schemas.getValue("RevertJournalDraftRequest").jsonObject
+        assertEquals(
+            setOf("draftId", "draftRevision"),
+            request.getValue("required").jsonArray
+                .map { it.jsonPrimitive.content }.toSet(),
+        )
+        val source = request.getValue("properties").jsonObject.getValue("source").jsonObject
+        val expected = setOf("themes", "palette", "colors", "typography", "sizes", "components", "documentation")
+        assertEquals(expected, source.getValue("enum").jsonArray.map { it.jsonPrimitive.content }.toSet())
+        val affected = schemas.getValue("JournalActionSummary").jsonObject
+            .getValue("properties").jsonObject.getValue("affectedSources").jsonObject
+        assertEquals("array", affected.getValue("type").jsonPrimitive.content)
+        assertEquals(
+            expected,
+            affected.getValue("items").jsonObject.getValue("enum").jsonArray
+                .map { it.jsonPrimitive.content }.toSet(),
+        )
+    }
+
+    @Test
+    fun `OpenAPI YAML has no duplicate mapping keys`() {
+        val options = LoaderOptions().apply { isAllowDuplicateKeys = false }
+        val resource =
+            requireNotNull(javaClass.classLoader.getResourceAsStream("dsbuilder/ds/openapi/documentation.yaml"))
+        val parsed = resource.bufferedReader().use { Yaml(SafeConstructor(options)).load<Any?>(it) }
+        assertTrue(parsed is Map<*, *>)
+    }
+
+    @Test
+    fun `public read catalog covers system reads and keeps diagnostic and general catalogs closed`() {
+        val resource = OpenApiDocumentResource(Json)
+        val catalog = resource.publicReads()
+        val closed = setOf(
+            "/changes/summary", "/changes/token-ids", "/changes", "/events", "/compatibility",
+            "/changes/actions", "/changes/actions/{actionId}",
+            "/documents/design",
+            "/catalog/components", "/component-templates", "/core-settings", "/core-releases",
+        ).map { "/api/design-systems/{designSystemId}$it" }.toSet()
+        val expected = resource.operations().filter {
+            it.method == "GET" && "{designSystemId}" in it.path && it.path !in closed ||
+                it.method == "POST" && it.path.endsWith("/component-config/export") ||
+                it.method == "POST" && it.path.endsWith("/component-config/web-adapter")
+        }.map { it.method to it.path }.toSet()
+        assertEquals(74, expected.size)
+        assertEquals(expected, catalog.operations.map { it.method to it.path }.toSet())
+        assertEquals(
+            setOf(
+                "/api/design-systems/catalog/icons",
+                "/api/design-systems/catalog/compose-preview/plugin",
+                "/api/design-systems/catalog/web-preview/plugin",
+            ),
+            catalog.sharedGetPaths,
+        )
+        for (operation in catalog.operations) {
+            val path = operation.path.replace("{designSystemId}", "550e8400-e29b-41d4-a716-446655440000")
+                .replace(Regex("\\{[^}]+}"), "resource")
+            assertEquals(operation, catalog.find(operation.method, path))
+            for (method in setOf("PATCH", "PUT", "DELETE")) assertEquals(null, catalog.find(method, path))
+        }
+        for (path in closed) assertEquals(null, catalog.find("GET", path))
+        assertEquals(null, catalog.find("GET", "/api/design-systems/catalog/palette"))
+    }
+
+    @Test
+    fun `preview upload documents ordinary replacement with no default write`() {
+        val admin = document.getValue("x-admin-preview-publication").jsonObject
+        for (platform in listOf("compose", "web")) {
+            val operation = admin.getValue(
+                "/api/admin/$platform-preview/plugin-builds",
+            ).jsonObject.getValue("post").jsonObject
+            val parameters = operation.getValue("parameters").jsonArray.associateBy {
+                it.jsonObject.getValue("name").jsonPrimitive.content
+            }
+            assertFalse("replaceDevPreview" in parameters)
+            assertEquals(
+                "true",
+                parameters.getValue(
+                    "dryRun",
+                ).jsonObject.getValue("schema").jsonObject.getValue("default").jsonPrimitive.content,
+            )
+            assertTrue("PREVIEW_BUILD_PINNED" in operation.getValue("description").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun `Core selection documents latest policy while preserving pinned clients`() {
+        val operation = paths.getValue(
+            "/api/design-systems/{designSystemId}/core-settings/{platform}",
+        ).jsonObject.getValue("put").jsonObject
+        val schema = operation.getValue(
+            "requestBody",
+        ).jsonObject.getValue(
+            "content",
+        ).jsonObject.getValue("application/json").jsonObject.getValue("schema").jsonObject
+        val policy = schema.getValue("properties").jsonObject.getValue("selectionMode").jsonObject
+        assertEquals("pinned", policy.getValue("default").jsonPrimitive.content)
+        assertTrue(policy.getValue("enum").jsonArray.any { it.jsonPrimitive.content == "latest" })
+        assertFalse(schema.getValue("required").jsonArray.any { it.jsonPrimitive.content == "releaseId" })
+        val release = document.getValue(
+            "components",
+        ).jsonObject.getValue("schemas").jsonObject.getValue("CoreReleaseSnapshot").jsonObject
+        assertTrue("selectionMode" in release.getValue("properties").jsonObject)
     }
 
     @Test
@@ -313,11 +423,17 @@ class OpenApiDocumentResourceTest {
 
         // Включая шаблоны компонентов, пакет редактора, полный и адресный откат, цели инспектора, группы типографии,
         // каталог иконок, дублирование темы и состояния цветового токена.
-        assertEquals(205, operationCount)
+        assertEquals(229, operationCount)
+        val options = paths.getValue("/api/design-systems/compose-core-options").jsonObject.getValue("get").jsonObject
+        assertEquals("design-systems:write", options.getValue("x-permission").jsonPrimitive.content)
         assertTrue("/api/design-systems/{designSystemId}/color-token-usages" in paths)
         assertTrue("/api/design-systems/{designSystemId}/tenants/{id}/duplicates" in paths)
         assertTrue("/api/design-systems/{designSystemId}/components/{componentId}/editor-bundle" in paths)
         assertTrue("/api/design-systems/{designSystemId}/changes/summary" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/actions" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/actions/{actionId}" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/actions/{actionId}/revert" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/revert-draft" in paths)
         assertTrue("/api/design-systems/catalog/web-preview/plugin" in paths)
         assertTrue("/api/design-systems" in paths)
         assertTrue("/api/design-systems/{designSystemId}/component-config/import" in paths)
@@ -453,6 +569,27 @@ class OpenApiDocumentResourceTest {
     }
 
     /** Required fields cannot refer to properties absent from the same concrete schema. */
+    @Test
+    fun `enum properties document their values in the model and the Core meta`() {
+        val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
+        fun properties(name: String) = schemas.getValue(name).jsonObject.getValue("properties").jsonObject
+        listOf("Property", "CreateProperty", "UpdateProperty").forEach { name ->
+            val types = properties(name).getValue("type").jsonObject.getValue("enum").jsonArray
+                .map { it.jsonPrimitive.content }
+            assertTrue("enum" in types, name)
+            assertTrue("values" in properties(name), name)
+            assertTrue("defaultValue" in properties(name), name)
+        }
+        val metaProperty = properties("CoreMetaProperty")
+        assertTrue(metaProperty.keys.containsAll(listOf("values", "defaultValue")))
+        assertFalse("default" in metaProperty)
+        assertTrue(schemas.keys.none { it == "ImportApiMetaRequest" || it == "ImportApiMetaReport" })
+        assertFalse("invalidEnumValues" in properties("ImportApiMetaResponse"))
+        val put = paths.getValue("/api/design-systems/{designSystemId}/appearances/{id}/property-values").jsonObject
+            .getValue("put").jsonObject
+        assertTrue("invalid_enum_value" in put.getValue("description").jsonPrimitive.content)
+    }
+
     @Test
     fun `schema required fields are declared`() {
         val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject

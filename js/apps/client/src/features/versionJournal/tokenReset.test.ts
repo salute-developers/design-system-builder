@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DraftTokenTarget } from '../../api/editorContracts';
 
-const repository = vi.hoisted(() => ({ listTokenTargets: vi.fn(), revertAddressed: vi.fn() }));
+const repository = vi.hoisted(() => ({ listTokenTargets: vi.fn(), revertAddressed: vi.fn(), revertAction: vi.fn() }));
 vi.mock('../../api/versionJournalRepository', () => ({ versionJournalRepository: repository }));
 vi.mock('../../api/draftAutosaveActivity', () => ({ waitForDraftAutosaveIdle: vi.fn().mockResolvedValue(undefined) }));
 
@@ -22,6 +22,7 @@ describe('tokenReset', () => {
     beforeEach(() => {
         repository.listTokenTargets.mockReset();
         repository.revertAddressed.mockReset().mockResolvedValue(undefined);
+        repository.revertAction.mockReset().mockResolvedValue(undefined);
     });
 
     it('reads scoped targets and sends addresses in server order', async () => {
@@ -50,6 +51,54 @@ describe('tokenReset', () => {
         expect(repository.revertAddressed).not.toHaveBeenCalled();
     });
 
+    it('checks grouped targets beyond the first mutation batch and offers the complete group', async () => {
+        const targets = Array.from({ length: 401 }, (_, index) => change(String(index)));
+        targets[400].actionId = 'g_batch';
+        repository.listTokenTargets.mockResolvedValue(scoped(targets));
+        const attempted = vi.fn();
+        await expect(resetTokenChanges(context, new Set(['t1']), attempted)).rejects.toMatchObject({
+            actionId: 'g_batch',
+        });
+        expect(attempted).not.toHaveBeenCalled();
+        expect(repository.revertAddressed).not.toHaveBeenCalled();
+        const { result } = renderHook(() => useTokenReset(context, vi.fn()));
+        await act(() => result.current.reset(new Set(['t1'])));
+        expect(result.current.groupActionId).toBe('g_batch');
+        expect(result.current.error).not.toContain('частично');
+        expect(result.current.busy).toBe(false);
+    });
+
+    it('reverts a contained group once even when it exceeds the addressed batch limit', async () => {
+        const members = Array.from({ length: 401 }, (_, index) => change(String(index), {
+            actionId: 'g_batch', actionFingerprint: 'batch/7',
+        }));
+        repository.listTokenTargets.mockResolvedValue(scoped(members));
+        const attempted = vi.fn();
+        expect(await resetTokenChanges(context, new Set(['t1']), attempted)).toBe(401);
+        expect(repository.revertAction).toHaveBeenCalledExactlyOnceWith(context, 'g_batch', 'draft', 'batch/7');
+        expect(repository.revertAddressed).not.toHaveBeenCalled();
+        expect(attempted).toHaveBeenCalledExactlyOnceWith(members);
+    });
+
+    it('preflights all group fingerprints before reverting any group', async () => {
+        repository.listTokenTargets.mockResolvedValue(scoped([
+            change('1', { actionId: 'g_first', actionFingerprint: 'first/1' }),
+            change('2', { actionId: 'g_second', actionFingerprint: 'second/1' }),
+            change('3', { actionId: 'g_second', actionFingerprint: 'second/2' }),
+        ]));
+        await expect(resetTokenChanges(context, new Set(['t1']))).rejects.toBeInstanceOf(TokenResetError);
+        expect(repository.revertAction).not.toHaveBeenCalled();
+        expect(repository.revertAddressed).not.toHaveBeenCalled();
+    });
+
+    it('does not delete a newly created definition through an eligible group reset', async () => {
+        repository.listTokenTargets.mockResolvedValue(scoped([change('1', {
+            entityType: 'token', operation: 'created', actionId: 'g_batch', actionFingerprint: 'batch/1',
+        })]));
+        await expect(resetTokenChanges(context, new Set(['t1']))).rejects.toThrow('Токен создан');
+        expect(repository.revertAction).not.toHaveBeenCalled();
+    });
+
     it('refreshes successful and unknown batches without sending remaining targets', async () => {
         const targets = Array.from({ length: 401 }, (_, i) => change(String(i)));
         repository.listTokenTargets.mockResolvedValue(scoped(targets));
@@ -60,7 +109,60 @@ describe('tokenReset', () => {
         expect(repository.revertAddressed).toHaveBeenCalledTimes(2);
         expect(onDone).toHaveBeenCalledWith(targets.slice(0, 400), { outcome: 'unknown' });
         expect(result.current.error).toBeTruthy();
+        expect(result.current.error).toContain('частично');
         expect(result.current.busy).toBe(false);
+    });
+
+    it('warns about a partial reset after a later group fails and reloads attempted groups', async () => {
+        const first = change('first', { actionId: 'g_first', actionFingerprint: 'first/1' });
+        const second = change('second', { actionId: 'g_second', actionFingerprint: 'second/1' });
+        const third = change('third', { actionId: 'g_third', actionFingerprint: 'third/1' });
+        repository.listTokenTargets.mockResolvedValue(scoped([first, second, third, change('single')]));
+        repository.revertAction.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('group failed'));
+        const onDone = vi.fn();
+        const { result } = renderHook(() => useTokenReset(context, onDone));
+        await act(() => result.current.reset(new Set(['t1'])));
+        expect(repository.revertAction.mock.calls).toEqual([
+            [context, 'g_first', 'draft', 'first/1'],
+            [context, 'g_second', 'draft', 'second/1'],
+        ]);
+        expect(repository.revertAddressed).not.toHaveBeenCalled();
+        expect(onDone).toHaveBeenCalledExactlyOnceWith([first, second], { outcome: 'unknown' });
+        expect(result.current.error).toContain('частично');
+    });
+
+    it('preserves the partial reset warning while retrying reads without repeating any mutations', async () => {
+        const group = change('group', { actionId: 'g_first', actionFingerprint: 'first/1' });
+        const single = change('single');
+        repository.listTokenTargets.mockResolvedValue(scoped([group, single]));
+        repository.revertAddressed.mockRejectedValueOnce(new Error('response lost'));
+        const refresh = vi.fn()
+            .mockRejectedValueOnce(new Error('read failed'))
+            .mockRejectedValueOnce(new Error('read failed again'))
+            .mockResolvedValue(undefined);
+        const { result } = renderHook(() => useTokenReset(context, refresh));
+        await act(() => result.current.reset(new Set(['t1'])));
+        expect(result.current.refreshFailed).toBe(true);
+        expect(result.current.error).toContain('частично');
+        expect(result.current.error).toContain('Не удалось обновить данные');
+        await act(() => result.current.reset(new Set(['t2'])));
+        expect(result.current.error).toContain('частично');
+        expect(result.current.error).toContain('Сначала повторите загрузку');
+        await act(() => result.current.retryRefresh());
+        expect(result.current.refreshFailed).toBe(true);
+        expect(result.current.error).toContain('частично');
+        expect(result.current.error).toContain('Не удалось обновить данные');
+        await act(() => result.current.retryRefresh());
+        expect(result.current.refreshFailed).toBe(false);
+        expect(result.current.error).toContain('частично');
+        expect(repository.revertAction).toHaveBeenCalledTimes(1);
+        expect(repository.revertAddressed).toHaveBeenCalledTimes(1);
+        expect(repository.listTokenTargets).toHaveBeenCalledTimes(1);
+        expect(refresh.mock.calls).toEqual([
+            [[group, single], { outcome: 'unknown' }],
+            [[group, single], { outcome: 'unknown' }],
+            [[group, single], { outcome: 'unknown' }],
+        ]);
     });
 
     it('waits for refresh and releases busy on refresh failure without another mutation', async () => {

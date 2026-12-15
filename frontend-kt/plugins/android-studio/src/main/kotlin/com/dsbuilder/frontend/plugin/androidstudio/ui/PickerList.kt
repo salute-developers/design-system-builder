@@ -1,10 +1,7 @@
 package com.dsbuilder.frontend.plugin.androidstudio.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.sdds.compose.uikit.Divider
@@ -26,7 +23,7 @@ public fun <T> PickerList(
     modifier: Modifier = Modifier,
     sublabel: (T) -> String? = { null },
 ) {
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    ScrollableColumn(modifier.fillMaxWidth()) {
         items.forEach { item ->
             ListItem(
                 modifier = Modifier.fillMaxWidth().clickable { onSelect(item) },

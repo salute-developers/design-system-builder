@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { parseDraftEventStream } from './draftInvalidationStream';
+import { parseDraftEventStream, requestEditorDataRefresh, subscribeEditorDataRefresh } from './draftInvalidationStream';
 
 describe('draft invalidation stream', () => {
     it('does not order UUID markers and accepts a full reconciliation cursor', async () => {
@@ -107,5 +107,42 @@ describe('draft invalidation stream', () => {
         for await (const event of parseDraftEventStream(stream)) events.push(event);
 
         expect(events[0].scopes).toEqual(['all']);
+    });
+});
+
+describe('editor data refresh signal', () => {
+    const context = { projectId: 'p', designSystemId: 'ds', tenantId: 't' };
+
+    it('reaches listeners of the same design system until they unsubscribe', () => {
+        const listener = vi.fn();
+        const otherTheme = vi.fn();
+        const otherDesignSystem = vi.fn();
+        const unsubscribe = subscribeEditorDataRefresh(context, listener);
+        const unsubscribeTheme = subscribeEditorDataRefresh({ ...context, tenantId: 't2' }, otherTheme);
+        const unsubscribeOther = subscribeEditorDataRefresh({ ...context, designSystemId: 'ds2' }, otherDesignSystem);
+
+        requestEditorDataRefresh(context);
+        expect(listener).toHaveBeenCalledOnce();
+        expect(otherTheme).toHaveBeenCalledOnce();
+        expect(otherDesignSystem).not.toHaveBeenCalled();
+
+        unsubscribe();
+        unsubscribeTheme();
+        unsubscribeOther();
+        requestEditorDataRefresh(context);
+        expect(listener).toHaveBeenCalledOnce();
+    });
+
+    it('ignores published versions', () => {
+        const listener = vi.fn();
+        const unsubscribe = subscribeEditorDataRefresh({ ...context, versionId: 'v1' }, listener);
+        const draft = vi.fn();
+        const unsubscribeDraft = subscribeEditorDataRefresh(context, draft);
+
+        requestEditorDataRefresh({ ...context, versionId: 'v1' });
+        expect(listener).not.toHaveBeenCalled();
+        expect(draft).not.toHaveBeenCalled();
+        unsubscribe();
+        unsubscribeDraft();
     });
 });

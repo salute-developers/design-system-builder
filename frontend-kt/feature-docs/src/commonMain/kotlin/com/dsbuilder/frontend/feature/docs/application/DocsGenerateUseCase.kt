@@ -8,6 +8,7 @@ import com.dsbuilder.frontend.feature.docs.domain.DocumentationPlatform
 import com.dsbuilder.frontend.feature.docs.domain.DocumentationPlatformContext
 import com.dsbuilder.frontend.feature.docs.domain.Manifest
 import com.dsbuilder.frontend.feature.docs.domain.MergeEngine
+import com.dsbuilder.frontend.feature.docs.domain.PathBasedDocsMerger
 import com.dsbuilder.frontend.feature.docs.domain.ResolvedDocs
 import com.dsbuilder.frontend.feature.docs.domain.Structure
 
@@ -21,11 +22,12 @@ public class DocsGenerateUseCase internal constructor(
     private val codec: DocsCodec,
     private val fileSystem: DocsFileSystem,
     private val validationEngine: DocsValidationEngine,
-    private val platformAggregator: DocsPlatformAggregator = DocsPlatformAggregator { _, _ ->
+    designAggregator: DesignDocsAggregator,
+    platformAggregator: DocsPlatformAggregator = DocsPlatformAggregator { _, _ ->
         DocsAggregationResult.Skipped
     },
 ) {
-    private val source = DocsGenerationSource(projectContextReader, platformAggregator)
+    private val source = DocsGenerationSource(projectContextReader, platformAggregator, designAggregator)
 
     /**
      * Собирает пакет документации: при необходимости запускает платформенный шаг, затем мержит
@@ -38,7 +40,7 @@ public class DocsGenerateUseCase internal constructor(
             is PlatformSelection.Selected -> result
         }
         val platform = selection.documentation
-        val tree = when (val result = source.selectDocsTree(command, selection.target)) {
+        val tree = when (val result = source.selectDocsTree(command, selection)) {
             is DocsTreeSelection.Failure -> return DocsGenerateResult.Failed(result.message)
             is DocsTreeSelection.Selected -> result
         }
@@ -50,7 +52,7 @@ public class DocsGenerateUseCase internal constructor(
         }
 
         // 1. Read and merge structures
-        val resolvedDocs = when (val result = readResolvedDocs(docsDir)) {
+        val resolvedDocs = when (val result = readResolvedDocs(docsDir, platform)) {
             is ResolvedDocsRead.Failure -> return DocsGenerateResult.Failed(result.message)
             is ResolvedDocsRead.Read -> result.docs
         }
@@ -104,7 +106,7 @@ public class DocsGenerateUseCase internal constructor(
         return PlatformContextRead.Read(context)
     }
 
-    private fun readResolvedDocs(docsDir: String): ResolvedDocsRead {
+    private fun readResolvedDocs(docsDir: String, platform: DocumentationPlatform): ResolvedDocsRead {
         val coreStructure: Structure
         val userStructure: Structure
         try {
@@ -116,7 +118,16 @@ public class DocsGenerateUseCase internal constructor(
         }
 
         return try {
-            ResolvedDocsRead.Read(MergeEngine.merge(coreStructure, userStructure))
+            val docs = when (platform) {
+                DocumentationPlatform.REACT -> PathBasedDocsMerger.merge(coreStructure, userStructure)
+                DocumentationPlatform.DESIGN -> PathBasedDocsMerger.merge(
+                    coreStructure,
+                    userStructure,
+                    hidePagesByTitle = true,
+                )
+                else -> MergeEngine.merge(coreStructure, userStructure)
+            }
+            ResolvedDocsRead.Read(docs)
         } catch (error: IllegalArgumentException) {
             ResolvedDocsRead.Failure("Merge failed: ${error.message}")
         }

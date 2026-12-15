@@ -7,6 +7,7 @@ import com.dsbuilder.frontend.core.auth.TokenExchangeResult
 import com.dsbuilder.frontend.core.auth.UserOAuthTokens
 import com.dsbuilder.frontend.core.auth.UserSessionCredentialResolver
 import com.dsbuilder.frontend.core.network.ApiUrlResolver
+import com.dsbuilder.frontend.core.network.DEFAULT_API_URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -218,7 +219,7 @@ class OAuthLoginUseCaseTest {
         assertEquals("code-a", tokenExchangeClient.lastCode)
         assertTrue(
             browserLauncher.browsedUrls.single()
-                .startsWith("https://gateway.design-system-builder.ru/realms/dsbuilder/protocol/openid-connect/auth"),
+                .startsWith("${DEFAULT_API_URL.trimEnd('/')}/realms/dsbuilder/protocol/openid-connect/auth"),
         )
     }
 
@@ -316,7 +317,7 @@ class OAuthLogoutUseCaseTest {
         assertNull(sessionResolver.storedRefreshToken())
         assertTrue(
             browserLauncher.browsedUrls.single().startsWith(
-                "https://gateway.design-system-builder.ru/realms/dsbuilder/protocol/openid-connect/logout",
+                "${DEFAULT_API_URL.trimEnd('/')}/realms/dsbuilder/protocol/openid-connect/logout",
             ),
         )
     }

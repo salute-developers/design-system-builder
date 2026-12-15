@@ -69,7 +69,7 @@ describe('состояния размера пересечения', () => {
         fireEvent.click(screen.getByRole('button', { name: /Удалить состояние/ }));
         expect(change).toHaveBeenCalledWith('height', null, ['pressed']);
     });
-    it('показывает источник каждого состояния при собственной базе другого источника', () => {
+    it('показывает источник каждого состояния пересечения без пометки инварианта', () => {
         const meta = structuredClone(chipMeta) as Meta;
         meta.sources.api.find((x) => x.id === 'height')!.stateSupport = {
             states: ['pressed', 'hovered', 'focused'],
@@ -108,8 +108,9 @@ describe('состояния размера пересечения', () => {
         expect(pressed.getAttribute('data-state-source')).toBe('size: m · view: default');
         expect(pressed.querySelector('span')?.getAttribute('data-tooltip')).toBe('pressed · size: m · view: default');
         expect(pressed.querySelector('button')).toBeNull();
-        const focused = container.querySelector('[data-property="height"] [data-state-name="focused"]')!;
-        expect(focused.getAttribute('data-state-source')).toBe('Инвариант');
+        // Инспектор пересечения не показывает значения инварианта: ни его состояния, ни пометку.
+        expect(container.querySelector('[data-property="height"] [data-state-name="focused"]')).toBeNull();
+        expect(container.querySelector('[data-property="height"] .component-property-overridden')).toBeNull();
         const hovered = container.querySelector('[data-property="height"] [data-state-name="hovered"]')!;
         expect(hovered.hasAttribute('data-state-source')).toBe(false);
         expect(screen.getByRole('button', { name: 'Удалить состояние: Height hovered' })).toBeTruthy();

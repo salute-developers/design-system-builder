@@ -21,7 +21,9 @@ export class DesignSystemsPage {
     }
 
     async openCatalog(): Promise<void> {
-        await this.page.goto(new URL('projects/' + encodeURIComponent(this.projectId), this.clientBaseURL).href);
+        await this.page.goto(new URL('projects/' + encodeURIComponent(this.projectId), this.clientBaseURL).href, {
+            waitUntil: 'commit',
+        });
     }
     card(name: string): Locator {
         return this.page

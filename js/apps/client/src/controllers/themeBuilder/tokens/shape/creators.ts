@@ -1,30 +1,5 @@
 import { AndroidShape, ShapeToken, IOSShape, WebShape } from './shape';
-import { shapeTokens, getWebTokens, getIOSTokens, getAndroidTokens } from './default';
-import { PlatformsVariations, ThemeConfig, TokenType } from '../../types';
-
-export const createDefaultShapeTokens = (config: ThemeConfig): ShapeToken[] => {
-    const webTokens = getWebTokens(config);
-    const iosTokens = getIOSTokens(config);
-    const androidTokens = getAndroidTokens(config);
-
-    return shapeTokens.map((token) => {
-        const web = webTokens[token.name];
-        const ios = iosTokens[token.name];
-        const android = androidTokens[token.name];
-
-        if (web === undefined || ios === undefined || android === undefined) {
-            throw new Error(`Токен формы '${token.name}' не найден`);
-        }
-
-        const values = {
-            web: new WebShape(web),
-            ios: new IOSShape(ios),
-            android: new AndroidShape(android),
-        };
-
-        return new ShapeToken(token, values);
-    });
-};
+import { PlatformsVariations, TokenType } from '../../types';
 
 export const createShapeTokens = (tokens: Array<TokenType>, platforms: PlatformsVariations['shape']) =>
     tokens.map((token) => {

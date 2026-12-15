@@ -5,9 +5,9 @@ import com.dsbuilder.ds.core.application.DsAccessPolicy
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TokenComponentUsageReader
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readDesignSystem
 import com.dsbuilder.ds.themes.application.tokengroups.TokenGroupRepository
 import java.util.UUID
 
@@ -40,25 +40,25 @@ class GetColorTokenUsagesUseCase(
     suspend fun execute(context: DsRequestContext, designSystemId: UUID, target: Target): DsResult<List<String>> {
         val allowed = policy.requireAll(context, ProjectScope.COMPONENT_VARIATIONS_READ, ProjectScope.TOKENS_READ)
         if (allowed is DsResult.Failure) return allowed
-        return transactions.readOnly(context, ModelReadTarget(ModelReadTarget.Kind.DESIGN_SYSTEM, designSystemId)) {
+        return transactions.readDesignSystem(context, designSystemId) {
             if (!groups.accessible(context.projectId, designSystemId)) {
-                return@readOnly DsResult.Failure(DsFailure.NotFound)
+                return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
             }
             val members = when (target) {
                 is Target.Group -> {
                     val group = groups.find(designSystemId, target.groupId)
-                        ?: return@readOnly DsResult.Failure(DsFailure.NotFound)
+                        ?: return@readDesignSystem DsResult.Failure(DsFailure.NotFound)
                     val children = groups.list(designSystemId, group.kind).filter { it.parentId == group.id }
                     tokens.placedIn(designSystemId, children.map { it.id } + group.id).associate { it.name to it.id }
                 }
                 is Target.Family -> {
                     val found = tokens.family(designSystemId, target.tokenId).storedOrFailure(target.tokenId)
                     when (found) {
-                        is DsResult.Failure -> return@readOnly found
+                        is DsResult.Failure -> return@readDesignSystem found
                         is DsResult.Success -> found.value.members.filterKeys { name ->
                             target.state == null ||
                                 name.substringAfterLast('.') == "${found.value.family.name}-${target.state}"
-                        }.ifEmpty { return@readOnly DsResult.Failure(DsFailure.NotFound) }
+                        }.ifEmpty { return@readDesignSystem DsResult.Failure(DsFailure.NotFound) }
                     }
                 }
             }

@@ -18,7 +18,7 @@ import com.dsbuilder.ds.core.application.withIdempotentResponse
 import com.dsbuilder.ds.core.presentation.TrustedDsRequestContextMapper
 import com.dsbuilder.ds.core.presentation.dsRoutePath
 import com.dsbuilder.ds.core.presentation.dsTrustedHeaders
-import com.dsbuilder.ds.core.presentation.modelReadContext
+import com.dsbuilder.ds.core.presentation.modelRequestContext
 import com.dsbuilder.ds.core.presentation.repeatableMutation
 import com.dsbuilder.ds.core.presentation.respondFailure
 import com.dsbuilder.ds.core.presentation.respondSuccess
@@ -176,7 +176,7 @@ private fun Route.componentPropertyReads(
     get("/{id}/properties") {
         val include = call.request.queryParameters["include"]
         val context = if (include != null) {
-            call.modelReadContext(evaluator) ?: return@get
+            call.modelRequestContext(evaluator) ?: return@get
         } else {
             TrustedDsRequestContextMapper.map(
                 call.dsTrustedHeaders(), evaluator, call.request.queryParameters["versionId"],
@@ -222,7 +222,7 @@ private fun Route.componentDependencyReads(
     get("/{id}/deps") {
         val include = call.request.queryParameters["include"]
         val context = if (include != null) {
-            call.modelReadContext(evaluator) ?: return@get
+            call.modelRequestContext(evaluator) ?: return@get
         } else {
             TrustedDsRequestContextMapper.map(
                 call.dsTrustedHeaders(), evaluator, call.request.queryParameters["versionId"],

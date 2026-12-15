@@ -52,7 +52,7 @@ class ImportComponentConfigUseCase(
         if (command.dryRun) {
             transactions.rollback(context, execute)
         } else {
-            transactions.required(context) {
+            transactions.required(context.copy(journalBatch = true)) {
                 if (idempotencyKey.isNullOrBlank()) return@required execute()
                 val operation = context.scopedOperation("import-component-config")
                 val hash = RequestHash.canonical(command)

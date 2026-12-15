@@ -196,9 +196,9 @@ describe('ComponentEditor', () => {
         expect(screen.getByRole('tab', { name: 'Стилизация' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('combobox', { name: 'Size' })).toHaveValue('');
         expect(screen.getByRole('combobox', { name: 'View' })).toHaveValue('');
-        // «Все варианты» — первый пункт списка вариации: вариация не выбрана.
+        // Первый пункт списка — «не выбрано»: подпись называет стиль, который превью берёт для вариации.
         expect(within(screen.getByRole('combobox', { name: 'Size' })).getAllByRole('option')[0]).toHaveTextContent(
-            'Все варианты',
+            'По умолчанию (m)',
         );
         expect(property('background').querySelector('[data-tooltip="Background · Инвариант"]')).toBeInTheDocument();
         expect(within(section('Размер')).getByText('Height')).toBeInTheDocument();

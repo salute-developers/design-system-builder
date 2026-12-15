@@ -5,6 +5,7 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.core.domain.ProjectId
 import com.dsbuilder.ds.designsystems.domain.DesignSystemDraftCursor
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
@@ -25,11 +26,9 @@ class GetDesignSystemDraftCursorUseCase(
     suspend fun execute(
         context: DsRequestContext,
         id: DesignSystemId,
-    ): DsResult<DesignSystemDraftCursor> = when (
-        val authorization = accessPolicy.require(context, "design-systems:read")
-    ) {
-        is DsResult.Failure -> authorization
-        is DsResult.Success -> readCursor(context, id)
+    ): DsResult<DesignSystemDraftCursor> {
+        accessPolicy.require(context, "design-systems:read").valueOr { return it }
+        return readCursor(context, id)
     }
 
     /** Объединяет одновременную сверку одинакового курсора после восстановления PostgreSQL-подписки. */
@@ -37,11 +36,9 @@ class GetDesignSystemDraftCursorUseCase(
         context: DsRequestContext,
         id: DesignSystemId,
         generation: Long,
-    ): DsResult<DesignSystemDraftCursor> = when (
-        val authorization = accessPolicy.require(context, "design-systems:read")
-    ) {
-        is DsResult.Failure -> authorization
-        is DsResult.Success -> reconcileAuthorized(context, id, generation)
+    ): DsResult<DesignSystemDraftCursor> {
+        accessPolicy.require(context, "design-systems:read").valueOr { return it }
+        return reconcileAuthorized(context, id, generation)
     }
 
     private suspend fun reconcileAuthorized(

@@ -99,7 +99,7 @@ export const groupNameRequest = (
     except?: string,
 ): { name: string } | { error: string } => {
     const name = normalizeGroupName(input);
-    if (!name || name.length > 32) return { error: 'Имя группы — латиница до 32 букв, например caption.' };
+    if (!/^[a-z]{1,32}$/.test(name)) return { error: 'Имя группы — латиница до 32 букв, например caption.' };
     if (name === 'dspl') return { error: 'Имя dspl занято: так пакет называет группу Display.' };
     if (name !== except && (isSystemGroup(name) || groups.includes(name)))
         return { error: `Группа ${groupLabel(name)} уже есть в теме.` };
@@ -176,23 +176,38 @@ export const mergeChanges = (first: TypographyStyleChange, next: TypographyStyle
     ...(first.weights || next.weights ? { weights: { ...first.weights, ...next.weights } } : {}),
 });
 
+/** Соответствие полей команды полям значения стиля. */
+const STYLE_FIELDS = {
+    fontFamily: 'fontFamily',
+    size: 'sizePx',
+    lineHeight: 'lineHeightPx',
+    letterSpacing: 'letterSpacingEm',
+} as const;
+const styleFields = Object.entries(STYLE_FIELDS) as Array<
+    [keyof typeof STYLE_FIELDS, (typeof STYLE_FIELDS)[keyof typeof STYLE_FIELDS]]
+>;
+
+/** Изменённые значения: семейство — на всех экранах, размеры — только на выбранном. */
+const changedValues = (style: TypographyStyle, change: TypographyStyleChange, screen: TypographyScreen) =>
+    Object.fromEntries(
+        styleFields
+            .filter(([field]) => change[field] !== undefined && (field === 'fontFamily' || style.screen === screen))
+            .map(([field, property]) => [property, change[field]]),
+    ) as Omit<TypographyOverride, 'weights'>;
+
 /** Свои значения без полей, которые совпадают с вебом: такое поле снова строится из веба. */
 const normalizeOverrides = (style: TypographyStyle): TypographyStyle => {
     const overrides: NonNullable<TypographyStyle['overrides']> = {};
     definedEntries(style.overrides).forEach(([platform, override]) => {
-        const differs = (value: number | undefined, base: number) =>
-            value !== undefined && value !== base ? value : undefined;
         const weights = Object.fromEntries(
             definedEntries(override.weights).filter(([variant, weight]) => weight !== style.variants[variant]?.weight),
         ) as Partial<Record<TypographyVariant, number>>;
         const next: TypographyOverride = Object.fromEntries(
-            Object.entries({
-                sizePx: differs(override.sizePx, style.sizePx),
-                lineHeightPx: differs(override.lineHeightPx, style.lineHeightPx),
-                letterSpacingEm: differs(override.letterSpacingEm, style.letterSpacingEm),
-                weights: Object.keys(weights).length ? weights : undefined,
-            }).filter(([, value]) => value !== undefined),
+            styleFields
+                .map(([, property]) => [property, override[property]] as const)
+                .filter(([property, value]) => value !== undefined && value !== style[property]),
         );
+        if (Object.keys(weights).length) next.weights = weights;
         if (Object.keys(next).length) overrides[platform] = next;
     });
     return { ...style, overrides };
@@ -204,16 +219,53 @@ const applyPlatformChange = (
     change: TypographyStyleChange & { platform: TypographyOverridePlatform },
     screen: TypographyScreen,
 ): TypographyStyle => {
-    const sameScreen = style.screen === screen;
     const current = style.overrides?.[change.platform] ?? {};
     const next: TypographyOverride = {
         ...current,
-        ...(sameScreen && change.size !== undefined ? { sizePx: change.size } : {}),
-        ...(sameScreen && change.lineHeight !== undefined ? { lineHeightPx: change.lineHeight } : {}),
-        ...(sameScreen && change.letterSpacing !== undefined ? { letterSpacingEm: change.letterSpacing } : {}),
+        ...changedValues(style, change, screen),
         ...(change.weights ? { weights: { ...current.weights, ...change.weights } } : {}),
     };
     return normalizeOverrides({ ...style, overrides: { ...style.overrides, [change.platform]: next } });
+};
+
+/** Фактические значения выбранной платформы, включая унаследованные поля Web. */
+export const platformStyleValues = (style: TypographyStyle, platform: 'web' | TypographyOverridePlatform) => {
+    const override = style.overrides?.[platform as TypographyOverridePlatform];
+    return {
+        fontFamily: override?.fontFamily ?? style.fontFamily,
+        sizePx: override?.sizePx ?? style.sizePx,
+        lineHeightPx: override?.lineHeightPx ?? style.lineHeightPx,
+        letterSpacingEm: override?.letterSpacingEm ?? style.letterSpacingEm,
+        weights: Object.fromEntries([
+            ...definedEntries(style.variants).map(([variant, value]) => [variant, value.weight]),
+            ...definedEntries(override?.weights),
+        ]) as Partial<Record<TypographyVariant, number>>,
+    };
+};
+
+/** Сохранение прежних значений платформы при явной правке только Web. */
+const retainedPlatformChange = (
+    style: TypographyStyle,
+    change: TypographyStyleChange,
+    platform: TypographyOverridePlatform,
+): TypographyStyleChange => {
+    const previous = platformStyleValues(style, platform);
+    return {
+        ...change,
+        ...Object.fromEntries(
+            styleFields
+                .filter(([field]) => change[field] !== undefined)
+                .map(([field, property]) => [field, previous[property] ?? style[property]]),
+        ),
+        weights:
+            change.weights &&
+            Object.fromEntries(
+                definedEntries(change.weights).map(([variant, value]) => [
+                    variant,
+                    previous.weights?.[variant] ?? style.variants[variant]?.weight ?? value,
+                ]),
+            ),
+    };
 };
 
 /** Стиль после правки [change] на экране [screen]: размеры меняются только на нём, веса и семейство — везде. */
@@ -222,23 +274,21 @@ export const applyChange = (
     change: TypographyStyleChange,
     screen: TypographyScreen,
 ): TypographyStyle => {
-    if (change.platform) return applyPlatformChange(style, { ...change, platform: change.platform }, screen);
-    const sameScreen = style.screen === screen;
+    if (change.platform && change.platform !== 'web')
+        return applyPlatformChange(style, { ...change, platform: change.platform }, screen);
     const variants = { ...style.variants };
     definedEntries(change.weights).forEach(([variant, weight]) => {
         const current = variants[variant];
         if (current) variants[variant] = { ...current, weight };
     });
-    // Своё значение платформы правка веба не меняет; совпавшее с новым вебом снова строится из веба.
-    return normalizeOverrides({
-        ...style,
-        sizePx: sameScreen && change.size !== undefined ? change.size : style.sizePx,
-        lineHeightPx: sameScreen && change.lineHeight !== undefined ? change.lineHeight : style.lineHeightPx,
-        letterSpacingEm:
-            sameScreen && change.letterSpacing !== undefined ? change.letterSpacing : style.letterSpacingEm,
-        fontFamily: change.fontFamily ?? style.fontFamily,
-        variants,
-    });
+    let next = normalizeOverrides({ ...style, ...changedValues(style, change, screen), variants });
+    if (change.allPlatforms || change.platform === 'web') {
+        for (const platform of ['ios', 'android'] as const) {
+            const platformChange = change.platform === 'web' ? retainedPlatformChange(style, change, platform) : change;
+            next = applyPlatformChange(next, { ...platformChange, platform }, screen);
+        }
+    }
+    return next;
 };
 
 /** Стили темы после правки стиля [key] на экране [screen]. */
@@ -272,7 +322,12 @@ export const applyUpdatedStyle = (
                   .filter(([variant]) => change.weights?.[variant] !== undefined)
                   .map(([variant, view]) => [variant, view.weight]),
           ) as Partial<Record<TypographyVariant, number>>);
-    const fontFamily = change.fontFamily !== undefined ? updated.fontFamily : undefined;
+    const fontFamily =
+        change.fontFamily !== undefined
+            ? change.platform && change.platform !== 'web'
+                ? (updated.overrides?.[change.platform]?.fontFamily ?? updated.fontFamily)
+                : updated.fontFamily
+            : undefined;
     return {
         ...styles,
         screens: styles.screens.map((item) => ({
@@ -281,7 +336,11 @@ export const applyUpdatedStyle = (
                 if (styleKey(style) !== key) return style;
                 // Использование в компонентах ответ изменения не несёт: оно от правки не меняется.
                 if (style.screen === updated.screen) return { ...updated, components: style.components };
-                return applyChange(style, { weights, fontFamily, platform: change.platform }, updated.screen);
+                return applyChange(
+                    style,
+                    { weights, fontFamily, platform: change.platform, allPlatforms: change.allPlatforms },
+                    updated.screen,
+                );
             }),
         })),
     };
@@ -324,10 +383,8 @@ export const parseStyleTokenName = (
 };
 
 /** Полное имя токена начертания стиля: `<экран>.<группа>.<размер>.<начертание>`. */
-export const styleTokenName = (
-    style: Pick<TypographyStyle, 'screen' | 'group' | 'size'>,
-    variant: TypographyVariant,
-) => `${style.screen}.${style.group}.${style.size}.${variant}`;
+export const styleTokenName = (style: Pick<TypographyStyle, 'screen' | 'group' | 'size'>, variant: TypographyVariant) =>
+    `${style.screen}.${style.group}.${style.size}.${variant}`;
 
 /** Число без лишних знаков для поля ввода. */
 export const formatNumber = (value: number) => String(Number(value.toFixed(4)));

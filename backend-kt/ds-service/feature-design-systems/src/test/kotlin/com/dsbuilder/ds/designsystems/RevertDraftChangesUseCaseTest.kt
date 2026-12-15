@@ -262,6 +262,7 @@ private class MemoryIdempotentRequests : IdempotentRequestRepository {
         key: String,
         operation: String,
         requestHash: String,
+        creationLease: java.util.UUID?,
     ): IdempotentRequestLookup {
         val previous = saved[key to operation] ?: return IdempotentRequestLookup.New
         return if (previous.first == requestHash) {

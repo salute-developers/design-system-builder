@@ -1,15 +1,15 @@
 {
   "project": {
     "lang": "kotlin",
-    "loc": 78881,
-    "packages": 124,
-    "modules": 1322,
-    "classes": 1727,
-    "methods": 2787,
-    "functions": 816,
+    "loc": 85281,
+    "packages": 125,
+    "modules": 1423,
+    "classes": 1823,
+    "methods": 2973,
+    "functions": 870,
     "status": {
       "name": "warning",
-      "score": 41,
+      "score": 42,
       "reasons": [
         "Increased refactoring pressure",
         "Approaching complexity threshold"
@@ -17,7 +17,7 @@
       "suggestions": []
     },
     "overengineering_pressure": {
-      "score": 41
+      "score": 42
     },
     "refactoring_pressure": {
       "score": 59,
@@ -30,12 +30,12 @@
       }
     },
     "complexity": {
-      "score": 6229,
+      "score": 6741,
       "density": 7.9,
       "stat(modules)": {
         "avg": 5,
         "min": 0,
-        "max": 101,
+        "max": 108,
         "p50": 1,
         "p90": 14
       }

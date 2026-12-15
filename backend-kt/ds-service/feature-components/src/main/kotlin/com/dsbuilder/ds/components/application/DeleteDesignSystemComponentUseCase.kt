@@ -17,7 +17,7 @@ class DeleteDesignSystemComponentUseCase(
     /** Performs the execute operation. */
     suspend fun execute(context: DsRequestContext, id: UUID): DsResult<Unit> =
         policy.read(context, ProjectScope.COMPONENTS_DELETE) {
-            transactions.required(context) {
+            transactions.required(context.copy(journalBatch = true)) {
                 if (repository.deleteOwned(context.projectId, context.principal.globalAdmin, id)) {
                     DsResult.Success(Unit)
                 } else {

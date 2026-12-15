@@ -132,6 +132,71 @@ describe('ComposePreviewSession', () => {
         await expect(pending.result).rejects.toBeInstanceOf(ComposePreviewDisposedError);
     });
 
+    it.each([
+        ['string', 'label', true],
+        ['boolean', false, true],
+        ['int', 12, true],
+        ['float', 0.5, true],
+        ['string', 12, false],
+        ['boolean', 'false', false],
+        ['int', 1.5, false],
+        ['int', '12', false],
+        ['float', '0.5', false],
+        ['constructor', 1, false],
+        ['toString', 1, false],
+    ])('validates described %s default %s', async (type, defaultValue, valid) => {
+        const { hostWindow, targetWindow, session } = createSession();
+        ready(hostWindow, targetWindow);
+        await session.waitUntilReady();
+        const described = session.describeComponent('BasicButton');
+        hostWindow.emit(targetWindow, 'https://plugin.example', {
+            type: PREVIEW_MESSAGE_TYPES.description,
+            result: {
+                type: 'success',
+                requestId: described.requestId,
+                description: {
+                    protocolVersion: 1,
+                    componentId: 'BasicButton',
+                    storyId: 'BasicButton',
+                    properties: [{ type, name: 'value', defaultValue }],
+                },
+            },
+        });
+        if (valid) await expect(described.result).resolves.toMatchObject({ componentId: 'BasicButton' });
+        else await expect(described.result).rejects.toThrow(/incompatible default value|unsupported type/);
+        session.dispose();
+    });
+
+    it.each([
+        [['Avatar'], true],
+        [[], true],
+        ['Avatar', false],
+        [[''], false],
+        [[1], false],
+    ])('validates described related components %j', async (relatedComponents, valid) => {
+        const { hostWindow, targetWindow, session } = createSession();
+        ready(hostWindow, targetWindow);
+        await session.waitUntilReady();
+        const described = session.describeComponent('AvatarGroup');
+        hostWindow.emit(targetWindow, 'https://plugin.example', {
+            type: PREVIEW_MESSAGE_TYPES.description,
+            result: {
+                type: 'success',
+                requestId: described.requestId,
+                description: {
+                    protocolVersion: 1,
+                    componentId: 'AvatarGroup',
+                    storyId: 'Default',
+                    properties: [],
+                    relatedComponents,
+                },
+            },
+        });
+        if (valid) await expect(described.result).resolves.toMatchObject({ relatedComponents });
+        else await expect(described.result).rejects.toThrow(/malformed related components/);
+        session.dispose();
+    });
+
     it('describes a component independently from render requests', async () => {
         const { hostWindow, targetWindow, session } = createSession();
         ready(hostWindow, targetWindow);
@@ -314,4 +379,34 @@ describe('ComposePreviewSession', () => {
         await expect(disposedDescription.result).rejects.toBeInstanceOf(ComposePreviewDisposedError);
         vi.useRealTimers();
     });
+});
+
+it('accepts example changes only from the active render and trusted iframe', async () => {
+    const { hostWindow, targetWindow, session } = createSession();
+    ready(hostWindow, targetWindow);
+    await session.waitUntilReady();
+    const first = session.send(BASIC_BUTTON_PREVIEW_FIXTURE);
+    const second = session.send(BASIC_BUTTON_PREVIEW_FIXTURE);
+    void first.result.catch(() => undefined);
+    void second.result.catch(() => undefined);
+    const listener = vi.fn();
+    session.onExampleChange(listener);
+    const event = {
+        type: PREVIEW_MESSAGE_TYPES.exampleChanged,
+        protocolVersion: 1,
+        requestId: second.requestId,
+        props: { checked: true },
+    };
+    hostWindow.emit(targetWindow, 'https://attacker.example', event);
+    hostWindow.emit({} as Window, 'https://plugin.example', event);
+    hostWindow.emit(targetWindow, 'https://plugin.example', { ...event, requestId: first.requestId });
+    hostWindow.emit(targetWindow, 'https://plugin.example', { ...event, props: { checked: {} } });
+    hostWindow.emit(targetWindow, 'https://plugin.example', { ...event, protocolVersion: undefined });
+    expect(listener).not.toHaveBeenCalled();
+    hostWindow.emit(targetWindow, 'https://plugin.example', event);
+    expect(listener).toHaveBeenCalledExactlyOnceWith({ requestId: second.requestId, props: { checked: true } });
+    session.reload();
+    hostWindow.emit(targetWindow, 'https://plugin.example', event);
+    expect(listener).toHaveBeenCalledTimes(1);
+    session.dispose();
 });

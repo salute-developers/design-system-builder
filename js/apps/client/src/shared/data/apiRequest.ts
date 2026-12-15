@@ -4,24 +4,36 @@ export class ApiError extends Error {
     readonly status: number | null;
     readonly code?: string;
 
-    constructor(status: number | null, code?: string, message?: string) {
-        super(message ?? (status === null ? 'Сервис недоступен' : `Ошибка API (${status})`));
+    readonly publicMessage?: string;
+    readonly correlationId?: string;
+
+    readonly nextCursor?: string;
+
+    constructor(status: number | null, code?: string, publicMessage?: string, correlationId?: string, nextCursor?: string) {
+        super(publicMessage ?? (status === null ? 'Сервис недоступен' : `Ошибка API (${status})`));
         this.status = status;
         this.code = code;
+        this.publicMessage = publicMessage;
+        this.correlationId = correlationId;
+        this.nextCursor = nextCursor;
     }
 }
+
+const responseText = (value: unknown) => (typeof value === 'string' ? value.trim() || undefined : undefined);
 
 export const apiRequest = async <T>(operation: () => Promise<{ data: T }>): Promise<T> => {
     try {
         return (await operation()).data;
     } catch (error) {
-        if (axios.isAxiosError<{ code?: string; message?: string }>(error)) {
-            throw new ApiError(
-                error.response?.status ?? null,
-                error.response?.data?.code,
-                error.response?.data?.message,
-            );
-        }
-        throw new ApiError(null);
+        if (!axios.isAxiosError(error) || !error.response) throw new ApiError(null);
+        const { status, data, headers = {} } = error.response;
+        const { code, message, details } = data ?? {};
+        throw new ApiError(
+            status,
+            responseText(code),
+            responseText(message),
+            responseText(headers['x-correlation-id']),
+            responseText(details?.nextCursor),
+        );
     }
 };

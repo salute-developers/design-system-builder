@@ -230,6 +230,10 @@ interface ComponentModelRepository {
         val description: String?,
         /** Description present carried by this contract. */
         val descriptionPresent: Boolean,
+        /** Новый список допустимых значений `enum`; `null` при [valuesPresent] — список снимается. */
+        val values: List<String>? = null,
+        /** Передан ли список значений. */
+        val valuesPresent: Boolean = false,
     )
 
     /** Public model for property create. */
@@ -244,6 +248,8 @@ interface ComponentModelRepository {
         val defaultValue: String?,
         /** Description carried by this contract. */
         val description: String?,
+        /** Допустимые значения; обязательны у `enum` и запрещены у других типов. */
+        val values: List<String>? = null,
     )
 
     /** Public model for property update. */
@@ -260,6 +266,10 @@ interface ComponentModelRepository {
         val description: String?,
         /** Description present carried by this contract. */
         val descriptionPresent: Boolean,
+        /** Новый список допустимых значений `enum`; `null` при [valuesPresent] — список снимается. */
+        val values: List<String>? = null,
+        /** Передан ли список значений. */
+        val valuesPresent: Boolean = false,
     )
 
     /** Public model for platform param create. */

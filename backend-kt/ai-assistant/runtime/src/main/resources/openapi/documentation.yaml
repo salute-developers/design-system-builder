@@ -67,6 +67,11 @@ paths:
           description: >-
             text/event-stream. Каждое событие — строки id, event (tool_started, tool_result, confirmation_required,
             message, state, error, done) и data с JSON. Между событиями — комментарии ": heartbeat".
+            Данные tool_result: callId, tool, write (true у инструментов записи и удаляющих, false у чтения и
+            неизвестных), isError, при ошибке code и backendCode, summary. Данные error: code и message на русском;
+            коды: llm_unavailable, llm_rate_limited, step_limit_reached, turn_timeout, turn_limit_reached,
+            access_revoked, context_overflow, stopped, internal_error, empty_reply (модель вернула пустой ответ без
+            вызовов инструментов; события message в этом случае нет).
           content:
             text/event-stream:
               schema: { type: string }
@@ -109,6 +114,9 @@ components:
         provider: { type: string, enum: [openai-compatible, gigachat] }
         model: { type: string }
         messageMaxChars: { type: integer }
+        historyMaxChars:
+          type: integer
+          description: AI_HISTORY_MAX_CHARS; по нему клиент заранее предупреждает о длинном разговоре.
     ChatRequest:
       type: object
       required: [designSystemId, messages]

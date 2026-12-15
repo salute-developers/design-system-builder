@@ -11,6 +11,8 @@ import kotlinx.cinterop.pointed
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import okio.BufferedSink
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import okio.buffer
 import platform.posix.F_OK
 import platform.posix.PATH_MAX
@@ -53,6 +55,12 @@ internal object MacosWorkspaceFileSystem : WorkspaceFileSystem {
     )
 
     override fun absolutePath(path: String): String = absoluteNormalized(path)
+
+    override fun canonicalPath(path: String): String = FileSystem.SYSTEM.canonicalize(path.toPath()).toString()
+
+    override fun deleteRecursively(path: String) {
+        FileSystem.SYSTEM.deleteRecursively(path.toPath())
+    }
 
     override fun exists(path: String): Boolean = access(path, F_OK) == 0
 
@@ -161,13 +169,13 @@ internal object MacosWorkspaceFileSystem : WorkspaceFileSystem {
     }
 
     override fun writeBytes(path: String, bytes: ByteArray) {
-        if (bytes.isEmpty()) return
-
         val file = fopen(path, "wb") ?: error("Cannot open file for writing: $path")
 
         try {
-            bytes.usePinned { pinned ->
-                fwrite(pinned.addressOf(0), 1.convert(), bytes.size.convert(), file)
+            if (bytes.isNotEmpty()) {
+                bytes.usePinned { pinned ->
+                    fwrite(pinned.addressOf(0), 1.convert(), bytes.size.convert(), file)
+                }
             }
         } finally {
             fclose(file)

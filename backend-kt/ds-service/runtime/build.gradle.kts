@@ -61,6 +61,10 @@ tasks.register<Test>("queryPerformance") {
     classpath = performance.runtimeClasspath
     include("**/ThemeQueryPerformanceTest.class")
     environment("DS_QUERY_PERFORMANCE_STATS", "true")
+    if (providers.gradleProperty("performanceScenario").orNull == "editor-bundle") {
+        environment("DS_QUERY_DIAGNOSTICS", "true")
+        include("**/EditorBundlePerformanceSupportTest.class")
+    }
     systemProperty("ds.performance.output", providers.gradleProperty("performanceOutput")
         .getOrElse(layout.buildDirectory.file("query-performance/report.json").get().asFile.absolutePath))
     systemProperty("ds.performance.fixtureImport", providers.gradleProperty("performanceFixtureImport").getOrElse(""))
@@ -72,5 +76,16 @@ tasks.register<Test>("queryPerformance") {
     systemProperty("ds.performance.editDensity", providers.gradleProperty("performanceEditDensity").getOrElse(""))
     systemProperty("ds.performance.netty", providers.gradleProperty("performanceNetty").getOrElse("false"))
     systemProperty("kotlinx.coroutines.debug", "off")
+    outputs.upToDateWhen { false }
+}
+
+// Тяжёлый журнал измеряется отдельно от полного набора регрессионных тестов.
+tasks.register<Test>("journalActionsPerformance") {
+    description = "Измеряет первую страницу, сводку и глубокую страницу журнала на 10 тыс. и 100 тыс. действий."
+    group = "verification"
+    testClassesDirs = performance.output.classesDirs
+    classpath = performance.runtimeClasspath
+    include("**/JournalActionsPerformanceTest.class")
+    environment("DS_QUERY_PERFORMANCE_STATS", "true")
     outputs.upToDateWhen { false }
 }

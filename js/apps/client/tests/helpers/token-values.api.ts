@@ -9,6 +9,8 @@ export type TokenValue = Readonly<{
     platform: 'web' | 'ios' | 'android';
     mode: 'light' | 'dark' | null;
     value: unknown;
+    paletteRef?: string | null;
+    sourceValue?: unknown;
     editRevision: number;
     overridden?: boolean;
 }>;
@@ -20,7 +22,10 @@ export class TokenValuesApi {
     private readonly session: Session;
 
     constructor(gatewayBaseURL: string, projectId: string, systemId: string, session: Session) {
-        this.root = new URL(`api/projects/${encodeURIComponent(projectId)}/design-systems/${encodeURIComponent(systemId)}/`, gatewayBaseURL);
+        this.root = new URL(
+            `api/projects/${encodeURIComponent(projectId)}/design-systems/${encodeURIComponent(systemId)}/`,
+            gatewayBaseURL,
+        );
         this.systemId = systemId;
         this.session = session;
     }
@@ -40,9 +45,10 @@ export class TokenValuesApi {
         return raw as TokenDefinition[];
     }
 
-    valuesURL(themeId: string, types: string): string {
+    valuesURL(themeId: string, types: string, tokenIds?: readonly string[]): string {
         const url = new URL(`tenants/${encodeURIComponent(themeId)}/token-values`, this.root);
         url.searchParams.set('types', types);
+        if (tokenIds?.length) url.searchParams.set('tokenIds', tokenIds.join(','));
         return url.href;
     }
 
@@ -60,6 +66,10 @@ export class TokenValuesApi {
         ).href;
     }
 
+    sizeViewURL(themeId: string): string {
+        return new URL(`tenants/${encodeURIComponent(themeId)}/size-tokens`, this.root).href;
+    }
+
     typographyStyleURL(themeId: string, tokenId: string): string {
         return new URL(
             `tenants/${encodeURIComponent(themeId)}/typography-styles/${encodeURIComponent(tokenId)}`,
@@ -67,19 +77,26 @@ export class TokenValuesApi {
         ).href;
     }
 
-    async values(themeId: string, types: string): Promise<TokenValue[]> {
+    async values(themeId: string, types: string, tokenIds?: readonly string[]): Promise<TokenValue[]> {
         const raw: unknown = await (
-            await authenticatedRequest(this.session, this.valuesURL(themeId, types), 'GET', [200])
+            await authenticatedRequest(this.session, this.valuesURL(themeId, types, tokenIds), 'GET', [200])
         ).json();
         expect(Array.isArray(raw), 'Значения подготовленной темы').toBe(true);
-        for (const item of raw as unknown[]) {
-            expect(item).toMatchObject({
+        // Одна проверка массива сохраняет валидацию каждой строки без тысяч шагов отчёта.
+        expect(raw, 'Идентичность и ревизия каждой строки темы').toMatchObject(
+            (raw as unknown[]).map(() => ({
                 tokenId: expect.any(String),
                 tenantId: themeId,
                 editRevision: expect.any(Number),
-            });
-        }
-        return raw as TokenValue[];
+            })),
+        );
+        // Порядок строк GET не является частью контракта; поля и ревизии сравниваются полностью.
+        return [...(raw as TokenValue[])].sort(
+            (left, right) =>
+                left.tokenId.localeCompare(right.tokenId) ||
+                left.platform.localeCompare(right.platform) ||
+                (left.mode ?? '').localeCompare(right.mode ?? ''),
+        );
     }
 
     async seed(themeId: string, updates: readonly { current: TokenValue; value: unknown }[]): Promise<void> {

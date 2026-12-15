@@ -11,6 +11,7 @@ import {
 
 interface ComponentTreeProps {
     groups: ComponentTreeGroup[];
+    problemComponentIds?: ReadonlySet<string>;
     platform: ComponentPlatformFilter;
     selected?: string;
     query: string;
@@ -24,6 +25,7 @@ interface ComponentTreeProps {
     error?: string;
     /** Разделитель для изменения ширины панели: лежит на её правом крае. */
     resizer?: ReactNode;
+    onProblemSelect?: (entry: ComponentTreeEntry) => void;
     onPlatform: (platform: ComponentPlatformFilter) => void;
     onSelect: (entry: ComponentTreeEntry) => void;
     onRemove: (entry: ComponentTreeEntry) => void;
@@ -86,19 +88,24 @@ export const ComponentTree = (props: ComponentTreeProps) => {
                 </div>
             </div>
             <div className="component-platform-filter" role="group" aria-label="Фильтр по платформе">
-                {PLATFORM_FILTERS.map(({ id, label }) => (
-                    <button
-                        key={id}
-                        type="button"
-                        className={platform === id ? 'is-active' : ''}
-                        aria-pressed={platform === id}
-                        aria-label={label}
-                        title={label}
-                        onClick={() => props.onPlatform(id)}
-                    >
-                        <TyGlyph name={id === 'all' ? 'layers' : id} />
-                    </button>
-                ))}
+                {PLATFORM_FILTERS.map(({ id, label, previewEnabled }) => {
+                    const reason = previewEnabled ? undefined : `Превью для ${label} пока недоступно`;
+                    return (
+                        <span key={id} title={reason ?? label}>
+                            <button
+                                type="button"
+                                disabled={!previewEnabled}
+                                className={platform === id ? 'is-active' : ''}
+                                aria-pressed={platform === id}
+                                aria-label={label}
+                                aria-description={reason}
+                                onClick={() => props.onPlatform(id)}
+                            >
+                                <TyGlyph name={id === 'all' ? 'layers' : id} />
+                            </button>
+                        </span>
+                    );
+                })}
             </div>
             {error && (
                 <p className="component-tree-error" role="alert">
@@ -128,7 +135,7 @@ export const ComponentTree = (props: ComponentTreeProps) => {
                                 group.items.map((entry) => (
                                     <div
                                         key={entry.name}
-                                        className={`token-row ${entry.name === selected ? 'is-selected' : ''} ${removing.has(entry.name) ? 'is-removing' : ''}`}
+                                        className={`token-row ${entry.name === selected ? 'is-selected' : ''} ${removing.has(entry.name) ? 'is-removing' : ''} ${entry.configs.some((config) => props.problemComponentIds?.has(config.getComponentId() ?? '')) ? 'has-core-problems' : ''}`}
                                         aria-busy={removing.has(entry.name) || undefined}
                                     >
                                         <button
@@ -148,6 +155,19 @@ export const ComponentTree = (props: ComponentTreeProps) => {
                                         >
                                             <TyGlyph name="close" />
                                         </button>
+                                        {entry.configs.some((config) =>
+                                            props.problemComponentIds?.has(config.getComponentId() ?? ''),
+                                        ) && (
+                                            <button
+                                                type="button"
+                                                className="core-component-indicator"
+                                                aria-label={`Проблемы совместимости: ${entry.name}`}
+                                                title="Проблемы совместимости"
+                                                onClick={() => props.onProblemSelect?.(entry)}
+                                            >
+                                                <TyGlyph name="warning" />
+                                            </button>
+                                        )}
                                     </div>
                                 ))}
                         </div>

@@ -22,4 +22,8 @@ data class UpdateSizeTokenValueRequest(
      * приоритетнее заголовка `X-DS-Base-Revision`.
      */
     val baseRevisions: Map<String, Long>? = null,
+    /** Непустой список изменяемых платформ; остальные значения и признаки не записываются. */
+    val writePlatforms: List<String>? = null,
+    /** При записи Android сохраняет его фактические слои, изменяя только Elevation. */
+    val preserveAndroidLayers: Boolean = false,
 )

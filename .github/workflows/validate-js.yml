@@ -16,6 +16,11 @@ on:
       - 'backend-kt/preview/contract/**'
       - '.github/actions/prepare-environment/**'
       - '.github/workflows/validate-js.yml'
+      - '.github/workflows/validate-strictacode.yml'
+      - 'tools/strictacode'
+      - 'tools/strictacode-requirements.txt'
+      - '.verification/strictacode-baseline/javascript-client.json'
+      - '.verification/strictacode-baseline/javascript-cli.json'
   push:
     branches:
       - dev
@@ -34,13 +39,24 @@ on:
       - 'backend-kt/preview/contract/**'
       - '.github/actions/prepare-environment/**'
       - '.github/workflows/validate-js.yml'
+      - '.github/workflows/validate-strictacode.yml'
+      - 'tools/strictacode'
+      - 'tools/strictacode-requirements.txt'
+      - '.verification/strictacode-baseline/javascript-client.json'
+      - '.verification/strictacode-baseline/javascript-cli.json'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  strictacode:
+    uses: ./.github/workflows/validate-strictacode.yml
+    with:
+      contour: javascript
+
   analysis:
+    needs: strictacode
     name: Analysis
     if: ${{ false }} # Temporarily disabled until the JS analysis configuration is fixed.
     runs-on: ubuntu-22.04
@@ -61,6 +77,7 @@ jobs:
           "apps/client/src/**/*.{ts,tsx}"
 
   cli:
+    needs: strictacode
     name: Typecheck and tests (cli)
     runs-on: ubuntu-22.04
     defaults:
@@ -78,6 +95,7 @@ jobs:
       - run: npm test
 
   tests-client:
+    needs: strictacode
     name: Tests (client)
     runs-on: ubuntu-22.04
     steps:
@@ -89,11 +107,15 @@ jobs:
           cache-dependency-path: js/apps/client/package-lock.json
       - run: npm ci --no-progress
         working-directory: js/apps/client
+      - name: Check E2E types and discovery
+        run: npm run test:e2e:check
+        working-directory: js/apps/client
       # Схема и общие фикстуры Preview Protocol читаются из backend-kt/preview/contract.
       - run: npm test
         working-directory: js/apps/client
 
   contract-fingerprint:
+    needs: strictacode
     name: Contract fingerprint
     runs-on: ubuntu-22.04
     steps:
@@ -102,6 +124,7 @@ jobs:
       - run: backend-kt/preview/contract/fingerprint.sh --check
 
   figma-plugin:
+    needs: strictacode
     name: Tests and build (figma-plugin)
     runs-on: ubuntu-22.04
     defaults:
@@ -126,6 +149,7 @@ jobs:
       - run: npm run build:pixso
 
   build:
+    needs: strictacode
     name: Build (${{ matrix.project.name }})
     runs-on: ubuntu-22.04
     strategy:

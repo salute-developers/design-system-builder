@@ -1,0 +1,52 @@
+.document-comparison {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: var(--tw-space-m) var(--tw-space-l);
+    contain: inline-size;
+    color: inherit;
+}
+.document-line-diff {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    max-height: min(480px, 45dvh);
+    padding: var(--tw-space-m) 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    font:
+        400 12px/20px ui-monospace,
+        SFMono-Regular,
+        Consolas,
+        monospace;
+    border: 1px solid var(--tw-outline);
+    border-radius: var(--tw-radius-s);
+}
+.document-line-diff > div {
+    display: flex;
+    width: max-content;
+    min-width: 100%;
+}
+.document-line-diff code {
+    padding-right: var(--tw-space-l);
+    white-space: pre;
+    font: inherit;
+}
+.document-diff-sign {
+    display: inline-block;
+    position: sticky;
+    left: 0;
+    background: inherit;
+    flex: 0 0 var(--tw-control-height);
+    text-align: center;
+    user-select: none;
+}
+.document-diff-added {
+    background: #20c47a1a;
+}
+.document-diff-removed {
+    background: #ff52631a;
+}

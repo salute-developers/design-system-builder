@@ -47,6 +47,24 @@ class PublicRouteBoundaryTest {
     }
 
     @Test
+    fun `exact public paths do not admit suffixes while prefixes retain their scope`() {
+        val exact = listOf(
+            "/health", "/ready", "/api/privacy/analytics/consent",
+            "/api/admin/component-config/import-api-meta", ICON_CATALOG_UPLOAD_PATH,
+        ) + pluginPublishPaths
+        exact.forEach { path ->
+            assertEquals(true, publicGatewayPath(path), path)
+            assertEquals(false, publicGatewayPath("$path/extra"), "$path/extra")
+        }
+        listOf("/admin", "/api/projects", "/auth", "/realms", "/resources").forEach { path ->
+            assertEquals(true, publicGatewayPath("$path/child"), path)
+            assertEquals(false, publicGatewayPath("$path-extra"), "$path-extra")
+        }
+        assertEquals(true, publicGatewayPath("/api/settings/personal-access-tokens/child"))
+        assertEquals(false, publicGatewayPath("/internal/catalog"))
+    }
+
+    @Test
     fun `inventory rejects internal routes below nested branches`() = testApplication {
         application {
             routing {

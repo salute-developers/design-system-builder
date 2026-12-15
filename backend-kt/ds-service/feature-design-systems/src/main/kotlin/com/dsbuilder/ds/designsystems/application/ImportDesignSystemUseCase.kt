@@ -5,14 +5,12 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
-import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
 import java.security.MessageDigest
 
 /** Полностью импортирует проверенный ZIP в одной транзакции, без клиентской компенсации. */
 class ImportDesignSystemUseCase(
     private val policy: DsAccessPolicy,
-    private val transactions: TransactionRunner,
     private val archives: ThemeArchiveReader,
     private val createSystem: CreateDesignSystemUseCase,
     private val aggregate: DesignSystemAggregateRepository,
@@ -43,7 +41,7 @@ class ImportDesignSystemUseCase(
         return if (selectedName.length > 255) {
             DsResult.Failure(DsFailure.InvalidRequest("invalid_name"))
         } else {
-            transactions.required(context) {
+            createSystem.withCompatibleCore(context) { compose, web ->
                 var failure: DsFailure? = null
                 val result = repeats.execute(
                     context,
@@ -52,7 +50,7 @@ class ImportDesignSystemUseCase(
                     mapOf("archive" to hash, "name" to name, "projectName" to projectName),
                     { null },
                     {
-                        when (val created = create(context, archive, selectedName, projectName)) {
+                        when (val created = create(context, archive, selectedName, projectName, compose, web)) {
                             is DsResult.Success -> created.value
                             is DsResult.Failure -> {
                                 failure = created.error
@@ -72,11 +70,15 @@ class ImportDesignSystemUseCase(
         archive: ParsedThemeArchive,
         name: String,
         projectName: String?,
+        compose: java.util.UUID?,
+        web: java.util.UUID?,
     ): DsResult<ImportedDesignSystem> {
         val created = createSystem.createInTransaction(
             context,
             CreateDesignSystem(name, projectName?.takeIf(String::isNotBlank) ?: name, null),
             definitions = archive.definitions,
+            composeReleaseId = compose,
+            webSelection = WebSeedSelection(web, null),
         )
         if (created is DsResult.Failure) return created
         val system = (created as DsResult.Success).value

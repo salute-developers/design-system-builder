@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
-import { CloseOutline, RotateCcwOutline, SearchOutline } from '@salutejs/sdds-icons/16';
+import { ArrowBackOutline, CloseOutline, SearchOutline } from '@salutejs/sdds-icons/16';
 
 interface TreeHeaderProps {
     /** Заголовок панели; вместо него можно показать `leading`, например сортировку. */
@@ -241,7 +241,7 @@ export const InspectorHeader = ({
                     disabled={resetDisabled}
                     onClick={onReset}
                 >
-                    <RotateCcwOutline />
+                    <ArrowBackOutline aria-hidden="true" focusable="false" />
                 </button>
             )}
             {actions}

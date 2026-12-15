@@ -10,6 +10,7 @@ import {
     PreviewDescriptionEnvelope,
     PreviewResult,
     PreviewResultEnvelope,
+    PreviewExampleChange,
 } from './types';
 
 export class ComposePreviewError extends Error {}
@@ -62,6 +63,16 @@ export class ComposePreviewSession {
     private rejectReady!: (error: Error) => void;
     private readyTimer: ReturnType<typeof setTimeout>;
     private disposed = false;
+    private latestRenderId?: string;
+    private readonly exampleListeners = new Set<(change: PreviewExampleChange) => void>();
+
+    onExampleChange(listener: (change: PreviewExampleChange) => void): () => void {
+        this.exampleListeners.add(listener);
+        return () => {
+            this.exampleListeners.delete(listener);
+        };
+    }
+
     private isReady = false;
 
     constructor(plugin: LoadedComposePreviewManifest, options: ComposePreviewSessionOptions) {
@@ -96,6 +107,7 @@ export class ComposePreviewSession {
         }
 
         const requestId = this.createRequestId();
+        this.latestRenderId = requestId;
         const result = new Promise<PreviewResult>((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(requestId);
@@ -150,6 +162,7 @@ export class ComposePreviewSession {
     }
 
     reload(): void {
+        this.latestRenderId = undefined;
         if (this.disposed) return;
         this.rejectPending(new ComposePreviewReloadedError('Preview plugin iframe reloaded'));
         this.rejectPendingDescriptions(new ComposePreviewReloadedError('Preview plugin iframe reloaded'));
@@ -160,6 +173,8 @@ export class ComposePreviewSession {
         if (this.disposed) return;
         this.disposed = true;
         this.hostWindow.removeEventListener('message', this.handleMessage);
+        this.exampleListeners.clear();
+        this.latestRenderId = undefined;
         clearTimeout(this.readyTimer);
         const error = new ComposePreviewDisposedError('Preview plugin session is disposed');
         if (!this.isReady) this.rejectReady(error);
@@ -211,15 +226,29 @@ export class ComposePreviewSession {
             return;
         }
 
-        if (
-            event.data.protocolVersion !== undefined &&
-            event.data.protocolVersion !== PREVIEW_PROTOCOL_VERSION
-        ) {
+        if (event.data.protocolVersion !== undefined && event.data.protocolVersion !== PREVIEW_PROTOCOL_VERSION) {
             return;
         }
 
         if (event.data.type === PREVIEW_MESSAGE_TYPES.description) {
             this.handleDescription(event.data as PreviewDescriptionEnvelope);
+            return;
+        }
+        if (event.data.type === PREVIEW_MESSAGE_TYPES.exampleChanged) {
+            if (event.data.protocolVersion !== PREVIEW_PROTOCOL_VERSION) return;
+            const { requestId, props } = event.data;
+            if (requestId !== this.latestRenderId || !props || typeof props !== 'object' || Array.isArray(props))
+                return;
+            if (
+                !Object.values(props).every(
+                    (value) =>
+                        typeof value === 'string' ||
+                        typeof value === 'boolean' ||
+                        (typeof value === 'number' && Number.isFinite(value)),
+                )
+            )
+                return;
+            this.exampleListeners.forEach((listener) => listener({ requestId, props }));
             return;
         }
         if (event.data.type !== PREVIEW_MESSAGE_TYPES.result) return;
@@ -263,6 +292,14 @@ export class ComposePreviewSession {
     }
 }
 
+/** Один реестр определяет поддерживаемые скалярные типы и проверяет их значения по протоколу. */
+const defaultValueValidators = new Map<string, (value: unknown) => boolean>([
+    ['string', (value) => typeof value === 'string'],
+    ['boolean', (value) => typeof value === 'boolean'],
+    ['int', Number.isInteger],
+    ['float', (value) => typeof value === 'number'],
+]);
+
 const validateDescription = (
     result: Extract<PreviewComponentDescriptionResult, { type: 'success' }>,
     componentId: string,
@@ -271,7 +308,11 @@ const validateDescription = (
     if (!description || description.protocolVersion !== PREVIEW_PROTOCOL_VERSION) {
         return 'Preview plugin returned an incompatible component description';
     }
-    if (description.componentId !== componentId || !description.storyId.trim() || !Array.isArray(description.properties)) {
+    if (
+        description.componentId !== componentId ||
+        !description.storyId.trim() ||
+        !Array.isArray(description.properties)
+    ) {
         return 'Preview plugin returned a malformed component description';
     }
     if (description.stories !== undefined) {
@@ -289,6 +330,13 @@ const validateDescription = (
             return 'Preview plugin returned malformed component stories';
         }
     }
+    if (
+        description.relatedComponents !== undefined &&
+        (!Array.isArray(description.relatedComponents) ||
+            !description.relatedComponents.every((name) => typeof name === 'string' && name.trim() !== ''))
+    ) {
+        return 'Preview plugin returned malformed related components';
+    }
     const names = new Set<string>();
     for (const property of description.properties) {
         if (!property || typeof property.name !== 'string' || !property.name.trim() || names.has(property.name)) {
@@ -298,12 +346,8 @@ const validateDescription = (
         if (property.name === 'variant' || property.name === 'appearance') {
             return `Preview plugin description contains forbidden property ${property.name}`;
         }
-        if (
-            (property.type === 'string' && typeof property.defaultValue !== 'string') ||
-            (property.type === 'boolean' && typeof property.defaultValue !== 'boolean') ||
-            (property.type === 'int' && (!Number.isInteger(property.defaultValue))) ||
-            (property.type === 'float' && typeof property.defaultValue !== 'number')
-        ) {
+        const validateDefault = defaultValueValidators.get(property.type);
+        if (validateDefault && !validateDefault(property.defaultValue)) {
             return `Preview plugin property ${property.name} has an incompatible default value`;
         }
         if (property.type === 'singleChoice') {
@@ -315,7 +359,7 @@ const validateDescription = (
             ) {
                 return `Preview plugin property ${property.name} has incompatible variants`;
             }
-        } else if (!['string', 'boolean', 'int', 'float'].includes(property.type)) {
+        } else if (!defaultValueValidators.has(property.type)) {
             return `Preview plugin property ${property.name} has unsupported type`;
         }
     }

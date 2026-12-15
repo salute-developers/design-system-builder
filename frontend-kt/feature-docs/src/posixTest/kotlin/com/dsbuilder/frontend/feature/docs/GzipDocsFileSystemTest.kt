@@ -31,6 +31,7 @@ class GzipDocsFileSystemTest {
             write(contentCoreDir / "intro.md", "# Core intro")
             write(contentUserDir / "notes.md", "user-notes")
             write(assetsDir / "logo.png", "png-bytes")
+            write(assetsDir / "structure-core.json", "referenced asset")
 
             val gz = GzipDocsFileSystem(TestWorkspaceFileSystem(tempRoot.toString()))
             val bundlePath = tempRoot / "docs-bundle.tar.gz"
@@ -38,6 +39,8 @@ class GzipDocsFileSystemTest {
 
             val entries = readTarGzEntries(bundlePath.toString())
 
+            assertTrue("structure-core.json" !in entries)
+            assertTrue("assets/structure-core.json" in entries)
             assertTrue("docs.json" in entries, "Missing docs.json in archive: $entries")
             assertTrue("manifest.json" in entries, "Missing manifest.json in archive: $entries")
             assertTrue("content/core/" in entries, "Missing content/core/ dir in archive: $entries")

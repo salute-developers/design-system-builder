@@ -20,6 +20,7 @@ import {
 } from '../../../modules/sizeTokens';
 import { alphaSwatchStyle } from '../../colors/ui/swatch';
 import { CommitInput } from './fields';
+import { TyGlyph } from '../../../components/TyGlyph';
 
 const NUMBER_FIELDS: Array<[LayerNumberKey, string]> = [
     ['offsetX', 'X'],
@@ -30,6 +31,7 @@ const NUMBER_FIELDS: Array<[LayerNumberKey, string]> = [
 
 interface ShadowLayersProps {
     layers: ShadowLayer[];
+    comparisonLayers?: readonly (readonly ShadowLayer[])[];
     editable: boolean;
     /** Подпись набора для полей: «Веб», «iOS». */
     scope: string;
@@ -42,12 +44,13 @@ interface ShadowLayersProps {
     /** Открыт ли выбор цвета слоя [index]. */
     pickerOpen: (index: number) => boolean;
     onOpenPicker: (index: number) => void;
-    onChange: (layers: ShadowLayer[]) => void;
+    onChange: (layers: ShadowLayer[], change?: (layers: ShadowLayer[]) => ShadowLayer[]) => void;
 }
 
 /** Слои тени: X, Y, Blur, Spread, цвет (HEX или ступень палитры) и прозрачность; добавление и удаление слоя. */
 export const ShadowLayers = ({
     layers,
+    comparisonLayers,
     editable,
     scope,
     fieldPrefix,
@@ -59,8 +62,20 @@ export const ShadowLayers = ({
 }: ShadowLayersProps) => {
     const [errors, setErrors] = useState<Record<string, string | null>>({});
     const setError = (key: string, message: string | null) => setErrors((current) => ({ ...current, [key]: message }));
+    const edit = (change: (layers: ShadowLayer[]) => ShadowLayer[]) => onChange(change(layers), change);
+    const updateLayer = (index: number, change: (layer: ShadowLayer) => ShadowLayer) =>
+        edit((current) => {
+            const next = [...current];
+            while (next.length <= index) next.push({ ...(layers[next.length] ?? DEFAULT_SHADOW_LAYER) });
+            next[index] = change(next[index]);
+            return next;
+        });
     const change = (index: number, patch: Partial<ShadowLayer>) =>
-        onChange(layers.map((layer, position) => (position === index ? { ...layer, ...patch } : layer)));
+        updateLayer(index, (layer) => ({ ...layer, ...patch }));
+    const mixed = (index: number, value: (layer: ShadowLayer) => unknown) =>
+        Boolean(
+            comparisonLayers?.some((platform) => !platform[index] || value(platform[index]) !== value(layers[index])),
+        );
 
     return (
         <>
@@ -79,11 +94,18 @@ export const ShadowLayers = ({
                                 <button
                                     type="button"
                                     className="tw-icon-button"
-                                    title={`Удалить слой ${index + 1}`}
+                                    disabled={comparisonLayers?.some(
+                                        (platform) => platform.length === 1 && index === 0,
+                                    )}
+                                    title={
+                                        comparisonLayers?.some((platform) => platform.length === 1 && index === 0)
+                                            ? 'Нельзя удалить последний слой платформы'
+                                            : `Удалить слой ${index + 1}`
+                                    }
                                     aria-label={`Удалить слой ${index + 1}`}
                                     onClick={() => {
                                         setErrors({});
-                                        onChange(layers.filter((_, position) => position !== index));
+                                        edit((current) => current.filter((_, position) => position !== index));
                                     }}
                                 >
                                     <TrashOutline />
@@ -98,6 +120,7 @@ export const ShadowLayers = ({
                                         className={`st-input ${fieldClass(errors[`${index}.${key}`] ? 'error' : null)}`}
                                         aria-label={`${scope}, слой ${index + 1}, ${label}`}
                                         value={String(layer[key])}
+                                        mixed={mixed(index, (layer) => layer[key])}
                                         disabled={!editable}
                                         validate={(raw) => {
                                             const message = validatePx(raw, LAYER_RANGES[key]);
@@ -122,25 +145,33 @@ export const ShadowLayers = ({
                                     <button
                                         type="button"
                                         className={`swatch-button alpha-swatch ${pickerOpen(index) ? 'is-open' : ''}`}
-                                        style={alphaSwatchStyle(layer.color)}
+                                        style={
+                                            mixed(index, (item) => item.colorRef ?? item.color.toUpperCase())
+                                                ? undefined
+                                                : alphaSwatchStyle(layer.color)
+                                        }
                                         aria-label={`${scope}, слой ${index + 1}, выбор цвета`}
                                         aria-expanded={pickerOpen(index)}
                                         disabled={!editable}
                                         onClick={() => onOpenPicker(index)}
-                                    />
+                                    >
+                                        {mixed(index, (item) => item.colorRef ?? item.color.toUpperCase()) && (
+                                            <TyGlyph name="layers" />
+                                        )}
+                                    </button>
                                     <CommitInput
                                         aria-label={`${scope}, слой ${index + 1}, HEX`}
                                         value={colorLabel(layer) ?? layer.color.slice(1, 7).toUpperCase()}
+                                        mixed={mixed(
+                                            index,
+                                            (item) => item.colorRef ?? item.color.slice(0, 7).toUpperCase(),
+                                        )}
                                         disabled={!editable}
                                         validate={(raw) => (parseHex(raw) ? null : SIZE_MESSAGES.hex)}
                                         onIssue={(message) => setError(`${index}.hex`, message)}
                                         // Введённый HEX заменяет ссылку на ступень палитры.
                                         onCommit={(raw) =>
-                                            onChange(
-                                                layers.map((item, position) =>
-                                                    position === index ? layerWithHex(item, parseHex(raw)!) : item,
-                                                ),
-                                            )
+                                            updateLayer(index, (item) => layerWithHex(item, parseHex(raw)!))
                                         }
                                     />
                                 </div>
@@ -148,17 +179,12 @@ export const ShadowLayers = ({
                                     <CommitInput
                                         aria-label={`${scope}, слой ${index + 1}, прозрачность`}
                                         value={String(layerOpacity(layer))}
+                                        mixed={mixed(index, layerOpacity)}
                                         disabled={!editable}
                                         validate={(raw) => (parseOpacity(raw) === null ? SIZE_MESSAGES.opacity : null)}
                                         onIssue={(message) => setError(`${index}.opacity`, message)}
                                         onCommit={(raw) =>
-                                            onChange(
-                                                layers.map((item, position) =>
-                                                    position === index
-                                                        ? layerWithOpacity(item, parseOpacity(raw)!)
-                                                        : item,
-                                                ),
-                                            )
+                                            updateLayer(index, (item) => layerWithOpacity(item, parseOpacity(raw)!))
                                         }
                                     />
                                     <i>%</i>
@@ -176,7 +202,9 @@ export const ShadowLayers = ({
                     type="button"
                     className="st-link-button"
                     disabled={layers.length >= MAX_SHADOW_LAYERS}
-                    onClick={() => onChange([...layers, { ...DEFAULT_SHADOW_LAYER }])}
+                    onClick={() =>
+                        edit((current) => [...current, { ...DEFAULT_SHADOW_LAYER }].slice(0, MAX_SHADOW_LAYERS))
+                    }
                 >
                     + Добавить слой
                 </button>

@@ -5,3 +5,7 @@ DS_DATABASE_PASSWORD=replace-with-database-password
 # Enable only for the first adoption of a checked database after Drizzle 0005.
 DS_FLYWAY_ADOPT_EXISTING=false
 DS_EXPECTED_SCHEMA_SHA256=7770cff86df2e5b81da0e0461da2f2bec1f3bb7e2c1cfc1afc230b5a3368ea55
+
+# Standalone worker must authenticate to projects-service using its shared access-check key.
+PROJECTS_SERVICE_URL=http://projects-service:8082
+PROJECTS_INTERNAL_API_KEY=replace-with-long-random-shared-key

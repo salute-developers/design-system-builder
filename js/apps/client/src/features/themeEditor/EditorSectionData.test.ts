@@ -325,6 +325,17 @@ it('обновляет видимость компонентов из оболо
     expect(reads.component).not.toHaveBeenCalled();
 });
 
+it('сохраняет признак привязанного Compose-компонента без оформлений после чтения индекса', async () => {
+    const data = create();
+    await data.activate('colors');
+    reads.shell.mockResolvedValue({ ...snapshot(), hasComposeComponents: true });
+    data.invalidate(new Set(['component-configurations']));
+    await data.refresh();
+    reads.index.mockResolvedValue([]);
+    await data.activate('components');
+    expect(data.currentSnapshot.hasComposeComponents).toBe(true);
+});
+
 it('сохранённая палитра не откатывается при возвращении к кэшированному разделу', async () => {
     const data = create();
     await data.activate('colors');

@@ -1,0 +1,24 @@
+{
+  "components": [
+    {
+      "name": "Tabs"
+    },
+    {
+      "name": "TabItem"
+    }
+  ],
+  "dependencies": [
+    {
+      "parent": "Tabs",
+      "child": "TabItem",
+      "type": "compose",
+      "order": 1
+    },
+    {
+      "parent": "Tabs",
+      "child": "TabItem",
+      "type": "reuse",
+      "order": 1
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { sameLayers } from './platformValues';
 import {
     formatPaletteReference,
     parsePaletteReference,
@@ -75,7 +76,9 @@ export type LayerScope = 'web' | NativePlatform;
  */
 export const scopeLayers = (token: SizeToken, scope: LayerScope): ShadowLayer[] | null => {
     if (token.kind !== 'shadow') return null;
-    return scope === 'web' ? token.layers : (token.platforms[scope]?.layers ?? token.layers);
+    return scope === 'web'
+        ? token.layers
+        : (token.platforms[scope]?.layers ?? token.native[scope]?.layers ?? token.layers);
 };
 
 /** Значение тени с изменённым слоем [index] набора [scope]. */
@@ -92,4 +95,20 @@ export const withLayer = (
     // Правка слоя платформы без своих слоёв делает своими слои Web с этой правкой.
     const own = value.platforms[scope] ?? value.layers;
     return { ...value, platforms: { ...value.platforms, [scope]: update(own) } };
+};
+
+/** Одна правка параметра слоёв на всех платформах с сохранением остальных параметров. */
+export const withAllPlatformLayers = (
+    value: SizeTokenValue,
+    token: Extract<SizeToken, { kind: 'shadow' }>,
+    change: (layers: ShadowLayer[]) => ShadowLayer[],
+): SizeTokenValue => {
+    if (value.kind !== 'shadow') return value;
+    const layers = change(value.layers);
+    const platforms: typeof value.platforms = {};
+    for (const platform of ['ios', 'android'] as const) {
+        const next = change(value.platforms[platform] ?? token.native[platform]?.layers ?? value.layers);
+        if (!sameLayers(next, layers)) platforms[platform] = next;
+    }
+    return { ...value, layers, platforms };
 };

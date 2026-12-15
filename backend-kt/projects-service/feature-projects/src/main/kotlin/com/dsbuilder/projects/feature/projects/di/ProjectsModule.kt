@@ -62,6 +62,7 @@ object ProjectsModule {
         single { SearchProjectMemberCandidatesUseCase(get()) }
         single { UpdateProjectMemberRoleUseCase(get(), get(), get(), get()) }
         single { RemoveProjectMemberUseCase(get(), get(), get()) }
+        single { com.dsbuilder.projects.feature.projects.application.RefreshProjectRole(get(), get()) }
         single { GetEffectiveProjectRoleUseCase(get(), get(), get()) }
         single<com.dsbuilder.projects.feature.projects.application.ProjectAuthorization> {
             com.dsbuilder.projects.feature.projects.application.usecase.DefaultProjectAuthorization(get())

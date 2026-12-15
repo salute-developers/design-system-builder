@@ -6,8 +6,9 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadQuery
-import com.dsbuilder.ds.core.application.ModelReadTarget
 import com.dsbuilder.ds.core.application.TransactionRunner
+import com.dsbuilder.ds.core.application.readTenant
+import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.themes.domain.ThemePaletteType
 import com.dsbuilder.ds.themes.domain.palette.PaletteLink
 import com.dsbuilder.ds.themes.domain.palette.ThemePalette
@@ -49,23 +50,20 @@ class GetTenantPaletteUseCase(
         tenantId: UUID,
         includeSubjectRevisions: Boolean = false,
         transform: (DsRequestContext, TenantPaletteSnapshot) -> T,
-    ): DsResult<T> = when (val allowed = policy.require(context, ProjectScope.TENANTS_READ)) {
-        is DsResult.Failure -> allowed
-        is DsResult.Success -> transactions.readOnly(
-            context,
-            ModelReadTarget(ModelReadTarget.Kind.TENANT, tenantId),
-        ) { selected ->
+    ): DsResult<T> {
+        policy.require(context, ProjectScope.TENANTS_READ).valueOr { return it }
+        return transactions.readTenant(context, tenantId) { selected ->
             val filter = selected.readQuery
             val valid = when (val type = filter.type) {
                 null -> filter.shade == null
                 else -> ThemePaletteType.fromWire(type) != null
             }
             if (!valid) {
-                return@readOnly DsResult.Failure(DsFailure.InvalidRequest("INVALID_QUERY"))
+                return@readTenant DsResult.Failure(DsFailure.InvalidRequest("INVALID_QUERY"))
             }
             val snapshot = repository.snapshot(selected.projectId, tenantId, includeSubjectRevisions)
                 ?.takeIf(TenantPaletteSnapshot::hasSystemGroups)
-                ?: return@readOnly DsResult.Failure(DsFailure.NotFound)
+                ?: return@readTenant DsResult.Failure(DsFailure.NotFound)
             DsResult.Success(transform(selected, snapshot))
         }
     }

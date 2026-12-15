@@ -43,8 +43,9 @@ class VersionedReadHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val ds = createSystem(client, "lists").field("id")
+                importFixtureCore(database)
                 val base = "/api/design-systems/$ds"
                 val tenant =
                     api(
@@ -115,8 +116,9 @@ class VersionedReadHttpPostgresIntegrationTest {
     fun `versioned reads preserve PAT scopes and resource ownership`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val ds = createSystem(client, "access").field("id")
+                importFixtureCore(database)
                 val path = "/api/design-systems/$ds/tokens?limit=1"
                 val key = UUID.randomUUID().toString()
                 val allowed = api(client, "GET", path, key = key, scopes = "tokens:read")
@@ -136,9 +138,10 @@ class VersionedReadHttpPostgresIntegrationTest {
     fun `metadata and data retain the same snapshot across a concurrent committed write`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val system = createSystem(client, "concurrent")
                 val ds = system.field("id")
+                importFixtureCore(database)
                 val created = api(
                     client,
                     "POST",
@@ -179,8 +182,9 @@ class VersionedReadHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { database ->
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val ds = createSystem(client, "axes").field("id")
+                importFixtureCore(database)
                 val appearances = api(client, "GET", "/api/design-systems/$ds/appearances").array()
                 assertTrue(appearances.isNotEmpty())
                 val appearance = appearances.first().jsonObject
@@ -232,9 +236,10 @@ class VersionedReadHttpPostgresIntegrationTest {
     fun `keyset survives deletion and revision change but rejects a new draft and foreign filters`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {
-                application { module(configuration(database)) }
+                application { partialCatalogModule(configuration(database)) }
                 val system = createSystem(client, "first")
                 val ds = system.field("id")
+                importFixtureCore(database)
                 val path = "/api/design-systems/$ds/tokens"
                 listOf("read-a", "read-b", "read-c").forEach { name ->
                     val response = api(
@@ -285,7 +290,8 @@ class VersionedReadHttpPostgresIntegrationTest {
                     api(client, "GET", "$path?query=read-&cursor=$cursor").status,
                 )
                 val history = api(client, "GET", "/api/design-systems/$ds/versions?limit=1")
-                assertEquals(setOf("designSystemId"), history.context().keys)
+                assertEquals(setOf("designSystemId", "accessMode"), history.context().keys)
+                assertEquals("project", history.context().field("accessMode"))
                 assertEquals("1.0.0", history.array().single().jsonObject.field("version"))
                 val exact = api(client, "GET", "$path?version=1.0.0&name=read-b")
                 assertEquals(HttpStatusCode.OK, exact.status, exact.bodyAsText())

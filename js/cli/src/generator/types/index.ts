@@ -25,6 +25,11 @@ export interface ComponentsFiles {
  * `<x>Config` (`tabsTokens` у Tabs, `lineSkeletonConfig` у Skeleton), и форма обёртки.
  */
 export interface ComponentManifest extends CoreExportNames {
+    /**
+     * Имена, которые экспортирует шаблонная обёртка `templates/<X>/<X>.ts(x)` вместо имени компонента `<X>`
+     * (Skeleton: `LineSkeleton`, `TextSkeleton`, как в sdds-serv). Без шаблонной обёртки поле — ошибка генерации.
+     */
+    exports?: string[];
     coreTokensExport?: string;
     coreConfigExport?: string;
     /** Имя типа пропсов из ядра: результат `component(...)` приводится к `ForwardRefExoticComponent<Props & RefAttributes<HTMLDivElement>>`. */

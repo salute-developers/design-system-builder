@@ -1,16 +1,18 @@
 import type { Config } from '../../controllers';
+import { COMPONENT_PLATFORM_LABELS, type ComponentPlatform } from '../../shared/componentPlatforms';
 import type { ComponentGroup } from '../../utils';
 
-export type ComponentPlatformFilter = 'all' | 'web' | 'compose' | 'xml' | 'ios';
-export type EditablePlatform = 'web' | 'compose';
+export const PLATFORM_FILTERS = [
+    { id: 'all', label: 'Все платформы', previewEnabled: true },
+    { id: 'web', label: COMPONENT_PLATFORM_LABELS.web, previewEnabled: true },
+    { id: 'compose', label: COMPONENT_PLATFORM_LABELS.compose, previewEnabled: true },
+    { id: 'xml', label: COMPONENT_PLATFORM_LABELS.xml, previewEnabled: false },
+    { id: 'ios', label: COMPONENT_PLATFORM_LABELS.ios, previewEnabled: false },
+] as const satisfies readonly { id: ComponentPlatform | 'all'; label: string; previewEnabled: boolean }[];
 
-export const PLATFORM_FILTERS: { id: ComponentPlatformFilter; label: string }[] = [
-    { id: 'all', label: 'Все платформы' },
-    { id: 'web', label: 'Web' },
-    { id: 'compose', label: 'Compose' },
-    { id: 'xml', label: 'Android XML' },
-    { id: 'ios', label: 'iOS' },
-];
+type PlatformFilter = (typeof PLATFORM_FILTERS)[number];
+export type ComponentPlatformFilter = PlatformFilter['id'];
+export type EditablePlatform = Exclude<Extract<PlatformFilter, { previewEnabled: true }>['id'], 'all'>;
 
 export interface ComponentTreeEntry {
     name: string;

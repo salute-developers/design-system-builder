@@ -348,7 +348,7 @@ class DsBuilderMcpServerCoreTest {
 
         val tools = server.tools()
 
-        assertEquals(61, tools.size)
+        assertEquals(64, tools.size)
         assertEquals(
             setOf(
                 "design_system_get_context",
@@ -380,10 +380,10 @@ class DsBuilderMcpServerCoreTest {
                 "documentation_get_page",
                 "code_binding_search",
                 "code_binding_get",
-            ) + expectedEditorNames,
+            ) + expectedEditorNames + setOf("design_document_get", "design_document_create", "design_document_update"),
             tools.map { it.name }.toSet(),
         )
-        assertEquals(30, tools.count { !it.readOnly })
+        assertEquals(32, tools.count { !it.readOnly })
         assertFalse(tools.any { it.name.startsWith("catalog_") || it.name.startsWith("state_create") })
     }
 
@@ -443,6 +443,23 @@ class DsBuilderMcpServerCoreTest {
         assertTrue(tools.getValue("component_configurations_list").description.contains("components_list"))
         assertTrue(tools.getValue("component_config_get").description.contains("component_variations_get"))
         assertTrue(tools.getValue("token_get").description.contains("not a paged list"))
+    }
+
+    @Test
+    fun modelToolDescriptionsSupportDirectPublicReadingWithoutDiscovery() {
+        val tools = server().tools().associateBy(McpToolDefinition::name)
+        val versions = tools.getValue("design_system_versions_list").description
+        assertTrue(versions.contains("direct"))
+        assertTrue(versions.contains("without login or catalog discovery"))
+        for (name in listOf("tokens_list", "token_get")) {
+            val tool = tools.getValue(name)
+            assertTrue(tool.description.contains("latest publication"), name)
+            assertTrue(tool.description.contains("project members get the draft"), name)
+            val parameter = tool.inputSchema.getValue("version").description.orEmpty()
+            assertTrue(parameter.contains("latest publication"), name)
+            assertTrue(parameter.contains("anonymous draft reads are forbidden"), name)
+            assertFalse(tool.description.contains("without either, reads the draft"), name)
+        }
     }
 
     @Test
@@ -544,7 +561,7 @@ class DsBuilderMcpServerCoreTest {
                     override suspend fun configurations(
                         runtime: ComponentReadRuntime,
                         componentId: String,
-                        version: String,
+                        version: String?,
                         limit: Int,
                         cursor: String?,
                     ): ComponentReadResult = error("Unexpected configuration listing")
@@ -553,14 +570,14 @@ class DsBuilderMcpServerCoreTest {
                         runtime: ComponentReadRuntime,
                         appearanceId: String,
                         selectedValueIds: List<String>,
-                        version: String,
+                        version: String?,
                     ): ComponentReadResult = error("Unexpected token reference read")
 
                     override suspend fun resolvedProperties(
                         runtime: ComponentReadRuntime,
                         appearanceId: String,
                         selectedValueIds: List<String>,
-                        version: String,
+                        version: String?,
                     ): ComponentReadResult {
                         captured = appearanceId to selectedValueIds
                         return ComponentReadResult.Success(JsonObject(emptyMap()))
@@ -626,7 +643,7 @@ class DsBuilderMcpServerCoreTest {
                 CredentialResult.Failed(AuthErrorCode.AUTH_REQUIRED, "Authentication required")
         }
         val core = server(modelReadUseCase = modelReader(provider = provider) { _, _, _ -> error("No backend call") })
-        assertEquals(61, core.tools().size)
+        assertEquals(64, core.tools().size)
         assertErrorCode("AUTH_REQUIRED", core.callTool("design_system_get_context"))
     }
 
@@ -759,6 +776,40 @@ class DsBuilderMcpServerCoreTest {
         assertFalse(compactProperty.containsKey("platformParams"))
         assertTrue(fullProperty.containsKey("createdAt"))
         assertTrue((fullProperty.getValue("platformParams") as JsonArray).single().jsonObject.containsKey("propertyId"))
+    }
+
+    @Test
+    fun compactComponentPropertiesKeepTheValuesOfAnEnumProperty() = runTest {
+        val core = server(
+            modelReadUseCase = modelReader { _, _, path ->
+                modelResponse(path).copy(
+                    body = """
+                        [{"id":"property-1","name":"labelPlacement","type":"enum","defaultValue":"outer",
+                          "values":["none","outer","inner"],"description":null,
+                          "createdAt":"2026-01-01","updatedAt":"2026-01-02"},
+                         {"id":"property-2","name":"height","type":"dimension","defaultValue":null,
+                          "description":null,"createdAt":"2026-01-01","updatedAt":"2026-01-02"}]
+                    """.trimIndent(),
+                )
+            },
+        )
+        val compact = core.callTool(
+            "component_properties_get",
+            JsonObject(mapOf("componentId" to JsonPrimitive("550e8400-e29b-41d4-a716-446655440002"))),
+        )
+
+        assertFalse(compact.isError, compact.body)
+        val properties = (json.parseToJsonElement(compact.body).jsonObject.getValue("data") as JsonArray)
+            .map { it.jsonObject }
+        val labelPlacement = properties.single { it.getValue("name").jsonPrimitive.content == "labelPlacement" }
+        assertEquals(
+            listOf("none", "outer", "inner"),
+            (labelPlacement.getValue("values") as JsonArray).map { it.jsonPrimitive.content },
+        )
+        assertEquals("outer", labelPlacement.getValue("defaultValue").jsonPrimitive.content)
+        assertFalse(properties.single { it.getValue("name").jsonPrimitive.content == "height" }.containsKey("values"))
+        val setTool = core.tools().single { it.name == "component_property_set" }
+        assertTrue("enum property" in setTool.description, setTool.description)
     }
 
     @Test
