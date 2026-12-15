@@ -150,6 +150,62 @@ class DesignSystemLocalWriteOwnershipHttpPostgresIntegrationTest {
         }
 
     @Test
+    fun `a nested style reference of a shared component does not add a dependency to the shared catalog`() =
+        withService {
+            val fixture = fixture()
+            val own = fixture.own
+            val nested = catalog(
+                "/api/design-systems/catalog/properties",
+                """{"componentId":"${fixture.button}","name":"nestedStyle","type":"component_style"}""",
+            )
+            // Badge, как и Button, подключён к дизайн-системам обоих проектов, связи Button → Badge в каталоге нет.
+            catalog("/api/design-systems/catalog/components", """{"name":"Badge","platform":"compose"}""")
+            listOf(own, fixture.other).forEach { import(it, "badge", "badge") }
+            val deps = query("SELECT count(*) FROM component_deps")
+
+            val missing = member(A).put(
+                "/api/design-systems/$own/appearances/${fixture.ownAppearance}/property-values",
+                """{"propertyId":"$nested","styleIds":[],"states":[],"value":"badge",""" +
+                    """"reference":{"targetAppearanceId":"${appearance(own, "badge")}","styleIds":[]}}""",
+            )
+            assertEquals(HttpStatusCode.UnprocessableEntity, missing.status, missing.bodyAsText())
+            assertEquals(true, missing.bodyAsText().contains("reference_dependency_missing"), missing.bodyAsText())
+            assertEquals(deps, query("SELECT count(*) FROM component_deps"), "общий каталог не изменился")
+
+            // Связь Button → Icon уже есть в каталоге: ссылка сохраняется и каталог не меняет.
+            assertOk(
+                member(A).put(
+                    "/api/design-systems/$own/appearances/${fixture.ownAppearance}/property-values",
+                    """{"propertyId":"$nested","styleIds":[],"states":[],"value":"icon",""" +
+                        """"reference":{"targetAppearanceId":"${fixture.ownIconAppearance}","styleIds":[]}}""",
+                ),
+            )
+            assertEquals(deps, query("SELECT count(*) FROM component_deps"), "общий каталог не изменился")
+
+            // Solo подключён только к дизайн-системе проекта A: его связь с общим Badge добавляется, как и раньше.
+            val solo = catalog("/api/design-systems/catalog/components", """{"name":"Solo","platform":"compose"}""")
+            val soloNested = catalog(
+                "/api/design-systems/catalog/properties",
+                """{"componentId":"$solo","name":"nestedStyle","type":"component_style"}""",
+            )
+            import(own, "solo", "solo")
+            assertOk(
+                member(A).put(
+                    "/api/design-systems/$own/appearances/${appearance(own, "solo")}/property-values",
+                    """{"propertyId":"$soloNested","styleIds":[],"states":[],"value":"badge",""" +
+                        """"reference":{"targetAppearanceId":"${appearance(own, "badge")}","styleIds":[]}}""",
+                ),
+            )
+            assertEquals(
+                "1",
+                query(
+                    "SELECT count(*) FROM component_deps d JOIN components c ON c.id = d.child_id " +
+                        "WHERE d.parent_id = '$solo' AND c.name = 'Badge' AND d.type = 'reuse'",
+                ),
+            )
+        }
+
+    @Test
     fun `a component linked to a global design system stays editable in the own design system`() = withService {
         val fixture = fixture()
         val global = createDesignSystem("gamma", ADMIN)

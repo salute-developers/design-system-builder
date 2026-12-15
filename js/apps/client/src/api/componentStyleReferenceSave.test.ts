@@ -134,7 +134,12 @@ describe('сохранение ссылки на стиль вложенного
         expect(put.mock.calls.map((call) => call[1].states)).toContainEqual(['hovered']);
     });
 
-    it.each(['reference_target_not_found', 'reference_invalid_styles', 'reference_too_deep'])(
+    it.each([
+        'reference_target_not_found',
+        'reference_invalid_styles',
+        'reference_too_deep',
+        'reference_dependency_missing',
+    ])(
         'показывает сообщение для кода %s',
         async (code) => {
             put.mockRejectedValue(
