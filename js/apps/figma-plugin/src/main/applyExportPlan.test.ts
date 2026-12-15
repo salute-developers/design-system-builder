@@ -610,7 +610,10 @@ describe('запись плана экспорта', () => {
         }
         plan.fontFiles = [{
             family: 'SB Sans Display',
-            files: [{ name: 'Display-Regular.otf', url: 'https://cdn.example/Display-Regular.otf' }],
+            files: [
+                { name: 'Display-Regular.otf', url: 'https://cdn.example/Display-Regular.otf' },
+                { name: 'Display-Medium.ttf', url: 'https://cdn.example/Display-Medium.ttf', weight: '500' },
+            ],
         }];
 
         const report = await applyExportPlan(plan, figma);
@@ -619,6 +622,44 @@ describe('запись плана экспорта', () => {
         expect(report.skipped.map(({ name }) => name)).toEqual(['Header 400', 'Header 500']);
         expect(report.missingFonts).toEqual(['SB Sans Display']);
         expect(report.fontFiles).toEqual(plan.fontFiles);
+    });
+
+    it('не предлагает архив, если в теме нет нужного веса или есть только курсив', async () => {
+        const { figma } = createFigma();
+        const plan = createPlan();
+        plan.textStyles[0].fontWeight = 900;
+        plan.fontFiles = [{
+            family: 'SB Sans Display',
+            files: [
+                { name: 'Display-Regular.otf', url: 'https://cdn.example/Regular.otf', weight: '400' },
+                { name: 'Display-BlackItalic.ttf', url: 'https://cdn.example/BlackItalic.ttf', weight: '900', style: 'italic' },
+            ],
+        }];
+
+        const report = await applyExportPlan(plan, figma);
+
+        expect(report.fontFiles).toEqual([]);
+        expect(report.missingFonts).toEqual([]);
+        expect(report.skipped[0].reason).toContain('SB Sans Display нет начертания 900');
+    });
+
+    it('узнаёт установленный стиль с префиксом семейства и передаёт в Figma исходное имя', async () => {
+        const { figma, textStyles } = createFigma();
+        const family = 'SB Sans Display';
+        figma.listAvailableFontsAsync = async () =>
+            ['SB Sans Display Regular', 'SBSansDisplay-Medium'].map((style) => ({ fontName: { family, style } }));
+        const plan = createPlan();
+        plan.textStyles = [400, 500].map((fontWeight) => ({
+            ...plan.textStyles[0], key: String(fontWeight), fontWeight,
+        }));
+
+        const report = await applyExportPlan(plan, figma);
+
+        expect(report.skipped).toEqual([]);
+        expect(textStyles.map((style) => style.fontName)).toEqual([
+            { family, style: 'SB Sans Display Regular' },
+            { family, style: 'SBSansDisplay-Medium' },
+        ]);
     });
 
     it('пропускает ссылку на переменную, которой нет', async () => {
@@ -706,7 +747,7 @@ describe('матрица градиента', () => {
     it('отдаёт ссылки на файлы только недостающих семейств', async () => {
         const { figma } = createFigma({ families: ['Inter'] });
         const plan = createPlan();
-        const file = { name: 'Display-Bold.otf', url: 'https://cdn.example/Display-Bold.otf', weight: 'bold' };
+        const file = { name: 'Display-Semibold.otf', url: 'https://cdn.example/Display-Semibold.otf', weight: 'semibold' };
         plan.fontFiles = [
             { family: 'SB Sans Display', files: [file] },
             { family: 'Inter', files: [{ name: 'Inter.otf', url: 'https://cdn.example/Inter.otf' }] },

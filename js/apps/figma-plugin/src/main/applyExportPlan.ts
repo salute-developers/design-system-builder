@@ -3,10 +3,10 @@ import type {
     ExportPlan,
     ExportReport,
     PlanCollection,
+    PlanFontFile,
     PlanColor,
     PlanPaint,
     PlanSkip,
-    PlanTextStyle,
     PlanValue,
     PlanVariable,
     TextBinding,
@@ -121,12 +121,27 @@ const WEIGHT_STYLES: Record<number, string[]> = {
     900: ['Black', 'Heavy'],
 };
 
+const normalizeName = (name: string) => name.toLowerCase().replace(/[\s_-]+/g, '');
+
+const matchesWeight = (name: string, weight: number) =>
+    name === String(weight) || WEIGHT_STYLES[weight]?.some((alias) => normalizeName(alias) === name);
+
 const fontFor = (fonts: Font[], family: string, weight: number): FontName | null => {
-    const styles = fonts.filter((font) => font.fontName.family === family).map((font) => font.fontName.style);
-    const wanted = WEIGHT_STYLES[weight] ?? [];
-    const style = wanted.find((name) => styles.some((item) => item.toLowerCase() === name.toLowerCase()));
-    const exact = styles.find((item) => item.toLowerCase() === style?.toLowerCase());
-    return exact ? { family, style: exact } : null;
+    const prefix = normalizeName(family);
+    const available = fonts.map((font) => font.fontName).filter((font) => font.family === family);
+    const direct = available.find((font) => matchesWeight(normalizeName(font.style), weight));
+    if (direct) return direct;
+    return available.find((font) => {
+        const name = normalizeName(font.style);
+        return name.startsWith(prefix) && matchesWeight(name.slice(prefix.length), weight);
+    }) ?? null;
+};
+
+const hasWeight = (file: PlanFontFile, weight: number) => {
+    const basename = file.name.replace(/\.[^.]+$/, '');
+    if (/italic|oblique/i.test(file.style ?? '') || /(?:italic|oblique)$/i.test(basename)) return false;
+    const value = file.weight?.trim() || basename.split(/[-_]/).pop() || '';
+    return matchesWeight(normalizeName(value), weight);
 };
 
 /** Применяет план к документу: находит объекты по общему ключу DS Builder и обновляет их, остальное создаёт. */
@@ -159,7 +174,7 @@ export const applyExportPlan = async (
         const variables = await writeVariables(plan, figma, touch, skip, report, editor);
         await writeEffectStyles(plan, variables, figma, touch, report);
         await writePaintStyles(plan, variables, figma, touch, report, editor);
-        await writeTextStyles(plan.textStyles, variables, figma, touch, skip, report, editor);
+        await writeTextStyles(plan, variables, figma, touch, skip, report, editor);
     } catch (error) {
         report.failure = error instanceof ExportStopped ? error.message : `${editor.name} отказала: ${String(error)}`;
     }
@@ -606,7 +621,7 @@ const writePaintStyles = async (
 const BINDINGS: TextBinding[] = ['fontFamily', 'fontSize', 'lineHeight', 'letterSpacing', 'fontWeight'];
 
 const writeTextStyles = async (
-    styles: PlanTextStyle[],
+    plan: ExportPlan,
     lookup: (key: string) => Variable | undefined,
     figma: ExportFigmaApi,
     touch: Touch,
@@ -614,6 +629,7 @@ const writeTextStyles = async (
     report: ExportReport,
     editor: ExportEditor,
 ) => {
+    const styles = plan.textStyles;
     const existing = byKey(await figma.getLocalTextStylesAsync());
     report.stale.textStyles = staleCount(existing, styles);
     if (!styles.length) return;
@@ -629,6 +645,14 @@ const writeTextStyles = async (
     for (const planned of styles) {
         const font = fontFor(fonts, planned.fontFamily, planned.fontWeight);
         if (!font) {
+            const family = plan.fontFiles?.find((item) => item.family === planned.fontFamily);
+            if (family && !family.files.some((file) => hasWeight(file, planned.fontWeight))) {
+                skip({
+                    name: planned.name,
+                    reason: `в файлах темы у семейства ${planned.fontFamily} нет начертания ${planned.fontWeight}`,
+                });
+                continue;
+            }
             if (!report.missingFonts.includes(planned.fontFamily)) report.missingFonts.push(planned.fontFamily);
             skip({
                 name: planned.name,
