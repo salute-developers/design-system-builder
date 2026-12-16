@@ -60,6 +60,31 @@ it('prefers the complete preview when the same values came from a partial select
     }
 });
 
+it('keeps distinct selections and other cards in call order when a partial match is superseded', () => {
+    const list: AiChatMessage = {
+        role: 'tool',
+        toolResult: { callId: 'list', name: 'tokens_list', content: '{"items":[]}', isError: false },
+    };
+    const cards = readCards(
+        [
+            question,
+            ...config('partial', { ...payload, selectedValueIds: ['m'] }),
+            list,
+            ...config('small', { ...payload, selectedValueIds: ['s'] }),
+            ...config('complete'),
+            ...config('duplicate'),
+            ...config('different', { ...payload, selectedValueIds: ['m', 'square'] }),
+        ],
+        'turn',
+    );
+    expect(cards.map((item) => item.id)).toEqual([
+        'card-turn-list',
+        'card-turn-small',
+        'card-turn-complete',
+        'card-turn-different',
+    ]);
+});
+
 afterEach(() => vi.restoreAllMocks());
 
 const preview = (tenantId?: string) =>

@@ -58,43 +58,44 @@ export function readCards(messages: AiChatMessage[], turnId: string, tenantId?: 
     const format = requestedFormat(messages[start]?.text);
     const turn = messages.slice(start + 1);
     const calls = new Map(turn.flatMap((message) => message.toolCalls ?? []).map((call) => [call.id, call.arguments]));
-    const selections = new Map<string, { id: string; values: string[] }[]>();
-    const redundant = new Set<string>();
-    const cards: { kind: 'card'; id: string; card: ReadCard }[] = [];
-    for (const { toolResult: result } of turn) {
-        if (
-            !result ||
-            result.isError ||
-            !['tokens_list', 'token_values_get', 'component_config_get'].includes(result.name)
-        )
-            continue;
-        let payload;
+    const supported = new Set(['tokens_list', 'token_values_get', 'component_config_get']);
+    const results = turn
+        .flatMap((message) => message.toolResult ?? [])
+        .filter((result) => !result.isError && supported.has(result.name));
+
+    const cards = results.flatMap(({ callId, name, content }) => {
+        let payload: unknown;
         try {
-            payload = JSON.parse(result.content);
+            payload = JSON.parse(content);
         } catch {
             // Усечённый результат остаётся в текстовом ответе.
-            continue;
+            return [];
         }
-        if (!payload || typeof payload !== 'object') continue;
-        const args = { ...calls.get(result.callId) };
+        if (!payload || typeof payload !== 'object') return [];
+        const args = { ...calls.get(callId) };
         if (format && args.tokenFormat == null) args.tokenFormat = format;
-        const card = { operation: result.name, payload, args, tenantId };
-        const id = 'card-' + turnId + '-' + result.callId;
+        const card: ReadCard = { operation: name, payload, args, tenantId };
+        return [{ kind: 'card' as const, id: 'card-' + turnId + '-' + callId, card }];
+    });
+
+    // В каждой группе одинаковых свойств сначала рассматриваем самые полные выборки.
+    // M / Rounded / Default покрывает M, но не S. В ленте сохраняем порядок вызовов.
+    const selections = cards.flatMap(({ id, card }) => {
         const data = configuration(card);
-        if (data) {
-            const key = identity(data, args.tokenFormat);
-            // Одинаковые свойства для M и для M / Rounded / Default оставляем с полным выбором.
-            // Разные размеры и разные значения свойств остаются самостоятельными карточками.
-            const group = selections.get(key) ?? [];
-            const values = data.selectedValueIds;
-            if (group.some((item) => values.every((value) => item.values.includes(value)))) continue;
-            for (const item of group) {
-                if (item.values.every((value) => values.includes(value))) redundant.add(item.id);
-            }
-            group.push({ id, values });
-            selections.set(key, group);
+        if (!data) return [];
+        return [{ id, key: identity(data, card.args.tokenFormat), values: data.selectedValueIds }];
+    });
+    selections.sort((a, b) => b.values.length - a.values.length);
+    const redundant = new Set<string>();
+    const groups = new Map<string, string[][]>();
+    for (const { id, key, values } of selections) {
+        const group = groups.get(key) ?? [];
+        if (group.some((previous) => values.every((value) => previous.includes(value)))) {
+            redundant.add(id);
+        } else {
+            group.push(values);
+            groups.set(key, group);
         }
-        cards.push({ kind: 'card', id, card });
     }
     return cards.filter((item) => !redundant.has(item.id));
 }
