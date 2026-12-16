@@ -42,6 +42,22 @@ class ScreenContextTest {
     }
 
     @Test
+    fun previewDefaultsAreSeparateFromTheSelectedWriteScope() {
+        val request = ChatWire.request(
+            body(
+                """{"section":"components","component":{"selectedValues":[{"variation":"size","styleId":"$ID"}],""" +
+                    """"previewDefaults":[{"variation":"view","value":"Default","styleId":"$ID"}]}}""",
+            ),
+            "k",
+        )
+        val prompt = SystemPrompt.build(scope, false, request.context)
+        assertTrue(""""previewValues":[{"variation":"size","styleId":"$ID"}]""" in prompt)
+        assertTrue(""""previewDefaults":[{"variation":"view","value":"Default","styleId":"$ID"}]""" in prompt)
+        assertTrue("previewDefaults" in SystemPrompt.CONTEXT_RULES)
+        assertTrue("только на отображение карточки" in prompt)
+    }
+
+    @Test
     fun missingContextIsAllowed() {
         assertNull(ChatWire.request(body(null), "k").context)
         assertNull(ChatWire.request(body("null"), "k").context)
@@ -49,6 +65,7 @@ class ScreenContextTest {
 
     @Test
     fun malformedContextIsRejected() {
+        val defaults = List(20) { """{"styleId":"$ID"}""" }.joinToString(",", "[", "]")
         val tooManyValues = List(21) { """{"styleId":"$ID"}""" }.joinToString(",", "[", "]")
         val bad = listOf(
             """{"section":"secret"}""",
@@ -56,6 +73,9 @@ class ScreenContextTest {
             """{"section":"colors","token":{"id":"x"}}""",
             """{"section":"components","component":{"name":"Button","selectedValues":[{"styleId":"x"}]}}""",
             """{"section":"components","component":{"name":"Button","selectedValues":$tooManyValues}}""",
+            """{"section":"components","component":{"previewDefaults":[{"styleId":"x"}]}}""",
+            """{"section":"components","component":{"selectedValues":[{"styleId":"$ID"}],""" +
+                """"previewDefaults":$defaults}}""",
             """{"section":"components","component":"Button"}""",
             """"colors"""",
         )

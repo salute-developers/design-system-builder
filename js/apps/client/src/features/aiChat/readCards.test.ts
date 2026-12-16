@@ -100,50 +100,63 @@ const preview = (tenantId?: string) =>
         new AbortController().signal,
     );
 
-it('builds Web Button from the same selection and theme without widening the requested property list', async () => {
-    const get = vi.spyOn(http, 'get').mockImplementation(async (url) => {
-        if (url.endsWith('/components')) return { data: [{ id: 'b', name: 'Button', platform: 'web' }] };
-        if (url.endsWith('/editor-model'))
-            return {
-                data: {
-                    appearance: { id: 'button', designSystemId: 'ds', componentId: 'b' },
-                    axes: selectedValueIds.map((id, i) => ({ values: [{ id, name: ['M', 'Rounded', 'Default'][i] }] })),
-                },
-            };
-        if (url.endsWith('/resolved-properties'))
-            return {
-                data: {
-                    ...payload,
-                    propertyValues: [...propertyValues, { propertyName: 'height', states: [], value: '48' }],
-                },
-            };
-        if (url.endsWith('/tokens')) return { data: [{ id: 'body', name: 'screen-s.body.m.bold' }] };
-        throw new Error(url);
-    });
-    vi.spyOn(tokenRepository, 'loadValuesByTenant').mockResolvedValue(
-        new Map([
-            [
-                'theme',
+it.each(['screen-s.body.m.bold', 'screen-l.body.m.bold', 'body.m.bold'])(
+    'resolves %s for the selected Button without widening the requested property list',
+    async (name) => {
+        const get = vi.spyOn(http, 'get').mockImplementation(async (url) => {
+            if (url.endsWith('/components')) return { data: [{ id: 'b', name: 'Button', platform: 'web' }] };
+            if (url.endsWith('/editor-model'))
+                return {
+                    data: {
+                        appearance: { id: 'button', designSystemId: 'ds', componentId: 'b' },
+                        axes: selectedValueIds.map((id, i) => ({
+                            values: [{ id, name: ['M', 'Rounded', 'Default'][i] }],
+                        })),
+                    },
+                };
+            if (url.endsWith('/resolved-properties'))
+                return {
+                    data: {
+                        ...payload,
+                        propertyValues: [...propertyValues, { propertyName: 'height', states: [], value: '48' }],
+                    },
+                };
+            if (url.endsWith('/tokens'))
+                return {
+                    data: [
+                        { id: 'other', name: 'screen-s.header.m.bold' },
+                        { id: 'body', name },
+                    ],
+                };
+            throw new Error(url);
+        });
+        vi.spyOn(tokenRepository, 'loadValuesByTenant').mockResolvedValue(
+            new Map([
                 [
-                    { tokenId: 'shape', mode: null, platform: 'web', value: [12] },
-                    { tokenId: 'body', mode: null, platform: 'web', value: { fontSize: 16 } },
+                    'theme',
+                    [
+                        { tokenId: 'shape', mode: null, platform: 'web', value: [12] },
+                        { tokenId: 'body', mode: null, platform: 'web', value: { fontSize: 16 } },
+                    ],
                 ],
+            ]),
+        );
+        const result = await preview('theme');
+        expect(result).toMatchObject({
+            title: 'Button · M · Rounded · Default',
+            rows: [
+                { name: 'shape', value: 12 },
+                { name: 'labelStyle', value: { fontSize: 16 } },
+                { name: 'height', value: '48' },
             ],
-        ]),
-    );
-    const result = await preview('theme');
-    expect(result).toMatchObject({
-        title: 'Button · M · Rounded · Default',
-        rows: [
-            { name: 'shape', value: 12 },
-            { name: 'labelStyle', value: { fontSize: 16 } },
-            { name: 'height', value: '48' },
-        ],
-    });
-    const read = get.mock.calls.find(([url]) => url.endsWith('/resolved-properties'));
-    expect(read?.[1]?.params.getAll('selectedValueId')).toEqual(selectedValueIds);
-    expect(propertyValues).toHaveLength(2);
-});
+        });
+        const read = get.mock.calls.find(([url]) => url.endsWith('/resolved-properties'));
+        expect(read?.[1]?.params.getAll('selectedValueId')).toEqual(selectedValueIds);
+        const lookup = get.mock.calls.find(([url]) => url.endsWith('/tokens'));
+        expect(lookup?.[1]?.params).toMatchObject({ type: 'typography', query: 'body.m.bold' });
+        expect(propertyValues).toHaveLength(2);
+    },
+);
 
 it('explains unavailable preview and preserves the card when reads fail', async () => {
     expect((await preview()).reason).toMatch(/тему/);

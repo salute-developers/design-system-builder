@@ -197,6 +197,7 @@ describe('ai chat api', () => {
                 id: UUID_1,
                 appearanceId: 'a1',
                 selectedValues: [{ styleId: 's1' }, ...values],
+                previewDefaults: [{ styleId: UUID_1 }],
             },
         });
 
@@ -205,6 +206,7 @@ describe('ai chat api', () => {
         expect(context.component?.id).toBe(UUID_1);
         expect(context.component?.appearanceId).toBeUndefined();
         expect(context.component?.selectedValues).toHaveLength(20);
+        expect(context.component?.previewDefaults).toEqual([]);
     });
 
     it('reports a missing token as unauthorized, not as a network error', async () => {

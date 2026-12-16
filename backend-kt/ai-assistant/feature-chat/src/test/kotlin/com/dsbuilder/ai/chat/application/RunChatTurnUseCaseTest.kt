@@ -32,28 +32,43 @@ class RunChatTurnUseCaseTest {
     private val reset = ToolCall("c3", "component_property_reset", args("appearanceId" to "a1"))
 
     @Test
-    fun `missing publication skips only that platform in a mixed batch`() = runBlocking<Unit> {
+    fun `missing iOS publication keeps the fetched React document for the final answer`() = runBlocking<Unit> {
         val name = "documentation_search"
+        val fetch = "documentation_fetch"
         fun search(id: String, platform: String) = ToolCall(id, name, args("platform" to platform, "query" to id))
+        val document = ToolCall("doc", fetch, args("kbUrl" to "guide"))
+        val answer = "Для React подключите ThemeProvider. Для iOS подтверждённого примера нет."
         val llm = ScriptedLlm(
-            { LlmResponse.ToolCalls(listOf(search("first", "ios"), search("again", "swift"), search("web", "react"))) },
-            { LlmResponse.Text("Ответ для React") },
+            { LlmResponse.ToolCalls(listOf(search("first", "ios"), search("web", "react"))) },
+            { LlmResponse.ToolCalls(listOf(document, search("again", "swift"))) },
+            { LlmResponse.ToolCalls(listOf(search("last", "swiftui"))) },
+            { LlmResponse.Text(answer) },
         )
         val toolbox = FakeToolbox(
-            allowed = setOf(name),
+            allowed = setOf(name, fetch),
             results = mapOf(
                 name to {
                     if (it.id == "first") {
                         ToolResult(it.id, name, "{}", true, "NOT_FOUND")
                     } else {
-                        ToolResult(it.id, name, "{}", false)
+                        ToolResult(it.id, name, """{"kbUrl":"guide"}""", false)
                     }
                 },
+                fetch to { ToolResult(it.id, fetch, "ThemeProvider", false) },
             ),
         )
         val events = TurnHarness(llm, toolbox).run(listOf(user("Как интегрировать ДС в iOS и React?")))
-        assertEquals(listOf("first", "web"), toolbox.executed.map { it.id })
-        assertEquals("Ответ для React", events.finalState().last().text)
+        assertEquals(listOf("first", "web", "doc"), toolbox.executed.map { it.id })
+        val finalRequest = llm.requests.last()
+        assertTrue(finalRequest.tools.isEmpty())
+        val results = finalRequest.messages.mapNotNull { it.toolResult }.associateBy { it.callId }
+        assertEquals("ThemeProvider", results.getValue("doc").content)
+        for (id in listOf("again", "last")) {
+            val result = results.getValue(id)
+            assertTrue(result.isError && "не повторяй" in result.content.lowercase())
+        }
+        assertEquals(answer, events.finalState().last().text)
+        assertEquals(answer, events.filterIsInstance<ChatEvent.Message>().single().text)
     }
 
     @Test
@@ -62,7 +77,11 @@ class RunChatTurnUseCaseTest {
         fun search(id: String, platform: String) = LlmResponse.ToolCalls(
             listOf(ToolCall(id, name, args("platform" to platform, "query" to id))),
         )
-        val llm = ScriptedLlm({ search("setup", "ios") }, { search("installation", "swiftui") })
+        val llm = ScriptedLlm(
+            { search("setup", "ios") },
+            { search("installation", "swiftui") },
+            { search("retry", "swift") },
+        )
         val toolbox = FakeToolbox(
             allowed = setOf(name),
             results = mapOf(name to { ToolResult(it.id, name, """{"code":"NOT_FOUND"}""", true, "NOT_FOUND") }),

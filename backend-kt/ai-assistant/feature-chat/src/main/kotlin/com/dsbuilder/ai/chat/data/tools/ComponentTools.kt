@@ -86,7 +86,8 @@ internal val componentTools = listOf(
         selectedStyleIds(),
         componentChoice(
             "tokenFormat",
-            "For an explicit platform use swift for iOS, kotlin for Compose, xml for Android Views, react for React. " +
+            "Display hint for the portal card only. The tool always returns raw token names, not SDK symbols. " +
+                "Use swift for iOS, kotlin for Compose, xml for Android Views, react for React. " +
                 "Omit when the question specifies no platform.",
             listOf("raw", "swift", "kotlin", "xml", "react"),
         ),
@@ -201,7 +202,7 @@ private fun appearanceId(description: String = "Configuration ID from component_
 
 private fun selectedStyleIds() = componentStrings(
     "selectedStyleIds",
-    "For the current preview pass all previewValues[].styleId here instead of selectedValueIds. " +
+    "For the current preview pass all styleIds from previewValues and previewDefaults instead of selectedValueIds. " +
         "Use at most one style per variation.",
     required = false,
 )

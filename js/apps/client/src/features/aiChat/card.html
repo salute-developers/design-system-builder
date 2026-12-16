@@ -353,6 +353,11 @@ function renderButtonPreview(preview, properties, context) {
       button.style.fontWeight = font.fontWeight || '';
       button.style.fontStyle = font.fontStyle || '';
     }
+    if (Object.hasOwn(base, 'labelStyle') && !font) {
+      const label = properties.find(p => p.propertyName === 'labelStyle' && !p.states?.length);
+      const name = label?.tokenName ?? label?.value ?? 'labelStyle';
+      el('p', 'Для стиля подписи «' + name + '» не найден токен или его веб-значение в выбранной теме.', previewArea);
+    }
     const variables = {
       backgroundColor: {base:'--button-bg',hovered:'--button-hover',pressed:'--button-pressed'},
       labelColor: {base:'--button-fg',hovered:'--label-hover',pressed:'--label-pressed'},

@@ -54,7 +54,20 @@ internal object ChatWire {
     }
 
     private fun component(json: JsonObject): ScreenComponent {
-        val values = (json["selectedValues"] as? JsonArray).orEmpty().map { element ->
+        val values = json.variations("selectedValues")
+        val defaults = json.variations("previewDefaults")
+        if (values.size + defaults.size > ScreenContext.MAX_SELECTED_VALUES) invalid()
+        return ScreenComponent(
+            name = json.optionalName("name"),
+            id = json.optionalUuid("id"),
+            appearanceId = json.optionalUuid("appearanceId"),
+            selectedValues = values,
+            previewDefaults = defaults,
+        )
+    }
+
+    private fun JsonObject.variations(key: String) =
+        optional(key) { it as? JsonArray }.orEmpty().map { element ->
             val value = element as? JsonObject ?: invalid()
             ScreenVariationValue(
                 variation = value.optionalValueName("variation"),
@@ -62,14 +75,6 @@ internal object ChatWire {
                 styleId = value.optionalUuid("styleId") ?: invalid(),
             )
         }
-        if (values.size > ScreenContext.MAX_SELECTED_VALUES) invalid()
-        return ScreenComponent(
-            name = json.optionalName("name"),
-            id = json.optionalUuid("id"),
-            appearanceId = json.optionalUuid("appearanceId"),
-            selectedValues = values,
-        )
-    }
 
     /** Отсутствующее поле или null не задаёт значение; неверная форма — invalid_request. */
     private fun <T : Any> JsonObject.optional(name: String, convert: (JsonElement) -> T?): T? =

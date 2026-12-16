@@ -16,6 +16,8 @@ class ComponentToolDescriptionsTest {
         val formats = schema.getValue("tokenFormat") as JsonObject
         assertTrue("swift" in formats.getValue("enum").toString())
         assertTrue("selectedStyleIds" in schema)
+        val description = formats.getValue("description").jsonPrimitive.content
+        assertTrue("portal card" in description && "raw token names" in description)
     }
 
     @Test

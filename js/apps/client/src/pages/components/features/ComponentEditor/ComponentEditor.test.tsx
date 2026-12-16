@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Config } from '../../../../controllers';
+import { EditorFocusProvider } from '../../../../features/aiChat/EditorFocusContext';
 import type { DesignSystem, Theme } from '../../../../controllers';
 import { chipMeta } from '../__fixtures__/chipMeta';
 
@@ -203,6 +204,31 @@ describe('ComponentEditor', () => {
         expect(property('background').querySelector('[data-tooltip="Background · Инвариант"]')).toBeInTheDocument();
         expect(within(section('Размер')).getByText('Height')).toBeInTheDocument();
         expect(within(section('Текст')).getByText('Typography')).toBeInTheDocument();
+    });
+
+    it('reports explicit styles separately even when the selected size equals the preview default', () => {
+        const report = vi.fn();
+        render(
+            <MemoryRouter>
+                <EditorFocusProvider value={report}>
+                    <ComponentEditor
+                        designSystem={designSystem}
+                        theme={theme}
+                        configs={[new Config(chipMeta)]}
+                        updated={{}}
+                        platforms={[]}
+                        onPlatformSelect={vi.fn()}
+                        onConfigUpdate={vi.fn()}
+                    />
+                </EditorFocusProvider>
+            </MemoryRouter>,
+        );
+        const focus = () => report.mock.calls.at(-1)?.[0].component;
+        expect(focus().selectedValues).toEqual([]);
+        expect(focus().previewDefaults).toHaveLength(2);
+        fireEvent.change(screen.getByRole('combobox', { name: 'Size' }), { target: { value: 's-m' } });
+        expect(focus().selectedValues).toEqual([{ variation: 'size', value: 'm', styleId: 's-m' }]);
+        expect(focus().previewDefaults).toEqual([{ variation: 'view', value: 'default', styleId: 'v-default' }]);
     });
 
     it('edits the intersection when two variations are selected and the style after one is cleared', () => {

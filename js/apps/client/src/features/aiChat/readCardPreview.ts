@@ -36,13 +36,17 @@ async function resolveRows(context: EditorContextKey, properties: EditorProperty
     const label = rows.find((row) => row.propertyName === 'labelStyle' && !row.tokenId && !row.states?.length)?.value;
     let typography: string | undefined;
     if (label) {
-        const name = label.startsWith('screen-') ? label : 'screen-s.' + label;
         const root = apiRoot(context.projectId, context.designSystemId);
         const { data } = await http.get<TokenDefinitionDto[]>(root + '/tokens', {
-            params: { version: 'draft', type: 'typography', name },
+            params: { version: 'draft', type: 'typography', query: label },
             signal,
         });
-        typography = data.find((token) => token.name === name)?.id;
+        // query ищет подстроку и в описаниях. Принимаем только точное имя или его экранную версию.
+        const byName = new Map(data.map((token) => [token.name, token.id]));
+        const candidates = label.startsWith('screen-')
+            ? [label]
+            : [label, 'screen-s.' + label, 'screen-m.' + label, 'screen-l.' + label];
+        typography = candidates.map((name) => byName.get(name)).find(Boolean);
         if (typography) tokenIds.add(typography);
     }
     const tokens = tokenIds.size
