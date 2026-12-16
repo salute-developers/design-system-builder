@@ -9,14 +9,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** V54 добавляет OKLCH-палитру дизайнеров отдельной таблицей и не трогает HEX-палитру. */
+/** V55 добавляет OKLCH-палитру дизайнеров отдельной таблицей и не трогает HEX-палитру. */
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class PaletteOklchMigrationPostgresIntegrationTest {
     @Test
     fun `migration stores the designers oklch palette next to an unchanged hex palette`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
             postgres.start()
-            flyway(postgres, "53").migrate()
+            flyway(postgres, "54").migrate()
             connection(postgres).use { connection ->
                 connection.createStatement().use {
                     it.execute(

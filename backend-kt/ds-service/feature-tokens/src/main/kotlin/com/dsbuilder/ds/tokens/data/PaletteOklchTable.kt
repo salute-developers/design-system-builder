@@ -4,7 +4,7 @@ import com.dsbuilder.ds.tokens.domain.PaletteType
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.javatime.timestamp
 
-/** Exposed mapping of the designers' OKLCH palette (V54). */
+/** Exposed mapping of the designers' OKLCH palette (V55). */
 internal object PaletteOklchTable : Table("palette_oklch") {
     val id = uuid("id")
     val type = postgresEnum("type", "palette_type", PaletteType::fromWire, PaletteType::wireValue)
