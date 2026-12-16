@@ -42,7 +42,7 @@ class DocumentationChatToolsTest {
         )
         val search = tools.first { it.name == "documentation_search" }
         val call = DsToolCall(search.name, context)
-        val result = search.run(json("""{"platform":"swiftui","query":"Select","designSystemId":"other"}"""), call)
+        val result = search.run(json("""{"platform":"ios","query":"Select","designSystemId":"other"}"""), call)
         assertFalse(result.isError)
         assertEquals("[]", json(result.content)["items"].toString())
     }

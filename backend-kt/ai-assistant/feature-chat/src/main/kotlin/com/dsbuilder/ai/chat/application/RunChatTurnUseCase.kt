@@ -10,6 +10,7 @@ import com.dsbuilder.ai.chat.domain.LlmResponse
 import com.dsbuilder.ai.chat.domain.ToolCall
 import com.dsbuilder.ai.chat.domain.ToolResult
 import com.dsbuilder.ai.chat.domain.ToolSpec
+import com.dsbuilder.ai.chat.domain.documentationPlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.Clock
 import java.util.UUID
 import kotlin.time.Duration
@@ -107,6 +109,7 @@ class RunChatTurnUseCase internal constructor(
         private var steps = 0
         private var accessRevoked = false
         private val tools = mutableListOf<String>()
+        private val missingPublications = mutableSetOf<String>()
 
         suspend fun execute() {
             val halt = command.confirmed?.let { confirmed ->
@@ -267,9 +270,16 @@ class RunChatTurnUseCase internal constructor(
 
         /** Выполняет вызовы одного ответа модели; false — ход завершается. */
         private suspend fun runCalls(calls: List<ToolCall>): Boolean {
+            if (calls.isNotEmpty() && calls.all { it.isMissingPublicationSearch() }) {
+                val reply = "В документации этой дизайн-системы не удалось найти подтверждённый пример " +
+                    "для запрошенной платформы."
+                history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
+                emit(ChatEvent.Message(reply))
+                return false
+            }
             val batch = CallBatch()
             for (call in calls) {
-                if (!runCall(call, batch)) break
+                if (!call.isMissingPublicationSearch() && !runCall(call, batch)) break
             }
             val shown = batch.executed.map { it.first } + listOfNotNull(batch.pending)
             if (shown.isNotEmpty()) {
@@ -278,6 +288,14 @@ class RunChatTurnUseCase internal constructor(
             }
             batch.finish?.let { (code, message) -> error(code, message) }
             return batch.finish == null && batch.pending == null
+        }
+
+        private fun ToolCall.isMissingPublicationSearch(): Boolean =
+            publicationKey() in missingPublications
+
+        private fun ToolCall.publicationKey(): String? {
+            if (name != "documentation_search") return null
+            return (arguments["platform"] as? JsonPrimitive)?.content?.let(::documentationPlatform)
         }
 
         /** Обрабатывает один вызов ответа модели; false — остальные вызовы ответа не выполняются. */
@@ -355,6 +373,9 @@ class RunChatTurnUseCase internal constructor(
             val prepared = requireNotNull(toolbox.prepare(call))
             emit(ChatEvent.ToolStarted(call.id, call.name, toolbox.visibleArguments(prepared.arguments)))
             val result = executeTool(prepared, toolContext(prepared, if (write) newKey() else null, null))
+            if (result.code == "NOT_FOUND") {
+                prepared.publicationKey()?.let { missingPublications += it }
+            }
             if (write && !result.isError) writes++
             emitFinished(result)
             batch.executed += prepared to result

@@ -44,6 +44,9 @@ export const ComponentEditor = (props: ComponentEditorProps) => {
 
     // Сочетание вариаций: имя вариации → id стиля. Его рисует превью и редактирует инспектор.
     const [selection, setSelection] = useComponentData(config);
+    // Превью рисует невыбранные вариации стилями по умолчанию: выбор в «Variants» задаёт источник правки инспектора.
+    const previewArgs = useMemo(() => (config ? previewSelection(config, selection) : selection), [config, selection]);
+
     useReportEditorFocus(
         config
             ? {
@@ -52,7 +55,7 @@ export const ComponentEditor = (props: ComponentEditorProps) => {
                       id: config.getComponentId(),
                       appearanceId: config.getConfigurationId(),
                       selectedValues: config.getVariations().flatMap((variation) => {
-                          const styleId = selection[variation.getName()];
+                          const styleId = previewArgs[variation.getName()];
                           if (typeof styleId !== 'string') return [];
                           const value = variation.getStyle(styleId)?.getName();
                           return [{ variation: variation.getName(), value, styleId }];
@@ -132,9 +135,6 @@ export const ComponentEditor = (props: ComponentEditorProps) => {
             }),
         [setSelection],
     );
-
-    // Превью рисует невыбранные вариации стилями по умолчанию: выбор в «Variants» задаёт источник правки инспектора.
-    const previewArgs = useMemo(() => (config ? previewSelection(config, selection) : selection), [config, selection]);
 
     if (!config) {
         return null;

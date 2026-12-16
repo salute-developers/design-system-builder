@@ -124,6 +124,23 @@ class InProcessChatToolsIntegrationTest {
                 )
                 val axes = editor.getValue("axes").jsonArray.map { it.jsonObject }
                 val selection = axes.map { it.getValue("values").jsonArray.first().jsonObject.text("id") }
+                val previewStyles = axes.map { it.getValue("values").jsonArray.first().jsonObject.text("styleId") }
+                val styleArgs = """"appearanceId":"$appearance","selectedStyleIds":${Json.encodeToString(
+                    previewStyles,
+                )}"""
+                val fromPreview = run.ok(
+                    "component_config_get",
+                    """{$styleArgs,"tokenFormat":"swift"}""",
+                ).obj()
+                val mixed = run.call(
+                    "component_config_get",
+                    """{$styleArgs,"selectedValueIds":${Json.encodeToString(selection)}}""",
+                )
+                assertTrue(mixed.isError)
+                assertEquals(
+                    selection,
+                    fromPreview.getValue("selectedValueIds").jsonArray.map { it.jsonPrimitive.content },
+                )
                 run.ok(
                     "component_tokens_get",
                     """{"appearanceId":"$appearance","selectedValueIds":${selection.joinToString(

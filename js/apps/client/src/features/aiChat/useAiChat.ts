@@ -12,7 +12,7 @@ import {
     streamAiTurn,
 } from '../../api/aiChat';
 import { authService } from '../../api/authService';
-import type { ReadCard } from './McpReadCard';
+import { readCards, type ReadCard } from './readCards';
 import { EMPTY_REPLY_TEXT, rejectionText, toolLabel, toolErrorText, turnErrorText } from './aiChatTexts';
 
 /** Строка ленты панели. */
@@ -128,7 +128,7 @@ export const useAiChat = ({
     }, [notice, setHistory]);
 
     const handleEvent = useCallback(
-        (event: AiChatEvent, attached: boolean) => {
+        (event: AiChatEvent, attached: boolean, turnId: string, tenantId?: string) => {
             switch (event.type) {
                 case 'tool_started':
                     add({ kind: 'step', id: event.callId, label: toolLabel(event.tool), state: 'running' });
@@ -170,23 +170,12 @@ export const useAiChat = ({
                     // Ход другой вкладки не заменяет историю этой вкладки.
                     if (!attached) {
                         setHistory(event.messages);
-                        const start = event.messages.map(message => message.role).lastIndexOf('user');
-                        const turn = event.messages.slice(start + 1);
-                        const calls = turn.flatMap(message => message.toolCalls ?? []);
-                        const cards: AiChatItem[] = [];
-                        for (const message of turn) {
-                            const result = message.toolResult;
-                            if (!result || result.isError || !['tokens_list','token_values_get','component_config_get'].includes(result.name)) continue;
-                            try {
-                                const payload = JSON.parse(result.content);
-                                if (!payload || typeof payload !== 'object') continue;
-                                cards.push({kind:'card', id:'card-' + result.callId, card:{
-                                    operation:result.name, payload,
-                                    args:calls.find(call => call.id === result.callId)?.arguments ?? {},
-                                }});
-                            } catch { /* Усечённый результат остаётся в текстовом ответе. */ }
-                        }
-                        if (cards.length) setItems(current => [...current, ...cards.filter(card => !current.some(item => item.id === card.id))]);
+                        const cards = readCards(event.messages, turnId, tenantId);
+                        if (cards.length)
+                            setItems((current) => [
+                                ...current,
+                                ...cards.filter((card) => !current.some((item) => item.id === card.id)),
+                            ]);
                     }
                     break;
                 case 'error':
@@ -201,7 +190,7 @@ export const useAiChat = ({
     );
 
     const follow = useCallback(
-        async (turnId: string, attached: boolean, from: number) => {
+        async (turnId: string, attached: boolean, from: number, tenantId?: string) => {
             if (from !== generation.current) return;
             abort.current?.abort();
             const controller = new AbortController();
@@ -224,7 +213,7 @@ export const useAiChat = ({
                         )
                             answered = true;
                         if (event.type === 'done') done = true;
-                        handleEvent(event, attached);
+                        handleEvent(event, attached, turnId, tenantId);
                     },
                 });
                 // Ход своей вкладки закончился без ответа: без итога пользователь не поймёт, что произошло.
@@ -286,16 +275,18 @@ export const useAiChat = ({
             const from = generation.current;
             const stale = () => from !== generation.current;
             let turnId: string;
+            let context: AiScreenContext | undefined;
             setStarting(true);
             stopRequested.current = false;
             try {
+                context = getContext?.();
                 turnId = await startAiTurn({
                     projectId,
                     designSystemId,
                     messages,
                     confirmations,
                     idempotencyKey: newKey(),
-                    context: getContext?.(),
+                    context,
                 });
             } catch (error) {
                 if (stale()) {
@@ -348,7 +339,7 @@ export const useAiChat = ({
                 // Ход читаем и дальше: сервер завершит его событиями `stopped`, `state` и `done`.
                 void sendStop({ projectId, turnId });
             }
-            await follow(turnId, false, from);
+            await follow(turnId, false, from, context?.tenantId);
             return { kind: 'accepted' };
         },
         [add, designSystemId, follow, getContext, markInterrupted, newKey, notice, projectId, sendStop, setHistory],

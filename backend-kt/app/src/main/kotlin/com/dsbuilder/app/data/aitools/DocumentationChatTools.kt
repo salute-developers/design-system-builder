@@ -1,6 +1,7 @@
 package com.dsbuilder.app.data.aitools
 
 import com.dsbuilder.ai.chat.domain.ToolResult
+import com.dsbuilder.ai.chat.domain.documentationPlatform
 import com.dsbuilder.documentation.search.application.DocumentationSearchOutcome
 import com.dsbuilder.documentation.search.application.DocumentationSearchPage
 import com.dsbuilder.documentation.search.application.DocumentationSearchRequest
@@ -23,7 +24,7 @@ private class DocumentationSearchChatTool(
 
     override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult {
         val query = arguments.text("query").orEmpty()
-        val platform = arguments.text("platform").orEmpty()
+        val platform = documentationPlatform(arguments.text("platform").orEmpty())
         if (platform.isBlank() || query.isBlank() || query.encodeToByteArray().size > MAX_QUERY_BYTES) {
             return call.invalidArgument("invalid_query")
         }

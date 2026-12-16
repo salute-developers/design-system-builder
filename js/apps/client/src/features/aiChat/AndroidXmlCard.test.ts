@@ -19,7 +19,7 @@ async function mountCard(handle: (call: Call) => unknown, tokenFormat?: string) 
         queueMicrotask(() => {
             const result = packet.method === 'tools/call'
                 ? { content: [{ type: 'text', text: JSON.stringify({ context, data: handle(packet.params as Call) }) }] }
-                : {};
+                : { hostContext: { theme: 'dark' } };
             deliver({ id: packet.id, result });
         });
     } };
@@ -93,5 +93,15 @@ it('shows copyable Swift names immediately for an iOS request', async () => {
         expect(ui.getByText(name)).toBeTruthy();
         fireEvent.click(ui.getByRole('button', { name: 'Копировать ' + property }));
         expect(writeText).toHaveBeenLastCalledWith(name);
+    }
+});
+
+it('applies the portal theme and copies Swift references without a platform picker', async () => {
+    const { ui, writeText } = await mountCard(() => ({}), 'swift');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(ui.queryByRole('combobox')).toBeNull();
+    for (const [label, ref] of [['shape', 'ShapeToken.roundM'], ['labelStyle', 'AdaptiveTypographyToken.bodyMBold']]) {
+        fireEvent.click(ui.getByRole('button', { name: 'Копировать ' + label }));
+        expect(writeText).toHaveBeenLastCalledWith(ref);
     }
 });
