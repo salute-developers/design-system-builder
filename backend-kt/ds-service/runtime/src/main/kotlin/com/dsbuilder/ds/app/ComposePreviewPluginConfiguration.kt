@@ -65,6 +65,12 @@ data class ComposePreviewPluginConfiguration(
     val iconPrefix: String? = null,
     /** Публичный адрес каталога иконок (`DS_ICON_PUBLIC_BASE_URL`); задаётся вместе с [iconPrefix]. */
     val iconPublicBaseUrl: String? = null,
+    /** Субъект служебной учётки CI из проверенного токена Keycloak. */
+    val ciSubject: String? = null,
+    /** Политика целевого стенда `dev` или `prod`. */
+    val ciEnvironment: String? = null,
+    /** Необязательный токен чтения GitHub для проверки состояния PR. */
+    val githubReadToken: String? = null,
 ) {
     /** Префикс иконок: заданный явно либо `icons` внутри префикса Compose-плагина. */
     private val iconsPrefix: String
@@ -170,6 +176,9 @@ data class ComposePreviewPluginConfiguration(
             fun text(name: String) = environment[name]?.takeIf(String::isNotBlank)
             val defaults = PluginArchiveLimits()
             return ComposePreviewPluginConfiguration(
+                ciSubject = text("DS_COMPOSE_PREVIEW_CI_SUBJECT"),
+                ciEnvironment = text("DS_COMPOSE_PREVIEW_CI_ENVIRONMENT"),
+                githubReadToken = text("DS_PREVIEW_GITHUB_TOKEN"),
                 endpoint = text("DS_PLUGIN_S3_ENDPOINT"),
                 region = text("DS_PLUGIN_S3_REGION") ?: DEFAULT_REGION,
                 bucket = text("DS_PLUGIN_S3_BUCKET"),

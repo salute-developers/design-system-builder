@@ -82,6 +82,7 @@ public class PublishPreviewPluginUseCase internal constructor(
                 dryRun = !command.apply,
                 coreRelease = prepared.identity.coreRelease,
                 channel = prepared.identity.channel,
+                publicationSource = command.publicationSource,
             ),
         )
         return when (remote) {
@@ -159,6 +160,9 @@ public class PublishPreviewPluginUseCase internal constructor(
             is ManifestCheck.Invalid -> return Preparation.Rejected(checked.message)
             is ManifestCheck.Valid -> checked
         }
+        command.publicationSource?.error(command.platform, channel, identity.commit)?.let {
+            return Preparation.Rejected(it)
+        }
         val normalized = when (val result = normalize(archive, command.platform, normalizer)) {
             is ApiMetaNormalizationResult.Invalid -> return Preparation.Rejected(
                 "Error: cannot read $META_FILE of ${archive.path}: ${result.message}",
@@ -198,6 +202,7 @@ public class PublishPreviewPluginUseCase internal constructor(
             val libraryVersion: String,
             val coreRelease: CoreReleaseRef,
             val channel: String,
+            val commit: String?,
         ) : ManifestCheck
 
         data class Invalid(val message: String) : ManifestCheck
@@ -247,7 +252,7 @@ public class PublishPreviewPluginUseCase internal constructor(
         if (release.libraryId.isBlank() || release.version != library || release.platform != rules.manifestPlatform) {
             return ManifestCheck.Invalid("Error: coreRelease does not match preview platform/library version.")
         }
-        return ManifestCheck.Valid(version, library, release, channel)
+        return ManifestCheck.Valid(version, library, release, channel, (root["commit"] as? JsonPrimitive)?.content)
     }
 
     /** Служебная учётка из окружения либо сессия администратора; ключ проекта не используется. */
@@ -309,6 +314,8 @@ public data class PublishPreviewPluginCommand(
     public val apiUrlOverride: String? = null,
     /** Явный канал публикации; не читается из ZIP и не выводится из адреса сервера. */
     public val channel: String? = null,
+    /** Источник автоматической поставки Compose. */
+    public val publicationSource: PreviewPublicationSource? = null,
 )
 
 /**

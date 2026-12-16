@@ -39,7 +39,20 @@ data class ImportApiMetaRequest(
     val metaSha256: String? = null,
     /** Явный неизменяемый канал поставки stable/dev. */
     val channel: String? = null,
+    /** Источник сборки. Обрабатывается только маршрутом публикации preview. */
+    val publicationSource: PublicationSource? = null,
 ) {
+    /** Реквизиты источника автоматической поставки. */
+    @Serializable
+    data class PublicationSource(
+        /** Вид источника CI. */
+        val kind: String,
+        /** Номер исходного PR. */
+        val pullRequestNumber: Int? = null,
+        /** Полный SHA исходного коммита PR. */
+        val commit: String? = null,
+    )
+
     /** Координаты Core на HTTP-границе. */
     @Serializable
     data class Release(

@@ -661,6 +661,8 @@ dsbuilder preview-plugin publish --platform compose --from preview-compose-plugi
 dsbuilder preview-plugin publish --platform compose --from preview-compose-plugin.zip --channel stable --api-url https://api.example.com --apply
 ```
 
+CI указывает `--source develop`, `--source release` или `--source pull-request`. Для PR обязательны `--pull-request <номер>` и `--source-commit <полный SHA>`. SHA должен совпадать с коммитом в `preview-plugin.json`.
+
 Manifest архива содержит `coreRelease: {libraryId, platform, version}`; `version` этих координат
 совпадает с `uikitComposeVersion` или `plasmaNewHopeVersion`. Это версия Core, тогда как верхнеуровневая
 `version` manifest остаётся идентификатором сборки превью. Платформа координат — `compose` или `web`.

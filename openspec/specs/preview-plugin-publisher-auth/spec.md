@@ -2,9 +2,7 @@
 
 ## Purpose
 Авторизация публикации Compose-плагинов служебной учётной записью, доверенные заголовки gateway и защита учётных данных.
-
 ## Requirements
-
 ### Requirement: Служебная учётка публикации заведена в Keycloak
 
 Realm Keycloak SHALL содержать confidential-клиент `dsbuilder-preview-publisher` с `serviceAccountsEnabled`, без standard flow и direct access grants, и роль realm `compose_preview_publisher`, назначенную service account этого клиента. Токены клиента MUST содержать audience API, которую принимает gateway. Определения MUST входить в realm локального контура и в bootstrap production-контура.
@@ -69,3 +67,19 @@ Gateway SHALL публиковать `POST /api/admin/compose-preview/plugin-bui
 
 - **WHEN** CLI публикует плагин служебной учёткой
 - **THEN** ни стандартный вывод, ни вывод ошибок MUST NOT содержать секрет клиента и полученный токен.
+
+### Requirement: CI регистрирует новый Compose Core через маршрут публикации
+
+DS Builder SHALL разрешать доверенной служебной учётке CI регистрацию нового Compose Core из проверенного ZIP через маршрут публикации превью. Разрешение MUST учитывать полномочия конкретной учётки, стенд, платформу, канал и источник. На dev разрешаются `develop` и PR в канале `dev`, а также релиз UIKit в канале `stable`. На prod разрешается релиз UIKit в канале `stable`. Обычная учётка издателя сохраняет возможность публикации для уже зарегистрированного Core.
+
+#### Scenario: Разрешённый источник и новый Core
+- **WHEN** доверенный издатель CI отправляет согласованные ZIP и мету в разрешённой комбинации
+- **THEN** DS Builder фиксирует регистрацию Core и запись превью в одной транзакции
+
+#### Scenario: Попытка опубликовать PR на prod
+- **WHEN** служебная учётка отправляет публикацию PR на prod
+- **THEN** DS Builder отклоняет запрос до записи Core и превью
+
+#### Scenario: У издателя нет разрешения на первую регистрацию
+- **WHEN** обычный издатель отправляет превью для новой версии Core
+- **THEN** DS Builder отклоняет регистрацию

@@ -63,6 +63,24 @@ it('saves only the explicitly chosen platform and uses the selection revision', 
     expect(await screen.findByRole('status')).toHaveTextContent('Версии библиотек сохранены');
 });
 
+it('labels latest using the ordinary Core when the first catalogue page contains only PR releases', async () => {
+    const pr = { ...b, releaseId: 'pr', version: '0.58.0-pr.42' };
+    vi.mocked(http.get).mockImplementation(async (url, config) => ({
+        data: String(url).endsWith('/core-settings')
+            ? report(b)
+            : config?.params.platform !== 'compose'
+              ? []
+              : config.params.latestEligibleOnly
+                ? [b]
+                : [pr],
+    }));
+    render(<Panel projectId="project" designSystemId="system" />);
+    await waitFor(() => expect(screen.getByLabelText('Compose: версия')).toBeEnabled());
+    fireEvent.click(screen.getByLabelText('Compose: версия'));
+    expect(await screen.findByRole('option', { name: 'Последняя (B)', exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: pr.version, exact: true })).toBeInTheDocument();
+});
+
 it('does not automatically select a version for an empty platform or offer editing in history', async () => {
     vi.mocked(http.get).mockResolvedValue({ data: report() });
     render(<Panel projectId="project" designSystemId="system" versionId="published" />);
@@ -270,7 +288,10 @@ it('refreshes a stale selection revision while preserving the unsaved version', 
               : [],
     }));
     vi.mocked(http.put)
-        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { code: 'CORE_SELECTION_STALE' } } })
+        .mockRejectedValueOnce({
+            isAxiosError: true,
+            response: { status: 409, data: { code: 'CORE_SELECTION_STALE' } },
+        })
         .mockResolvedValueOnce({ data: report(b, 3) });
     render(<Panel projectId="project" designSystemId="system" />);
     fireEvent.click(await screen.findByLabelText('Compose: канал'));
@@ -294,9 +315,11 @@ it('refreshes a stale selection revision while preserving the unsaved version', 
 });
 
 it('allows retrying a failed initial load', async () => {
-    vi.mocked(http.get).mockRejectedValueOnce(new Error('unavailable')).mockImplementation(async (url) => ({
-        data: String(url).endsWith('/core-settings') ? report() : [],
-    }));
+    vi.mocked(http.get)
+        .mockRejectedValueOnce(new Error('unavailable'))
+        .mockImplementation(async (url) => ({
+            data: String(url).endsWith('/core-settings') ? report() : [],
+        }));
     render(<Panel projectId="project" designSystemId="system" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Повторить' }));
     expect(await screen.findByLabelText('Compose: канал')).toBeInTheDocument();

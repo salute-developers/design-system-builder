@@ -393,7 +393,7 @@ internal object ComponentStatesTable : StateCatalogTable(
         "states",
         "core_release_states",
         "state_id",
-        listOf("component_id", "name", "description"),
+        listOf("component_id", "name", "description", "preview_only"),
     ),
 )
 
@@ -404,6 +404,7 @@ internal open class StateCatalogTable(sourceSql: String? = null) : ResolvedRevis
     val componentId = reference("component_id", ComponentsTable.id).nullable()
     val name = text("name")
     val description = text("description").nullable()
+    val previewOnly = bool("preview_only")
     val createdAt = timestamp("created_at")
     val updatedAt = timestamp("updated_at")
     override val primaryKey = PrimaryKey(id)
@@ -681,6 +682,7 @@ internal object PluginBuildsTable : Table("compose_preview_plugin_builds") {
     val protocolVersion = integer("protocol_version")
     val zipSha256 = text("zip_sha256")
     val storageKey = text("storage_key").nullable()
+    val pullRequestNumber = integer("pull_request_number").nullable()
     val sizeBytes = long("size_bytes")
     val fileCount = integer("file_count")
     val publishedBy = text("published_by")

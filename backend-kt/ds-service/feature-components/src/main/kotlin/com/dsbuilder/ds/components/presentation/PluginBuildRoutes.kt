@@ -5,6 +5,7 @@ import com.dsbuilder.ds.components.application.GetActivePluginBuildUseCase
 import com.dsbuilder.ds.components.application.PublishPluginBuild
 import com.dsbuilder.ds.components.application.PublishPluginBuildUseCase
 import com.dsbuilder.ds.components.domain.PreviewPluginPlatform
+import com.dsbuilder.ds.components.domain.PreviewPublicationSource
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.presentation.ErrorResponse
@@ -83,7 +84,10 @@ private fun Route.pluginBuildPublishRoute(
             if (bytes == null || request == null) {
                 return@post call.respondFailure(DsFailure.InvalidRequest("invalid_body"))
             }
-            val command = PublishPluginBuild(bytes, request.toCommand(), dryRun)
+            val source = request.publicationSource?.let {
+                PreviewPublicationSource(it.kind, it.pullRequestNumber, it.commit)
+            }
+            val command = PublishPluginBuild(bytes, request.toCommand(), dryRun, source)
             when (val result = publish.execute(platform, context, command)) {
                 is DsResult.Success -> when (platform) {
                     PreviewPluginPlatform.COMPOSE -> call.respond(PublishPluginBuildResponse.from(result.value, dryRun))

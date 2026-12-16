@@ -17,7 +17,8 @@ internal class RegisteredSeedReleases(
     private val platform: String,
     val channel: String,
 ) {
-    private val scope = "FROM core_releases WHERE library_id = ? AND platform::text = ? AND channel = ?"
+    private val scope = "FROM core_releases WHERE library_id = ? AND platform::text = ? AND channel = ? " +
+        "AND pull_request_number IS NULL"
     private val parameters by lazy {
         listOf(library, platform, channel).map { TextColumnType() to it }
     }

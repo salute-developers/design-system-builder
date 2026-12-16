@@ -102,7 +102,7 @@ def native_shards_for(paths, full, unverified, reasons):
         return set(NATIVE_SHARDS)
     selected = set()
     for path in paths:
-        if path.startswith('openspec/') or documentation_only(path):
+        if path.startswith('openspec/') or documentation_only(path) or path == 'frontend-kt/cli/USAGE.md':
             continue
         if path.startswith(('tools/verification/', '.verification/', '.github/')):
             return set(NATIVE_SHARDS)
@@ -156,6 +156,10 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
             jobs['openspec'] = True
             continue
         if documentation_only(path):
+            continue
+        if path == 'docker-compose.prod.yml':
+            selected.update(('backend-kt/app', 'backend-kt/ds-service/runtime', 'backend-kt/identity-gateway/runtime'))
+            reasons.append(f'{path}: production backend and identity deployment')
             continue
         if path.startswith(('tools/verification/', '.verification/module-graph', '.github/workflows/verification-')):
             broad.update(CONTOURS); packages.update(JS)

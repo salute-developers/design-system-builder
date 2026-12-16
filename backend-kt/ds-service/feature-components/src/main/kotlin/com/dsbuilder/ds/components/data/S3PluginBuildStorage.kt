@@ -66,11 +66,14 @@ class S3PluginBuildStorage(
         withContext(Dispatchers.IO) {
             objects("$root$buildId/").map { it.key() }.chunked(DELETE_BATCH).forEach { keys ->
                 val identifiers = keys.map { ObjectIdentifier.builder().key(it).build() }
-                client.deleteObjects(
+                val result = client.deleteObjects(
                     DeleteObjectsRequest.builder().bucket(bucket)
                         .delete(Delete.builder().objects(identifiers).build())
                         .build(),
                 )
+                result.errors().forEach { error ->
+                    logger.warn("Plugin file deletion from s3://{}/{} failed: {}", bucket, error.key(), error.code())
+                }
             }
         }
     }

@@ -1,8 +1,13 @@
 package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.application.ImportApiMeta
+import com.dsbuilder.ds.components.domain.StateNames
 import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.core.UUIDColumnType
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.util.UUID
 
@@ -19,7 +24,7 @@ internal class ExposedCoreReleaseImport {
         return TransactionManager.current().exec(
             """
                 SELECT id, meta_sha256 = ? AND source_meta = decode(?, 'base64') AND normalized_meta = ?::jsonb
-                    AND channel = ? AS
+                    AND channel = ? AND pull_request_number IS NOT DISTINCT FROM ?::integer AS
                 matches
                 FROM core_releases WHERE library_id = ? AND platform::text = ? AND version = ?
             """.trimIndent(),
@@ -28,6 +33,7 @@ internal class ExposedCoreReleaseImport {
                 command.sourceMetaBase64,
                 projection,
                 command.channel,
+                command.pullRequestNumber?.toString(),
                 ref.libraryId,
                 command.platform,
                 ref.version,
@@ -52,8 +58,9 @@ internal class ExposedCoreReleaseImport {
         TransactionManager.current().exec(
             """
                 INSERT INTO core_releases(id, library_id, platform, version, source_meta, meta_sha256,
-                normalized_meta, provenance, channel, created_at)
-                VALUES (?, ?, ?::component_platform, ?, decode(?, 'base64'), ?, ?::jsonb, 'imported', ?, clock_timestamp())
+                normalized_meta, provenance, channel, created_at, pull_request_number)
+                VALUES (?, ?, ?::component_platform, ?, decode(?, 'base64'), ?, ?::jsonb, 'imported', ?,
+                        clock_timestamp(), ?::integer)
             """.trimIndent(),
             listOf(UUIDColumnType() to id) +
                 listOf(
@@ -64,21 +71,43 @@ internal class ExposedCoreReleaseImport {
                     command.metaSha256,
                     projection,
                     command.channel,
+                    command.pullRequestNumber?.toString(),
                 )
                     .map { TextColumnType() to it },
         )
-        insertProjection(id)
-        advanceLatestCoreSelections(command.platform, requireNotNull(command.channel))
+        insertProjection(id, command)
+        if (command.pullRequestNumber == null) {
+            advanceLatestCoreSelections(command.platform, requireNotNull(command.channel))
+        }
         return id
     }
 
-    private fun insertProjection(id: UUID) {
+    private fun insertProjection(id: UUID, command: ImportApiMeta) {
         insertComponents(id)
-        insertProperties(id)
         insertStates(id)
+        if (command.pullRequestNumber != null) insertPreviewCommonStates(id, command.interactionStates.orEmpty())
+        insertProperties(id)
         insertPlatformParams(id)
         insertStableDependencies(id)
         insertDependencies(id)
+    }
+
+    private fun insertPreviewCommonStates(id: UUID, names: List<String>) {
+        if (names.isEmpty()) return
+        val keys = names.mapTo(hashSetOf(), StateNames::canonical)
+        val states = StableComponentStatesTable
+        states.selectAll().where { states.componentId.isNull() and (states.previewOnly eq true) }
+            .filter { StateNames.canonical(it[states.name]) in keys }
+            .forEach { state ->
+                TransactionManager.current().exec(
+                    "INSERT INTO core_release_states(release_id, state_id, name) VALUES (?, ?, ?)",
+                    listOf(
+                        UUIDColumnType() to id,
+                        UUIDColumnType() to state[states.id],
+                        TextColumnType() to state[states.name],
+                    ),
+                )
+            }
     }
 
     private fun insertComponents(id: UUID) {
@@ -102,8 +131,30 @@ internal class ExposedCoreReleaseImport {
             """
                 INSERT INTO core_release_properties
                 SELECT r.id, p.id, c.component_id, prop->>'name', (prop->>'type')::property_type,
-                    prop->>'defaultValue', prop->>'description', prop->'componentTargets', p.state_combinations,
-                    ARRAY(SELECT state_id FROM property_supported_states WHERE property_id = p.id),
+                    prop->>'defaultValue', prop->>'description', prop->'componentTargets',
+                    CASE WHEN r.pull_request_number IS NOT NULL AND prop->'stateSupport' IS NOT NULL
+                        THEN (prop #>> '{stateSupport,combinations}')::boolean ELSE p.state_combinations END,
+                    CASE WHEN r.pull_request_number IS NOT NULL THEN ARRAY(
+                        SELECT DISTINCT matching.id
+                        FROM (
+                            SELECT value AS name FROM jsonb_array_elements_text(prop #> '{stateSupport,states}')
+                            UNION ALL
+                            SELECT inherited.name FROM property_supported_states support
+                            JOIN states inherited ON inherited.id = support.state_id
+                            WHERE support.property_id = p.id AND prop->'stateSupport' IS NULL
+                        ) requested
+                        JOIN LATERAL (
+                            SELECT state.id FROM states state
+                            WHERE regexp_replace(lower(state.name), '[^[:alnum:]]', '', 'g') =
+                                  regexp_replace(lower(requested.name), '[^[:alnum:]]', '', 'g')
+                              AND ((state.component_id IS NULL AND NOT state.preview_only) OR EXISTS (
+                                SELECT 1 FROM core_release_states visible
+                                WHERE visible.release_id = r.id AND visible.state_id = state.id
+                                  AND (visible.component_id IS NULL OR visible.component_id = c.component_id)
+                              ))
+                            ORDER BY state.component_id NULLS FIRST, state.created_at, state.id LIMIT 1
+                        ) matching ON true
+                    ) ELSE ARRAY(SELECT state_id FROM property_supported_states WHERE property_id = p.id) END,
                     CASE WHEN prop->'values' IS NOT NULL THEN ARRAY(
                         SELECT v FROM jsonb_array_elements_text(prop->'values') WITH ORDINALITY e(v, n) ORDER BY n
                     ) END

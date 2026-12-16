@@ -58,6 +58,7 @@ internal class PublishPreviewPluginRemoteCommand(
     val dryRun: Boolean,
     val coreRelease: CoreReleaseRef? = null,
     val channel: String? = null,
+    val publicationSource: PreviewPublicationSource? = null,
 )
 
 /** Port отправки билда плагина на backend. */

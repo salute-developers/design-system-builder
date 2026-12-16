@@ -6,6 +6,7 @@ import com.dsbuilder.frontend.core.network.AuthenticatedHttpClientFactory
 import com.dsbuilder.frontend.core.network.AuthenticatedHttpResponse
 import com.dsbuilder.frontend.core.network.MultipartFile
 import com.dsbuilder.frontend.feature.components.application.PreviewPluginRemoteSource
+import com.dsbuilder.frontend.feature.components.application.PreviewPublicationSource
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginRemoteCommand
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginRemoteResult
 import com.dsbuilder.frontend.feature.components.domain.apimeta.ApiMetaManifest
@@ -45,6 +46,7 @@ internal class HttpPreviewPluginRemoteSource(
             command.coreRelease,
             command.archive.metaBytes,
             command.channel,
+            command.publicationSource,
         )
         val client = httpClientFactory.create(command.apiUrl.value, command.credential)
         val response = try {
@@ -150,10 +152,18 @@ private fun ApiMetaManifest.encodePreviewPluginMeta(
     release: CoreReleaseRef?,
     sourceBytes: ByteArray,
     channel: String?,
+    publicationSource: PreviewPublicationSource? = null,
 ): String = previewMetaJson.encodeToString(
     ApiMetaImportRequest.serializer(),
-    toImportRequest(platform.toApiMetaPlatform(), source, dryRun, release, sourceBytes, channel),
+    toImportRequest(platform.toApiMetaPlatform(), source, dryRun, release, sourceBytes, channel).copy(
+        publicationSource = publicationSource?.let {
+            PreviewPublicationSourceRequest(it.kind, it.pullRequestNumber, it.commit)
+        },
+    ),
 )
+
+@Serializable
+internal data class PreviewPublicationSourceRequest(val kind: String, val pullRequestNumber: Int?, val commit: String?)
 
 /**
  * Ответ публикации backend: нужные клиенту поля.
