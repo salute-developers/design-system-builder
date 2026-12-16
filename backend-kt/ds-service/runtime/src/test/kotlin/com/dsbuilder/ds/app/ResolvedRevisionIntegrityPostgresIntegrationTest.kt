@@ -1,7 +1,6 @@
 package com.dsbuilder.ds.app
 
 import org.flywaydb.core.Flyway
-import org.testcontainers.containers.PostgreSQLContainer
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
@@ -14,13 +13,12 @@ import kotlin.test.assertFailsWith
 class ResolvedRevisionIntegrityPostgresIntegrationTest {
     @Test
     fun `legacy duplicate system names do not block unrelated names and are not rewritten`() {
-        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "7").migrate()
+        IsolatedPostgresDatabase.empty(16).use { postgres ->
+            flyway(postgres, "7").measuredMigrate()
             DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                 insertSystemRevision(connection, "Legacy duplicate")
                 insertSystemRevision(connection, "Legacy duplicate")
-                flyway(postgres).migrate()
+                flyway(postgres).measuredMigrate()
                 insertSystemRevision(connection, "Unrelated unique")
                 assertEquals("3", scalar(connection, "SELECT count(*) FROM design_systems"))
                 connection.autoCommit = false
@@ -96,12 +94,11 @@ class ResolvedRevisionIntegrityPostgresIntegrationTest {
 
     @Test
     fun `resolved constraints protect inherited slots names and state owners after migration`() {
-        PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "6").migrate()
+        IsolatedPostgresDatabase.empty(16).use { postgres ->
+            flyway(postgres, "6").measuredMigrate()
             DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                 seedDev(connection)
-                flyway(postgres).migrate()
+                flyway(postgres).measuredMigrate()
                 val draft = scalar(connection, "SELECT id FROM design_system_versions WHERE status = 'draft'")
                 connection.autoCommit = false
                 assertRejected(
@@ -216,7 +213,7 @@ class ResolvedRevisionIntegrityPostgresIntegrationTest {
         """.trimIndent(),
     )
 
-    private fun flyway(postgres: PostgreSQLContainer<Nothing>, target: String = "latest") = Flyway.configure()
+    private fun flyway(postgres: IsolatedPostgresDatabase, target: String = "latest") = Flyway.configure()
         .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
         .locations("classpath:dsbuilder/ds/db/migration").target(target).load()
 

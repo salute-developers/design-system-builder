@@ -16,10 +16,10 @@ class AppearanceAxisRolesMigrationPostgresIntegrationTest {
     @Test
     fun `roles are migrated from flags by the fallback order and references hold`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
-            flyway(postgres, "2").migrate()
+            postgres.startMeasured()
+            flyway(postgres, "2").measuredMigrate()
             val fixture = connection(postgres).use(::seed)
-            flyway(postgres, null).migrate()
+            flyway(postgres, null).measuredMigrate()
 
             connection(postgres).use { connection ->
                 assertRoles(connection, fixture.sizeAndScheme, root = fixture.size, scheme = fixture.view)

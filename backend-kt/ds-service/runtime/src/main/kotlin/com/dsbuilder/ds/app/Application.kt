@@ -219,6 +219,7 @@ import com.dsbuilder.ds.designsystems.application.ListVersionsByDesignSystemUseC
 import com.dsbuilder.ds.designsystems.application.RevertDraftChangeUseCase
 import com.dsbuilder.ds.designsystems.application.RevertDraftChangesUseCase
 import com.dsbuilder.ds.designsystems.application.UpdateDesignSystemUseCase
+import com.dsbuilder.ds.designsystems.di.designSystemPublicationSyncModule
 import com.dsbuilder.ds.designsystems.di.designSystemsModule
 import com.dsbuilder.ds.designsystems.presentation.designDocumentRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemChangeRoutes
@@ -371,6 +372,7 @@ fun dsDependencyModules(
         single<BaselineSeedScope> { ExposedBaselineSeedScope() }
     },
     designSystemsModule,
+    designSystemPublicationSyncModule(configuration.publishSyncGatewayUri, configuration.publishSyncToken),
     themeImportModule,
     themesModule,
     tokensModule,

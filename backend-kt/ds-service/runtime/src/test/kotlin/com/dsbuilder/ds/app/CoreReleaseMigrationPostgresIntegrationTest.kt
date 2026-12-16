@@ -19,10 +19,10 @@ class CoreReleaseMigrationPostgresIntegrationTest {
     @Test
     fun `migration pins an explicitly unknown technical snapshot and protects stable import identities`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             val config = Flyway.configure().dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
                 .locations("classpath:dsbuilder/ds/db/migration")
-            config.target("25").load().migrate()
+            config.target("25").load().measuredMigrate()
             DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                 val ds = UUID.randomUUID()
                 val published = UUID.randomUUID()
@@ -64,7 +64,7 @@ class CoreReleaseMigrationPostgresIntegrationTest {
                         "INSERT INTO design_system_versions(id, design_system_id, version, snapshot, status, sequence_number, revision) VALUES ('$archived', '$ds', '0.9.0', '{\"legacy\":true}', NULL, NULL, NULL)",
                     )
                 }
-                assertEquals(MIGRATION_COUNT - 25, config.target("latest").load().migrate().migrationsExecuted)
+                assertEquals(MIGRATION_COUNT - 25, config.target("latest").load().measuredMigrate().migrationsExecuted)
                 val release =
                     scalar(
                         connection,

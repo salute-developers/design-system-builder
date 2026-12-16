@@ -24,12 +24,12 @@ class FlywayPostgresIntegrationTest {
     @Test
     fun `baseline migrates empty database adopts matching legacy schema and rejects drift`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             val cleanUrl = postgres.jdbcUrl
             val flyway = flyway(cleanUrl, postgres.username, postgres.password)
 
-            assertEquals(MIGRATION_COUNT, flyway.migrate().migrationsExecuted)
-            assertEquals(0, flyway.migrate().migrationsExecuted)
+            assertEquals(MIGRATION_COUNT, flyway.measuredMigrate().migrationsExecuted)
+            assertEquals(0, flyway.measuredMigrate().migrationsExecuted)
             assertTrue(flyway.validateWithResult().validationSuccessful)
             val migrated = connection(cleanUrl, postgres).use(SchemaFingerprintCalculator()::calculate)
             connection(cleanUrl, postgres).use(::assertComponentImportGuards)
@@ -41,10 +41,10 @@ class FlywayPostgresIntegrationTest {
                 .locations("classpath:dsbuilder/ds/db/migration")
                 .target("6")
                 .load()
-            assertEquals(6, flywayDev.migrate().migrationsExecuted)
+            assertEquals(6, flywayDev.measuredMigrate().migrationsExecuted)
             assertTrue(flywayDev.validateWithResult().validationSuccessful)
             val upgradedFlyway = flyway(upgradeUrl, postgres.username, postgres.password)
-            assertEquals(MIGRATION_COUNT - 6, upgradedFlyway.migrate().migrationsExecuted)
+            assertEquals(MIGRATION_COUNT - 6, upgradedFlyway.measuredMigrate().migrationsExecuted)
             assertTrue(upgradedFlyway.validateWithResult().validationSuccessful)
             assertEquals(migrated, connection(upgradeUrl, postgres).use(SchemaFingerprintCalculator()::calculate))
 
@@ -63,7 +63,7 @@ class FlywayPostgresIntegrationTest {
                 )
             }
             connection(matchingUrl, postgres).use { assertTrue(hasHistory(it)) }
-            val adopted = flyway(matchingUrl, postgres.username, postgres.password).migrate()
+            val adopted = flyway(matchingUrl, postgres.username, postgres.password).measuredMigrate()
             assertEquals(MIGRATION_COUNT - 1, adopted.migrationsExecuted)
             assertEquals(migrated, connection(matchingUrl, postgres).use(SchemaFingerprintCalculator()::calculate))
             connection(matchingUrl, postgres).use(::assertThemePaletteBackfill)
@@ -237,7 +237,7 @@ class FlywayPostgresIntegrationTest {
     }
 }
 
-internal const val MIGRATION_COUNT = 48
+internal const val MIGRATION_COUNT = 50
 
 /**
  * Последняя миграция перед разовыми переносами данных V46–V47: тесты старых миграций проверяют свои фикстуры без

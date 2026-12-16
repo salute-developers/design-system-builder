@@ -436,7 +436,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
         systemAdmin: Boolean,
         command: ComponentModelRepository.PropertyVariationCreate,
     ): PropertyVariation? {
-        if (!ComponentOwnership.canWriteProperty(projectId, systemAdmin, command.propertyId)) return null
+        if (!ComponentOwnership.canUseProperty(projectId, systemAdmin, command.propertyId)) return null
         if (!ComponentOwnership.canWriteVariation(projectId, systemAdmin, command.variationId)) return null
         val owner = StableVariationsTable.selectAll().where { StableVariationsTable.id eq command.variationId }
             .single()[StableVariationsTable.designSystemId]
@@ -451,7 +451,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
     override suspend fun deletePropertyVariation(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
         return PropertyVariationsTable.deleteWhere {
             (PropertyVariationsTable.id eq id) and
-                ComponentOwnership.writableProperty(PropertyVariationsTable.propertyId, projectId, systemAdmin) and
+                ComponentOwnership.linkedProperty(PropertyVariationsTable.propertyId, projectId, systemAdmin) and
                 ComponentOwnership.writableVariation(PropertyVariationsTable.variationId, projectId, systemAdmin)
         } > 0
     }
@@ -496,7 +496,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
         command: ComponentModelRepository.VariationAdjustmentCreate,
     ): VariationPlatformParamAdjustment? {
         if (!canWriteVpv(projectId, systemAdmin, command.vpvId)) return null
-        if (!canWritePlatformParam(projectId, systemAdmin, command.platformParamId)) return null
+        if (!canUsePlatformParam(projectId, systemAdmin, command.platformParamId)) return null
         EnumValueGuard.checkVariationAdjustment(command.vpvId)
         val designSystemId = VariationPropertyValuesTable.selectAll()
             .where { VariationPropertyValuesTable.id eq command.vpvId }
@@ -540,7 +540,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
                     VariationPlatformParamAdjustmentsTable.vpvId,
                     projectId,
                     systemAdmin,
-                ) and ComponentOwnership.writablePlatformParam(
+                ) and ComponentOwnership.linkedPlatformParam(
                     VariationPlatformParamAdjustmentsTable.platformParamId,
                     projectId,
                     systemAdmin,
@@ -592,7 +592,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
                     VariationPlatformParamAdjustmentsTable.vpvId,
                     projectId,
                     systemAdmin,
-                ) and ComponentOwnership.writablePlatformParam(
+                ) and ComponentOwnership.linkedPlatformParam(
                     VariationPlatformParamAdjustmentsTable.platformParamId,
                     projectId,
                     systemAdmin,
@@ -650,7 +650,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
         command: ComponentModelRepository.InvariantAdjustmentCreate,
     ): InvariantPlatformParamAdjustment? {
         if (!canWriteIpv(projectId, systemAdmin, command.ipvId)) return null
-        if (!canWritePlatformParam(projectId, systemAdmin, command.platformParamId)) return null
+        if (!canUsePlatformParam(projectId, systemAdmin, command.platformParamId)) return null
         EnumValueGuard.checkInvariantAdjustment(command.ipvId)
         val designSystemId = InvariantPropertyValuesTable.selectAll()
             .where { InvariantPropertyValuesTable.id eq command.ipvId }
@@ -694,7 +694,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
                     InvariantPlatformParamAdjustmentsTable.ipvId,
                     projectId,
                     systemAdmin,
-                ) and ComponentOwnership.writablePlatformParam(
+                ) and ComponentOwnership.linkedPlatformParam(
                     InvariantPlatformParamAdjustmentsTable.platformParamId,
                     projectId,
                     systemAdmin,
@@ -746,7 +746,7 @@ class ExposedComponentModelRepository : ComponentModelRepository {
                     InvariantPlatformParamAdjustmentsTable.ipvId,
                     projectId,
                     systemAdmin,
-                ) and ComponentOwnership.writablePlatformParam(
+                ) and ComponentOwnership.linkedPlatformParam(
                     InvariantPlatformParamAdjustmentsTable.platformParamId,
                     projectId,
                     systemAdmin,
@@ -853,9 +853,9 @@ private fun invariantAdjustment(row: ResultRow) = InvariantPlatformParamAdjustme
     row[InvariantPlatformParamAdjustmentsTable.updatedAt],
 )
 
-private fun canWritePlatformParam(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean =
-    platformParamRow(id)?.get(PropertyPlatformParamsTable.propertyId)
-        ?.let { ComponentOwnership.canWriteProperty(projectId, systemAdmin, it) } == true
+/** Платформенное имя, на которое может ссылаться поправка значения дизайн-системы. */
+private fun canUsePlatformParam(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean =
+    ComponentOwnership.canUsePlatformParam(projectId, systemAdmin, id)
 
 private fun canWriteVpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
     val row = VariationPropertyValuesTable.selectAll().where { VariationPropertyValuesTable.id eq id }
@@ -864,7 +864,7 @@ private fun canWriteVpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): B
     val designSystemId = ComponentStylesTable.selectAll().where { ComponentStylesTable.id eq styleId }
         .singleOrNull()?.get(ComponentStylesTable.designSystemId) ?: return false
     return ComponentOwnership.canWriteDesignSystem(projectId, systemAdmin, designSystemId) &&
-        ComponentOwnership.canWriteProperty(projectId, systemAdmin, row[VariationPropertyValuesTable.propertyId])
+        ComponentOwnership.canUseProperty(projectId, systemAdmin, row[VariationPropertyValuesTable.propertyId])
 }
 
 private fun canWriteIpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): Boolean {
@@ -875,7 +875,7 @@ private fun canWriteIpv(projectId: ProjectId, systemAdmin: Boolean, id: UUID): B
         systemAdmin,
         row[InvariantPropertyValuesTable.designSystemId],
     ) && row[InvariantPropertyValuesTable.componentId] in
-        ComponentOwnership.writableComponentIds(projectId, systemAdmin)
+        ComponentOwnership.linkedComponentIds(projectId, systemAdmin)
 }
 
 /** Код отказа `PATCH` свойства, чьи тип и список значений задаёт снимок релиза Core. */

@@ -59,6 +59,17 @@ internal object ComponentOwnershipQueries {
     ).select(ProjectDesignSystemComponentsTable.componentId).where {
         (ProjectComponentDesignSystemsTable.projectId neq p.value) or ProjectComponentDesignSystemsTable.projectId.isNull()
     }
+
+    /**
+     * Компоненты с активной связью с дизайн-системой проекта, доступной на запись. Основа права на данные одной
+     * дизайн-системы (оформления, значения, пересечения, поправки): связи компонента с другими проектами на него не
+     * влияют, в отличие от [writableComponentIds] для общего каталога.
+     */
+    fun linkedComponentIds(p: ProjectId) = writableComponents(p)
+    fun linkedPropertyIds(p: ProjectId) = properties(linkedComponentIds(p))
+    fun linkedPlatformParamIds(p: ProjectId) = platformParams(linkedPropertyIds(p))
+
+    /** Компоненты общего каталога, которые проект вправе менять: без связей с дизайн-системами других проектов. */
     fun writableComponentIds(
         p: ProjectId,
     ) = writableComponents(p).adjustWhere {
@@ -163,27 +174,25 @@ internal object ComponentOwnershipQueries {
     fun readableVariationIds(p: ProjectId) = variations(readableDs(p), readableComponents(p))
     fun writableVariationIds(p: ProjectId) = ownVariations(writableDs(p))
     fun readablePropertyIds(p: ProjectId) = properties(readableComponents(p))
-    fun writablePropertyIds(p: ProjectId) = properties(writableComponentIds(p))
     fun readableAppearanceIds(p: ProjectId) = appearances(readableDs(p), readableComponents(p))
-    fun writableAppearanceIds(p: ProjectId) = appearances(writableDs(p), writableComponentIds(p))
+    fun writableAppearanceIds(p: ProjectId) = appearances(writableDs(p), linkedComponentIds(p))
     fun readableAppearanceVariationIds(p: ProjectId) = appearanceVariations(readableAppearanceIds(p))
     fun writableAppearanceVariationIds(p: ProjectId) = appearanceVariations(writableAppearanceIds(p))
     fun readableStyleIds(p: ProjectId) = styles(readableDs(p), readableVariationIds(p))
     fun writableStyleIds(p: ProjectId) = styles(writableDs(p), writableVariationIds(p))
     fun readableCombinationIds(p: ProjectId) = combinations(readablePropertyIds(p), readableAppearanceIds(p))
-    fun writableCombinationIds(p: ProjectId) = combinations(writablePropertyIds(p), writableAppearanceIds(p))
+    fun writableCombinationIds(p: ProjectId) = combinations(linkedPropertyIds(p), writableAppearanceIds(p))
     fun readablePlatformParamIds(p: ProjectId) = platformParams(readablePropertyIds(p))
-    fun writablePlatformParamIds(p: ProjectId) = platformParams(writablePropertyIds(p))
     fun readableVpvIds(
         p: ProjectId,
     ) = vpvs(readablePropertyIds(p), readableStyleIds(p), readableAppearanceIds(p))
     fun writableVpvIds(
         p: ProjectId,
-    ) = vpvs(writablePropertyIds(p), writableStyleIds(p), writableAppearanceIds(p))
+    ) = vpvs(linkedPropertyIds(p), writableStyleIds(p), writableAppearanceIds(p))
     fun readableIpvIds(
         p: ProjectId,
     ) = ipvs(readablePropertyIds(p), readableDs(p), readableComponents(p), readableAppearanceIds(p))
     fun writableIpvIds(
         p: ProjectId,
-    ) = ipvs(writablePropertyIds(p), writableDs(p), writableComponentIds(p), writableAppearanceIds(p))
+    ) = ipvs(linkedPropertyIds(p), writableDs(p), linkedComponentIds(p), writableAppearanceIds(p))
 }

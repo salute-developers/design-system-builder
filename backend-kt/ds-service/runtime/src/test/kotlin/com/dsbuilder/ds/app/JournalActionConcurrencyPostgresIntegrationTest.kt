@@ -99,7 +99,7 @@ class JournalActionConcurrencyPostgresIntegrationTest {
                                             check(rows.next())
                                             val waitMillis = rows.getDouble(1)
                                             assertTrue(waitMillis > 0)
-                                            journalReport("dsb-journal-scale-metrics.txt")
+                                            journalReport("dsb-journal-concurrency-metrics.txt")
                                                 .appendText("race-$operation-lock-wait: $waitMillis ms\n")
                                         }
                                     }

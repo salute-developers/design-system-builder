@@ -16,7 +16,7 @@ class DesignSystemVisibilityMigrationPostgresIntegrationTest {
     @Test
     fun `existing and newly created systems are private and invalid values are rejected`() {
         PostgreSQLContainer<Nothing>("postgres:16-alpine").use { postgres ->
-            postgres.start()
+            postgres.startMeasured()
             fun flyway(target: String? = null): Flyway {
                 val configuration = Flyway.configure()
                     .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
@@ -24,11 +24,11 @@ class DesignSystemVisibilityMigrationPostgresIntegrationTest {
                 if (target != null) configuration.target(target)
                 return configuration.load()
             }
-            flyway("32").migrate()
+            flyway("32").measuredMigrate()
             DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { connection ->
                 connection.createStatement().use { statement ->
                     statement.execute("INSERT INTO design_systems(project_name) VALUES ('before-migration')")
-                    flyway().migrate()
+                    flyway().measuredMigrate()
                     statement.execute("INSERT INTO design_systems(project_name) VALUES ('after-migration')")
                     statement.executeQuery("SELECT visibility FROM design_systems ORDER BY project_name").use { rows ->
                         repeat(2) {

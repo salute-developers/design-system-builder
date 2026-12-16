@@ -24,6 +24,7 @@ class CreateDesignSystemVersionUseCase(
     private val transactions: PublicationTransactionRunner,
     private val repository: DesignSystemVersionRepository,
     private val repeatedRequests: IdempotentRequestRepository,
+    private val publicationSync: DesignSystemPublicationSync,
 ) {
     /** Публикует команду после проверки разрешения и повторяемости. */
     suspend fun execute(
@@ -35,7 +36,11 @@ class CreateDesignSystemVersionUseCase(
             return DsResult.Failure(DsFailure.InvalidRequest("idempotency_key_too_long"))
         }
         policy.require(context, "design-systems:write").valueOr { return it }
-        return publish(context, command, idempotencyKey)
+        val result = publish(context, command, idempotencyKey)
+        if (result is DsResult.Success) {
+            publicationSync.notifyPublished(context.projectId, result.value.designSystemId)
+        }
+        return result
     }
 
     private suspend fun publish(
