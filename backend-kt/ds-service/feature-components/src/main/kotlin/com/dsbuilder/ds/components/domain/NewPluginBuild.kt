@@ -26,4 +26,6 @@ data class NewPluginBuild(
     val coreRelease: com.dsbuilder.ds.core.domain.CoreReleaseRef,
     /** Физический каталог полной редакции файлов, независимый от логического build ID. */
     val storageKey: String = buildId,
+    /** PR, из которого получена сборка для явного выбора. */
+    val pullRequestNumber: Int? = null,
 )

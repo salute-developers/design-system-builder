@@ -32,7 +32,7 @@ internal object PropertyStateSetGuard {
         val property = PropertyRows.row(propertyId) ?: return
         val componentId = property[PropertiesTable.componentId]
         val combinations = property[PropertiesTable.stateCombinations]
-        val set = scoped(stateIds.distinct())
+        val set = scoped(stateIds.distinct(), componentId)
         val supported = if (combinations == null) null else supportedStates(propertyId)
         when (StateSetRule.check(componentId, supported, combinations == true, set)) {
             StateSetRule.Verdict.ALLOWED -> Unit
@@ -59,18 +59,30 @@ internal object PropertyStateSetGuard {
         .where { SelectedPropertySupportedStatesTable.propertyId eq propertyId }
         .map { StateNames.Scoped(it[ComponentStatesTable.componentId], it[ComponentStatesTable.name]) }
 
-    private fun scoped(ids: List<UUID>): List<StateNames.Scoped> {
+    private fun scoped(ids: List<UUID>, componentId: UUID?): List<StateNames.Scoped> {
         if (ids.isEmpty()) return emptyList()
         // Владелец относится к идентичности состояния, имя берём из выбранной версии Core.
         val stored = StableComponentStatesTable
         val states = stored.alias("stored_states")
         val selected = ComponentStatesTable
+        val compose by lazy(LazyThreadSafetyMode.NONE) { isCompose(componentId) }
         return states.join(selected, JoinType.LEFT, states[stored.id], selected.id)
-            .select(states[stored.componentId], states[stored.name], selected.name)
+            .select(states[stored.componentId], states[stored.name], states[stored.previewOnly], selected.name)
             .where { states[stored.id] inList ids }
             .map { row ->
-                val name = row.getOrNull(selected.name) ?: row[states[stored.name]]
+                val selectedName = row.getOrNull(selected.name)
+                if (row[states[stored.previewOnly]] && (selectedName == null || !compose)) {
+                    throw EditorRuleViolationException(
+                        "state_not_in_component",
+                        "The state is not in the selected Core",
+                    )
+                }
+                val name = selectedName ?: row[states[stored.name]]
                 StateNames.Scoped(row[states[stored.componentId]], name)
             }
     }
+
+    private fun isCompose(componentId: UUID?): Boolean = componentId != null &&
+        StableComponentsTable.select(StableComponentsTable.platform).where { StableComponentsTable.id eq componentId }
+            .singleOrNull()?.get(StableComponentsTable.platform) == ComponentPlatformDb.COMPOSE
 }

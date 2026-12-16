@@ -9,6 +9,7 @@ import com.dsbuilder.frontend.core.network.AuthenticatedHttpResponse
 import com.dsbuilder.frontend.core.network.AuthenticatedHttpResult
 import com.dsbuilder.frontend.core.network.MultipartFile
 import com.dsbuilder.frontend.feature.components.application.PreviewPluginArchive
+import com.dsbuilder.frontend.feature.components.application.PreviewPublicationSource
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginRemoteCommand
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginRemoteResult
 import com.dsbuilder.frontend.feature.components.data.HttpPreviewPluginRemoteSource
@@ -52,6 +53,7 @@ class HttpPreviewPluginRemoteSourceTest {
     private fun command(
         dryRun: Boolean,
         platform: TargetPlatform,
+        source: PreviewPublicationSource? = null,
     ) = PublishPreviewPluginRemoteCommand(
         platform = platform,
         apiUrl = ProjectApiUrl("https://api.test"),
@@ -77,6 +79,7 @@ class HttpPreviewPluginRemoteSourceTest {
         ),
         source = "api-meta.json",
         dryRun = dryRun,
+        publicationSource = source,
     )
 
     private suspend fun publish(dryRun: Boolean = true, platform: TargetPlatform = TargetPlatform.COMPOSE) =
@@ -101,6 +104,19 @@ class HttpPreviewPluginRemoteSourceTest {
         val support = meta.getValue("components").jsonArray.single().jsonObject.getValue("properties").jsonArray
             .single().jsonObject.getValue("stateSupport").jsonObject
         assertEquals("false", support.getValue("combinations").jsonPrimitive.content)
+    }
+
+    @Test
+    fun sendsPullRequestSourceInTheMetaPart() = runTest {
+        val sha = "a".repeat(40)
+        val source = PreviewPublicationSource("pull-request", 42, sha)
+        HttpPreviewPluginRemoteSource(factory).publish(command(true, TargetPlatform.COMPOSE, source))
+
+        val meta = Json.parseToJsonElement(uploads.single().second.last().bytes.decodeToString()).jsonObject
+        val publication = meta.getValue("publicationSource").jsonObject
+        assertEquals("pull-request", publication.getValue("kind").jsonPrimitive.content)
+        assertEquals("42", publication.getValue("pullRequestNumber").jsonPrimitive.content)
+        assertEquals(sha, publication.getValue("commit").jsonPrimitive.content)
     }
 
     @Test

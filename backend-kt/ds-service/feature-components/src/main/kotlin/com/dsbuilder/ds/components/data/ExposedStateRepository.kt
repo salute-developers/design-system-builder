@@ -155,14 +155,30 @@ class ExposedStateRepository : StateRepository {
 
     // Новое или переименованное состояние может сделать «тенью» одноимённое собственное состояние: списки признака
     // переходят на общее, как при импорте меты.
-    override suspend fun create(command: StateRepository.Create): ComponentState =
-        StableComponentStatesTable.insertReturning {
+    override suspend fun create(command: StateRepository.Create): ComponentState {
+        val states = StableComponentStatesTable
+        val materialized = promotePreviewState(command) ?: states.insertReturning {
             it[componentId] = command.componentId
             it[name] = command.name
             it[description] = command.description
-        }.single().let {
-            componentState(it, StableComponentStatesTable)
-        }.also { PropertyStateSupportStore.moveSupportOffShadows(listOf(it.name)) }
+        }.single()
+        return componentState(
+            materialized,
+            states,
+        ).also { PropertyStateSupportStore.moveSupportOffShadows(listOf(it.name)) }
+    }
+
+    private fun promotePreviewState(command: StateRepository.Create): ResultRow? {
+        if (command.componentId != null) return null
+        val states = StableComponentStatesTable
+        return states.updateReturning(
+            where = { states.componentId.isNull() and (states.name eq command.name) and (states.previewOnly eq true) },
+        ) {
+            it[previewOnly] = false
+            it[description] = command.description
+            it[updatedAt] = Instant.now()
+        }.singleOrNull()
+    }
 
     override suspend fun update(id: UUID, command: StateRepository.Update): ComponentState? =
         StableComponentStatesTable.updateReturning(where = { StableComponentStatesTable.id eq id }) {

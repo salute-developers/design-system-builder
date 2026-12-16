@@ -176,6 +176,8 @@ GitHub Actions summary сохраняет commit и digest каждого усп
 
 ## Служебная учётка публикации Compose preview plugin
 
+Для регистрации нового Compose Core из CI задайте `DS_COMPOSE_PREVIEW_CI_ENVIRONMENT=dev` на dev или `prod` на prod и `DS_COMPOSE_PREVIEW_CI_SUBJECT` со значением `sub` токена служебной учётки этого стенда. Это ID служебного пользователя Keycloak. Роль `compose_preview_publisher` по-прежнему обязательна. Без настроек публикация CI с явным источником отклоняется. Для увеличения лимита чтения статусов PR можно задать `DS_PREVIEW_GITHUB_TOKEN` с правом чтения репозитория `plasma-android`.
+
 CI репозитория `plasma-android` публикует плагин служебной учёткой Keycloak `dsbuilder-preview-publisher` (`client_credentials`) с единственной ролью `compose_preview_publisher`. Учётка принимается только маршрутами публикации `POST /api/admin/compose-preview/plugin-builds` и `POST /api/admin/web-preview/plugin-builds` (роль и заголовок `X-Compose-Preview-Publisher` общие для обеих платформ): импорт API-меты остаётся за системным администратором, а проектные маршруты требуют членства в проекте.
 
 - **Выдача.** Задайте `PREVIEW_PUBLISHER_CLIENT_SECRET` (по умолчанию имя клиента `dsbuilder-preview-publisher`, `PREVIEW_PUBLISHER_CLIENT_ID`) и перезапустите bootstrap Keycloak: он создаёт роль, клиент, audience mapper и назначает роль service account. Без секрета клиент не создаётся.

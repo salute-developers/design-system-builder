@@ -4,6 +4,7 @@ package com.dsbuilder.ds.app
 
 import com.dsbuilder.ds.components.application.PluginArchiveLimits
 import com.dsbuilder.ds.components.application.PluginBuildStorage
+import com.dsbuilder.ds.components.application.PreviewPullRequestStatus
 import com.dsbuilder.ds.components.application.StoredPluginBuild
 import com.dsbuilder.ds.components.application.sha256Hex
 import com.dsbuilder.ds.components.domain.PreviewPluginPlatform
@@ -33,6 +34,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.koin.dsl.module
 import java.io.ByteArrayOutputStream
 import java.sql.DriverManager
 import java.time.Instant
@@ -93,6 +95,270 @@ class PluginBuildPublishHttpPostgresIntegrationTest {
         assertEquals(HttpStatusCode.Forbidden, publish(otherLibrary, Actor.PUBLISHER, dryRun = false).status)
         assertEquals(putsBeforeRejected, storage.puts)
         assertEquals(1, count("core_releases WHERE provenance = 'imported'"))
+    }
+
+    @Test
+    fun `CI PR publication is selectable but does not activate or displace regular preview`() {
+        var closed = false
+        withService(
+            keepBuilds = 0,
+            ciEnvironment = "dev",
+            pullRequests = PreviewPullRequestStatus { numbers, remove ->
+                if (closed) remove(numbers)
+            },
+        ) {
+            val develop = archive(uikit = "0.55.0-dev.$COMMIT_A", channel = "dev", libraryId = "uikit-compose")
+            val pr =
+                archive(
+                    commit = COMMIT_B,
+                    uikit = "0.55.0-pr.42.$COMMIT_B",
+                    channel = "dev",
+                    libraryId = "uikit-compose",
+                )
+            val source = """{"kind":"pull-request","pullRequestNumber":42,"commit":"$COMMIT_B"}"""
+            publish(develop, Actor.PUBLISHER, false, """{"kind":"develop"}""").ok()
+            publish(pr, Actor.PUBLISHER, true, source).ok()
+            assertEquals(0, count("core_releases WHERE pull_request_number = 42"))
+            assertEquals("published", publish(pr, Actor.PUBLISHER, false, source).ok().string("outcome"))
+            assertEquals("unchanged", publish(pr, Actor.PUBLISHER, false, source).ok().string("outcome"))
+            assertEquals(COMMIT_A.take(12), active(Actor.USER).ok().string("buildId"))
+            assertEquals(1, count("core_releases WHERE pull_request_number = 42"))
+            assertEquals(1, count("core_release_preview_builds WHERE build_id = '${COMMIT_B.take(12)}'"))
+            assertEquals(2, buildIds().size)
+            closed = true
+            val stable = archive(commit = COMMIT_C, libraryId = "uikit-compose")
+            publish(stable, Actor.PUBLISHER, false, """{"kind":"release"}""").ok()
+            assertTrue(COMMIT_B.take(12) !in buildIds())
+        }
+    }
+
+    private suspend fun createSystem(): String {
+        val creation = service.builder.client.post("/api/design-systems") {
+            actor(Actor.ADMIN)
+            header("Idempotency-Key", UUID.randomUUID().toString())
+            contentType(ContentType.Application.Json)
+            setBody("""{"name":"preview-isolation","projectName":"preview-isolation"}""")
+        }
+        assertEquals(HttpStatusCode.Created, creation.status, creation.bodyAsText())
+        val id = json.parseToJsonElement(creation.bodyAsText()).jsonObject.string("id")
+        return "/api/design-systems/$id"
+    }
+
+    private suspend fun selectCore(root: String, channel: String, release: String): HttpResponse {
+        val settings = service.builder.client.get("$root/core-settings") { actor(Actor.ADMIN) }.ok()
+        val context = settings.getValue("context").jsonObject
+        return service.builder.client.put("$root/core-settings/compose") {
+            actor(Actor.ADMIN)
+            contentType(ContentType.Application.Json)
+            setBody(
+                """{"channel":"$channel","releaseId":"$release","expectedDraftId":${context.getValue(
+                    "draftId",
+                )},"expectedCoreSelectionRevision":${context.getValue("coreSelectionRevision")}}""",
+            )
+        }
+    }
+
+    @Test
+    fun `PR keeps only latest and selected builds outside the ordinary rollback window`() {
+        var closed = false
+        withService(
+            keepBuilds = 1,
+            ciEnvironment = "dev",
+            pullRequests = PreviewPullRequestStatus { numbers, remove ->
+                if (closed) remove(numbers)
+            },
+        ) {
+            suspend fun preview(sha: String) {
+                val pr =
+                    archive(commit = sha, uikit = "0.55.0-pr.42.$sha", channel = "dev", libraryId = "uikit-compose")
+                publish(
+                    pr,
+                    Actor.PUBLISHER,
+                    false,
+                    """{"kind":"pull-request","pullRequestNumber":42,"commit":"$sha"}""",
+                ).ok()
+            }
+            val root = createSystem()
+            preview(COMMIT_A)
+            selectCore(root, "dev", query("SELECT id FROM core_releases WHERE pull_request_number = 42")).ok()
+            preview(COMMIT_B)
+            preview(COMMIT_C)
+            assertEquals(setOf(COMMIT_A.take(12), COMMIT_C.take(12)), buildIds())
+            val release = """{"kind":"release"}"""
+            publish(archive(commit = COMMIT_D, libraryId = "uikit-compose"), Actor.PUBLISHER, false, release).ok()
+            closed = true
+            val next = archive(commit = "e".repeat(40), uikit = "0.55.1", libraryId = "uikit-compose")
+            publish(next, Actor.PUBLISHER, false, release).ok()
+            assertEquals(setOf(COMMIT_A.take(12), COMMIT_D.take(12), "e".repeat(12)), buildIds())
+        }
+    }
+
+    @Test
+    fun `late GitHub response cannot delete a build selected after publication`() {
+        lateinit var finish: suspend (Set<Int>) -> Unit
+        withService(ciEnvironment = "dev", pullRequests = PreviewPullRequestStatus { _, remove -> finish = remove }) {
+            val root = createSystem()
+            val pr =
+                archive(
+                    commit = COMMIT_B,
+                    uikit = "0.55.0-pr.42.$COMMIT_B",
+                    channel = "dev",
+                    libraryId = "uikit-compose",
+                )
+            val source = """{"kind":"pull-request","pullRequestNumber":42,"commit":"$COMMIT_B"}"""
+            publish(pr, Actor.PUBLISHER, false, source).ok()
+            selectCore(root, "dev", query("SELECT id FROM core_releases WHERE pull_request_number = 42")).ok()
+            finish(setOf(42))
+            assertEquals(setOf(COMMIT_B.take(12)), buildIds())
+        }
+    }
+
+    @Test
+    fun `cleaned PR disappears from catalog and stale selection fails`() {
+        var closed = false
+        withService(
+            keepBuilds = 0,
+            ciEnvironment = "dev",
+            pullRequests = PreviewPullRequestStatus { numbers, remove ->
+                if (closed) remove(numbers)
+            },
+        ) {
+            val root = createSystem()
+            suspend fun catalog(): String {
+                val response = service.builder.client.get("$root/core-releases?platform=compose&channel=dev") {
+                    actor(Actor.ADMIN)
+                }
+                assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+                return response.bodyAsText()
+            }
+            val pr =
+                archive(
+                    commit = COMMIT_B,
+                    uikit = "0.55.0-pr.42.$COMMIT_B",
+                    channel = "dev",
+                    libraryId = "uikit-compose",
+                )
+            val source = """{"kind":"pull-request","pullRequestNumber":42,"commit":"$COMMIT_B"}"""
+            publish(pr, Actor.PUBLISHER, false, source).ok()
+            val release = query("SELECT id FROM core_releases WHERE pull_request_number = 42")
+            assertTrue(release in catalog())
+            closed = true
+            publish(archive(libraryId = "uikit-compose"), Actor.PUBLISHER, false, """{"kind":"release"}""").ok()
+            assertTrue(release !in catalog())
+            assertEquals(HttpStatusCode.BadRequest, selectCore(root, "dev", release).status)
+        }
+    }
+
+    @Test
+    fun `PR shared states and property API are isolated from ordinary releases`() = withService(ciEnvironment = "dev") {
+        val stable = archive(libraryId = "uikit-compose")
+        val ordinaryMeta = metaBody().replace(
+            """"platformNames":["shape"]""",
+            """"platformNames":["shape"],"stateSupport":{"states":["hovered"],"combinations":false}""",
+        )
+        publish(stable, Actor.PUBLISHER, false, """{"kind":"release"}""", ordinaryMeta).ok()
+        val root = createSystem()
+        suspend fun states() = service.builder.client.get("$root/states") {
+            actor(Actor.ADMIN)
+        }.let { response ->
+            assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+            response.bodyAsText()
+        }
+        selectCore(root, "stable", query("SELECT id FROM core_releases WHERE version = '0.55.0'")).ok()
+        val before = states()
+        assertTrue("hovered" in before, before)
+
+        val pr =
+            archive(commit = COMMIT_B, uikit = "0.55.0-pr.42.$COMMIT_B", channel = "dev", libraryId = "uikit-compose")
+        val source = """{"kind":"pull-request","pullRequestNumber":42,"commit":"$COMMIT_B"}"""
+        val prMeta = metaBody().replace(
+            """"components":""",
+            """"interactionStates":["hovered","pr-focus"],"components":""",
+        )
+            .replace(
+                """"platformNames":["shape"]""",
+                """"platformNames":[{"name":"shape","deprecated":{"message":"PR only"}}],"stateSupport":{"states":["pr-focus"],"combinations":true}""",
+            )
+        publish(pr, Actor.PUBLISHER, false, source, prMeta).ok()
+        assertEquals(before, states())
+        val release = query("SELECT id FROM core_releases WHERE pull_request_number = 42")
+        selectCore(root, "dev", release).ok()
+        assertTrue("pr-focus" in states())
+        assertEquals(
+            "true:pr-focus",
+            query(
+                "SELECT p.state_combinations::text || ':' || s.name FROM core_release_properties p " +
+                    "JOIN states s ON s.id = p.supported_state_ids[1] WHERE p.release_id = '$release' AND p.name = 'shape'",
+            ),
+        )
+        assertEquals(
+            "true",
+            query("SELECT deprecated::text FROM core_release_platform_params WHERE release_id = '$release'"),
+        )
+
+        val next = archive(commit = COMMIT_C, uikit = "0.55.1", libraryId = "uikit-compose")
+        publish(next, Actor.PUBLISHER, false, """{"kind":"release"}""").ok()
+        assertEquals(
+            "false:hovered:false",
+            query(
+                "SELECT p.state_combinations::text || ':' || s.name || ':' || a.deprecated::text " +
+                    "FROM core_release_properties p JOIN states s ON s.id = p.supported_state_ids[1] " +
+                    "JOIN core_release_platform_params a ON a.release_id = p.release_id AND a.property_id = p.property_id " +
+                    "JOIN core_releases r ON p.release_id = r.id WHERE r.version = '0.55.1' AND p.name = 'shape'",
+            ),
+        )
+        val previewState = query("SELECT id FROM states WHERE name = 'pr-focus' AND preview_only")
+        val promoted = service.builder.client.post("/api/design-systems/catalog/states") {
+            actor(Actor.ADMIN)
+            contentType(ContentType.Application.Json)
+            setBody("""{"name":"pr-focus"}""")
+        }
+        assertEquals(HttpStatusCode.Created, promoted.status, promoted.bodyAsText())
+        assertEquals(previewState, query("SELECT id FROM states WHERE name = 'pr-focus' AND NOT preview_only"))
+    }
+
+    @Test
+    fun `PR shared states replace hidden local state IDs in inherited property support`() = withService(
+        ciEnvironment = "dev",
+    ) {
+        val stable = archive(libraryId = "uikit-compose")
+        val ordinaryMeta = metaBody().replace("hovered", "preview-focus").replace(
+            """"platformNames":["shape"]""",
+            """"platformNames":["shape"],"stateSupport":{"states":["preview-focus"],"combinations":false}""",
+        )
+        publish(stable, Actor.PUBLISHER, false, """{"kind":"release"}""", ordinaryMeta).ok()
+        val pr =
+            archive(commit = COMMIT_B, uikit = "0.55.0-pr.42.$COMMIT_B", channel = "dev", libraryId = "uikit-compose")
+        val source = """{"kind":"pull-request","pullRequestNumber":42,"commit":"$COMMIT_B"}"""
+        val prMeta = metaBody().replace("hovered", "preview-focus").replace(
+            """"components":""",
+            """"interactionStates":["preview-focus"],"components":""",
+        )
+        publish(pr, Actor.PUBLISHER, false, source, prMeta).ok()
+        assertEquals(
+            "true",
+            query(
+                "SELECT (state.component_id IS NULL)::text FROM core_release_properties prop " +
+                    "JOIN core_releases release ON release.id = prop.release_id " +
+                    "JOIN states state ON state.id = prop.supported_state_ids[1] WHERE release.pull_request_number = 42",
+            ),
+        )
+        assertEquals(
+            "false",
+            query(
+                "SELECT (state.component_id IS NULL)::text FROM property_supported_states support " +
+                    "JOIN states state ON state.id = support.state_id WHERE state.name = 'preview-focus'",
+            ),
+        )
+    }
+
+    @Test
+    fun `prod CI rejects PR sources before creating a Core or uploading files`() = withService(ciEnvironment = "prod") {
+        val pr = archive(uikit = "0.55.0-pr.42.$COMMIT_A", channel = "dev", libraryId = "uikit-compose")
+        val source = """{"kind":"pull-request","pullRequestNumber":42,"commit":"$COMMIT_A"}"""
+        assertEquals(HttpStatusCode.Forbidden, publish(pr, Actor.PUBLISHER, false, source).status)
+        assertEquals(0, count("core_releases WHERE pull_request_number = 42"))
+        assertEquals(0, storage.puts)
     }
 
     @Test
@@ -627,7 +893,13 @@ class PluginBuildPublishHttpPostgresIntegrationTest {
             .use { connection -> connection.createStatement().use { it.execute(value) } }
     }
 
-    private suspend fun publish(bytes: ByteArray, actor: Actor, dryRun: Boolean = true): HttpResponse =
+    private suspend fun publish(
+        bytes: ByteArray,
+        actor: Actor,
+        dryRun: Boolean = true,
+        source: String? = null,
+        normalizedMeta: String = metaBody(),
+    ): HttpResponse =
         service.builder.client.post("$PATH?dryRun=$dryRun") {
             actor(actor)
             setBody(
@@ -641,7 +913,8 @@ class PluginBuildPublishHttpPostgresIntegrationTest {
                                 append(HttpHeaders.ContentDisposition, "filename=\"plugin.zip\"")
                             },
                         )
-                        append("meta", releaseMetaBody(metaBody(), bytes))
+                        val meta = releaseMetaBody(normalizedMeta, bytes)
+                        append("meta", source?.let { meta.dropLast(1) + ",\"publicationSource\":$it}" } ?: meta)
                     },
                 ),
             )
@@ -796,14 +1069,19 @@ class PluginBuildPublishHttpPostgresIntegrationTest {
     private fun withService(
         storage: InMemoryStorage? = InMemoryStorage(),
         keepBuilds: Int = 5,
+        ciEnvironment: String? = null,
+        pullRequests: PreviewPullRequestStatus = PreviewPullRequestStatus { _, _ -> },
         body: suspend PluginBuildPublishHttpPostgresIntegrationTest.() -> Unit,
     ) {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
                 application {
-                    partialCatalogModule(
-                        configuration(postgres, keepBuilds),
+                    module(
+                        configuration(postgres, keepBuilds, ciEnvironment),
                         storage?.let { mapOf(PreviewPluginPlatform.COMPOSE to it) }.orEmpty(),
+                        dependencyOverrides = partialCatalogOverrides() + module {
+                            single<PreviewPullRequestStatus> { pullRequests }
+                        },
                     )
                 }
                 service = Service(postgres, this)
@@ -813,7 +1091,7 @@ class PluginBuildPublishHttpPostgresIntegrationTest {
         }
     }
 
-    private fun configuration(postgres: IsolatedPostgresDatabase, keepBuilds: Int) = DsServiceConfiguration(
+    private fun configuration(postgres: IsolatedPostgresDatabase, keepBuilds: Int, ciEnvironment: String?) = DsServiceConfiguration(
         port = 0,
         databaseUrl = postgres.jdbcUrl,
         databaseUser = postgres.username,
@@ -827,6 +1105,8 @@ class PluginBuildPublishHttpPostgresIntegrationTest {
         composePreviewPlugin = ComposePreviewPluginConfiguration(
             publicBaseUrl = PUBLIC_BASE,
             keepBuilds = keepBuilds,
+            ciEnvironment = ciEnvironment,
+            ciSubject = "compose-publisher",
             limits = PluginArchiveLimits(),
         ),
     )

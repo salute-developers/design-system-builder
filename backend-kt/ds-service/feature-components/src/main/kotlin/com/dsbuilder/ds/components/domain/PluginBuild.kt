@@ -30,4 +30,6 @@ data class PluginBuild(
     val active: Boolean,
     /** Физический каталог полной редакции файлов, независимый от логического build ID. */
     val storageKey: String = buildId,
+    /** PR, из которого получена сборка для явного выбора. */
+    val pullRequestNumber: Int? = null,
 )

@@ -139,7 +139,9 @@ class GeneratedDesignSystemComponentInitializer(
         val properties = rows.associate { (key, row) -> key to row[PropertiesTable.id] }
         val enums = rows.filter { (_, row) -> row[PropertiesTable.type] == PropertyTypeDb.ENUM }
             .associate { (key, row) -> key to EnumValueGuard.definition(row) }
-        val states = ComponentStatesTable.selectAll().where { ComponentStatesTable.componentId.isNull() }
+        val states = ComponentStatesTable.selectAll().where {
+            ComponentStatesTable.componentId.isNull() and (ComponentStatesTable.previewOnly eq false)
+        }
             .associate { it[ComponentStatesTable.name] to it[ComponentStatesTable.id] }
         val params = PropertyPlatformParamsTable.selectAll().associate { row ->
             ParamKey(
