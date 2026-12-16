@@ -24,3 +24,5 @@
 ## Влияние
 
 В DS Builder меняются правила приёма Compose ZIP в `ds-service`, хранение происхождения Core, выбор последней версии, полномочия служебных клиентов и команда публикации в `frontend-kt/cli`. В `plasma-android` меняются workflow сборки и публикации, а также запуск после выпуска Compose UIKit. Настройки CI закрепляют версию JVM CLI и отдельные учётные данные для dev и prod.
+
+Планировщик `tools/verification/` учитывает `docker-compose.prod.yml` как вход backend и Keycloak. Справка CLI `USAGE.md` выбирает проверки CLI и дистрибутива. Снимок `.verification/module-graph.json` обновляется после слияния свежего `dev`.
