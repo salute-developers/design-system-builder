@@ -8,6 +8,7 @@ PLATFORM=""
 CHANNEL=""
 CLI="${DSBUILDER_CLI:-}"
 REGISTER_CORE=0
+REGISTER_ONLY=0
 
 usage() {
   cat <<'USAGE'
@@ -30,6 +31,7 @@ Options:
   --platform compose|react  Plugin platform: compose (Compose plugin) or react (web plugin).
   --channel stable|dev     Publication channel (required, independent of the archive and server).
   --from FILE|URL           Plugin archive: a local file or an http(s) address.
+  --register-core-only      Import Core and exit without publishing the preview.
   --register-core           Import Core from the same archive with the local setup administrator before publication.
   --gateway-url URL         Gateway URL. Env: GATEWAY_URL. Default: http://localhost:8080.
   --cli PATH                dsbuilder CLI with the `preview-plugin` command. Env: DSBUILDER_CLI. By default the
@@ -59,6 +61,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --channel) CHANNEL="${2:-}"; shift 2 ;;
+    --register-core-only) REGISTER_CORE=1; REGISTER_ONLY=1; shift ;;
     --register-core) REGISTER_CORE=1; shift ;;
     --from)
       PLUGIN_SOURCE="${2:-}"
@@ -133,6 +136,7 @@ if [[ "$REGISTER_CORE" == "1" ]]; then
   fi
   DSBUILDER_GATEWAY_URL="$GATEWAY_URL" DSBUILDER_PROJECT_CLIENT_ID="${DSBUILDER_PROJECT_CLIENT_ID:-dsbuilder-api}" \
     "$ROOT_DIR/backend-kt/bootstrap-base.sh" --import-core-request "$request"
+  if [[ "$REGISTER_ONLY" == "1" ]]; then exit 0; fi
 fi
 
 # The Keycloak dev realm (backend-kt/identity-gateway) creates this service account with the publisher role only.

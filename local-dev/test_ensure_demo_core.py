@@ -111,6 +111,12 @@ class DemoCoreTest(unittest.TestCase):
                 helper = root / 'ensure-local-preview-core.sh'
                 with helper.open('a') as f:
                     f.write('cat "$2" > "$SETUP_TEST_CORE_CONTENT"\n')
+                with (root / 'docker').open('a') as docker:
+                    docker.write('case "$*" in *printenv*) echo dev ;; esac\n')
+                for platform in ('compose', 'web'):
+                    archive = root / f'local-dev/{platform}-preview/preview-{platform}-plugin.zip'
+                    archive.parent.mkdir(parents=True)
+                    archive.touch()
                 (root / 'package').mkdir()
                 (root / 'package/meta.json').write_text('{}')
                 archive = root / 'preview.zip'
@@ -129,7 +135,7 @@ class DemoCoreTest(unittest.TestCase):
                 steps = [i for i, x in enumerate(events) if x.startswith('ensure-local-preview-core.sh')]
                 self.assertEqual(int(expected), len(steps))
                 if expected:
-                    publication = next(i for i, x in enumerate(events) if x.startswith('publish-preview-plugin.sh'))
+                    publication = next(i for i, x in enumerate(events) if x.startswith('publish-preview-plugin.sh') and '--register-core-only' not in x)
                     seed = next(i for i, x in enumerate(events) if x.startswith('seed-local-design-system.sh'))
                     self.assertLess(publication, steps[0])
                     self.assertLess(steps[0], seed)

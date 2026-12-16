@@ -63,7 +63,7 @@
       "backend-kt/ds-service/build.gradle.kts": "f2225836cdfe7f4a9466a1afcb1685c193c218fb00cc3489ce319b1dc9f99309",
       "backend-kt/ds-service/core/build.gradle.kts": "00bb24e1f4988c04eeb10f1aba19829f19fbdb5d6c34655118776963aafff300",
       "backend-kt/ds-service/feature-components/build.gradle.kts": "3efe058da7a9fcdd61e41b38cefbfa25010f82eb79a128cd2b111c31a48bc3c3",
-      "backend-kt/ds-service/feature-design-systems/build.gradle.kts": "a5c4e27af7be07c207161e8b6a881568e0f3384a953a97bf7994e3c261c075fd",
+      "backend-kt/ds-service/feature-design-systems/build.gradle.kts": "75521990ed776b30190ba200880aeeffa209dea659ffd2c10ec49639b045f512",
       "backend-kt/ds-service/feature-themes/build.gradle.kts": "186a57e0e6b341053514c8728948b86aa4f17231c1554785a9b7f4d547a9c4ba",
       "backend-kt/ds-service/feature-tokens/build.gradle.kts": "0647b3810081b5a086dbd14b9a3e78f3a467cdf7dc5b2cfccfd56f7789d78e38",
       "backend-kt/ds-service/gradle.properties": "b5bbf47c39c7c17029a003fb23d4737a346714eec43fdd26152e31138fada5b9",

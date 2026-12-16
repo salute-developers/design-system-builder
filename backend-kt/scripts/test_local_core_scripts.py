@@ -39,6 +39,27 @@ class LocalCoreScriptsTest(unittest.TestCase):
         self.assertIn("Set DSBUILDER_WEB_CORE_VERSION", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_wrong_seed_library_is_rejected_before_gateway_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            curl = root / "curl"
+            curl.write_text("#!/bin/sh\ntouch gateway-called\nexit 1\n")
+            curl.chmod(0o755)
+            (root / "request.json").write_text(json.dumps({"coreRelease": {"libraryId": "wrong"}}))
+            (root / "meta.json").write_text(json.dumps([{"componentName": "Button", "params": []}]))
+            for expected, args in (("uikit-compose", ["--import-core-request", "request.json"]),
+                                   ("plasma-new-hope", [])):
+                with self.subTest(expected=expected):
+                    env = dict(PATH=str(root) + os.pathsep + os.environ["PATH"],
+                               DSBUILDER_REQUIRED_CORE_LIBRARY=expected,
+                               DSBUILDER_WEB_API_META="meta.json", DSBUILDER_WEB_CORE_VERSION="1",
+                               DSBUILDER_WEB_CORE_LIBRARY="wrong")
+                    result = subprocess.run(["bash", str(ROOT / "backend-kt/bootstrap-base.sh"), *args],
+                                            cwd=root, env=env, text=True, capture_output=True, timeout=5)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"Expected Core library {expected}, got 'wrong'", result.stderr)
+                    self.assertFalse((root / "gateway-called").exists())
+
     def test_setup_checks_meta_version_before_any_stack_changes(self):
         for arguments, version, external in (
             ([], None, False), ([], None, True), (["--reset"], "  ", True),
@@ -49,6 +70,10 @@ class LocalCoreScriptsTest(unittest.TestCase):
                 shutil.copy2(ROOT / "setup-local.sh", root / "setup-local.sh")
                 (root / "backend-kt").mkdir()
                 (root / "bin").mkdir()
+                for platform in ("compose", "web"):
+                    archive = root / f"local-dev/{platform}-preview/preview-{platform}-plugin.zip"
+                    archive.parent.mkdir(parents=True)
+                    archive.touch()
                 docker = root / "bin/docker"
                 docker.write_text('#!/bin/sh\nprintf "docker:%s\\n" "$*" >> "$SETUP_TEST_LOG"\n')
                 backend = root / "backend-kt/start-local.sh"
@@ -59,7 +84,8 @@ class LocalCoreScriptsTest(unittest.TestCase):
                 env = {key: value for key, value in os.environ.items() if key not in ("DSBUILDER_WEB_CORE_VERSION", "DSBUILDER_WEB_API_META", "COMPOSE_COMPONENTS_PACKAGE", "COMPOSE_PREVIEW_PLUGIN_ZIP", "WEB_PREVIEW_PLUGIN_ZIP", "LOCAL_ICONS_SOURCE")}
                 env.update(PATH=str(root / "bin") + os.pathsep + env["PATH"], SETUP_TEST_LOG=str(log))
                 if external:
-                    env["DSBUILDER_WEB_API_META"] = "/external.json"
+                    (root / "external.json").touch()
+                    env["DSBUILDER_WEB_API_META"] = str(root / "external.json")
                 if version is not None:
                     env["DSBUILDER_WEB_CORE_VERSION"] = version
                 result = subprocess.run(["/bin/bash", str(root / "setup-local.sh"), *arguments], env=env, text=True, capture_output=True, check=False)
@@ -100,7 +126,15 @@ class LocalCoreScriptsTest(unittest.TestCase):
             compose_archive.parent.mkdir(parents=True)
             compose_archive.write_text("compose-archive")
             stubs = {
-                "bin/docker": "exit 0",
+                "bin/docker": """
+case "$*" in
+    *printenv*COMPOSE*) echo stable ;;
+    *printenv*WEB*) echo dev ;;
+    *"up -d --build client") echo client >> "$SETUP_TEST_LOG" ;;
+esac
+""",
+                "ensure-local-preview-core.sh": "exit 0",
+                "publish-local-documentation.sh": "exit 0",
                 "bin/curl": '''
 while [ "$1" != "--output" ]; do shift; done
 printf "download|%s\n" "$3" >> "$SETUP_TEST_LOG"
@@ -117,11 +151,17 @@ printf "rebuilt-web-archive" > "$SETUP_TEST_ORIGINAL"
                 "publish-preview-plugin.sh": '''
 test "$GATEWAY_URL" = http://localhost:18080
 if [ "$2" = compose ]; then
-    test "$7" = --register-core
+    test "$4" = stable
+    if [ "$#" = 7 ]; then
+        test "$7" = --register-core-only
+        printf "register|%s\n" "$6" >> "$SETUP_TEST_LOG"
+        exit 0
+    fi
     test "$(cat "$6")" = "compose-archive"
     printf "compose|%s\n" "$6" >> "$SETUP_TEST_LOG"
 else
     test "$2" = react
+    test "$4" = dev
     test "$#" = 6
     test "$(cat "$6")" = "web-archive"
     printf "publish|%s\n" "$6" >> "$SETUP_TEST_LOG"
@@ -156,8 +196,10 @@ fi
                     calls = log.read_text().splitlines()
                     if source == url:
                         self.assertEqual(calls.pop(0), "download|" + url)
-                    bootstrap, compose, publication = calls
-                    self.assertEqual(compose, "compose|" + str(compose_archive))
+                    bootstrap, registration, client, compose, publication = calls
+                    self.assertEqual(client, "client")
+                    self.assertEqual(registration, compose.replace("compose|", "register|"))
+                    self.assertNotEqual(compose, "compose|" + str(compose_archive))
                     archive = bootstrap.removeprefix("bootstrap|")
                     self.assertEqual(publication, "publish|" + archive)
                     self.assertFalse(Path(archive).exists())
