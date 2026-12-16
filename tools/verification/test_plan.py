@@ -113,7 +113,17 @@ class SelectionTest(unittest.TestCase):
         self.assertIn('frontend-kt/cli', selected['selected'])
         self.assertTrue(selected['jobs']['delivery'])
         self.assertIn(':cli:npmPackCliNodeSmoke', selected['tasks']['frontend-kt']['ci'])
+        self.assertNotIn('native-macos-arm64', selected['frontend_shards'])
+        self.assertIn('native-macos-arm64', selected['deferred_frontend_shards'])
         self.assertEqual(self.select('frontend-kt/cli/README.md')['contours'], [])
+
+    def test_production_compose_selects_its_backend_and_identity_services(self):
+        selected = self.select('docker-compose.prod.yml')
+        self.assertEqual(selected['contours'], ['backend-kt'])
+        self.assertTrue({'backend-kt/app', 'backend-kt/ds-service/runtime',
+                         'backend-kt/identity-gateway/runtime'}.issubset(selected['selected']))
+        self.assertFalse(selected['frontend_shards'])
+        self.assertFalse(any('unknown input' in reason for reason in selected['reasons']))
 
     def test_codeql_configuration_selects_every_analysis_language(self):
         for path in ('.github/workflows/codeql.yml', '.github/codeql/config.yml'):
