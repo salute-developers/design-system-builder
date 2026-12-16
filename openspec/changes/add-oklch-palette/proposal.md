@@ -22,7 +22,7 @@
 ## Impact
 
 - **backend-kt/ds-service**:
-  - миграция Flyway со следующим свободным номером (на `origin/dev` сейчас `V54`): таблица и данные; подъём `MIGRATION_COUNT` в тестах Flyway;
+  - миграция Flyway со следующим свободным номером (на `origin/dev` сейчас `V55`): таблица и данные; подъём `MIGRATION_COUNT` в тестах Flyway;
   - `feature-tokens`: таблица Exposed, порт и репозиторий OKLCH-палитры, `ListPaletteUseCase` с цветовым пространством, разбор `colorSpace` в `PaletteRoutes`;
   - `openapi/documentation.yaml`: параметр `colorSpace` каталога и ответ `400 INVALID_COLOR_SPACE` (`route-manifest.json` query-параметры не описывает и не меняется);
   - интеграционный тест миграции и ручки.
