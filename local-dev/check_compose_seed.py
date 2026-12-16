@@ -27,11 +27,14 @@ def free_port():
 
 
 class Run:
+    platform = "compose"
+
     def __init__(self, directory):
         self.directory = directory.resolve()
         self.directory.mkdir(parents=True, exist_ok=True)
         require(not any(self.directory.iterdir()), 'Каталог отчёта уже занят; выберите новый --report-dir')
-        self.report = dict(status='failed', stages=[])
+        self.report = dict(status='failed', stages=[], platform=self.platform,
+                           sha=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip())
         self.env = dict(os.environ)
         # Не наследуем пользовательские секреты и переназначения баз/хранилищ.
         for name in list(self.env):
@@ -60,6 +63,7 @@ class Run:
         self.started = False
         self.pat_id = None
         self.pat = None
+        self.refresh_token = None
 
     def command(self, name, args, cwd=ROOT, env=None, timeout=1800):
         log = self.directory / (name + '.log')
@@ -74,7 +78,7 @@ class Run:
                 os.killpg(process.pid, signal.SIGKILL)
                 raw, _ = process.communicate()
         output = raw.decode(errors='replace')
-        for secret in (self.token, self.pat):
+        for secret in (self.token, self.pat, self.refresh_token):
             if secret:
                 output = output.replace(secret, '[redacted]')
         log.write_text(output)
@@ -102,12 +106,14 @@ class Run:
         with urllib.request.urlopen(self.base + '/realms/dsbuilder/protocol/openid-connect/token', data, timeout=60) as res:
             session = json.load(res)
         self.token = session['access_token']
+        self.refresh_token = session.get('refresh_token')
         return session
 
     def stage(self, name, operation):
         stage = dict(name=name, status='failed')
         self.report['stages'].append(stage)
-        print(f'[compose-seed] {name}', flush=True)
+        started = time.monotonic()
+        print(f'[{self.platform}-seed] {name}', flush=True)
         try:
             result = operation()
             if result is not None:
@@ -117,6 +123,7 @@ class Run:
             stage['error'] = str(error)
             raise
         finally:
+            stage['seconds'] = round(time.monotonic() - started, 2)
             write_report(self.report, self.directory)
         return result
 
@@ -267,17 +274,7 @@ class Run:
                     if item['severity'] == 'blocking' and item['location']['platform'] == 'compose']
         require(not blocking, f'Есть блокирующие проблемы совместимости Compose Core: {blocking[:2]}')
         self.exported = self.api('POST', self.ds + '/component-config/export?version=draft', {'platform': 'compose'})
-        issued = self.api('POST', '/api/settings/personal-access-tokens', dict(name='Compose seed readback',
-            scopes=['design-systems:read', 'tenants:read', 'tokens:read', 'components:read'], ttlSeconds=3600))
-        self.pat_id, self.pat = issued['token']['id'], issued['secret']
-        self.snapshot = self.directory / 'snapshot'
-        self.snapshot.mkdir()
-        cli = ROOT / 'frontend-kt/cli/build/install/cli-jvm/bin/dsbuilder'
-        env = dict(self.env, DSBUILDER_API_URL=self.base, DSBUILDER_API_KEY=self.pat)
-        link = f'dsbuilder://projects/{self.project_id}/design-systems/{self.system_id}?version=draft&platform=compose'
-        self.command('fetch', [cli, 'ds', 'fetch', '--design-system', link, '--platform', 'compose',
-                              '--destination', self.snapshot, '--to', self.snapshot / '.sdds/components'], env=env)
-        self.snapshot_ready = True
+        self.fetch()
         errors, results = [], {}
         for name, verify in (
             ('theme', lambda: verify_theme(ROOT / 'local-dev/design-system/theme', tokens, values,
@@ -296,9 +293,23 @@ class Run:
         (self.directory / 'export.json').write_text(json.dumps(self.exported, ensure_ascii=False, indent=2))
         return results
 
+    def fetch(self):
+        issued = self.api('POST', '/api/settings/personal-access-tokens', dict(name=self.platform + ' seed readback',
+            scopes=['design-systems:read', 'tenants:read', 'tokens:read', 'components:read'], ttlSeconds=3600))
+        self.pat_id, self.pat = issued['token']['id'], issued['secret']
+        self.snapshot = self.directory / 'snapshot'
+        self.snapshot.mkdir()
+        cli = ROOT / 'frontend-kt/cli/build/install/cli-jvm/bin/dsbuilder'
+        env = dict(self.env, DSBUILDER_API_URL=self.base, DSBUILDER_API_KEY=self.pat)
+        cli_platform = 'react' if self.platform == 'web' else self.platform
+        link = f'dsbuilder://projects/{self.project_id}/design-systems/{self.system_id}?version=draft&platform={cli_platform}'
+        self.command('fetch', [cli, 'ds', 'fetch', '--design-system', link, '--platform', cli_platform,
+                              '--destination', self.snapshot, '--to', self.snapshot / '.sdds/components'], env=env)
+        self.snapshot_ready = True
+
     def browser(self):
         session = self.login()
-        context = dict(projectId=self.project_id, designSystemId=self.system_id, tenantId=self.tenant_id)
+        context = dict(projectId=self.project_id, designSystemId=self.system_id, tenantId=self.tenant_id, seedPlatform=self.platform)
         # Только окружение дочернего процесса, не файл с credentials.
         env = dict(self.env, DSB_SEED_GATEWAY=self.base, DSB_SEED_CONTEXT=json.dumps(context),
                    DSB_SEED_SESSION=json.dumps(session), DSB_SEED_PREVIEW=json.dumps(self.preview),

@@ -28,6 +28,17 @@ class SeedTest(unittest.TestCase):
         self.assertTrue(any(c.get('size') == 'm' and c.get('label-placement') == 'outer'
                             and c.get('required-placement') == 'start' for c in entry['combinations']))
 
+    def test_fast_check_rejects_broken_state_token_and_nested_style(self):
+        from seed_checks import verify_compose
+        metadata = [dict(componentName='Button', params=[dict(id='text')])]
+        for prop in (dict(type='color', states=[dict(value='unknown.color')]),
+                     dict(type='component_style', value='unknown.style'),
+                     dict(type='component_style', value='button.unknown')):
+            config = dict(invariants=dict(text=prop))
+            entries = [dict(componentName='button', styleName='button', config=config)]
+            with self.assertRaisesRegex(SeedError, 'unknown'):
+                verify_compose(ROOT, entries, metadata)
+
     def test_canonical_matches_importer_examples(self):
         for name in ('CheckBox', 'check-box', 'CHECK_BOX'):
             self.assertEqual('checkbox', canonical(name))

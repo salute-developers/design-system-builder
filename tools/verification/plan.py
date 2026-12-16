@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
+from seed_paths import seed_platforms
 from graph import ROOT, SNAPSHOT, inputs
 
 CONTOURS = ('backend-kt', 'frontend-kt')
@@ -139,7 +140,7 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
     unverified = set()
     if full:
         packages.update(JS)
-    jobs = {k: full for k in ('contract', 'delivery', 'seed', 'process', 'openspec')}
+    jobs = {k: full for k in ('contract', 'delivery', 'process', 'openspec')}
     languages = set(('javascript-typescript', 'python', 'actions')) if full else set()
     if validate:
         for c in CONTOURS:
@@ -188,9 +189,7 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
                 selected.add('frontend-kt/plugins/android-studio')
             elif 'validate-js' in path:
                 packages.update(JS)
-            elif 'compose-seed' in path:
-                jobs['seed'] = True
-            else:
+            elif 'compose-seed' not in path:
                 broad.update(CONTOURS); packages.update(JS)
             languages.add('actions')
             continue
@@ -211,10 +210,9 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
             selected.add('backend-kt/ds-service/feature-components')
         if path.startswith('backend-kt/docker/minio/') or path.startswith('frontend-kt/cli/distribution/'):
             jobs['delivery'] = True
-        if path.startswith(('local-dev/', 'check-compose-seed', 'refresh-local-dev-assets',
+        if path.startswith(('local-dev/', 'check-compose-seed', 'check-web-seed', 'refresh-local-dev-assets',
                             'backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json',
                             'backend-kt/ds-service/runtime/src/test/resources/compose-seed/core-import.json')):
-            jobs['seed'] = True
             selected.add('frontend-kt/feature-components')
             broad.add('backend-kt'); packages.add('js/apps/client')
             continue
@@ -256,6 +254,8 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
     contours = sorted({p.split('/')[0] for p in selected})
     if packages:
         contours.append('js')
+    platforms = seed_platforms(paths, diff_unavailable=full, reasons=reasons)
+    jobs.update(seed_compose='compose' in platforms, seed_web='web' in platforms)
     jobs['javascript'] = bool(packages)
     jobs.update(backend='backend-kt' in contours, frontend='frontend-kt' in contours,
                 ide='frontend-kt/plugins/android-studio' in selected,

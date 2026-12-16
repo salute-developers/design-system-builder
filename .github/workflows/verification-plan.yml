@@ -26,8 +26,10 @@ on:
         value: ${{ jobs.plan.outputs.contract }}
       delivery:
         value: ${{ jobs.plan.outputs.delivery }}
-      seed:
-        value: ${{ jobs.plan.outputs.seed }}
+      seed_compose:
+        value: ${{ jobs.plan.outputs.seed_compose }}
+      seed_web:
+        value: ${{ jobs.plan.outputs.seed_web }}
       process:
         value: ${{ jobs.plan.outputs.process }}
       openspec:
@@ -50,7 +52,8 @@ jobs:
       figma: ${{ steps.select.outputs.figma }}
       contract: ${{ steps.select.outputs.contract }}
       delivery: ${{ steps.select.outputs.delivery }}
-      seed: ${{ steps.select.outputs.seed }}
+      seed_compose: ${{ steps.select.outputs.seed_compose }}
+      seed_web: ${{ steps.select.outputs.seed_web }}
       process: ${{ steps.select.outputs.process }}
       openspec: ${{ steps.select.outputs.openspec }}
     steps:
@@ -68,7 +71,7 @@ jobs:
           if [[ "$EVENT_NAME" == workflow_dispatch || "$EVENT_NAME" == schedule ]]; then
             args+=(--all)
           elif [[ "$EVENT_NAME" == pull_request ]]; then
-            BASE_SHA=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+            BASE_SHA=$(git merge-base "$BASE_SHA" "$HEAD_SHA") || args+=(--all)
           fi
           python3 tools/verification/plan.py --base "$BASE_SHA" --head "$HEAD_SHA" \
             "${args[@]}" --github-output "$GITHUB_OUTPUT" --output verification-plan.json
