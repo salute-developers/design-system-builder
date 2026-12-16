@@ -27,7 +27,7 @@ internal object AppearanceEditorConfigurationOperations {
         command: AppearanceEditorRepository.NewAppearance,
     ): Appearance? {
         if (!ComponentOwnership.canWriteDesignSystem(projectId, systemAdmin, command.designSystemId)) return null
-        if (command.componentId !in ComponentOwnership.writableComponentIds(projectId, systemAdmin)) return null
+        if (command.componentId !in ComponentOwnership.linkedComponentIds(projectId, systemAdmin)) return null
         val component = ComponentsTable.selectAll()
             .where { ComponentsTable.id eq command.componentId }.singleOrNull() ?: return null
         val designSystemId = command.designSystemId

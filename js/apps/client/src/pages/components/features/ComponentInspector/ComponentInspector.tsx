@@ -27,7 +27,7 @@ import {
     type ThemeMode,
 } from './inspectorTokens';
 import { InspectorGroup } from './InspectorGroup';
-import { InspectorStoryArgs } from './InspectorStoryArgs';
+import { InspectorStoryArgs, hasStoryControls } from './InspectorStoryArgs';
 import { InspectorConfiguration } from './InspectorConfiguration';
 import { InspectorVariants } from './InspectorVariants';
 import { StyleReferenceContext } from './StyleReferenceContext';
@@ -332,7 +332,7 @@ export const ComponentInspector = (props: ComponentInspectorProps) => {
                     </div>
                     <div className="component-inspector-scroll">
                         {/* Параметры story действуют только на превью: отдельно от вариаций, которые задают источник правки. */}
-                        {storyArgs?.properties.length ? (
+                        {hasStoryControls(storyArgs) ? (
                             <InspectorGroup title="Предпросмотр">
                                 <div className="component-variation-targets">
                                     <InspectorStoryArgs storyArgs={storyArgs} />

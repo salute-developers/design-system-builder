@@ -1,5 +1,8 @@
 package com.dsbuilder.ds.app
 
+import java.net.URI
+import java.net.URISyntaxException
+
 /**
  * Environment-backed immutable runtime configuration.
  *
@@ -18,6 +21,8 @@ package com.dsbuilder.ds.app
  * @property projectsServiceUrl адрес standalone projects-service для повторной проверки прав.
  * @property projectsInternalApiKey ключ внутреннего access-check standalone сервиса.
  * @property composePreviewPlugin storages and limits of Compose and web preview plugin publication
+ * @property publishSyncGateway базовый адрес шлюза синхронизации после публикации ДС.
+ * @property publishSyncToken токен шлюза синхронизации после публикации ДС.
  */
 data class DsServiceConfiguration(
     val port: Int,
@@ -35,6 +40,8 @@ data class DsServiceConfiguration(
     val projectsInternalApiKey: String = "",
     val composeSeedCoreChannel: String = "stable",
     val webSeedCoreChannel: String = "stable",
+    val publishSyncGateway: String = "",
+    val publishSyncToken: String = "",
 ) {
     init {
         require(webSeedCoreChannel in setOf("dev", "stable")) {
@@ -45,7 +52,27 @@ data class DsServiceConfiguration(
         }
     }
 
+    /** Проверенный адрес шлюза синхронизации, если он задан. */
+    val publishSyncGatewayUri: URI? = publishSyncGateway.takeIf(String::isNotBlank)?.let(::validateSyncGateway)
+
     companion object {
+        private const val MAX_PORT = 65_535
+        private const val SYNC_GATEWAY_ERROR =
+            "DS_PUBLISH_SYNC_GATEWAY должен быть базовым HTTPS-адресом с хостом и допустимым портом, " +
+                "без логина, пароля, параметров запроса и фрагмента"
+
+        private fun validateSyncGateway(value: String): URI {
+            val uri = try {
+                URI(value.trim())
+            } catch (_: URISyntaxException) {
+                throw IllegalArgumentException(SYNC_GATEWAY_ERROR)
+            }
+            require(uri.scheme.equals("https", ignoreCase = true) && uri.host != null) { SYNC_GATEWAY_ERROR }
+            require(uri.port == -1 || uri.port in 1..MAX_PORT) { SYNC_GATEWAY_ERROR }
+            require(uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) { SYNC_GATEWAY_ERROR }
+            return uri
+        }
+
         /** Reads and validates the service configuration from [environment]. */
         fun fromEnvironment(environment: Map<String, String> = System.getenv()): DsServiceConfiguration =
             DsServiceConfiguration(
@@ -65,6 +92,8 @@ data class DsServiceConfiguration(
                 composeSeedCoreChannel = environment["DS_COMPOSE_SEED_CORE_CHANNEL"] ?: "stable",
                 webSeedCoreChannel = environment["DS_WEB_SEED_CORE_CHANNEL"] ?: "stable",
                 composePreviewPlugin = ComposePreviewPluginConfiguration.fromEnvironment(environment),
+                publishSyncGateway = environment["DS_PUBLISH_SYNC_GATEWAY"].orEmpty(),
+                publishSyncToken = environment["DS_PUBLISH_SYNC_TOKEN"].orEmpty(),
             )
 
         private const val DEFAULT_PORT = 8085

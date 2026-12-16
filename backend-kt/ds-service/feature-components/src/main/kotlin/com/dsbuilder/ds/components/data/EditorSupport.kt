@@ -31,7 +31,7 @@ internal object EditorSupport {
                     projectId,
                     systemAdmin,
                 ) and
-                ComponentOwnership.writableComponent(ComponentAppearancesTable.componentId, projectId, systemAdmin)
+                ComponentOwnership.linkedComponent(ComponentAppearancesTable.componentId, projectId, systemAdmin)
         }.singleOrNull()
 
     /** Оформление, которое участник вправе читать, либо `null`. */

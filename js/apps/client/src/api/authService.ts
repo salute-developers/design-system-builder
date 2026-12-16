@@ -1,3 +1,4 @@
+import { listenAuthChanges } from './syncTabs';
 import { tokenStore } from './tokenStore';
 import { refreshTokens, logoutOnServer, loginWithPassword } from './keycloak';
 
@@ -61,9 +62,7 @@ let observedIdentity = readAuthorizationIdentity();
 const observeUserChange = () => {
     if (observedIdentity !== readAuthorizationIdentity()) notifySessionReset();
 };
-window.addEventListener('storage', (event) => {
-    if (event.key === null || event.key.startsWith('auth.')) observeUserChange();
-});
+listenAuthChanges(observeUserChange);
 
 export const authService = {
     getSessionSignal() {

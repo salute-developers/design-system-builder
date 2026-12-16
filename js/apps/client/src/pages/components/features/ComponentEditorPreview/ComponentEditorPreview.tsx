@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { Config, DesignSystem, Theme } from '../../../../controllers';
 import { isDebugMode } from '../../../../utils/debugMode';
-import { SegmentButtonItem, SelectButton, SelectButtonItem } from '../../../../components';
+import { SegmentButtonItem, SelectButtonItem } from '../../../../components';
 import {
     COMPOSE_HOST_DEFAULTS,
     ComposePreviewSlot,
@@ -31,12 +31,11 @@ import {
     Root,
     StyledPreviewShadow,
     StyledComponentWrapper,
-    StyledStorySelector,
     StyledPreviewUnavailable,
 } from './ComponentEditorPreview.styles';
 import { restorePaletteColor } from '../../../../palette/activePalette';
 import { iconPreviewAsset, useIconCatalog } from '../../../../modules/icons';
-import type { StoryArgs, StoryArgValue } from './storyArgs';
+import type { StoryArgs, StoryArgValue, StoryChoice } from './storyArgs';
 
 interface ComponentEditorPreviewProps {
     config: Config;
@@ -164,8 +163,17 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
     // Story web-плагина, выбранная пользователем; принадлежит компоненту `owner`. Без выбора плагин описывает story
     // по умолчанию.
     const [selectedWebStory, setSelectedWebStory] = useState<{ owner: string; id: string }>();
+    // Истории web-плагина хранятся отдельно от описания: список нужен и пока плагин описывает выбранную историю, и
+    // после ошибки её описания, чтобы вернуться к другой.
+    const [webStories, setWebStories] = useState<{ owner: string; items: StoryChoice['items'] }>();
     const composePreviewMetadata = loadedComposeMetadata?.owner === componentName ? loadedComposeMetadata : undefined;
     const webStoryId = selectedWebStory?.owner === componentName ? selectedWebStory.id : undefined;
+    // Описание действует, только если оно про текущий компонент и выбранную историю: пока плагин описывает новую
+    // историю, поля и значения прежней не показываются и в payload не попадают.
+    const currentWebDescription =
+        webDescription?.componentId === componentName && (!webStoryId || webDescription.storyId === webStoryId)
+            ? webDescription
+            : undefined;
     const coreCompose = useComposePreviewHost('compose');
     const composePluginUrl = coreCompose?.pluginUrl;
     const composeLocationStatus = usePreviewLocationStatus('compose');
@@ -384,7 +392,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         }
         if (webWaiting) return undefined;
         if (relatedReason) return { error: relatedReason };
-        const description = webDescription?.componentId === componentName ? webDescription : undefined;
+        const description = currentWebDescription;
         // Значения по умолчанию в payload не нужны: плагин сам берёт их из story.
         const storyProps = description
             ? Object.fromEntries(
@@ -426,7 +434,7 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         theme,
         theme.getRevision(),
         themeMode,
-        webDescription,
+        currentWebDescription,
         webExampleProps,
         webStoryId,
         designSystem,
@@ -481,6 +489,9 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         if (description.relatedComponents) {
             setKnownRelated({ owner: description.componentId, names: description.relatedComponents });
         }
+        if (description.stories) {
+            setWebStories({ owner: description.componentId, items: description.stories });
+        }
         setWebDescription((previousDescription) => {
             setWebExampleProps((previousValues) => describedValues(previousDescription, previousValues, description));
             return description;
@@ -493,15 +504,16 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
     }, []);
 
     // Выбор story web-плагина: аргументы прежней story в новую не переносятся, панель строится заново по её `describe`.
-    const onWebStorySelect = (item: SelectButtonItem) => {
-        const id = String(item.value);
-        if (id === (webStoryId ?? webDescription?.storyId)) return;
-        setSelectedWebStory({ owner: componentName, id });
-        setWebExampleProps({});
-    };
-    const webStories = webDescription?.componentId === componentName ? (webDescription.stories ?? []) : [];
-    const webStoryItems = webStories.map((story) => ({ label: story.name, value: story.id }));
-    const selectedWebStoryItem = webStoryItems.find((item) => item.value === (webStoryId ?? webDescription?.storyId));
+    // Выбор показывает инспектор первой строкой «Предпросмотра»: поверх превью его закрывал слой iframe плагина.
+    const currentWebStoryId = webStoryId ?? webDescription?.storyId;
+    const onWebStorySelect = useCallback(
+        (id: string) => {
+            if (id === currentWebStoryId) return;
+            setSelectedWebStory({ owner: componentName, id });
+            setWebExampleProps({});
+        },
+        [componentName, currentWebStoryId],
+    );
 
     // Аргументы story показывает инспектор: превью отдаёт ему описание активного рендерера, значения и их изменение.
     // Аргумент с именем вариации не показывается — его значение задаёт выбор в «Variants».
@@ -519,16 +531,29 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         const description =
             scope === 'compose'
                 ? composeDescription
-                : scope === 'web' && webDescription?.componentId === componentName
-                  ? webDescription
+                : scope === 'web'
+                  ? currentWebDescription
                   : undefined;
-        if (!scope || !description) return undefined;
+        // Значение списка — выбранная пользователем история: она видна сразу, до ответа плагина на `describe`.
+        const stories =
+            scope === 'web' && webStories?.owner === componentName && webStories.items.length > 1
+                ? {
+                      items: webStories.items,
+                      selected: currentWebStoryId ?? webStories.items[0].id,
+                      onSelect: onWebStorySelect,
+                  }
+                : undefined;
+        if (!scope || (!description && !stories)) return undefined;
         const hidden = new Set(variationKey.split(','));
         return {
-            key: `${scope}:${componentName}:${description.storyId}`,
-            properties: description.properties.filter((property) => !hidden.has(property.name.toLowerCase())),
+            key: `${scope}:${componentName}:${description?.storyId ?? currentWebStoryId}`,
+            // Описание выбранной истории завершилось ошибкой: остаётся только выбор истории.
+            properties: (description?.properties ?? []).filter(
+                (property) => !hidden.has(property.name.toLowerCase()),
+            ),
             values: scope === 'compose' ? composeExampleProps : webExampleProps,
             onChange: scope === 'compose' ? onComposeArg : onWebArg,
+            ...(stories ? { stories } : {}),
         };
     }, [
         activeRenderer,
@@ -537,9 +562,12 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
         composeExampleProps,
         onComposeArg,
         onWebArg,
+        currentWebStoryId,
+        onWebStorySelect,
         variationKey,
-        webDescription,
+        currentWebDescription,
         webExampleProps,
+        webStories,
     ]);
     useEffect(() => onStoryArgsChange?.(storyArgs), [onStoryArgsChange, storyArgs]);
     useEffect(() => () => onStoryArgsChange?.(undefined), [onStoryArgsChange]);
@@ -593,16 +621,6 @@ export const ComponentEditorPreview = (props: ComponentEditorPreviewProps) => {
                         onDescriptionError={onWebDescriptionError}
                     />
                     {currentDescriptionError && <div role="alert">{currentDescriptionError}</div>}
-                    {webStoryItems.length > 1 && (
-                        <StyledStorySelector>
-                            <SelectButton
-                                label="История"
-                                items={webStoryItems}
-                                selected={selectedWebStoryItem ?? webStoryItems[0]}
-                                onItemSelect={onWebStorySelect}
-                            />
-                        </StyledStorySelector>
-                    )}
                 </>
             ) : null,
     };

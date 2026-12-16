@@ -118,6 +118,28 @@ class OpenAiCompatibleClientTest {
     }
 
     @Test
+    fun missingContentWithoutToolCallsIsAnEmptyReply() = runBlocking<Unit> {
+        val body = """{"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant"}}]}"""
+
+        assertEquals(LlmResponse.Text(""), client(HttpStatusCode.OK to body).complete(request))
+    }
+
+    @Test
+    fun toolCallsObjectWithoutContentIsAnInvalidResponse() = runBlocking<Unit> {
+        val body = """{"choices":[{"index":0,"finish_reason":"tool_calls","message":""" +
+            """{"role":"assistant","tool_calls":{"id":"c1","type":"function"}}}]}"""
+
+        assertFailsWith<LlmFailure.InvalidResponse> { client(HttpStatusCode.OK to body).complete(request) }
+    }
+
+    @Test
+    fun nonStringContentIsAnInvalidResponse() = runBlocking<Unit> {
+        val body = """{"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":42}}]}"""
+
+        assertFailsWith<LlmFailure.InvalidResponse> { client(HttpStatusCode.OK to body).complete(request) }
+    }
+
+    @Test
     fun unparseableArgumentsAreMarkedNotThrown() = runBlocking<Unit> {
         val response = assertIs<LlmResponse.ToolCalls>(client(HttpStatusCode.OK to ZAI_BROKEN_ARGS).complete(request))
 

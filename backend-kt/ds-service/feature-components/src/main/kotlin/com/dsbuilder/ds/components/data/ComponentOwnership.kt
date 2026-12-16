@@ -9,6 +9,9 @@ import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.combinations
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.foreignComponents
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.invariantAdjustments
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.ipvs
+import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.linkedComponentIds
+import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.linkedPlatformParamIds
+import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.linkedPropertyIds
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.members
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.ownVariations
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.platformParams
@@ -37,8 +40,6 @@ import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writableCombin
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writableComponentIds
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writableDs
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writableIpvIds
-import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writablePlatformParamIds
-import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writablePropertyIds
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writableStyleIds
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writableVariationIds
 import com.dsbuilder.ds.components.data.ComponentOwnershipQueries.writableVpvIds
@@ -78,6 +79,19 @@ internal object ComponentOwnership {
     } else {
         (c inSubQuery writableComponentIds(p)) and (c notInSubQuery foreignComponents(p))
     }
+
+    /**
+     * Компонент, данные которого в дизайн-системах проекта участник вправе менять: активная связь с дизайн-системой
+     * проекта, доступной на запись. Связи с другими проектами не учитываются, это не право менять общий каталог.
+     */
+    fun linkedComponent(c: Expression<UUID>, p: ProjectId, admin: Boolean) = scope(admin, c, linkedComponentIds(p))
+
+    /** Свойство компонента из [linkedComponent]: на него могут ссылаться значения, пересечения и привязки. */
+    fun linkedProperty(c: Expression<UUID>, p: ProjectId, admin: Boolean) = scope(admin, c, linkedPropertyIds(p))
+
+    /** Платформенное имя свойства из [linkedProperty]: на него ссылаются платформенные поправки значений. */
+    fun linkedPlatformParam(c: Expression<UUID>, p: ProjectId, admin: Boolean) =
+        scope(admin, c, linkedPlatformParamIds(p))
     fun readableVariation(
         c: Expression<UUID>,
         p: ProjectId,
@@ -107,7 +121,7 @@ internal object ComponentOwnership {
         c: Expression<UUID>,
         p: ProjectId,
         admin: Boolean,
-    ) = scope(admin, c, appearances(writableDs(p), writableComponentIds(p)))
+    ) = scope(admin, c, appearances(writableDs(p), linkedComponentIds(p)))
     fun readableAppearanceVariation(
         c: Expression<UUID>,
         p: ProjectId,
@@ -157,7 +171,7 @@ internal object ComponentOwnership {
         c: Expression<UUID>,
         p: ProjectId,
         admin: Boolean,
-    ) = scope(admin, c, combinations(writablePropertyIds(p), writableAppearanceIds(p)))
+    ) = scope(admin, c, combinations(linkedPropertyIds(p), writableAppearanceIds(p)))
     fun readableStyleCombinationMember(
         c: Expression<UUID>,
         p: ProjectId,
@@ -173,11 +187,6 @@ internal object ComponentOwnership {
         p: ProjectId,
         admin: Boolean,
     ) = scope(admin, c, platformParams(readablePropertyIds(p)))
-    fun writablePlatformParam(
-        c: Expression<UUID>,
-        p: ProjectId,
-        admin: Boolean,
-    ) = scope(admin, c, platformParams(writablePropertyIds(p)))
     fun readablePropertyVariation(
         c: Expression<UUID>,
         p: ProjectId,
@@ -187,7 +196,7 @@ internal object ComponentOwnership {
         c: Expression<UUID>,
         p: ProjectId,
         admin: Boolean,
-    ) = scope(admin, c, propertyVariations(writablePropertyIds(p), writableVariationIds(p)))
+    ) = scope(admin, c, propertyVariations(linkedPropertyIds(p), writableVariationIds(p)))
     fun readableVariationPropertyValue(
         c: Expression<UUID>,
         p: ProjectId,
@@ -197,7 +206,7 @@ internal object ComponentOwnership {
         c: Expression<UUID>,
         p: ProjectId,
         admin: Boolean,
-    ) = scope(admin, c, vpvs(writablePropertyIds(p), writableStyleIds(p), writableAppearanceIds(p)))
+    ) = scope(admin, c, vpvs(linkedPropertyIds(p), writableStyleIds(p), writableAppearanceIds(p)))
     fun readableInvariantPropertyValue(
         c: Expression<UUID>,
         p: ProjectId,
@@ -207,7 +216,7 @@ internal object ComponentOwnership {
         c: Expression<UUID>,
         p: ProjectId,
         admin: Boolean,
-    ) = scope(admin, c, ipvs(writablePropertyIds(p), writableDs(p), writableComponentIds(p), writableAppearanceIds(p)))
+    ) = scope(admin, c, ipvs(linkedPropertyIds(p), writableDs(p), linkedComponentIds(p), writableAppearanceIds(p)))
     fun readableVariationAdjustment(
         c: Expression<UUID>,
         p: ProjectId,
@@ -217,7 +226,7 @@ internal object ComponentOwnership {
         c: Expression<UUID>,
         p: ProjectId,
         admin: Boolean,
-    ) = scope(admin, c, variationAdjustments(writableVpvIds(p), writablePlatformParamIds(p)))
+    ) = scope(admin, c, variationAdjustments(writableVpvIds(p), linkedPlatformParamIds(p)))
     fun readableInvariantAdjustment(
         c: Expression<UUID>,
         p: ProjectId,
@@ -227,7 +236,7 @@ internal object ComponentOwnership {
         c: Expression<UUID>,
         p: ProjectId,
         admin: Boolean,
-    ) = scope(admin, c, invariantAdjustments(writableIpvIds(p), writablePlatformParamIds(p)))
+    ) = scope(admin, c, invariantAdjustments(writableIpvIds(p), linkedPlatformParamIds(p)))
 
     fun readableComponentIds(p: ProjectId, admin: Boolean): Set<UUID> =
         if (isPublicReadScope()) {
@@ -263,6 +272,16 @@ internal object ComponentOwnership {
         }
     } else {
         writableComponentIds(p).mapTo(linkedSetOf()) { it[ProjectDesignSystemComponentsTable.componentId] }
+    }
+
+    /** Компоненты из [linkedComponent] по id: для проверок команд записи данных дизайн-системы. */
+    fun linkedComponentIds(
+        p: ProjectId,
+        admin: Boolean,
+    ): Set<UUID> = if (admin) {
+        ComponentsTable.selectAll().mapTo(linkedSetOf()) { it[ComponentsTable.id] }
+    } else {
+        linkedComponentIds(p).mapTo(linkedSetOf()) { it[ProjectDesignSystemComponentsTable.componentId] }
     }
 
     fun canReadDesignSystem(p: ProjectId, a: Boolean, id: UUID) = ComponentDesignSystemsTable.selectAll().where {
@@ -302,6 +321,24 @@ internal object ComponentOwnership {
         id: UUID,
     ) = PropertiesTable.selectAll().where {
         (PropertiesTable.id eq id) and writableProperty(PropertiesTable.id, p, a)
+    }.any()
+
+    /** Свойство, на которое может ссылаться запись данных дизайн-системы (см. [linkedProperty]). */
+    fun canUseProperty(
+        p: ProjectId,
+        a: Boolean,
+        id: UUID,
+    ) = PropertiesTable.selectAll().where {
+        (PropertiesTable.id eq id) and linkedProperty(PropertiesTable.id, p, a)
+    }.any()
+
+    /** Платформенное имя, на которое может ссылаться поправка значения (см. [linkedPlatformParam]). */
+    fun canUsePlatformParam(
+        p: ProjectId,
+        a: Boolean,
+        id: UUID,
+    ) = PropertyPlatformParamsTable.selectAll().where {
+        (PropertyPlatformParamsTable.id eq id) and linkedPlatformParam(PropertyPlatformParamsTable.id, p, a)
     }.any()
     fun canReadAppearance(
         p: ProjectId,
@@ -343,6 +380,11 @@ internal object ComponentOwnership {
     }.any()
     fun canWriteDependency(p: ProjectId, a: Boolean, id: UUID) = ComponentDependenciesTable.selectAll().where {
         (ComponentDependenciesTable.id eq id) and writableComponent(ComponentDependenciesTable.parentId, p, a) and writableComponent(ComponentDependenciesTable.childId, p, a)
+    }.any()
+
+    /** Зависимость, на которую может ссылаться конфигурация переиспользования: оба компонента из [linkedComponent]. */
+    fun canUseDependency(p: ProjectId, a: Boolean, id: UUID) = ComponentDependenciesTable.selectAll().where {
+        (ComponentDependenciesTable.id eq id) and linkedComponent(ComponentDependenciesTable.parentId, p, a) and linkedComponent(ComponentDependenciesTable.childId, p, a)
     }.any()
     fun canReadToken(p: ProjectId, a: Boolean, id: UUID) = ComponentTokensTable.selectAll().where {
         (ComponentTokensTable.id eq id) and requestDesignSystemScope(ComponentTokensTable.designSystemId) and

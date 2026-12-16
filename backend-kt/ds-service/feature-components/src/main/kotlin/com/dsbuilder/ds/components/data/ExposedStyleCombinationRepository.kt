@@ -108,7 +108,7 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         }
         val existing = StyleCombinationsTable.selectAll().where {
             (StyleCombinationsTable.id eq id) and
-                ComponentOwnership.writableProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
+                ComponentOwnership.linkedProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
                 ComponentOwnership.writableAppearance(StyleCombinationsTable.appearanceId, projectId, systemAdmin)
         }.singleOrNull() ?: return null
         validateUpdate(existing, command)
@@ -197,7 +197,7 @@ class ExposedStyleCombinationRepository : StyleCombinationRepository {
         }
         val existing = StyleCombinationsTable.selectAll().where {
             (StyleCombinationsTable.id eq id) and
-                ComponentOwnership.writableProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
+                ComponentOwnership.linkedProperty(StyleCombinationsTable.propertyId, projectId, systemAdmin) and
                 ComponentOwnership.writableAppearance(StyleCombinationsTable.appearanceId, projectId, systemAdmin)
         }.singleOrNull() ?: return false
         val designSystemId = existing[StyleCombinationsTable.designSystemId]
@@ -351,11 +351,11 @@ private fun canWriteReferences(
     projectId: ProjectId,
     systemAdmin: Boolean,
     command: StyleCombinationRepository.Create,
-): Boolean = ComponentOwnership.canWriteProperty(projectId, systemAdmin, command.propertyId) &&
+): Boolean = ComponentOwnership.canUseProperty(projectId, systemAdmin, command.propertyId) &&
     ComponentOwnership.canWriteAppearance(projectId, systemAdmin, command.appearanceId) &&
     ComponentOwnership.canReadStateSet(projectId, systemAdmin, command.stateSetId) &&
     (command.tokenId == null || ComponentOwnership.canReadToken(projectId, systemAdmin, command.tokenId))
 
 private fun canWrite(projectId: ProjectId, systemAdmin: Boolean, value: StyleCombination): Boolean =
-    ComponentOwnership.canWriteProperty(projectId, systemAdmin, value.propertyId) &&
+    ComponentOwnership.canUseProperty(projectId, systemAdmin, value.propertyId) &&
         ComponentOwnership.canWriteAppearance(projectId, systemAdmin, value.appearanceId)

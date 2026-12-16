@@ -103,6 +103,7 @@ class RunChatTurnUseCase internal constructor(
         private var modelAnswered = false
         private var errorEmitted = false
         private var outcome = "done"
+        private var promptLeak = false
         private var steps = 0
         private var accessRevoked = false
         private val tools = mutableListOf<String>()
@@ -158,8 +159,9 @@ class RunChatTurnUseCase internal constructor(
                         // Пустой ответ не попадает ни в поток, ни в историю: пользователь видит понятную ошибку.
                         error(ERROR_EMPTY_REPLY, "Ассистент не дал ответа. Попробуйте переформулировать просьбу.")
                     } else {
-                        history = history + ChatMessage(ChatRole.ASSISTANT, text = response.text)
-                        emit(ChatEvent.Message(response.text))
+                        val reply = guardedReply(response.text)
+                        history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
+                        emit(ChatEvent.Message(reply))
                     }
                     false
                 }
@@ -404,7 +406,7 @@ class RunChatTurnUseCase internal constructor(
         fun log() {
             log.info(
                 "ai turn finished project={} designSystem={} turn={} steps={} writes={} tools={} " +
-                    "outcome={} durationMs={}",
+                    "outcome={} promptLeak={} durationMs={}",
                 command.scope.projectId,
                 command.scope.designSystemId,
                 command.turnId,
@@ -412,6 +414,7 @@ class RunChatTurnUseCase internal constructor(
                 writes,
                 tools.joinToString(","),
                 outcome,
+                promptLeak,
                 started.elapsedNow().inWholeMilliseconds,
             )
         }
@@ -423,6 +426,19 @@ class RunChatTurnUseCase internal constructor(
         }
 
         private fun systemPrompt(): String = SystemPrompt.build(command.scope, interrupted, command.context)
+
+        /**
+         * Ответ модели или отказ, если ответ дословно раскрывает промпт хода. Исходный текст не уходит ни в поток, ни в
+         * историю, ни в журнал.
+         */
+        private fun guardedReply(text: String): String {
+            val promptText = PromptLeakGuard.protectedText(command.scope, interrupted, command.context)
+            val matches = PromptLeakGuard.matches(text, promptText)
+            if (!PromptLeakGuard.isLeak(matches)) return text
+            promptLeak = true
+            log.warn("ai turn reply replaced: prompt leak turn={} matches={}", command.turnId, matches)
+            return PromptLeakGuard.REFUSAL
+        }
 
         private fun emitFinished(result: ToolResult) = emit(
             ChatEvent.ToolFinished(

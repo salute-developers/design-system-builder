@@ -57,6 +57,12 @@ internal object StyleReferenceWriter {
         }
         val sourceId = sourceAppearance[ComponentAppearancesTable.id]
         checkChain(designSystemId, sourceId, target[ComponentAppearancesTable.id], replacing)
+        requireDependency(
+            projectId,
+            systemAdmin,
+            sourceAppearance[ComponentAppearancesTable.componentId],
+            target[ComponentAppearancesTable.componentId],
+        )
         return Resolved(target, styleIds, text(designSystemId, target, styleIds))
     }
 
@@ -318,12 +324,29 @@ internal object StyleReferenceWriter {
         return edges[from].orEmpty().maxOfOrNull { 1 + longest(edges, it, seen + from) } ?: 0
     }
 
+    /**
+     * Связь компонентов, которую [write] добавит при отсутствии, хранится в общем каталоге. Она описывает
+     * родительский компонент, поэтому новую связь допускает право изменять каталог родителя: компонент без связей
+     * с другими проектами либо глобальный администратор. Иначе связь общего компонента появилась бы у всех
+     * проектов. Существующая связь ничего не меняет в каталоге и не проверяется.
+     */
+    private fun requireDependency(projectId: ProjectId, systemAdmin: Boolean, parent: UUID, child: UUID) {
+        if (parent == child || dependencyExists(parent, child)) return
+        if (parent !in ComponentOwnership.writableComponentIds(projectId, systemAdmin)) {
+            throw EditorRuleViolationException(
+                "reference_dependency_missing",
+                "В общем каталоге нет связи этих компонентов; добавить её может администратор каталога",
+            )
+        }
+    }
+
+    private fun dependencyExists(parent: UUID, child: UUID) = ComponentDependenciesTable.selectAll().where {
+        (ComponentDependenciesTable.parentId eq parent) and (ComponentDependenciesTable.childId eq child)
+    }.any()
+
     private fun ensureDependency(parent: UUID, child: UUID) {
         if (parent == child) return
-        val present = ComponentDependenciesTable.selectAll().where {
-            (ComponentDependenciesTable.parentId eq parent) and (ComponentDependenciesTable.childId eq child)
-        }.any()
-        if (!present) {
+        if (!dependencyExists(parent, child)) {
             ComponentDependenciesTable.insertReturning {
                 it[parentId] = parent
                 it[childId] = child
