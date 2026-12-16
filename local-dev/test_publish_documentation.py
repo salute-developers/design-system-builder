@@ -130,12 +130,18 @@ class DocumentationSeedTest(unittest.TestCase):
             root = Path(directory)
             shutil.copy2(docs.ROOT / 'setup-local.sh', root / 'setup-local.sh')
             for name in ('docker', 'backend-kt/start-local.sh', 'backend-kt/bootstrap-base.sh',
-                         'seed-local-design-system.sh', 'publish-local-documentation.sh'):
+                         'seed-local-design-system.sh', 'publish-local-documentation.sh', 'publish-preview-plugin.sh'):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 status = docs_status if name == 'publish-local-documentation.sh' else 0
-                target.write_text(f'#!/bin/sh\necho "{name} $*" >> "$SETUP_TEST_LOG"\nexit {status}\n')
+                target.write_text(f'#!/bin/sh\necho "{name} $*" >> "$SETUP_TEST_LOG"\nif [ {status} != 0 ]; then exit {status}; fi\n')
                 target.chmod(0o755)
+            with (root / 'docker').open('a') as docker:
+                docker.write('case "$*" in *printenv*) echo dev ;; esac\n')
+            for platform in ('compose', 'web'):
+                archive = root / f'local-dev/{platform}-preview/preview-{platform}-plugin.zip'
+                archive.parent.mkdir(parents=True)
+                archive.touch()
             (root / 'package').mkdir()
             (root / 'package/meta.json').write_text('{}')
             env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],

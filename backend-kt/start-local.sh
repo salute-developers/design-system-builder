@@ -10,6 +10,8 @@ usage() {
 Usage:
   ./start-local.sh [--build-only] [--no-build] [--detach] [--down] [--logs] [--check-java]
 
+This starts backend services only. For first-time Core registration run ./setup-local.sh from the repository root.
+
 Options:
   --build-only  Build fat jars and docker images, then exit.
   --no-build    Skip Gradle jar build.
@@ -138,6 +140,9 @@ if [[ "$BUILD_ONLY" == true ]]; then
   exit 0
 fi
 
+if [[ "${DSBUILDER_BACKEND_ONLY:-1}" == 1 ]]; then
+  log "Backend only. This command does not register Core. For first-time setup run ./setup-local.sh from the repository root."
+fi
 log "Starting the modular backend and its infrastructure"
 # Compose removes the previous application containers before binding the monolith port.
 # Local data preservation during this transition is not required.

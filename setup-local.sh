@@ -25,7 +25,7 @@ Options:
            editor shows the preview of web components. Env: WEB_PREVIEW_PLUGIN_ZIP. Default: the archive bundled in
            local-dev/web-preview.
   --skip-plugin
-           Do not publish the preview plugins (neither Compose nor web).
+           Skip preview publication. Both Core imports are still required.
   --icons FILE|DIR
            Icon catalog to load: a manifest file or the packages/sdds-icons directory of plasma (the whole set).
            Env: LOCAL_ICONS_SOURCE. Default: the starter set local-dev/icons/icons-manifest.json.
@@ -46,8 +46,8 @@ Options:
   --help   Show this help.
 
 Setup imports Web and Compose Core from the selected preview archives. A separate DSBUILDER_WEB_API_META requires
-DSBUILDER_WEB_CORE_VERSION with its exact version. The default preview channels are dev
-(DSBUILDER_COMPOSE_CORE_CHANNEL and DSBUILDER_WEB_CORE_CHANNEL).
+DSBUILDER_WEB_CORE_VERSION with its exact version. Core channels follow the running backend
+(DS_*_SEED_CORE_CHANNEL, then DSBUILDER_*_CORE_CHANNEL, default dev).
 
 The setup starts the Kotlin backend, whose ds-service creates the schema of its own database
 with Flyway, prepares a project and global Web API through the gateway (backend-kt/bootstrap-base.sh)
@@ -181,6 +181,11 @@ if [[ "$ACTION" == "setup" && "$BACKEND_ONLY" == "0" && -n "${DSBUILDER_WEB_API_
   exit 2
 fi
 
+if [[ "$ACTION" == "setup" && "$BACKEND_ONLY" == "0" && "${DSBUILDER_WEB_CORE_LIBRARY:-plasma-new-hope}" != "plasma-new-hope" ]]; then
+  echo "[local-setup] Creating design systems requires plasma-new-hope. Unset DSBUILDER_WEB_CORE_LIBRARY or set it to plasma-new-hope." >&2
+  exit 2
+fi
+
 require docker
 
 if ! docker compose version >/dev/null 2>&1; then
@@ -207,35 +212,67 @@ if [[ "$ACTION" == "down" ]]; then
   exit 0
 fi
 
+# Only inspect the configured channel if an input fails before the backend starts.
+core_input_error() {
+  local platform="$1" reason="$2" kind="${3:-archive}" channel
+  channel="$(backend_compose config --format json | python3 -c '
+import json, sys
+env = json.load(sys.stdin)["services"]["backend"]["environment"]
+print(env["DS_" + sys.argv[1].upper() + "_SEED_CORE_CHANNEL"])
+' "$platform" 2>/dev/null)" || channel="unknown channel"
+  log "Failed to prepare $platform Core $kind ($channel): $reason" >&2
+  return 1
+}
+
 # Publication, Core selection and optional seed must use the same archive bytes.
-preview_download=""
 snapshot_preview() {
-  local source="$1" destination="$2"
+  local source="$1" destination="$2" platform="$3" http_status code
   if [[ "$source" =~ ^https?:// ]]; then
     require curl
-    curl --fail --silent --show-error --location --max-time 120 --output "$destination" "$source"
+    # curl diagnostics can contain the full URL, including credentials and signed query parameters.
+    http_status="$(curl --globoff --fail --silent --location --max-time 120 --write-out '%{http_code}' \
+      --output "$destination" "$source" 2>/dev/null)" && return 0
+    code=$?
+    source="${source%%[?#]*}"
+    core_input_error "$platform" "download failed from ${source##*@} (curl $code, HTTP $http_status)"
   else
-    cp -- "$source" "$destination"
+    cp -- "$source" "$destination" || core_input_error "$platform" "cannot copy $source"
   fi
 }
-if [[ "$BACKEND_ONLY" == "0" && "$SKIP_PLUGIN" == "0" ]]; then
+
+# Match start-local.sh without leaking backend settings into the client or CLI.
+backend_compose() (
+  local file="$ROOT_DIR/backend-kt/identity-gateway/.env.local"
+  COMPOSE_CMD="${COMPOSE_CMD:-docker compose}"
+  if [[ -f "$file" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$file"
+    set +a
+  fi
+  cd "$ROOT_DIR/backend-kt"
+  $COMPOSE_CMD -f docker-compose.local.yml "$@"
+)
+
+# Resolve files and URLs before stopping a running client or removing volumes.
+if [[ "$BACKEND_ONLY" == "0" ]]; then
   preview_download="$(mktemp -d)"
   trap 'rm -f "$preview_download/preview-compose-plugin.zip" "$preview_download/preview-web-plugin.zip"; rmdir "$preview_download"' EXIT
-  compose_preview_source="${PLUGIN_ZIP:-$BUNDLED_PLUGIN_ZIP}"
-  if [[ "$compose_preview_source" =~ ^https?:// || -f "$compose_preview_source" ]]; then
-    PLUGIN_ZIP="$preview_download/preview-compose-plugin.zip"
-    snapshot_preview "$compose_preview_source" "$PLUGIN_ZIP"
-  fi
-  web_preview_source="${WEB_PLUGIN_ZIP:-$BUNDLED_WEB_PLUGIN_ZIP}"
-  if [[ -z "${DSBUILDER_WEB_API_META:-}" && ( "$web_preview_source" =~ ^https?:// || -f "$web_preview_source" ) ]]; then
+  snapshot_preview "${PLUGIN_ZIP:-$BUNDLED_PLUGIN_ZIP}" "$preview_download/preview-compose-plugin.zip" Compose
+  PLUGIN_ZIP="$preview_download/preview-compose-plugin.zip"
+  if [[ -n "${DSBUILDER_WEB_API_META:-}" ]]; then
+    if [[ ! -f "$DSBUILDER_WEB_API_META" || ! -r "$DSBUILDER_WEB_API_META" ]]; then
+      core_input_error Web "cannot read $DSBUILDER_WEB_API_META" metadata
+    fi
+  else
+    snapshot_preview "${WEB_PLUGIN_ZIP:-$BUNDLED_WEB_PLUGIN_ZIP}" "$preview_download/preview-web-plugin.zip" Web
     WEB_PLUGIN_ZIP="$preview_download/preview-web-plugin.zip"
-    snapshot_preview "$web_preview_source" "$WEB_PLUGIN_ZIP"
   fi
 fi
 
 if [[ "$RESET" == "1" ]]; then
   log "Resetting local data: removing the volumes of both stacks"
-  docker compose -f "$ROOT_DIR/backend-kt/docker-compose.local.yml" down -v
+  backend_compose down -v
   # --remove-orphans: контейнеры прежнего JS-стека (db-service и его Postgres на порту 5433) больше не описаны в compose.
   if [[ "$BACKEND_ONLY" == "0" ]]; then js_compose down -v --remove-orphans; fi
 elif [[ "$BACKEND_ONLY" == "0" ]]; then
@@ -243,7 +280,7 @@ elif [[ "$BACKEND_ONLY" == "0" ]]; then
 fi
 
 log "Starting Kotlin backend (Flyway creates the schema in ds-db)"
-DS_FLYWAY_ADOPT_EXISTING=false "$ROOT_DIR/backend-kt/start-local.sh" --detach
+DSBUILDER_BACKEND_ONLY="$BACKEND_ONLY" DS_FLYWAY_ADOPT_EXISTING=false "$ROOT_DIR/backend-kt/start-local.sh" --detach
 if [[ "$BACKEND_ONLY" == "1" ]]; then
   log "Backend started; JS stack and seed data were left untouched"
   exit 0
@@ -252,8 +289,27 @@ fi
 export GATEWAY_URL="${DSBUILDER_GATEWAY_URL:-http://localhost:8080}"
 export DSBUILDER_PROJECT_CLIENT_ID="${DSBUILDER_PROJECT_CLIENT_ID:-dsbuilder-api}"
 
-log "Preparing the project and global Web API through the gateway"
-WEB_PREVIEW_PLUGIN_ZIP="${WEB_PLUGIN_ZIP:-$BUNDLED_WEB_PLUGIN_ZIP}" "$ROOT_DIR/backend-kt/bootstrap-base.sh"
+# Read the effective channels, including overrides loaded by start-local.sh.
+core_channel() {
+  local channel
+  channel="$(backend_compose exec -T backend printenv "DS_${1}_SEED_CORE_CHANNEL")" || return 1
+  case "$channel" in
+    dev|stable) echo "$channel" ;;
+    *) echo "[local-setup] Invalid $1 Core channel: $channel" >&2; return 1 ;;
+  esac
+}
+compose_channel="$(core_channel COMPOSE)"
+export DSBUILDER_WEB_CORE_CHANNEL
+DSBUILDER_WEB_CORE_CHANNEL="$(core_channel WEB)"
+log "Core channels: Compose=$compose_channel Web=$DSBUILDER_WEB_CORE_CHANNEL"
+
+log "Preparing the project and Web Core ($DSBUILDER_WEB_CORE_CHANNEL)"
+DSBUILDER_REQUIRED_CORE_LIBRARY=plasma-new-hope WEB_PREVIEW_PLUGIN_ZIP="$WEB_PLUGIN_ZIP" \
+  "$ROOT_DIR/backend-kt/bootstrap-base.sh"
+
+log "Registering Compose Core ($compose_channel)"
+DSBUILDER_REQUIRED_CORE_LIBRARY=uikit-compose \
+  "$ROOT_DIR/publish-preview-plugin.sh" --platform compose --channel "$compose_channel" --from "$PLUGIN_ZIP" --register-core-only
 
 log "Starting the client"
 js_compose up -d --build client
@@ -271,7 +327,6 @@ publish_plugin() {
   fi
   log "Publishing the $title"
   local args=(--platform "$platform" --channel "$channel" --from "$archive")
-  if [[ "$platform" == "compose" ]]; then args+=(--register-core); fi
   if ! "$ROOT_DIR/publish-preview-plugin.sh" "${args[@]}"; then
     if [[ "$explicit" == "1" ]]; then
       echo "[local-setup] The requested $title could not be published" >&2
@@ -287,9 +342,9 @@ publish_plugin() {
 
 if [[ "$SKIP_PLUGIN" == "0" ]]; then
   publish_plugin compose "Compose preview plugin" "$PLUGIN_ZIP" "$PLUGIN_ZIP_EXPLICIT" "$BUNDLED_PLUGIN_ZIP" \
-    "restore local-dev/compose-preview or pass --plugin-zip" "${DSBUILDER_COMPOSE_CORE_CHANNEL:-dev}"
+    "restore local-dev/compose-preview or pass --plugin-zip" "$compose_channel"
   publish_plugin react "web preview plugin" "$WEB_PLUGIN_ZIP" "$WEB_PLUGIN_ZIP_EXPLICIT" "$BUNDLED_WEB_PLUGIN_ZIP" \
-    "restore local-dev/web-preview or pass --web-plugin-zip" "${DSBUILDER_WEB_CORE_CHANNEL:-dev}"
+    "restore local-dev/web-preview or pass --web-plugin-zip" "$DSBUILDER_WEB_CORE_CHANNEL"
 fi
 
 # The icon catalog is loaded as CI does it (`dsbuilder icons publish --apply`): the backend stores the SVG files in the
