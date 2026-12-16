@@ -42,9 +42,33 @@ class DocumentationChatToolsTest {
         )
         val search = tools.first { it.name == "documentation_search" }
         val call = DsToolCall(search.name, context)
-        val result = search.run(json("""{"platform":"ios","query":"Select","designSystemId":"other"}"""), call)
-        assertFalse(result.isError)
-        assertEquals("[]", json(result.content)["items"].toString())
+        for (platform in listOf("ios", " Swift ", "SwiftUI")) {
+            val args = json("""{"platform":"$platform","query":"Select","designSystemId":"other"}""")
+            val result = search.run(args, call)
+            assertFalse(result.isError)
+            assertEquals("[]", json(result.content)["items"].toString())
+        }
+    }
+
+    @Test
+    fun invalidSearchArgumentsAreRejectedBeforeLookup() = runBlocking {
+        val search = documentationChatTools(
+            search = { error("Unexpected search") },
+            fetch = { _, _ -> error("Unexpected fetch") },
+        ).first { it.name == "documentation_search" }
+        val call = DsToolCall(search.name, context)
+        val cases = listOf(
+            """{"platform":" ","query":"Select"}""" to "invalid_query",
+            """{"platform":"ios","query":" "}""" to "invalid_query",
+            """{"platform":"ios","query":"${"я".repeat(513)}"}""" to "invalid_query",
+            """{"platform":"ios","query":"Select","cursor":-1}""" to "invalid_cursor",
+            """{"platform":"ios","query":"Select","cursor":1001}""" to "invalid_cursor",
+        )
+        for ((args, expected) in cases) {
+            val result = search.run(json(args), call)
+            assertTrue(result.isError)
+            assertEquals(expected, result.backendCode)
+        }
     }
 
     @Test

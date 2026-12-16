@@ -141,14 +141,17 @@ class InProcessChatToolsIntegrationTest {
                     selection,
                     fromPreview.getValue("selectedValueIds").jsonArray.map { it.jsonPrimitive.content },
                 )
-                run.ok(
+                val byValue = run.ok(
                     "component_tokens_get",
-                    """{"appearanceId":"$appearance","selectedValueIds":${selection.joinToString(
-                        ",",
-                        "[",
-                        "]",
-                    ) { "\"$it\"" }}}""",
+                    """{"appearanceId":"$appearance","selectedValueIds":${Json.encodeToString(selection)}}""",
                 )
+                val byStyle = run.ok("component_tokens_get", """{$styleArgs}""")
+                assertEquals(byValue.obj(), byStyle.obj())
+                val unknownStyle = run.call(
+                    "component_tokens_get",
+                    """{"appearanceId":"$appearance","selectedStyleIds":["${UUID.randomUUID()}"]}""",
+                )
+                assertEquals("invalid_selected_value_id", unknownStyle.backendCode)
 
                 // Запись значения размера: повтор по ключу, другой ключ, другая команда, отказ use case.
                 val radius = sizeToken(client, system, tenant)

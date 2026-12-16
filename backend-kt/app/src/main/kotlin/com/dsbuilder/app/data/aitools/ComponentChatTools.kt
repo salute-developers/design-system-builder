@@ -16,7 +16,6 @@ import com.dsbuilder.ds.components.presentation.ComponentTokenReferencesResponse
 import com.dsbuilder.ds.components.presentation.EditorPropertyValueResponse
 import com.dsbuilder.ds.components.presentation.PropertyPlatformParamResponse
 import com.dsbuilder.ds.components.presentation.ResolvedComponentPropertiesResponse
-import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadQuery
 import com.dsbuilder.ds.designsystems.application.ListDesignSystemComponentsUseCase
@@ -168,16 +167,10 @@ private class ComponentConfigChatTool(
 ) : DsChatTool {
     override val name = "component_config_get"
 
-    override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult {
-        val id = arguments.text("appearanceId").toUuid() ?: return call.invalidArgument("invalid_id")
-        val valueIds = when (val selection = arguments.selection(call, id, axes)) {
-            is DsResult.Success -> selection.value
-            is DsResult.Failure -> return call.reject(selection.error)
-        }
-        val propertyNames = arguments.componentTexts("propertyNames")?.toSet()
-        return if (propertyNames == null) {
-            call.invalidArgument("invalid_property_names")
-        } else {
+    override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult =
+        call.withSelection(arguments, axes) { id, valueIds ->
+            val propertyNames = arguments.componentTexts("propertyNames")?.toSet()
+                ?: return@withSelection call.invalidArgument("invalid_property_names")
             call.respond(
                 { value ->
                     val selected = if (arguments["propertyNames"] is JsonArray) {
@@ -196,7 +189,6 @@ private class ComponentConfigChatTool(
                 },
             ) { resolved.execute(call.readContext(), id, valueIds) }
         }
-    }
 }
 
 /** `component_tokens_get`: как `GET /design-systems/{id}/appearances/{appearanceId}/token-references`. */
@@ -206,49 +198,49 @@ private class ComponentTokensChatTool(
 ) : DsChatTool {
     override val name = "component_tokens_get"
 
-    override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult {
-        val id = arguments.text("appearanceId").toUuid() ?: return call.invalidArgument("invalid_id")
-        val valueIds = when (val selection = arguments.selection(call, id, axes)) {
-            is DsResult.Success -> selection.value
-            is DsResult.Failure -> return call.reject(selection.error)
+    override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult =
+        call.withSelection(arguments, axes) { id, valueIds ->
+            call.respond(
+                { value ->
+                    encodeComponentResponse(
+                        ComponentTokenReferencesResponse.serializer(),
+                        ComponentTokenReferencesResponse(value.map(ComponentTokenReferenceResponse::from)),
+                    )
+                },
+            ) { references.execute(call.readContext(), id, valueIds) }
         }
-        return call.respond(
-            { value ->
-                encodeComponentResponse(
-                    ComponentTokenReferencesResponse.serializer(),
-                    ComponentTokenReferencesResponse(value.map(ComponentTokenReferenceResponse::from)),
-                )
-            },
-        ) { references.execute(call.readContext(), id, valueIds) }
-    }
 }
 
-/** Превью редактора хранит ID стилей, а чтение свойств принимает ID значений вариаций. */
-private suspend fun JsonObject.selection(
-    call: DsToolCall,
-    appearanceId: UUID,
+/**
+ * Оба чтения конфигурации принимают один и тот же выбор. Для ID значений вариаций
+ * дополнительное чтение не нужно. Стили превью разрешаем только в пределах этой конфигурации.
+ */
+private suspend fun DsToolCall.withSelection(
+    arguments: JsonObject,
     axes: ListAppearanceVariationAxesUseCase,
-): DsResult<List<UUID>> {
-    val invalid = DsResult.Failure(DsFailure.InvalidRequest("invalid_selected_value_id"))
-    val ids = componentUuids("selectedValueIds")
-    val styles = componentUuids("selectedStyleIds")
-    if (ids == null || styles == null) return invalid
-    if (styles.isEmpty()) return DsResult.Success(ids)
-    return if (ids.isNotEmpty()) {
-        invalid
-    } else {
-        when (val result = axes.execute(call.readContext(), appearanceId)) {
-            is DsResult.Failure -> result
+    read: suspend (UUID, List<UUID>) -> ToolResult,
+): ToolResult {
+    val id = arguments.uuid("appearanceId") ?: return invalidArgument("invalid_id")
+    val ids = arguments.componentUuids("selectedValueIds")
+    val styles = arguments.componentUuids("selectedStyleIds")
+    return when {
+        ids == null || styles == null -> invalidArgument(INVALID_SELECTION)
+        styles.isEmpty() -> read(id, ids)
+        ids.isNotEmpty() -> invalidArgument(INVALID_SELECTION)
+        else -> when (val result = axes.execute(readContext(), id)) {
+            is DsResult.Failure -> reject(result.error)
             is DsResult.Success -> {
-                val values = result.value.flatMap { it.values }.groupBy { it.styleId }
-                val selected = styles.mapNotNull { values[it]?.singleOrNull()?.id }
-                if (selected.size == styles.size) DsResult.Success(selected) else invalid
+                val byStyle = result.value.flatMap { it.values }.groupBy { it.styleId }
+                val selected = styles.map { style ->
+                    byStyle[style]?.singleOrNull()?.id ?: return invalidArgument(INVALID_SELECTION)
+                }
+                read(id, selected)
             }
         }
     }
 }
 
-private fun JsonObject.componentUuids(key: String): List<UUID>? {
-    val items = componentTexts(key) ?: return null
-    return items.mapNotNull { it.toUuid() }.takeIf { it.size == items.size }
-}
+private fun JsonObject.componentUuids(key: String): List<UUID>? =
+    componentTexts(key)?.map { it.toUuid() ?: return null }
+
+private const val INVALID_SELECTION = "invalid_selected_value_id"
