@@ -4,7 +4,7 @@
 
 ## 1. ds-service: таблица и данные
 
-- [x] 1.1 Работа от свежего `origin/dev`; номер миграции — следующий свободный (сейчас `V52`)
+- [x] 1.1 Работа от свежего `origin/dev`; номер миграции — следующий свободный (сейчас `V54`)
 - [x] 1.2 Миграция `V<N>__palette_oklch.sql`: таблица `palette_oklch` (`palette_type`, `timestamp` без зоны, `CHECK (value LIKE 'oklch(%')`, `position`, уникальный ключ `(type, shade, saturation)`) и 306 строк `general` из `generalOklch.json` со значениями как есть и позицией по порядку файла (SQL генерируется скриптом из файла и проверяется по числу строк)
 - [x] 1.3 Поднять `MIGRATION_COUNT` в `FlywayPostgresIntegrationTest`, проверить `BEFORE_DATA_MIGRATIONS` и `BEFORE_DATA_MIGRATION_COUNT` в `FlywayAdoptionIntegrationTest`
 - [x] 1.4 Интеграционный тест миграции на Postgres: 306 строк, `general.red.500`, `violet`, `gray.125`/`gray.175`; строки `palette` и `token_values.palette_id` не изменились
