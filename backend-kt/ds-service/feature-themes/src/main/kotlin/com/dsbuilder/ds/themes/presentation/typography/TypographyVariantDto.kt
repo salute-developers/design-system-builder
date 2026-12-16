@@ -7,6 +7,8 @@ import kotlinx.serialization.Serializable
 data class TypographyVariantDto(
     /** Идентификатор токена начертания. */
     val tokenId: String,
+    /** Размер шрифта этого начертания в px. */
+    val sizePx: Double,
     /** Вес числом. */
     val weight: Int,
     /** Технические редакции значений токена по платформам. */

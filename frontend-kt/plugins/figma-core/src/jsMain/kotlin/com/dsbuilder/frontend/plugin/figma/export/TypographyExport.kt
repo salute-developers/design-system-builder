@@ -89,7 +89,7 @@ internal class TypographyExport(source: JsonObject) {
             val group = style.str("group").orEmpty()
             val size = style.str("size").orEmpty()
             val family = style.str("fontFamily").orEmpty()
-            val sizePx = style.num("sizePx") ?: 0.0
+            val defaultSizePx = style.num("sizePx") ?: 0.0
             style["variants"].obj().orEmpty().mapNotNull { (variant, raw) ->
                 val data = raw.obj() ?: return@mapNotNull null
                 val id = "$group.$size.$variant"
@@ -100,6 +100,7 @@ internal class TypographyExport(source: JsonObject) {
                     skipped += PlanSkip(id, "у варианта нет насыщенности")
                     return@mapNotNull null
                 }
+                val sizePx = data.num("sizePx") ?: defaultSizePx
                 id to StyleVariant(
                     id = id,
                     baseName = "${capitalized(group)}/${styleName(group, size)} ${variantCode(variant)}",
