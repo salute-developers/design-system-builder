@@ -1,7 +1,7 @@
 package com.dsbuilder.ds.components.application
 
-/** Подтверждает закрытие PR для очистки. Отсутствие подтверждения сохраняет сборку. */
+/** Передаёт очистке только подтверждённые закрытия PR. */
 fun interface PreviewPullRequestStatus {
-    /** Возвращает номера PR, закрытие которых подтвердил GitHub. */
-    suspend fun closed(numbers: Set<Int>): Set<Int>
+    /** Обработчик может выполниться после ответа издателю. */
+    suspend fun check(numbers: Set<Int>, onClosed: suspend (Set<Int>) -> Unit)
 }

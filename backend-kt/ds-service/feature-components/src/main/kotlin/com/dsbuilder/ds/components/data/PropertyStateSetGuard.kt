@@ -65,12 +65,13 @@ internal object PropertyStateSetGuard {
         val stored = StableComponentStatesTable
         val states = stored.alias("stored_states")
         val selected = ComponentStatesTable
+        val compose by lazy(LazyThreadSafetyMode.NONE) { isCompose(componentId) }
         return states.join(selected, JoinType.LEFT, states[stored.id], selected.id)
             .select(states[stored.componentId], states[stored.name], states[stored.previewOnly], selected.name)
             .where { states[stored.id] inList ids }
             .map { row ->
                 val selectedName = row.getOrNull(selected.name)
-                if (row[states[stored.previewOnly]] && (selectedName == null || !isCompose(componentId))) {
+                if (row[states[stored.previewOnly]] && (selectedName == null || !compose)) {
                     throw EditorRuleViolationException(
                         "state_not_in_component",
                         "The state is not in the selected Core",

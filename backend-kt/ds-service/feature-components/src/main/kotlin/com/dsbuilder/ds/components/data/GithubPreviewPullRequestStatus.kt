@@ -1,35 +1,76 @@
 package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.components.application.PreviewPullRequestStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicInteger
 
 /** Получает статус PR из публичного репозитория plasma-android. */
-internal class GithubPreviewPullRequestStatus(private val token: String?) : PreviewPullRequestStatus {
-    private val firstRequest = AtomicInteger()
+internal class GithubPreviewPullRequestStatus(private val token: String?) : PreviewPullRequestStatus, AutoCloseable {
+    private val queue = PreviewPullRequestQueue()
     private val timeout = Duration.ofSeconds(3)
     private val client = HttpClient.newBuilder().connectTimeout(timeout).build()
 
-    override suspend fun closed(numbers: Set<Int>): Set<Int> {
-        if (numbers.isEmpty()) return emptySet()
-        val ordered = numbers.toList()
-        val start = Math.floorMod(firstRequest.getAndIncrement(), ordered.size)
+    private val scope = CoroutineScope(Dispatchers.IO)
+
+    // Каждое задание охватывает весь каталог Compose. Достаточно одного ожидающего задания.
+    private val pending = Channel<suspend () -> Unit>(Channel.CONFLATED)
+
+    init {
+        scope.launch {
+            for (task in pending) process(task)
+        }
+    }
+
+    // Сбой одного задания не должен останавливать обработку последующих публикаций.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun process(task: suspend () -> Unit) {
+        try {
+            task()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            LoggerFactory.getLogger(
+                GithubPreviewPullRequestStatus::class.java,
+            ).warn("Preview PR cleanup failed", failure)
+        }
+    }
+
+    override suspend fun check(numbers: Set<Int>, onClosed: suspend (Set<Int>) -> Unit) {
+        pending.trySend { onClosed(closed(numbers)) }
+    }
+
+    override fun close() {
+        pending.cancel()
+        scope.cancel()
+    }
+
+    private suspend fun closed(numbers: Set<Int>): Set<Int> {
+        queue.refresh(numbers)
         val confirmed = mutableSetOf<Int>()
         withTimeoutOrNull(LOOKUP_BUDGET_MILLIS) {
-            for (offset in ordered.indices) {
-                val number = ordered[(start + offset) % ordered.size]
-                if (runInterruptible(Dispatchers.IO) { isClosed(number) }) confirmed.add(number)
+            repeat(numbers.size) {
+                queue.checkNext { number ->
+                    val closed = withTimeoutOrNull(timeout.toMillis()) {
+                        runInterruptible(Dispatchers.IO) { isClosed(number) }
+                    }
+                    if (closed == true) confirmed.add(number)
+                }
             }
         }
         return confirmed

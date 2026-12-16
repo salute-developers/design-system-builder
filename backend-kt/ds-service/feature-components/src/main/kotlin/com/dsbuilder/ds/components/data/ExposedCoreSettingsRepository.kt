@@ -5,6 +5,7 @@ import com.dsbuilder.ds.components.application.SelectCoreRelease
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
+import com.dsbuilder.ds.core.data.CorePreviewLocks
 import com.dsbuilder.ds.core.data.lockDraftCoreSelection
 import com.dsbuilder.ds.core.domain.CoreReleaseRef
 import com.dsbuilder.ds.core.domain.CoreReleaseSnapshot
@@ -26,7 +27,7 @@ internal class ExposedCoreSettingsRepository : CoreSettingsRepository {
         TransactionManager.current().exec(
             "SELECT id, library_id, platform, version, meta_sha256, provenance, channel FROM core_releases " +
                 "WHERE platform::text = ? AND channel = ? " +
-                (if (latestEligibleOnly) "AND pull_request_number IS NULL " else "") +
+                (if (latestEligibleOnly) "AND pull_request_number IS NULL " else "AND ${available()} ") +
                 "ORDER BY created_at DESC, id LIMIT ? OFFSET ?",
             listOf(
                 TextColumnType() to platform,
@@ -80,16 +81,19 @@ internal class ExposedCoreSettingsRepository : CoreSettingsRepository {
                     "ORDER BY created_at DESC, id LIMIT 1",
                 listOf(TextColumnType() to command.platform, TextColumnType() to command.channel),
             ) { rows -> if (rows.next()) rows.getObject(1, UUID::class.java) else null }
+                ?.also(CorePreviewLocks::lockSelection)
         } else {
+            // Очистка берёт эксклюзивную блокировку. Проверяем наличие превью уже после ожидания.
+            command.releaseId?.let(CorePreviewLocks::lockSelection)
             tx.exec(
-                "SELECT id FROM core_releases WHERE id = ? AND platform::text = ? AND channel = ?",
+                "SELECT id FROM core_releases WHERE id = ? AND platform::text = ? AND channel = ? " +
+                    "AND ${available(lock = true)}",
                 listOf(
                     UUIDColumnType() to command.releaseId, TextColumnType() to command.platform,
                     TextColumnType() to command.channel,
                 ),
             ) { rows -> if (rows.next()) rows.getObject(1, UUID::class.java) else null }
         } ?: return DsResult.Failure(DsFailure.InvalidRequest("invalid_core_selection"))
-        com.dsbuilder.ds.core.data.CorePreviewLocks.lockSelection(releaseId)
         val bindingArgs = listOf(UUIDColumnType() to draft.first, TextColumnType() to command.platform)
         val current = tx.exec(
             "SELECT release_id, selection_mode FROM design_system_version_core_releases " +
@@ -108,5 +112,12 @@ internal class ExposedCoreSettingsRepository : CoreSettingsRepository {
             listOf(UUIDColumnType() to draft.first),
         )
         return DsResult.Success(Unit)
+    }
+
+    // При SERIALIZABLE строка, удалённая после создания снимка, должна вызвать конфликт записи.
+    private fun available(lock: Boolean = false): String {
+        val barrier = if (lock) " FOR KEY SHARE" else ""
+        return "(pull_request_number IS NULL OR EXISTS (" +
+            "SELECT 1 FROM core_release_preview_builds preview WHERE preview.release_id = core_releases.id$barrier))"
     }
 }

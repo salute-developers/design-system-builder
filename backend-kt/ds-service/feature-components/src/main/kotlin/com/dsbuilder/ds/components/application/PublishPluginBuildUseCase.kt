@@ -26,7 +26,7 @@ class PublishPluginBuildUseCase(
     private val builds: PluginBuildRepository,
     private val apiMeta: ApiMetaRepository,
     private val policy: PreviewPublicationPolicy = PreviewPublicationPolicy(),
-    private val pullRequests: PreviewPullRequestStatus = PreviewPullRequestStatus { emptySet() },
+    private val pullRequests: PreviewPullRequestStatus = PreviewPullRequestStatus { _, _ -> },
 ) {
     /** Выполняет публикацию билда [platform]. */
     @Suppress("ReturnCount")
@@ -323,26 +323,26 @@ class PublishPluginBuildUseCase(
     private suspend fun cleanup(target: Target) {
         val settings = target.settings
         try {
-            val pullRequestNumbers = transactions.readOnly {
-                DsResult.Success(
-                    builds.listByRecency(target.platform.wire).asReversed().mapNotNull { it.pullRequestNumber }.toSet(),
-                )
-            }.valueOr { return }
-            val closed = pullRequests.closed(pullRequestNumbers)
             val removed = mutableListOf<PluginBuild>()
-            transactions.required {
+            val candidates = transactions.required {
                 builds.lockPublications()
                 val recent = builds.listByRecency(target.platform.wire)
-                val pinned = builds.pinnedBuildIds() + recent.filter { build ->
-                    build.pullRequestNumber?.let { it !in closed } == true
-                }.map { it.buildId }
-                val inactive = recent.filterNot { it.active || it.buildId in pinned }
-                val keep = (recent.filter(PluginBuild::active) + inactive.take(settings.keepBuilds))
-                    .map { it.buildId }.toSet() + pinned
-                recent.filter { it.buildId !in keep }.forEach { stale ->
-                    if (builds.deleteIfUnpinned(stale.buildId)) removed.add(stale)
+                val pinned = builds.pinnedBuildIds()
+                val (pr, ordinary) = recent.partition { it.pullRequestNumber != null }
+                val latest = pr.distinctBy(PluginBuild::pullRequestNumber)
+                val rollback = ordinary.filterNot(PluginBuild::active)
+                    .filterNot { it.buildId in pinned }
+                    .take(settings.keepBuilds)
+                val keep = (recent.filter(PluginBuild::active) + latest + rollback)
+                    .map(PluginBuild::buildId).toSet() + pinned
+                val stale = recent.filterNot { it.buildId in keep }
+                removed.addAll(stale.filter { builds.deleteIfUnpinned(it.buildId) })
+                DsResult.Success(latest.filterNot { it.buildId in pinned })
+            }.valueOr { return }
+            if (candidates.isNotEmpty()) {
+                pullRequests.check(candidates.mapNotNull { it.pullRequestNumber }.toSet()) { closed ->
+                    removeClosed(target, candidates.filter { it.pullRequestNumber in closed })
                 }
-                DsResult.Success(Unit)
             }
             // Реестр уже зафиксирован. Повторная регистрация держит ту же блокировку;
             // если она успела восстановить строку, её файлы не трогаем.
@@ -360,6 +360,19 @@ class PublishPluginBuildUseCase(
         } catch (failure: Exception) {
             logger.warn("Preview cleanup failed for {}", target.platform.wire, failure)
         }
+    }
+
+    private suspend fun removeClosed(target: Target, candidates: List<PluginBuild>) {
+        if (candidates.isEmpty()) return
+        val removed = transactions.required {
+            builds.lockPublications()
+            DsResult.Success(
+                candidates.filter { build ->
+                    builds.find(build.buildId) == build && builds.deleteIfUnpinned(build.buildId)
+                },
+            )
+        }.valueOr { return }
+        removed.forEach { discardUnused(target, it.storageKey) }
     }
 
     /** Файлы без строки в реестре уже не используются: сбой удаления подберёт проверка осиротевших каталогов. */

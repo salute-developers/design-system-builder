@@ -11,7 +11,9 @@ type Selection = { channel: 'stable' | 'dev'; releaseId: string };
 const releaseLabel = (release: CoreRelease) =>
     release.provenance === 'migration-snapshot' ? 'Неизвестно' : release.version;
 export type CoreSaveState = { disabled: boolean; saving: boolean };
-const platforms = (['compose', 'web', 'xml', 'ios'] as const).map((id) => [id, COMPONENT_PLATFORM_LABELS[id]] as const);
+const platforms = (['compose', 'web', 'xml', 'ios'] as const).map(
+    (id) => [id, COMPONENT_PLATFORM_LABELS[id]] as const,
+);
 const selectionOf = (current?: CoreRelease): Selection => ({
     channel: current?.channel ?? 'stable',
     releaseId: current?.selectionMode === 'latest' ? 'latest' : (current?.releaseId ?? ''),
@@ -19,10 +21,7 @@ const selectionOf = (current?: CoreRelease): Selection => ({
 
 const selectionsOf = ({ context }: CoreSettings): Record<string, Selection> =>
     Object.fromEntries(
-        platforms.map(([platform]) => [
-            platform,
-            selectionOf(context.coreReleases.find((r) => r.platform === platform)),
-        ]),
+        platforms.map(([platform]) => [platform, selectionOf(context.coreReleases.find((r) => r.platform === platform))]),
     );
 
 export const CoreSettingsPanel = ({
@@ -141,9 +140,7 @@ export const CoreSettingsPanel = ({
                 setError(`${prefix}Нет прав на изменение настроек библиотек.`);
             } else if (response?.status === 409 && response.data?.code === 'CORE_SELECTION_STALE') {
                 try {
-                    const { data } = await http.get<CoreSettings>(`${root}/core-settings`, {
-                        signal: controller.signal,
-                    });
+                    const { data } = await http.get<CoreSettings>(`${root}/core-settings`, { signal: controller.signal });
                     if (!isCurrent()) return;
                     const pending = changes.slice(completed.length);
                     setSaved(data);
@@ -159,9 +156,7 @@ export const CoreSettingsPanel = ({
                     }
                 }
             } else {
-                setError(
-                    `${prefix}Не удалось сохранить ${changes[completed.length]?.[1] ?? 'версию'}. Несохранённый выбор оставлен в форме.`,
-                );
+                setError(`${prefix}Не удалось сохранить ${changes[completed.length]?.[1] ?? "версию"}. Несохранённый выбор оставлен в форме.`);
             }
         } finally {
             if (savingRequest.current === controller) savingRequest.current = null;
@@ -180,11 +175,7 @@ export const CoreSettingsPanel = ({
                 </p>
             )}
             {!report && error && (
-                <button
-                    className="ps-button ps-button-neutral"
-                    type="button"
-                    onClick={() => setLoadAttempt((previous) => previous + 1)}
-                >
+                <button className="ps-button ps-button-neutral" type="button" onClick={() => setLoadAttempt((previous) => previous + 1)}>
                     Повторить
                 </button>
             )}
