@@ -75,7 +75,14 @@ internal class ComponentConfigImporter(private val builder: ComponentConfigBuild
         command.components,
         requireNotNull(ComponentPlatformDb.fromWire(command.platform)),
     ).also { context ->
-        ComponentStatesTable.selectAll().where { ComponentStatesTable.componentId.isNull() }.forEach {
+        ComponentStatesTable.selectAll().where {
+            val common = ComponentStatesTable.componentId.isNull()
+            if (context.platform == ComponentPlatformDb.COMPOSE) {
+                common
+            } else {
+                common and (ComponentStatesTable.previewOnly eq false)
+            }
+        }.forEach {
             context.interactionStates[it[ComponentStatesTable.name].canonical()] = it[ComponentStatesTable.id]
         }
         ComponentStateSetsTable.selectAll().forEach {

@@ -49,6 +49,9 @@ private fun Route.coreReleaseCatalogRoute(evaluator: PolicyEvaluator, listReleas
             ?: return@get call.respondFailure(DsFailure.Forbidden)
         val offset = params["offset"]?.toIntOrNull() ?: if (params["offset"] == null) 0 else -1
         val limit = params["limit"]?.toIntOrNull() ?: if (params["limit"] == null) 50 else -1
+        val latestEligibleOnly = params["latestEligibleOnly"]?.let {
+            it.toBooleanStrictOrNull() ?: return@get call.respondFailure(DsFailure.InvalidRequest("invalid_query"))
+        } ?: false
         when (
             val result = listReleases.execute(
                 context.copy(version = params["version"]),
@@ -56,6 +59,7 @@ private fun Route.coreReleaseCatalogRoute(evaluator: PolicyEvaluator, listReleas
                 params["channel"].orEmpty(),
                 offset,
                 limit,
+                latestEligibleOnly,
             )
         ) {
             is DsResult.Failure -> call.respondFailure(result.error)

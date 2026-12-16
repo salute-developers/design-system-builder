@@ -134,6 +134,14 @@ for project in json.load(sys.stdin):
 
 # ─── Глобальный слой web-компонентов ────────────────────────────────────────
 
+# Only full local setup requires the libraries used by automatic design system creation.
+check_seed_library() {
+    local expected="${DSBUILDER_REQUIRED_CORE_LIBRARY:-}" actual
+    [[ -n "$expected" ]] || return 0
+    actual="$(json_field coreRelease.libraryId < "$1")"
+    [[ "$actual" == "$expected" ]] || fail "Expected Core library $expected, got '${actual}'"
+}
+
 prepare_web_import() {
     local source="${WEB_API_META:-$WEB_PLUGIN_ARCHIVE}"
     local args=("$source" --channel "${DSBUILDER_WEB_CORE_CHANNEL:-dev}")
@@ -142,6 +150,7 @@ prepare_web_import() {
     if [[ -n "${DSBUILDER_WEB_CORE_LIBRARY:-}" ]]; then args+=(--library-id "$DSBUILDER_WEB_CORE_LIBRARY"); fi
     log "Preparing the web component layer from $source"
     python3 "$ROOT_DIR/backend-kt/scripts/normalize_web_api_meta.py" "${args[@]}" > "$IMPORT_BODY_FILE" || fail "Web API meta normalization failed"
+    check_seed_library "$IMPORT_BODY_FILE"
 }
 
 import_global_layer() {
@@ -157,6 +166,7 @@ import_global_layer() {
 
 if [[ "${1:-}" == "--import-core-request" ]]; then
     [[ $# == 2 && -s "$2" ]] || fail "Pass a nonempty Core import request file"
+    check_seed_library "$2"
     wait_for_gateway
     obtain_token
     import_global_layer "$2" "Core API meta"

@@ -66,6 +66,40 @@ class ComponentEditorBundleHttpPostgresIntegrationTest {
     }
 
     @Test
+    fun `a common Compose PR state is visible only in the Compose bundle of a multiplatform system`() = withService {
+        val fixture = fixture()
+        val original = query(
+            "SELECT selection.release_id FROM design_system_version_core_releases selection " +
+                "JOIN design_system_versions version ON version.id = selection.version_id " +
+                "WHERE version.design_system_id = '${fixture.alpha}' AND version.status = 'draft' " +
+                "AND selection.platform = 'compose'",
+        )
+        val release = query(
+            "INSERT INTO core_releases(library_id, platform, version, normalized_meta, provenance, " +
+                "channel, pull_request_number) " +
+                "VALUES ('fixture:compose', 'compose', '0.1.0-pr.42', '[]', 'migration-snapshot', 'dev', 42) " +
+                "RETURNING id",
+        )
+        query(
+            "INSERT INTO core_release_components SELECT '$release', component_id, name, description, core_props " +
+                "FROM core_release_components WHERE release_id = '$original' RETURNING component_id",
+        )
+        query(
+            "UPDATE design_system_version_core_releases SET release_id = '$release' " +
+                "WHERE release_id = '$original' RETURNING version_id",
+        )
+        val state = query("INSERT INTO states(name, preview_only) VALUES ('pr-focus', true) RETURNING id")
+        query(
+            "INSERT INTO core_release_states(release_id, state_id, name) " +
+                "VALUES ('$release', '$state', 'pr-focus') RETURNING state_id",
+        )
+        assertTrue(
+            bundle(fixture.alpha, fixture.composeButton, "compose").list("states").any { it.string("id") == state },
+        )
+        assertTrue(bundle(fixture.alpha, fixture.webButton, "web").list("states").none { it.string("id") == state })
+    }
+
+    @Test
     fun `the bundle lists the states the component sees and the state support of its properties`() = withService {
         val fixture = fixture()
         val button = fixture.composeButton

@@ -10,9 +10,9 @@ fun coreCatalogSql(table: String, projection: String, idColumn: String, fields: 
     }
     val selectedFields = fields.joinToString(
         ", ",
-    ) { field -> if (field == "platform") "entity.platform" else "api.$field" }
+    ) { field -> if (field in setOf("platform", "preview_only")) "entity.$field" else "api.$field" }
     val originalFields = fields.joinToString(", ") { "entity.$it" }
-    val common = if (table == "states") " OR entity.component_id IS NULL" else ""
+    val stateVisibility = if (table == "states") commonStateVisibilitySql() else ""
     val diagnosticFields = fields.joinToString(", ") { field ->
         if (field == "description") "NULL::text AS description" else "entity.$field"
     }
@@ -46,7 +46,7 @@ fun coreCatalogSql(table: String, projection: String, idColumn: String, fields: 
             FROM unnest(enum_range(NULL::component_platform)) platform WHERE $scoped
         )
         SELECT entity.id, $originalFields, entity.created_at, entity.updated_at FROM $table entity WHERE NOT
-        ($scoped)$common
+        ($scoped) $stateVisibility
         UNION ALL
         SELECT entity.id, $selectedFields, release.created_at AS created_at, release.created_at AS updated_at
         FROM selected_core selected
@@ -57,3 +57,12 @@ fun coreCatalogSql(table: String, projection: String, idColumn: String, fields: 
         $missingComponents
     """.trimIndent()
 }
+
+private fun commonStateVisibilitySql(): String = """
+    AND NOT entity.preview_only
+    OR (entity.component_id IS NULL AND (NOT entity.preview_only OR EXISTS (
+        SELECT 1 FROM selected_core selected
+        JOIN core_release_states state ON state.release_id = selected.release_id
+        WHERE selected.platform = 'compose' AND state.state_id = entity.id AND state.component_id IS NULL
+    )))
+""".trimIndent()

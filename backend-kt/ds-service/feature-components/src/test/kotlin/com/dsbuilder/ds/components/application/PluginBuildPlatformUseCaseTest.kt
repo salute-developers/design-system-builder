@@ -349,7 +349,7 @@ class PluginBuildPlatformUseCaseTest {
         override suspend fun listByRecency(platform: String) =
             rows.values.filter { it.platform == platform }.sortedByDescending { it.publishedAt }
 
-        override suspend fun insertActive(build: NewPluginBuild): PluginBuild {
+        override suspend fun insert(build: NewPluginBuild): PluginBuild {
             deactivate(build.platform)
             clock = clock.plusSeconds(1)
             return PluginBuild(

@@ -6,6 +6,7 @@ import com.dsbuilder.frontend.cli.presentation.targetPlatform
 import com.dsbuilder.frontend.core.auth.SERVICE_ACCOUNT_CLIENT_ID_ENV
 import com.dsbuilder.frontend.core.auth.SERVICE_ACCOUNT_CLIENT_SECRET_ENV
 import com.dsbuilder.frontend.core.domain.TargetPlatform
+import com.dsbuilder.frontend.feature.components.application.PreviewPublicationSource
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginCommand
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginResult
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginTarget
@@ -18,6 +19,7 @@ import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.choice
+import com.github.ajalt.clikt.parameters.types.int
 
 /**
  * Presentation command для `dsbuilder preview-plugin publish`.
@@ -48,10 +50,23 @@ internal class PreviewPluginPublishCliCommand(
     private val printCoreImportRequest: Boolean by option("--print-core-import-request").flag()
         .help("Print the Core metadata import JSON for this ZIP without contacting the backend.")
 
+    private val source: String? by option("--source").choice("develop", "pull-request", "release")
+        .help("Source of an automated Compose publication.")
+
+    private val pullRequest: Int? by option("--pull-request").int().help("Source pull request number.")
+
+    private val sourceCommit: String? by option("--source-commit").help("Full SHA of the source pull request commit.")
+
     override suspend fun runOperation() {
-        val command = PublishPreviewPluginCommand(platform, from, apply, apiUrl, channel)
+        val publicationSource = source?.let { PreviewPublicationSource(it, pullRequest, sourceCommit) }
+        if (publicationSource == null && (pullRequest != null || sourceCommit != null)) {
+            throw UsageError("--pull-request and --source-commit require --source pull-request.")
+        }
+        val command = PublishPreviewPluginCommand(platform, from, apply, apiUrl, channel, publicationSource)
         if (printCoreImportRequest) {
-            if (apply) throw UsageError("--print-core-import-request cannot be used with --apply.")
+            if (apply || publicationSource != null) {
+                throw UsageError("--print-core-import-request cannot be used with --apply or --source.")
+            }
             publishUseCase.coreImportRequest(command).fold(
                 onSuccess = { echo(it) },
                 onFailure = {
@@ -95,7 +110,7 @@ private fun PublishPreviewPluginTarget.render(): String = """
 private fun PublishPreviewPluginResult.Published.render(): String = buildString {
     appendLine(
         when (outcome) {
-            "unchanged" -> "Outcome: unchanged (build $buildId is already published and active)"
+            "unchanged" -> "Outcome: unchanged (build $buildId is already published)"
             "replaced" -> "Outcome: replaced (dev preview updated with the same build ID)"
             "activated" -> "Outcome: activated (the earlier build $buildId is active again)"
             else -> "Outcome: $outcome"

@@ -26,8 +26,8 @@ interface PluginBuildRepository {
     /** Все билды платформы от самого нового к самому старому. */
     suspend fun listByRecency(platform: String): List<PluginBuild>
 
-    /** Записывает новый билд и делает его единственным активным билдом платформы. */
-    suspend fun insertActive(build: NewPluginBuild): PluginBuild
+    /** Записывает сборку и активирует её, если она предназначена для обычной поставки. */
+    suspend fun insert(build: NewPluginBuild): PluginBuild
 
     /** Проверяет историческое закрепление без барьера Core; выбор только черновиком замену не запрещает. */
     suspend fun isVersionPinned(buildId: String): Boolean

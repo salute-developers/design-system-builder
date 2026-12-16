@@ -16,6 +16,7 @@ import com.dsbuilder.frontend.feature.components.application.PreviewPluginArchiv
 import com.dsbuilder.frontend.feature.components.application.PreviewPluginArchiveResult
 import com.dsbuilder.frontend.feature.components.application.PreviewPluginArchiveSource
 import com.dsbuilder.frontend.feature.components.application.PreviewPluginRemoteSource
+import com.dsbuilder.frontend.feature.components.application.PreviewPublicationSource
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginCommand
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginRemoteCommand
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginRemoteResult
@@ -99,6 +100,7 @@ class PublishPreviewPluginUseCaseTest {
         onCredential: (CredentialRequest) -> Unit = {},
         onPublish: (PublishPreviewPluginRemoteCommand) -> Unit = {},
         onTarget: () -> Unit = {},
+        publicationSource: PreviewPublicationSource? = null,
     ): PublishPreviewPluginResult {
         val useCase = PublishPreviewPluginUseCase(
             encodeCoreImportRequest = ::encodePreviewCoreImportRequest,
@@ -137,7 +139,7 @@ class PublishPreviewPluginUseCaseTest {
             ),
         )
         return useCase.execute(
-            PublishPreviewPluginCommand(platform, "plugin.zip", apply, apiUrlOverride, channel),
+            PublishPreviewPluginCommand(platform, "plugin.zip", apply, apiUrlOverride, channel, publicationSource),
             onTarget = { onTarget() },
         )
     }
@@ -150,6 +152,26 @@ class PublishPreviewPluginUseCaseTest {
             assertIs<PublishPreviewPluginResult.Failed>(result)
             assertTrue(!touched.credentialResolved)
         }
+    }
+
+    @Test
+    fun pullRequestSourceMustMatchArchiveBeforeCredentials() = runTest {
+        val commit = "a".repeat(40)
+        val source = PreviewPublicationSource("pull-request", 42, commit)
+        val touched = Touched()
+        assertIs<PublishPreviewPluginResult.Failed>(
+            execute(channel = "dev", touched = touched, publicationSource = source),
+        )
+        assertTrue(!touched.credentialResolved)
+
+        val zip = archive(manifest().dropLast(1) + ",\"commit\":\"$commit\"}")
+        val result = execute(
+            channel = "dev",
+            archive = PreviewPluginArchiveResult.Read(zip),
+            publicationSource = source,
+            onPublish = { assertEquals(source, it.publicationSource) },
+        )
+        assertIs<PublishPreviewPluginResult.Published>(result)
     }
 
     @Test

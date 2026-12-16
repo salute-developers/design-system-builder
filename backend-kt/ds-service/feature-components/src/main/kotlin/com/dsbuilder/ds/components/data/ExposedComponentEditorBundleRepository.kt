@@ -100,15 +100,20 @@ class ExposedComponentEditorBundleRepository(
                 },
                 dependencies = dependencies,
                 dependencyComponents = sameDesignSystemAndPlatform(others, designSystemId, platform),
-                states = visibleStates(componentId),
+                states = visibleStates(componentId, platform),
             ),
         )
     }
 
     /** Общие состояния и собственные состояния компонента без «теней» общих (см. [StateNames.visible]). */
-    private fun visibleStates(componentId: UUID): List<ComponentState> {
+    private fun visibleStates(componentId: UUID, platform: ComponentEditorPlatform): List<ComponentState> {
         val rows = ComponentStatesTable.selectAll().where {
-            ComponentStatesTable.componentId.isNull() or (ComponentStatesTable.componentId eq componentId)
+            val scoped = ComponentStatesTable.componentId.isNull() or (ComponentStatesTable.componentId eq componentId)
+            if (platform == ComponentEditorPlatform.COMPOSE) {
+                scoped
+            } else {
+                scoped and (ComponentStatesTable.previewOnly eq false)
+            }
         }.orderBy(ComponentStatesTable.createdAt to SortOrder.ASC, ComponentStatesTable.id to SortOrder.ASC).map {
             ComponentState(
                 it[ComponentStatesTable.id],

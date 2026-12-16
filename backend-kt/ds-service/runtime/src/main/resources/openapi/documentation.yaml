@@ -12315,6 +12315,12 @@ paths:
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "latestEligibleOnly",
+            "in": "query",
+            "description": "Оставить версии Core, доступные в режиме Последняя",
+            "schema": { "type": "boolean", "default": false }
           }
         ],
         "responses": {
@@ -12536,12 +12542,15 @@ x-admin-preview-publication:
       summary: Загрузить или заменить dev-preview
       description: >-
         Системный администратор может зарегистрировать Core вместе с preview.
-        Роль публикации preview может загрузить сборку только для ранее зарегистрированного Core.
+        Обычная роль публикации preview может загрузить сборку для ранее зарегистрированного Core.
+        Настроенный издатель CI может зарегистрировать Compose Core из разрешённого источника.
         Канал обязателен в meta запроса, задаётся CLI --channel, не читается из ZIP и не выводится из URL.
         Обычная загрузка заменяет изменённый dev-ZIP под прежним build ID без специального флага.
         Замена разрешена только для dev с прежними Core/метой/протоколом и базовым commit,
         пока build ID не закреплён исторической версией ДС. Сборки черновиков заменять можно.
         PREVIEW_BUILD_PINNED, CORE_PREVIEW_META_MISMATCH и DEV_PREVIEW_REPLACEMENT_FORBIDDEN дают 409.
+        Ошибка INVALID_PREVIEW_PUBLICATION_SOURCE даёт 400, запрещённый источник издателя даёт 403.
+        PR-сборка доступна по явному выбору Core и не активируется глобально.
         Запись атомарно меняет URL полной редакции, сохраняя build ID; старые файлы удаляются после фиксации.
       parameters:
         - name: dryRun
@@ -12557,7 +12566,12 @@ x-admin-preview-publication:
               required: [plugin, meta]
               properties:
                 plugin: {type: string, format: binary, description: ZIP preview-плагина}
-                meta: {type: string, description: JSON нормализованной ImportApiMetaRequest с исходной метой, координатами Core и обязательным channel stable/dev из CLI}
+                meta:
+                  type: string
+                  description: >-
+                    JSON нормализованной ImportApiMetaRequest с исходной метой, координатами Core и channel stable/dev.
+                    Для CI передаётся объект publicationSource с kind develop, pull-request или release.
+                    Для pull-request обязательны pullRequestNumber (положительное целое) и commit (полный SHA).
       responses:
         '200':
           description: Результат проверки либо загрузки

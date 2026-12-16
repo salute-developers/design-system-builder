@@ -67,11 +67,12 @@ internal class ExposedPluginBuildRepository : PluginBuildRepository {
             .map { it.toBuild() }
     }
 
-    override suspend fun insertActive(build: NewPluginBuild): PluginBuild {
+    override suspend fun insert(build: NewPluginBuild): PluginBuild {
         val db = build.platform.toDb()
         val release = corePreviewReleaseId(build)
         com.dsbuilder.ds.core.data.CorePreviewLocks.lockRegistration(release)
-        deactivateOthers(db, build.buildId)
+        val activeBuild = build.pullRequestNumber == null
+        if (activeBuild) deactivateOthers(db, build.buildId)
         PluginBuildsTable.insert {
             it[buildId] = build.buildId
             it[platform] = db
@@ -81,11 +82,12 @@ internal class ExposedPluginBuildRepository : PluginBuildRepository {
             it[protocolVersion] = build.protocolVersion
             it[zipSha256] = build.zipSha256
             it[storageKey] = build.storageKey
+            it[pullRequestNumber] = build.pullRequestNumber
             it[sizeBytes] = build.sizeBytes
             it[fileCount] = build.fileCount
             it[publishedBy] = build.publishedBy
             it[publishedAt] = Instant.now()
-            it[active] = true
+            it[active] = activeBuild
         }
         bindCorePreviewBuild(build, release)
         return requireNotNull(find(build.buildId))
@@ -194,6 +196,7 @@ internal class ExposedPluginBuildRepository : PluginBuildRepository {
         protocolVersion = this[PluginBuildsTable.protocolVersion],
         zipSha256 = this[PluginBuildsTable.zipSha256],
         storageKey = this[PluginBuildsTable.storageKey] ?: this[PluginBuildsTable.buildId],
+        pullRequestNumber = this[PluginBuildsTable.pullRequestNumber],
         sizeBytes = this[PluginBuildsTable.sizeBytes],
         fileCount = this[PluginBuildsTable.fileCount],
         publishedBy = this[PluginBuildsTable.publishedBy],
