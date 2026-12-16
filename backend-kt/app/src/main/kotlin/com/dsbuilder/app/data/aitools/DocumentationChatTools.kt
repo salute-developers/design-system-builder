@@ -1,6 +1,7 @@
 package com.dsbuilder.app.data.aitools
 
 import com.dsbuilder.ai.chat.domain.ToolResult
+import com.dsbuilder.ai.chat.domain.documentationPlatform
 import com.dsbuilder.documentation.search.application.DocumentationSearchOutcome
 import com.dsbuilder.documentation.search.application.DocumentationSearchPage
 import com.dsbuilder.documentation.search.application.DocumentationSearchRequest
@@ -22,20 +23,28 @@ private class DocumentationSearchChatTool(
     override val name = "documentation_search"
 
     override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult {
-        val query = arguments.text("query").orEmpty()
-        val platform = arguments.text("platform").orEmpty()
-        if (platform.isBlank() || query.isBlank() || query.encodeToByteArray().size > MAX_QUERY_BYTES) {
-            return call.invalidArgument("invalid_query")
-        }
+        val platform = arguments.text("platform")?.let(::documentationPlatform)?.takeIf(String::isNotEmpty)
+            ?: return call.invalidArgument("invalid_query")
+        val query = arguments.text("query")
+            ?.takeIf(String::isNotBlank)
+            ?.takeIf { it.encodeToByteArray().size <= MAX_QUERY_BYTES }
+            ?: return call.invalidArgument("invalid_query")
         val cursor = arguments.componentLong("cursor") ?: 0L
-        if (cursor !in 0L..MAX_CURSOR) return call.invalidArgument("invalid_cursor")
+        return if (cursor in 0L..MAX_CURSOR) {
+            searchPage(call, platform, query, cursor.toInt())
+        } else {
+            call.invalidArgument("invalid_cursor")
+        }
+    }
+
+    private suspend fun searchPage(call: DsToolCall, platform: String, query: String, cursor: Int): ToolResult {
         val request = DocumentationSearchRequest(
             projectId = call.readContext().principal.projectId,
             designSystemId = call.designSystemId.toString(),
             platform = platform,
             version = "",
             query = query,
-            cursor = cursor.toInt(),
+            cursor = cursor,
             limit = PAGE_SIZE,
         )
         return when (val result = search(request)) {

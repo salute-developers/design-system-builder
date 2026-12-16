@@ -16,6 +16,7 @@ import com.dsbuilder.ds.components.presentation.ComponentTokenReferencesResponse
 import com.dsbuilder.ds.components.presentation.EditorPropertyValueResponse
 import com.dsbuilder.ds.components.presentation.PropertyPlatformParamResponse
 import com.dsbuilder.ds.components.presentation.ResolvedComponentPropertiesResponse
+import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.ModelReadQuery
 import com.dsbuilder.ds.designsystems.application.ListDesignSystemComponentsUseCase
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
@@ -33,8 +34,8 @@ internal fun componentChatTools(koin: Koin): List<DsChatTool> = listOf(
     ComponentVariationsChatTool(koin.get()),
     ComponentPropertiesChatTool(koin.get()),
     ComponentEditorChatTool(koin.get()),
-    ComponentConfigChatTool(koin.get()),
-    ComponentTokensChatTool(koin.get()),
+    ComponentConfigChatTool(koin.get(), koin.get()),
+    ComponentTokensChatTool(koin.get(), koin.get()),
 ) + componentWriteChatTools(koin)
 
 /** `components_list`: как `GET /design-systems/{id}/components?version=draft` без страницы — весь список. */
@@ -160,16 +161,16 @@ private class ComponentEditorChatTool(private val model: GetAppearanceEditorMode
 }
 
 /** `component_config_get`: как `GET /design-systems/{id}/appearances/{appearanceId}/resolved-properties`. */
-private class ComponentConfigChatTool(private val resolved: GetResolvedComponentPropertiesUseCase) : DsChatTool {
+private class ComponentConfigChatTool(
+    private val resolved: GetResolvedComponentPropertiesUseCase,
+    private val axes: ListAppearanceVariationAxesUseCase,
+) : DsChatTool {
     override val name = "component_config_get"
 
-    override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult {
-        val id = arguments.text("appearanceId").toUuid() ?: return call.invalidArgument("invalid_id")
-        val valueIds = arguments.selectedValueIds() ?: return call.invalidArgument("invalid_selected_value_id")
-        val propertyNames = arguments.componentTexts("propertyNames")?.toSet()
-        return if (propertyNames == null) {
-            call.invalidArgument("invalid_property_names")
-        } else {
+    override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult =
+        call.withSelection(arguments, axes) { id, valueIds ->
+            val propertyNames = arguments.componentTexts("propertyNames")?.toSet()
+                ?: return@withSelection call.invalidArgument("invalid_property_names")
             call.respond(
                 { value ->
                     val selected = if (arguments["propertyNames"] is JsonArray) {
@@ -188,30 +189,58 @@ private class ComponentConfigChatTool(private val resolved: GetResolvedComponent
                 },
             ) { resolved.execute(call.readContext(), id, valueIds) }
         }
-    }
 }
 
 /** `component_tokens_get`: как `GET /design-systems/{id}/appearances/{appearanceId}/token-references`. */
-private class ComponentTokensChatTool(private val references: GetComponentTokenReferencesUseCase) : DsChatTool {
+private class ComponentTokensChatTool(
+    private val references: GetComponentTokenReferencesUseCase,
+    private val axes: ListAppearanceVariationAxesUseCase,
+) : DsChatTool {
     override val name = "component_tokens_get"
 
-    override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult {
-        val id = arguments.text("appearanceId").toUuid() ?: return call.invalidArgument("invalid_id")
-        val valueIds = arguments.selectedValueIds() ?: return call.invalidArgument("invalid_selected_value_id")
-        return call.respond(
-            { value ->
-                encodeComponentResponse(
-                    ComponentTokenReferencesResponse.serializer(),
-                    ComponentTokenReferencesResponse(value.map(ComponentTokenReferenceResponse::from)),
-                )
-            },
-        ) { references.execute(call.readContext(), id, valueIds) }
+    override suspend fun run(arguments: JsonObject, call: DsToolCall): ToolResult =
+        call.withSelection(arguments, axes) { id, valueIds ->
+            call.respond(
+                { value ->
+                    encodeComponentResponse(
+                        ComponentTokenReferencesResponse.serializer(),
+                        ComponentTokenReferencesResponse(value.map(ComponentTokenReferenceResponse::from)),
+                    )
+                },
+            ) { references.execute(call.readContext(), id, valueIds) }
+        }
+}
+
+/**
+ * Оба чтения конфигурации принимают один и тот же выбор. Для ID значений вариаций
+ * дополнительное чтение не нужно. Стили превью разрешаем только в пределах этой конфигурации.
+ */
+private suspend fun DsToolCall.withSelection(
+    arguments: JsonObject,
+    axes: ListAppearanceVariationAxesUseCase,
+    read: suspend (UUID, List<UUID>) -> ToolResult,
+): ToolResult {
+    val id = arguments.uuid("appearanceId") ?: return invalidArgument("invalid_id")
+    val ids = arguments.componentUuids("selectedValueIds")
+    val styles = arguments.componentUuids("selectedStyleIds")
+    return when {
+        ids == null || styles == null -> invalidArgument(INVALID_SELECTION)
+        styles.isEmpty() -> read(id, ids)
+        ids.isNotEmpty() -> invalidArgument(INVALID_SELECTION)
+        else -> when (val result = axes.execute(readContext(), id)) {
+            is DsResult.Failure -> reject(result.error)
+            is DsResult.Success -> {
+                val byStyle = result.value.flatMap { it.values }.groupBy { it.styleId }
+                val selected = styles.map { style ->
+                    byStyle[style]?.singleOrNull()?.id ?: return invalidArgument(INVALID_SELECTION)
+                }
+                read(id, selected)
+            }
+        }
     }
 }
 
-/** Выбранные значения осей; `null` — если хотя бы один ID не UUID, как у маршрута. */
-private fun JsonObject.selectedValueIds(): List<UUID>? {
-    val raw = componentTexts("selectedValueIds") ?: return null
-    val ids = raw.map { it.toUuid() }
-    return ids.takeIf { values -> values.none { it == null } }?.filterNotNull()
-}
+private fun JsonObject.componentUuids(key: String): List<UUID>? =
+    componentTexts(key)?.map { it.toUuid() ?: return null }
+
+private const val INVALID_SELECTION = "invalid_selected_value_id"

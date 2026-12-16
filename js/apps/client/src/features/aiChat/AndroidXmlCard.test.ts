@@ -7,7 +7,7 @@ type Args = Record<string, string>;
 type Call = { name: string; arguments: Args };
 type Packet = { id?: number; method?: string; params?: unknown; result?: unknown };
 
-async function mountCard(handle: (call: Call) => unknown, tokenFormat?: string) {
+async function mountCard(handle: (call: Call) => unknown, tokenFormat?: string, preview?: object) {
     const doc = document;
     doc.body.innerHTML = template;
     const context = { designSystemId: 'my-ds', version: '2.0.0' };
@@ -19,7 +19,7 @@ async function mountCard(handle: (call: Call) => unknown, tokenFormat?: string) 
         queueMicrotask(() => {
             const result = packet.method === 'tools/call'
                 ? { content: [{ type: 'text', text: JSON.stringify({ context, data: handle(packet.params as Call) }) }] }
-                : {};
+                : { hostContext: { theme: 'dark' } };
             deliver({ id: packet.id, result });
         });
     } };
@@ -38,7 +38,7 @@ async function mountCard(handle: (call: Call) => unknown, tokenFormat?: string) 
     expect(initialized).toBe(true);
     deliver({ method: 'ui/notifications/tool-input', params: { arguments: { tokenFormat } } });
     deliver({ method: 'ui/notifications/tool-result', params: { structuredContent: {
-        operation: 'component_config_get', payload: { context, data: { propertyValues: [
+        operation: 'component_config_get', preview, payload: { context, data: { propertyValues: [
             { propertyName: 'shape', tokenName: 'round.m' }, { propertyName: 'labelStyle', value: 'body.m.bold' },
         ] } },
     } } });
@@ -94,4 +94,24 @@ it('shows copyable Swift names immediately for an iOS request', async () => {
         fireEvent.click(ui.getByRole('button', { name: 'Копировать ' + property }));
         expect(writeText).toHaveBeenLastCalledWith(name);
     }
+});
+
+it('applies the portal theme and copies Swift references without a platform picker', async () => {
+    const { ui, writeText } = await mountCard(() => ({}), 'swift');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(ui.queryByRole('combobox')).toBeNull();
+    for (const [label, ref] of [['shape', 'ShapeToken.roundM'], ['labelStyle', 'AdaptiveTypographyToken.bodyMBold']]) {
+        fireEvent.click(ui.getByRole('button', { name: 'Копировать ' + label }));
+        expect(writeText).toHaveBeenLastCalledWith(ref);
+    }
+});
+
+it('keeps the button and explains missing typography when the label token has no web value', async () => {
+    const { ui } = await mountCard(() => ({}), 'swift', {
+        title: 'Button M',
+        rows: [{ name: 'height', value: 48 }, { name: 'labelStyle', states: [] }],
+    });
+    expect(ui.getByRole('button', { name: 'Button' })).toBeTruthy();
+    expect(ui.getByText(/стиля подписи.*body.m.bold/i)).toBeTruthy();
+    expect(ui.getByText('AdaptiveTypographyToken.bodyMBold')).toBeTruthy();
 });

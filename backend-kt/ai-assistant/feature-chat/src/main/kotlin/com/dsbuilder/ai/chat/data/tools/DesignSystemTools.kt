@@ -16,7 +16,8 @@ internal val designSystemTools = listOf(
         "documentation_search",
         "Find integration instructions and examples in the latest published documentation of this design system " +
             "for a platform. Search for the component or for the requested setup topic. Follow a markdown hit's " +
-            "kbUrl with documentation_fetch to read and cite the source.",
+            "kbUrl with documentation_fetch to read and cite the source. NOT_FOUND means no publication for " +
+            "this platform. Do not retry with other queries.",
         "documentation:read",
         ChatToolKind.READ,
         text("platform", "Documentation platform, e.g. react, swiftui, compose or android-view."),

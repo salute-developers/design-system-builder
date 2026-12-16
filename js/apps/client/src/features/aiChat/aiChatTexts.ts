@@ -1,4 +1,6 @@
 const toolLabels: Record<string, string> = {
+    documentation_search: 'Ищу документацию',
+    documentation_fetch: 'Читаю документацию',
     design_system_get_context: 'Читаю дизайн-систему',
     tenants_list: 'Смотрю темы',
     tokens_list: 'Ищу токены',
@@ -39,6 +41,8 @@ export const toolErrorText = (code?: string | null, backendCode?: string | null)
             return 'Данные изменились, агент перечитает их.';
         case 'BACKEND_UNAVAILABLE':
             return 'Сервис недоступен.';
+        case 'publication_unavailable':
+            return 'Для этой платформы нет опубликованной документации. Повторный поиск пропущен.';
         case 'user_rejected':
             return 'Операция отклонена.';
         case 'not_confirmed':

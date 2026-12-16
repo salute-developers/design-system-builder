@@ -2,6 +2,7 @@ package com.dsbuilder.ai.chat.application
 
 import com.dsbuilder.ai.chat.domain.ChatScope
 import com.dsbuilder.ai.chat.domain.ScreenContext
+import com.dsbuilder.ai.chat.domain.ScreenVariationValue
 import java.util.Locale
 
 /**
@@ -56,15 +57,17 @@ internal object PromptLeakGuard {
     private fun shingles(text: String): Set<String> =
         words(text).windowed(SHINGLE_WORDS).mapTo(HashSet()) { it.joinToString(" ") }
 
+    private fun ScreenVariationValue.withoutNames() =
+        copy(variation = variation?.let { "" }, value = value?.let { "" })
+
     /** Значения имён заменяются пустой строкой, а не null: `contextJson` пропускает null, а ключи должны остаться. */
     private fun ScreenContext.withoutNames() = copy(
         token = token?.copy(name = token.name?.let { "" }),
         component = component?.let { component ->
             component.copy(
                 name = component.name?.let { "" },
-                selectedValues = component.selectedValues.map { value ->
-                    value.copy(variation = value.variation?.let { "" }, value = value.value?.let { "" })
-                },
+                selectedValues = component.selectedValues.map { it.withoutNames() },
+                previewDefaults = component.previewDefaults.map { it.withoutNames() },
             )
         },
     )

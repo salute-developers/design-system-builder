@@ -44,6 +44,15 @@ export const ComponentEditor = (props: ComponentEditorProps) => {
 
     // Сочетание вариаций: имя вариации → id стиля. Его рисует превью и редактирует инспектор.
     const [selection, setSelection] = useComponentData(config);
+    // Превью рисует невыбранные вариации стилями по умолчанию: выбор в «Variants» задаёт источник правки инспектора.
+    const previewArgs = useMemo(() => (config ? previewSelection(config, selection) : selection), [config, selection]);
+
+    const previewValues = config?.getVariations().flatMap((variation) => {
+        const name = variation.getName();
+        const styleId = previewArgs[name];
+        if (typeof styleId !== 'string') return [];
+        return [{ variation: name, value: variation.getStyle(styleId)?.getName(), styleId }];
+    });
     useReportEditorFocus(
         config
             ? {
@@ -51,12 +60,12 @@ export const ComponentEditor = (props: ComponentEditorProps) => {
                       name: config.getName(),
                       id: config.getComponentId(),
                       appearanceId: config.getConfigurationId(),
-                      selectedValues: config.getVariations().flatMap((variation) => {
-                          const styleId = selection[variation.getName()];
-                          if (typeof styleId !== 'string') return [];
-                          const value = variation.getStyle(styleId)?.getName();
-                          return [{ variation: variation.getName(), value, styleId }];
-                      }),
+                      selectedValues: previewValues?.filter(
+                          ({ variation, styleId }) => selection[variation] === styleId,
+                      ),
+                      previewDefaults: previewValues?.filter(
+                          ({ variation, styleId }) => selection[variation] !== styleId,
+                      ),
                   },
               }
             : undefined,
@@ -132,9 +141,6 @@ export const ComponentEditor = (props: ComponentEditorProps) => {
             }),
         [setSelection],
     );
-
-    // Превью рисует невыбранные вариации стилями по умолчанию: выбор в «Variants» задаёт источник правки инспектора.
-    const previewArgs = useMemo(() => (config ? previewSelection(config, selection) : selection), [config, selection]);
 
     if (!config) {
         return null;

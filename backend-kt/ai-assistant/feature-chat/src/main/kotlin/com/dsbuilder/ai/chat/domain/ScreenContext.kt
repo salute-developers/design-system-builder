@@ -47,13 +47,15 @@ data class ScreenToken(val id: String, val name: String? = null)
  * @property name имя компонента; имя, не прошедшее проверку, отбрасывается.
  * @property id идентификатор компонента.
  * @property appearanceId открытая конфигурация.
- * @property selectedValues значения вариаций, выбранные в превью.
+ * @property selectedValues явный выбор пользователя в инспекторе.
+ * @property previewDefaults стили невыбранных вариаций, только для чтения превью.
  */
 data class ScreenComponent(
     val name: String? = null,
     val id: String? = null,
     val appearanceId: String? = null,
     val selectedValues: List<ScreenVariationValue> = emptyList(),
+    val previewDefaults: List<ScreenVariationValue> = emptyList(),
 )
 
 /**
