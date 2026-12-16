@@ -84,7 +84,8 @@ class LocalCoreScriptsTest(unittest.TestCase):
                 env = {key: value for key, value in os.environ.items() if key not in ("DSBUILDER_WEB_CORE_VERSION", "DSBUILDER_WEB_API_META", "COMPOSE_COMPONENTS_PACKAGE", "COMPOSE_PREVIEW_PLUGIN_ZIP", "WEB_PREVIEW_PLUGIN_ZIP", "LOCAL_ICONS_SOURCE")}
                 env.update(PATH=str(root / "bin") + os.pathsep + env["PATH"], SETUP_TEST_LOG=str(log))
                 if external:
-                    env["DSBUILDER_WEB_API_META"] = "/external.json"
+                    (root / "external.json").touch()
+                    env["DSBUILDER_WEB_API_META"] = str(root / "external.json")
                 if version is not None:
                     env["DSBUILDER_WEB_CORE_VERSION"] = version
                 result = subprocess.run(["/bin/bash", str(root / "setup-local.sh"), *arguments], env=env, text=True, capture_output=True, check=False)

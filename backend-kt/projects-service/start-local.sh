@@ -106,9 +106,7 @@ if [[ "$BUILD_ONLY" == true ]]; then
   exit 0
 fi
 
-if [[ "$BUILD_JAR" == false ]]; then
-  log "Backend only. This command does not register Core. For first-time setup run ./setup-local.sh from the repository root."
-fi
+log "Backend only. This command does not register Core. For first-time setup run ./setup-local.sh from the repository root."
 log "Starting shared local stack"
 if [[ "$DETACH" == true ]]; then
   $COMPOSE_CMD -f docker-compose.local.yml up --build -d

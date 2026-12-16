@@ -181,6 +181,11 @@ if [[ "$ACTION" == "setup" && "$BACKEND_ONLY" == "0" && -n "${DSBUILDER_WEB_API_
   exit 2
 fi
 
+if [[ "$ACTION" == "setup" && "$BACKEND_ONLY" == "0" && "${DSBUILDER_WEB_CORE_LIBRARY:-plasma-new-hope}" != "plasma-new-hope" ]]; then
+  echo "[local-setup] Creating design systems requires plasma-new-hope. Unset DSBUILDER_WEB_CORE_LIBRARY or set it to plasma-new-hope." >&2
+  exit 2
+fi
+
 require docker
 
 if ! docker compose version >/dev/null 2>&1; then
@@ -207,24 +212,32 @@ if [[ "$ACTION" == "down" ]]; then
   exit 0
 fi
 
-# Publication, Core selection and optional seed must use the same archive bytes.
-snapshot_preview() {
-  local source="$1" destination="$2" platform="$3"
-  if [[ "$source" =~ ^https?:// ]]; then
-    require curl
-    curl --fail --silent --show-error --location --max-time 120 --output "$destination" "$source" && return 0
-  else
-    cp -- "$source" "$destination" && return 0
-  fi
-  # No container yet. Ask Compose to resolve overrides, including backend-kt/.env.
-  local channel
+# Only inspect the configured channel if an input fails before the backend starts.
+core_input_error() {
+  local platform="$1" reason="$2" kind="${3:-archive}" channel
   channel="$(backend_compose config --format json | python3 -c '
 import json, sys
 env = json.load(sys.stdin)["services"]["backend"]["environment"]
 print(env["DS_" + sys.argv[1].upper() + "_SEED_CORE_CHANNEL"])
 ' "$platform" 2>/dev/null)" || channel="unknown channel"
-  log "Failed to prepare $platform Core archive ($channel)" >&2
+  log "Failed to prepare $platform Core $kind ($channel): $reason" >&2
   return 1
+}
+
+# Publication, Core selection and optional seed must use the same archive bytes.
+snapshot_preview() {
+  local source="$1" destination="$2" platform="$3" http_status code
+  if [[ "$source" =~ ^https?:// ]]; then
+    require curl
+    # curl diagnostics can contain the full URL, including credentials and signed query parameters.
+    http_status="$(curl --globoff --fail --silent --location --max-time 120 --write-out '%{http_code}' \
+      --output "$destination" "$source" 2>/dev/null)" && return 0
+    code=$?
+    source="${source%%[?#]*}"
+    core_input_error "$platform" "download failed from ${source##*@} (curl $code, HTTP $http_status)"
+  else
+    cp -- "$source" "$destination" || core_input_error "$platform" "cannot copy $source"
+  fi
 }
 
 # Match start-local.sh without leaking backend settings into the client or CLI.
@@ -247,7 +260,11 @@ if [[ "$BACKEND_ONLY" == "0" ]]; then
   trap 'rm -f "$preview_download/preview-compose-plugin.zip" "$preview_download/preview-web-plugin.zip"; rmdir "$preview_download"' EXIT
   snapshot_preview "${PLUGIN_ZIP:-$BUNDLED_PLUGIN_ZIP}" "$preview_download/preview-compose-plugin.zip" Compose
   PLUGIN_ZIP="$preview_download/preview-compose-plugin.zip"
-  if [[ -z "${DSBUILDER_WEB_API_META:-}" ]]; then
+  if [[ -n "${DSBUILDER_WEB_API_META:-}" ]]; then
+    if [[ ! -f "$DSBUILDER_WEB_API_META" || ! -r "$DSBUILDER_WEB_API_META" ]]; then
+      core_input_error Web "cannot read $DSBUILDER_WEB_API_META" metadata
+    fi
+  else
     snapshot_preview "${WEB_PLUGIN_ZIP:-$BUNDLED_WEB_PLUGIN_ZIP}" "$preview_download/preview-web-plugin.zip" Web
     WEB_PLUGIN_ZIP="$preview_download/preview-web-plugin.zip"
   fi
@@ -263,7 +280,7 @@ elif [[ "$BACKEND_ONLY" == "0" ]]; then
 fi
 
 log "Starting Kotlin backend (Flyway creates the schema in ds-db)"
-DS_FLYWAY_ADOPT_EXISTING=false "$ROOT_DIR/backend-kt/start-local.sh" --detach
+DSBUILDER_BACKEND_ONLY="$BACKEND_ONLY" DS_FLYWAY_ADOPT_EXISTING=false "$ROOT_DIR/backend-kt/start-local.sh" --detach
 if [[ "$BACKEND_ONLY" == "1" ]]; then
   log "Backend started; JS stack and seed data were left untouched"
   exit 0

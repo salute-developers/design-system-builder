@@ -191,6 +191,9 @@ Import-LocalEnvironment
 if (-not $Down -and $env:DSBUILDER_WEB_API_META -and [string]::IsNullOrWhiteSpace($env:DSBUILDER_WEB_CORE_VERSION)) {
     throw 'Set DSBUILDER_WEB_CORE_VERSION to the exact version used to generate the Web API meta before setup'
 }
+if (-not $Down -and $env:DSBUILDER_WEB_CORE_LIBRARY -and $env:DSBUILDER_WEB_CORE_LIBRARY -cne 'plasma-new-hope') {
+    throw 'Creating design systems requires plasma-new-hope. Unset DSBUILDER_WEB_CORE_LIBRARY or set it to plasma-new-hope.'
+}
 Invoke-Checked 'Docker Compose availability' 'docker' @('compose', 'version')
 
 if ($Down) {
@@ -199,23 +202,6 @@ if ($Down) {
     Invoke-ClientCompose @('down', '--remove-orphans')
     return
 }
-
-if ($Reset) {
-    Write-SetupLog 'Removing local Docker volumes'
-    Invoke-BackendCompose @('down', '-v')
-    Invoke-ClientCompose @('down', '-v', '--remove-orphans')
-} else {
-    Invoke-ClientCompose @('down', '--remove-orphans')
-}
-
-Write-SetupLog 'Building and starting Kotlin backend in Linux containers'
-$env:DS_FLYWAY_ADOPT_EXISTING = 'false'
-Invoke-BackendCompose @('up', '--build', '--remove-orphans', '-d')
-Initialize-ProjectsLookupClient
-
-Write-SetupLog 'Building local setup tools container'
-Invoke-Checked 'Local setup tools build' 'docker' @('build', '-t', $toolsImage,
-    '-f', (Join-Path $root 'local-dev/Dockerfile.setup-tools'), (Join-Path $root 'local-dev'))
 
 # Preview publication links each plugin to its registered Core release and stores files in its local MinIO bucket.
 function Publish-PreviewPlugin([string]$platform, [string]$title, [string]$archive, [bool]$explicit, [string]$bundled, [string]$channel) {
@@ -251,8 +237,62 @@ function Copy-CoreArchive([string]$source, [string]$destination) {
 }
 
 $webPreviewDownload = $null
+$webMetaSnapshot = $null
 $composePreviewDownload = $null
 try {
+    # Resolve mandatory inputs before stopping the client or deleting volumes.
+    try {
+        $platform = 'Compose'
+        $composeSource = if ($PluginZip) { $PluginZip } else { Join-Path $root 'local-dev/compose-preview/preview-compose-plugin.zip' }
+        $composePreviewDownload = [IO.Path]::GetTempFileName()
+        Copy-CoreArchive $composeSource $composePreviewDownload
+        $PluginZip = $composePreviewDownload
+
+        $platform = 'Web'
+        if ($env:DSBUILDER_WEB_API_META) {
+            if (-not (Test-Path -LiteralPath $env:DSBUILDER_WEB_API_META -PathType Leaf)) {
+                throw "Web API metadata file not found: $env:DSBUILDER_WEB_API_META"
+            }
+            $webMetaSnapshot = [IO.Path]::GetTempFileName()
+            [IO.File]::Copy((Resolve-Path -LiteralPath $env:DSBUILDER_WEB_API_META).ProviderPath, $webMetaSnapshot, $true)
+        } else {
+            $webSource = if ($WebPluginZip) { $WebPluginZip } else { Join-Path $root 'local-dev/web-preview/preview-web-plugin.zip' }
+            $webPreviewDownload = [IO.Path]::GetTempFileName()
+            Copy-CoreArchive $webSource $webPreviewDownload
+            $WebPluginZip = $webPreviewDownload
+        }
+    } catch {
+        # The backend may not exist yet. A diagnostic lookup must preserve the input error.
+        $reason = $_.Exception.Message
+        $channel = 'unknown channel'
+        try {
+            $config = Invoke-BackendCompose @('config', '--format', 'json') | Out-String | ConvertFrom-Json
+            $key = "DS_$($platform.ToUpperInvariant())_SEED_CORE_CHANNEL"
+            $value = $config.services.backend.environment.$key
+            if ($value -cin @('dev', 'stable')) { $channel = $value }
+        } catch {
+            Write-SetupLog 'Could not resolve the Core channel from Docker Compose'
+        }
+        throw "Failed to prepare $platform Core ($channel). $reason"
+    }
+
+    if ($Reset) {
+        Write-SetupLog 'Removing local Docker volumes'
+        Invoke-BackendCompose @('down', '-v')
+        Invoke-ClientCompose @('down', '-v', '--remove-orphans')
+    } else {
+        Invoke-ClientCompose @('down', '--remove-orphans')
+    }
+
+    Write-SetupLog 'Building and starting Kotlin backend in Linux containers'
+    $env:DS_FLYWAY_ADOPT_EXISTING = 'false'
+    Invoke-BackendCompose @('up', '--build', '--remove-orphans', '-d')
+    Initialize-ProjectsLookupClient
+
+    Write-SetupLog 'Building local setup tools container'
+    Invoke-Checked 'Local setup tools build' 'docker' @('build', '-t', $toolsImage,
+        '-f', (Join-Path $root 'local-dev/Dockerfile.setup-tools'), (Join-Path $root 'local-dev'))
+
     $channels = @(Invoke-BackendCompose @('exec', '-T', 'backend', 'printenv', 'DS_COMPOSE_SEED_CORE_CHANNEL', 'DS_WEB_SEED_CORE_CHANNEL'))
     if ($channels.Count -ne 2 -or $channels -cnotmatch '^(dev|stable)$') {
         throw "Invalid backend Core channels: $channels"
@@ -260,29 +300,13 @@ try {
     $composeChannel, $webChannel = $channels
     Write-SetupLog "Core channels: Compose=$composeChannel Web=$webChannel"
 
-    Write-SetupLog "Preparing Compose Core ($composeChannel)"
-    $composeSource = if ($PluginZip) { $PluginZip } else { Join-Path $root 'local-dev/compose-preview/preview-compose-plugin.zip' }
-    $composePreviewDownload = [IO.Path]::GetTempFileName()
-    Copy-CoreArchive $composeSource $composePreviewDownload
-    $PluginZip = $composePreviewDownload
-
     Write-SetupLog "Preparing the project and Web Core ($webChannel)"
-    if (-not $env:DSBUILDER_WEB_API_META) {
-        $webSource = if ($WebPluginZip) { $WebPluginZip } else { Join-Path $root 'local-dev/web-preview/preview-web-plugin.zip' }
-        $webPreviewDownload = [IO.Path]::GetTempFileName()
-        Copy-CoreArchive $webSource $webPreviewDownload
-        $WebPluginZip = $webPreviewDownload
-    }
-
     $metaMounts = @()
     $projectClientId = Get-Setting 'DSBUILDER_PROJECT_CLIENT_ID' 'dsbuilder-api'
     $metaEnvironment = @("DSBUILDER_PROJECT_CLIENT_ID=$projectClientId", "DSBUILDER_WEB_CORE_CHANNEL=$webChannel",
         'DSBUILDER_REQUIRED_CORE_LIBRARY=plasma-new-hope')
-    if ($env:DSBUILDER_WEB_API_META) {
-        if (-not (Test-Path -LiteralPath $env:DSBUILDER_WEB_API_META -PathType Leaf)) {
-            throw "Web API metadata file not found: $env:DSBUILDER_WEB_API_META"
-        }
-        $meta = Convert-InputPath $env:DSBUILDER_WEB_API_META '/input/web-api-meta.json' ([ref]$metaMounts)
+    if ($webMetaSnapshot) {
+        $meta = Convert-InputPath $webMetaSnapshot '/input/web-api-meta.json' ([ref]$metaMounts)
         $metaEnvironment += "DSBUILDER_WEB_API_META=$meta"
     } elseif ($WebPluginZip) {
         $archive = Convert-InputPath $WebPluginZip '/input/preview-web-plugin.zip' ([ref]$metaMounts)
@@ -363,7 +387,7 @@ Write-SetupLog 'API gateway: http://localhost:8080'
 Write-SetupLog 'Client: http://localhost:3002'
 
 } finally {
-    foreach ($download in @($webPreviewDownload, $composePreviewDownload)) {
+    foreach ($download in @($webPreviewDownload, $composePreviewDownload, $webMetaSnapshot)) {
         if ($download) { Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue }
     }
 }

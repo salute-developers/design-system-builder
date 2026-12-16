@@ -23,7 +23,7 @@ case "$*" in
     *"down -v"*) echo reset >> events ;;
     *"config --format json"*)
         if [ -f .env ]; then . ./.env; fi
-        printf '{"services":{"backend":{"environment":{"DS_COMPOSE_SEED_CORE_CHANNEL":"%s"}}}}' "${DS_COMPOSE_SEED_CORE_CHANNEL:-dev}" ;;
+        printf '{"services":{"backend":{"environment":{"DS_COMPOSE_SEED_CORE_CHANNEL":"%s","DS_WEB_SEED_CORE_CHANNEL":"stable"}}}}' "${DS_COMPOSE_SEED_CORE_CHANNEL:-dev}" ;;
     *printenv*COMPOSE*) echo dev ;;
     *printenv*WEB*) echo stable ;;
     *"up -d --build client") echo client >> events ;;
@@ -52,9 +52,9 @@ esac""")
         path.write_text('#!/bin/sh\n' + body + '\n')
         path.chmod(0o755)
 
-    def launch(self, *args, fail=''):
+    def launch(self, *args, fail='', **settings):
         env = dict(PATH=str(self.root) + os.pathsep + os.environ['PATH'],
-                   DSBUILDER_CLI=str(self.root / 'cli'), FAIL=fail)
+                   DSBUILDER_CLI=str(self.root / 'cli'), FAIL=fail, **settings)
         (self.root / 'events').unlink(missing_ok=True)
         result = subprocess.run(['bash', 'setup-local.sh', '--skip-icons', '--skip-design-system', *args],
                                 cwd=self.root, env=env, text=True, capture_output=True)
@@ -102,6 +102,33 @@ esac
         self.assertIn('Compose Core archive (stable)', result.stderr)
         self.assertNotIn('reset', events)
         self.assertNotIn('client', events)
+
+    def test_missing_web_metadata_stops_before_reset(self):
+        result, events = self.launch('--reset', DSBUILDER_WEB_API_META='missing.json',
+                                     DSBUILDER_WEB_CORE_VERSION='1')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('Web Core metadata (stable)', result.stderr)
+        self.assertIn('missing.json', result.stderr)
+        self.assertEqual([], events)
+
+    def test_wrong_web_library_stops_before_reset(self):
+        result, events = self.launch('--reset', DSBUILDER_WEB_CORE_LIBRARY='other')
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('DSBUILDER_WEB_CORE_LIBRARY', result.stderr)
+        self.assertIn('plasma-new-hope', result.stderr)
+        self.assertEqual([], events)
+
+    def test_download_error_reports_source_without_credentials(self):
+        self.stub('curl', 'echo "$*" >&2; printf 404; exit 22')
+        url = 'https://user:secret@example.test/web.zip?token=private[abc'
+        result, events = self.launch('--reset', '--web-plugin-zip', url)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn('download failed', result.stderr)
+        self.assertIn('curl 22, HTTP 404', result.stderr)
+        self.assertIn('example.test/web.zip', result.stderr)
+        self.assertNotIn('secret', result.stderr)
+        self.assertNotIn('private', result.stderr)
+        self.assertEqual([], events)
 
     def test_bundled_preview_failure_is_optional(self):
         result, events = self.launch()

@@ -140,7 +140,7 @@ if [[ "$BUILD_ONLY" == true ]]; then
   exit 0
 fi
 
-if [[ "$BUILD_JAR" == false ]]; then
+if [[ "${DSBUILDER_BACKEND_ONLY:-1}" == 1 ]]; then
   log "Backend only. This command does not register Core. For first-time setup run ./setup-local.sh from the repository root."
 fi
 log "Starting the modular backend and its infrastructure"
