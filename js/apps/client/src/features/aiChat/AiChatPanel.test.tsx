@@ -587,6 +587,34 @@ describe('ai chat panel', () => {
         expect(notices[1]).toContain('Начните новый чат');
     });
 
+    it('explains a skipped repeat without hiding the answer for another platform', async () => {
+        vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
+        vi.spyOn(api, 'streamAiTurn').mockImplementation(
+            streamOf(
+                {
+                    type: 'tool_result',
+                    callId: 'again',
+                    tool: 'documentation_search',
+                    write: false,
+                    isError: true,
+                    code: 'publication_unavailable',
+                    summary: '',
+                },
+                { type: 'message', text: 'Для React используйте ThemeProvider.' },
+                { type: 'done' },
+            ),
+        );
+        const { result } = hook();
+        await waitFor(() => expect(result.current.status?.enabled).toBe(true));
+        await act(() => result.current.send('iOS, React'));
+        expect(result.current.items).toContainEqual(
+            expect.objectContaining({ kind: 'step', detail: expect.stringContaining('Повторный поиск пропущен') }),
+        );
+        expect(result.current.items).toContainEqual(
+            expect.objectContaining({ kind: 'assistant', text: 'Для React используйте ThemeProvider.' }),
+        );
+    });
+
     it('explains draft_changed and unknown outcome', async () => {
         vi.spyOn(api, 'startAiTurn').mockResolvedValue('turn-1');
         vi.spyOn(api, 'streamAiTurn').mockImplementation(

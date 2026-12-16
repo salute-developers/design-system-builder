@@ -14,6 +14,20 @@ summary{cursor:pointer;padding:8px 0;font-weight:600}details{border-bottom:1px s
 .token-format{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.token-format select{font:inherit;max-width:100%}.format-note{font-size:13px;margin:6px 0;color:#47675c}
 .component-layout dt,.component-layout dd{min-width:0}.component-layout dd{flex-wrap:wrap;justify-content:flex-end}
 .component-layout dd button{font-size:12px;padding:3px 6px}
+section{grid-template-columns:minmax(0,1fr)}
+h1,article,details{overflow-wrap:anywhere}
+.component-layout>*{min-width:0}.component-layout dl div{flex-wrap:wrap}
+.stage{grid-template-columns:max-content;justify-content:safe center;overflow:auto;color-scheme:light}
+@media(max-width:420px){body{padding:4px}main{padding:12px;border-radius:12px}h1{font-size:20px}.component-layout aside{padding:8px}}
+:root[data-theme=dark]{color-scheme:dark}
+[data-theme=dark] body{color:#f4f6f7;background:#25272b}
+[data-theme=dark] main{background:#32353a;border-color:#494e54}
+[data-theme=dark] :is(small,.format-note){color:#b9d8cd}
+[data-theme=dark] :is(pre,aside){background:#24272b}
+[data-theme=dark] :is(article,details,.component-layout dl div){border-color:#50545a}
+[data-theme=dark] button:not(.sample){color:#dcf6ec;background:#335349}
+[data-theme=dark] a{color:#b7dcff}
+[data-theme=dark] .stage{background:#f0f3f1;border-radius:8px}
 </style><main><small>DS Builder</small><h1>Загрузка…</h1><section></section></main>
 <script type="module">
 const title=document.querySelector('h1'), panel=document.querySelector('section'), requests=new Map();
@@ -339,6 +353,11 @@ function renderButtonPreview(preview, properties, context) {
       button.style.fontWeight = font.fontWeight || '';
       button.style.fontStyle = font.fontStyle || '';
     }
+    if (Object.hasOwn(base, 'labelStyle') && !font) {
+      const label = properties.find(p => p.propertyName === 'labelStyle' && !p.states?.length);
+      const name = label?.tokenName ?? label?.value ?? 'labelStyle';
+      el('p', 'Для стиля подписи «' + name + '» не найден токен или его веб-значение в выбранной теме.', previewArea);
+    }
     const variables = {
       backgroundColor: {base:'--button-bg',hovered:'--button-hover',pressed:'--button-pressed'},
       labelColor: {base:'--button-fg',hovered:'--label-hover',pressed:'--label-pressed'},
@@ -419,7 +438,7 @@ function render(result){
  }
  if(Array.isArray(data.propertyValues)){
    const preview = result.structuredContent.preview;
-   if (preview) return renderButtonPreview(preview, data.propertyValues, payload.context);
+   if (preview && !preview.reason) return renderButtonPreview(preview, data.propertyValues, payload.context);
    const formatToken=data.propertyValues.some(p=>p.tokenName || propertyTokenType(p)) ? tokenFormat(panel, payload.context) : undefined;
    for(const property of data.propertyValues){
      const row=el('article','');
@@ -432,7 +451,7 @@ function render(result){
      el('pre',JSON.stringify(property,null,2),details);
    }
    if(!data.propertyValues.length)el('p','В выбранной конфигурации таких свойств нет');
-   el('aside','Предпросмотр этой конфигурации недоступен');
+   el('aside',preview?.reason || 'Клиент не передал данные для веб-предпросмотра.');
    return;
  }
  const props=data.properties??data;
@@ -446,6 +465,13 @@ window.addEventListener('message',({source,origin:sender,data:m})=>{if(source!==
  const req=requests.get(m.id);if(req){requests.delete(m.id);m.error?req.fail(Error(m.error.message)):req.ok(m.result)}
  if(m.method==='ui/notifications/tool-input')input=m.params.arguments;
  if(m.method==='ui/notifications/tool-result'){try{render(m.params)}catch(e){error(e.message)}}});
-await rpc('ui/initialize',{appInfo:{name:'dsbuilder',version:'1.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
+const host = await rpc('ui/initialize',{appInfo:{name:'dsbuilder',version:'1.0'},appCapabilities:{},protocolVersion:'2026-01-26'});
+if (host?.hostContext?.theme) document.documentElement.dataset.theme = host.hostContext.theme;
 parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},origin);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => {
+    const height = Math.ceil(document.body.getBoundingClientRect().height);
+    parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/size-changed',params:{height}},origin);
+  }).observe(document.body);
+}
 </script>

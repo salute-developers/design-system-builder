@@ -10,6 +10,7 @@ import com.dsbuilder.ai.chat.domain.LlmResponse
 import com.dsbuilder.ai.chat.domain.ToolCall
 import com.dsbuilder.ai.chat.domain.ToolResult
 import com.dsbuilder.ai.chat.domain.ToolSpec
+import com.dsbuilder.ai.chat.domain.documentationPlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.Clock
 import java.util.UUID
 import kotlin.time.Duration
@@ -107,6 +109,8 @@ class RunChatTurnUseCase internal constructor(
         private var steps = 0
         private var accessRevoked = false
         private val tools = mutableListOf<String>()
+        private val missingPublications = mutableSetOf<String>()
+        private var answerOnly = false
 
         suspend fun execute() {
             val halt = command.confirmed?.let { confirmed ->
@@ -141,7 +145,7 @@ class RunChatTurnUseCase internal constructor(
         /** Один шаг модели; false — ход завершается. */
         private suspend fun step(): Boolean {
             val stop = stopReason()
-            val specs = toolbox.specs(access)
+            val specs = if (answerOnly) emptyList() else toolbox.specs(access)
             val reserved = systemPrompt().length + specs.sumOf { specChars(it) }
             val fitted = if (stop == null) budget.fit(history, reserved) else null
             if (fitted == null) {
@@ -267,10 +271,20 @@ class RunChatTurnUseCase internal constructor(
 
         /** Выполняет вызовы одного ответа модели; false — ход завершается. */
         private suspend fun runCalls(calls: List<ToolCall>): Boolean {
+            // Провайдер повторил вызов, даже когда последний запрос уже не предлагал инструментов.
+            if (answerOnly) {
+                val reply = "В документации этой дизайн-системы не удалось найти подтверждённый пример " +
+                    "для запрошенной платформы."
+                history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
+                emit(ChatEvent.Message(reply))
+                return false
+            }
             val batch = CallBatch()
             for (call in calls) {
                 if (!runCall(call, batch)) break
             }
+            // После одних только повторов оставляем модели шаг для ответа по всем прочитанным источникам.
+            answerOnly = batch.executed.isNotEmpty() && batch.executed.all { it.second.code == CODE_NO_PUBLICATION }
             val shown = batch.executed.map { it.first } + listOfNotNull(batch.pending)
             if (shown.isNotEmpty()) {
                 history = history + ChatMessage(ChatRole.ASSISTANT, toolCalls = shown) +
@@ -278,6 +292,11 @@ class RunChatTurnUseCase internal constructor(
             }
             batch.finish?.let { (code, message) -> error(code, message) }
             return batch.finish == null && batch.pending == null
+        }
+
+        private fun ToolCall.publicationKey(): String? {
+            if (name != "documentation_search") return null
+            return (arguments["platform"] as? JsonPrimitive)?.content?.let(::documentationPlatform)
         }
 
         /** Обрабатывает один вызов ответа модели; false — остальные вызовы ответа не выполняются. */
@@ -327,6 +346,11 @@ class RunChatTurnUseCase internal constructor(
                     agentError(call.id, call.name, CODE_INVALID_ARGUMENTS, "Аргументы вызова не разобраны как JSON.")
                 !toolbox.isAllowed(call.name, access) -> refuse(CODE_NOT_ALLOWED, "Инструмент недоступен.")
                 prepared == null -> refuse(CODE_INVALID_ARGUMENTS, "Аргументы не соответствуют схеме.")
+                prepared.publicationKey() in missingPublications -> refuse(
+                    CODE_NO_PUBLICATION,
+                    "Для указанной платформы нет публикации. Не повторяй поиск. Ответь по уже прочитанным " +
+                        "источникам для остальных платформ и отметь, где нет примера.",
+                )
                 repeatsRejected(prepared) -> refuse(CODE_USER_REJECTED, "Пользователь уже отклонил эту операцию.")
                 else -> null
             }
@@ -355,6 +379,9 @@ class RunChatTurnUseCase internal constructor(
             val prepared = requireNotNull(toolbox.prepare(call))
             emit(ChatEvent.ToolStarted(call.id, call.name, toolbox.visibleArguments(prepared.arguments)))
             val result = executeTool(prepared, toolContext(prepared, if (write) newKey() else null, null))
+            if (result.code == "NOT_FOUND") {
+                prepared.publicationKey()?.let { missingPublications += it }
+            }
             if (write && !result.isError) writes++
             emitFinished(result)
             batch.executed += prepared to result
@@ -591,6 +618,7 @@ class RunChatTurnUseCase internal constructor(
         /** Код ошибки инструмента: исход записи неизвестен. */
         const val CODE_OUTCOME_UNKNOWN = "OUTCOME_UNKNOWN"
 
+        private const val CODE_NO_PUBLICATION = "publication_unavailable"
         private const val SUMMARY_CHARS = 500
 
         /** Ключи ревизий, которые не различают операции при сравнении с отклонённой. */

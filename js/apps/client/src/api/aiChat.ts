@@ -114,6 +114,12 @@ export const getAiChatStatus = async (projectId: string): Promise<AiChatStatus> 
     return (await response.json()) as AiChatStatus;
 };
 
+interface ScreenVariationValue {
+    variation?: string;
+    value?: string;
+    styleId: string;
+}
+
 /** Что открыто в редакторе: подсказка модели, а не право; в историю не попадает. */
 export interface AiScreenContext {
     section: 'colors' | 'typography' | 'shapes' | 'palette' | 'components' | 'other';
@@ -123,7 +129,8 @@ export interface AiScreenContext {
         name?: string;
         id?: string;
         appearanceId?: string;
-        selectedValues?: { variation?: string; value?: string; styleId: string }[];
+        selectedValues?: ScreenVariationValue[];
+        previewDefaults?: ScreenVariationValue[];
     };
 }
 
@@ -139,13 +146,18 @@ const uuidOrUndefined = (value?: string) => (value && UUID.test(value) ? value :
 export const sanitizeScreenContext = (context: AiScreenContext): AiScreenContext => {
     // Без корректного id сервер отклоняет токен в контексте целиком, поэтому такой токен не передаём.
     const token = context.token && uuidOrUndefined(context.token.id) ? context.token : undefined;
+    // При ограничении размера контекста сохраняем явный выбор в первую очередь.
+    const selectedValues = context.component?.selectedValues
+        ?.filter((value) => UUID.test(value.styleId))
+        .slice(0, MAX_SELECTED_VALUES);
     const component = context.component && {
         name: context.component.name,
         id: uuidOrUndefined(context.component.id),
         appearanceId: uuidOrUndefined(context.component.appearanceId),
-        selectedValues: context.component.selectedValues
+        selectedValues,
+        previewDefaults: context.component.previewDefaults
             ?.filter((value) => UUID.test(value.styleId))
-            .slice(0, MAX_SELECTED_VALUES),
+            .slice(0, MAX_SELECTED_VALUES - (selectedValues?.length ?? 0)),
     };
     return JSON.parse(
         JSON.stringify({ ...context, tenantId: uuidOrUndefined(context.tenantId), token, component }),

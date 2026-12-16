@@ -78,7 +78,19 @@ internal val componentTools = listOf(
         "components:variations:read",
         ChatToolKind.READ,
         appearanceId(),
-        componentStrings("selectedValueIds", "Axis value IDs from component_variations_get.", required = false),
+        componentStrings(
+            "selectedValueIds",
+            "One value id per variation from component_variations_get.",
+            required = false,
+        ),
+        selectedStyleIds(),
+        componentChoice(
+            "tokenFormat",
+            "Display hint for the portal card only. The tool always returns raw token names, not SDK symbols. " +
+                "Use swift for iOS, kotlin for Compose, xml for Android Views, react for React. " +
+                "Omit when the question specifies no platform.",
+            listOf("raw", "swift", "kotlin", "xml", "react"),
+        ),
         componentStrings(
             "propertyNames",
             "Exact names from component_properties_get. Return all states for those properties; omit for all names.",
@@ -92,6 +104,7 @@ internal val componentTools = listOf(
         "components:variations:read",
         ChatToolKind.READ,
         appearanceId(),
+        selectedStyleIds(),
         componentStrings(
             "selectedValueIds",
             "One axis value ID from component_variations_get for every axis.",
@@ -186,6 +199,13 @@ internal val componentTools = listOf(
 
 private fun appearanceId(description: String = "Configuration ID from component_configurations_list.") =
     text("appearanceId", description)
+
+private fun selectedStyleIds() = componentStrings(
+    "selectedStyleIds",
+    "For the current preview pass all styleIds from previewValues and previewDefaults instead of selectedValueIds. " +
+        "Use at most one style per variation.",
+    required = false,
+)
 
 private fun styleIds() = componentStrings(
     "styleIds",
