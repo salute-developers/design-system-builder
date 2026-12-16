@@ -17,6 +17,7 @@ import {
 import {
     TYPOGRAPHY_SCREENS,
     formatNumber,
+    variantSize,
     groupLabel,
     groupStyles,
     isSystemGroup,
@@ -24,6 +25,7 @@ import {
     styleKey,
     styleLabel,
     styleTitle,
+    styleTokenName,
     TYPOGRAPHY_VARIANTS,
     type TypographyScreen,
     type TypographyStyle,
@@ -42,7 +44,7 @@ interface TypographyTreeProps {
     /** `null` — стили ещё загружаются или не загрузились. */
     styles: TypographyStyle[] | null;
     loading: boolean;
-    changedStyles: Set<string>;
+    changedTokenNames?: Set<string>;
     screen: TypographyScreen;
     selectedKey: string;
     /** Открытое начертание: каждое начертание стиля — своя строка дерева. */
@@ -128,7 +130,8 @@ const StyleRow = ({
             {changed && <i className="tw-changed-indicator" aria-label="Есть изменения" />}
             {disabled && <DisabledFlag />}
             <b className="tw-tree-item-value typography-row-value">
-                {formatNumber(style.sizePx)}/{formatNumber(style.lineHeightPx)} · {style.variants[variant.id]?.weight}
+                {formatNumber(variantSize(style, variant.id))}/{formatNumber(style.lineHeightPx)} ·{' '}
+                {style.variants[variant.id]?.weight}
             </b>
         </button>
         {onDelete && (
@@ -211,7 +214,7 @@ export const TypographyTree = (props: TypographyTreeProps) => {
                 style={style}
                 variant={variant}
                 selected={key === selectedKey && variant.id === props.variant}
-                changed={props.changedStyles.has(key)}
+                changed={props.changedTokenNames?.has(styleTokenName(style, variant.id)) ?? false}
                 disabled={disabled(variant.id)}
                 onSelect={props.onSelect}
                 onRename={

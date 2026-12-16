@@ -17,6 +17,7 @@ import {
     TYPOGRAPHY_VARIANTS,
     styleKey,
     styleTitle,
+    styleForPlatform,
     type TypographyContext,
     type TypographyStyle,
     type TypographyScreen as Screen,
@@ -33,7 +34,6 @@ import {
     useHideDisabled,
     usePanelWidths,
     useTokenPlatforms,
-    type TokenPlatform,
 } from '../../components/tokenWorkspace';
 import { useReportEditorFocus } from '../../features/aiChat/EditorFocusContext';
 
@@ -103,27 +103,6 @@ const TypographyOtherThemes = ({
             describe={describe}
         />
     );
-};
-
-/** Стиль с числами платформы предпросмотра для борда: свои значения iOS и Android поверх значений Web. */
-const styleForPlatform = (style: TypographyStyle, platform: TokenPlatform): TypographyStyle => {
-    // У Web своих значений нет: стиль остаётся значением Web.
-    const own = style.overrides?.[platform as 'ios' | 'android'];
-    if (!own) return style;
-    const variants = { ...style.variants };
-    for (const id of ['normal', 'medium', 'bold'] as const) {
-        const weight = own.weights?.[id];
-        const view = variants[id];
-        if (weight !== undefined && view) variants[id] = { ...view, weight };
-    }
-    return {
-        ...style,
-        fontFamily: own.fontFamily ?? style.fontFamily,
-        sizePx: own.sizePx ?? style.sizePx,
-        lineHeightPx: own.lineHeightPx ?? style.lineHeightPx,
-        letterSpacingEm: own.letterSpacingEm ?? style.letterSpacingEm,
-        variants,
-    };
 };
 
 /** Экран «Типографика» темы: дерево стилей, борд и инспектор по Figma (`06 · Typography · Handoff`). */
@@ -198,6 +177,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
     } = useTokenPlatforms();
     const inspectorPlatform = platformScope === 'all' ? 'web' : platformScope;
     const current = screenStyles(styles, screen);
+    const previewStyles = current.map((style) => styleForPlatform(style, platform));
     const changedStyles = new Set(
         [...(changedTokenNames ?? [])]
             .map(parseStyleTokenName)
@@ -334,9 +314,9 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                     <button type="button" className="panel-resizer panel-resizer-right" {...separator('right')} />
                 )}
                 <TypographyTree
-                    styles={styles ? current.map((style) => styleForPlatform(style, platform)) : null}
+                    styles={styles ? previewStyles : null}
                     loading={loading}
-                    changedStyles={changedStyles}
+                    changedTokenNames={changedTokenNames}
                     screen={screen}
                     selectedKey={selected ? styleKey(selected) : selectedKey}
                     query={query}
@@ -374,7 +354,7 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                 <main className="typography-canvas">
                     {styles && (
                         <TypographyBoard
-                            styles={current.map((style) => styleForPlatform(style, platform))}
+                            styles={previewStyles}
                             families={styles.families}
                             selectedKey={selected ? styleKey(selected) : selectedKey}
                             variant={variant}
@@ -433,14 +413,14 @@ export const TypographyScreen = (props: TypographyScreenProps) => {
                                     readOnly ? undefined : () => void tokenReset.reset(editor.styleTokenIds(selected))
                                 }
                                 resetDisabled={tokenReset.busy || tokenReset.refreshFailed || !changedStyles.has(styleKey(selected))}
-                                error={(field, platform) => editor.fieldError(selected, field, platform)}
+                                error={(field, platform) => editor.fieldError(selected, field, variant, platform)}
                                 onChange={(change) =>
                                     editor.edit(selected, {
                                         ...change,
                                         ...(platformScope === 'all'
                                             ? { allPlatforms: true }
                                             : { platform: inspectorPlatform }),
-                                    })
+                                    }, variant)
                                 }
                                 onOpenComponent={(name) =>
                                     navigate(

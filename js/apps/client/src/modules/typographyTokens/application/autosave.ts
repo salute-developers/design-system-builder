@@ -254,5 +254,6 @@ const subtract = (current: TypographyStyleChange, sent: TypographyStyleChange): 
         definedEntries(current.weights).filter(([variant, weight]) => sent.weights?.[variant] !== weight),
     );
     if (Object.keys(weights).length) rest.weights = weights;
+    if (current.platform && !isEmptyChange(rest)) rest.platform = current.platform;
     return rest;
 };

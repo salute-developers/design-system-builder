@@ -4,6 +4,8 @@ package com.dsbuilder.ds.themes.domain.typography
 data class TypographyPlatformOverride(
     /** Размер в px. */
     val sizePx: Double? = null,
+    /** Собственные размеры начертаний в px. */
+    val sizes: Map<TypographyVariant, Double> = emptyMap(),
     /** Высота строки в px. */
     val lineHeightPx: Double? = null,
     /** Трекинг в em. */

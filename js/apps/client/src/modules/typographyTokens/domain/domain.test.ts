@@ -120,7 +120,7 @@ describe('домен стилей типографии', () => {
         });
         const large = screenStyles(ios, 'screen-l').find((style) => style.group === 'body')!;
         expect(large.sizePx).toBe(16);
-        expect(large.overrides).toEqual({ ios: { sizePx: 17, weights: { bold: 700 } } });
+        expect(large.overrides).toEqual({ ios: { sizePx: 17, sizes: { normal: 17 }, weights: { bold: 700 } } });
         const medium = screenStyles(ios, 'screen-m').find((style) => style.group === 'body')!;
         expect(medium.overrides).toEqual({ ios: { weights: { bold: 700 } } });
 
@@ -131,7 +131,7 @@ describe('домен стилей типографии', () => {
         });
         const reset = applyStyleChange(ios, 'body.m', 'screen-l', { platform: 'ios', weights: { bold: 600 } });
         expect(screenStyles(reset, 'screen-l').find((style) => style.group === 'body')!.overrides).toEqual({
-            ios: { sizePx: 17 },
+            ios: { sizePx: 17, sizes: { normal: 17 } },
         });
     });
 
@@ -148,8 +148,19 @@ describe('домен стилей типографии', () => {
             'screen-l',
         );
         expect(web.overrides).toEqual({
-            ios: { fontFamily: 'ios-family', sizePx: 19, lineHeightPx: 24, weights: { bold: 700 } },
-            android: { fontFamily: 'android-family', sizePx: initial.sizePx, weights: { normal: 300, bold: 600 } },
+            ios: {
+                fontFamily: 'ios-family',
+                sizePx: 19,
+                sizes: { normal: 19, medium: 19, bold: 19 },
+                lineHeightPx: 24,
+                weights: { bold: 700 },
+            },
+            android: {
+                fontFamily: 'android-family',
+                sizePx: initial.sizePx,
+                sizes: { normal: initial.sizePx },
+                weights: { normal: 300, bold: 600 },
+            },
         });
         const all = applyChange(
             web,
@@ -157,7 +168,10 @@ describe('домен стилей типографии', () => {
             'screen-l',
         );
         expect(all).toMatchObject({ sizePx: 23, fontFamily: 'shared', variants: { bold: { weight: 900 } } });
-        expect(all.overrides).toEqual({ ios: { lineHeightPx: 24 }, android: { weights: { normal: 300 } } });
+        expect(all.overrides).toEqual({
+            ios: { lineHeightPx: 24, sizes: { medium: 19, bold: 19 } },
+            android: { weights: { normal: 300 } },
+        });
     });
 
     it('отсутствующее поле override сохраняет старое значение Web при явной Web-правке', () => {
@@ -177,6 +191,7 @@ describe('домен стилей типографии', () => {
         );
         expect(result.overrides?.ios).toEqual({
             sizePx: initial.sizePx,
+            sizes: { normal: initial.sizePx },
             fontFamily: initial.fontFamily,
             weights: { bold: 600 },
         });

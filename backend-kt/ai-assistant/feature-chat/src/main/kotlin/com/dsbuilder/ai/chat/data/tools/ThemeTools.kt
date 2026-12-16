@@ -134,13 +134,15 @@ internal val themeTools = listOf(
         "Update one typography style in one theme; only supplied fields change. size and lineHeight are px, " +
             "letterSpacing is em, weights maps normal/medium/bold to a font weight (100..900), fontFamily is the " +
             "name of a fontFamily token. Without platform the edit is for web; platform ios or android sets an " +
-            "own value of that platform. tokenId is any variant token of the style. Base revisions come from " +
-            "token_edit_data_get of each variant token. Returns the style and the written token values.",
+            "own value of that platform. size changes only the variant and screen addressed by tokenId. " +
+            "To resize the entire style, call once per variant token on each requested screen. For relative edits, " +
+            "apply the delta to each variant's own sizePx. Refresh base revisions via token_edit_data_get " +
+            "for each variant before each call. Returns the style and the written token values.",
         "tenants:write",
         ChatToolKind.WRITE,
         tenantId(),
-        text("tokenId", "Typography token ID of any variant of the style."),
-        number("size", "Font size in px.", required = false),
+        text("tokenId", "Token ID of the target variant on the requested screen."),
+        number("size", "Font size in px for this variant only.", required = false),
         number("lineHeight", "Line height in px.", required = false),
         number("letterSpacing", "Letter spacing in em.", required = false),
         custom(

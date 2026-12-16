@@ -7,6 +7,8 @@ import kotlinx.serialization.Serializable
 data class TypographyOverrideDto(
     /** Размер в px. */
     val sizePx: Double? = null,
+    /** Собственные размеры начертаний в px. */
+    val sizes: Map<String, Double> = emptyMap(),
     /** Высота строки в px. */
     val lineHeightPx: Double? = null,
     /** Трекинг в em. */
