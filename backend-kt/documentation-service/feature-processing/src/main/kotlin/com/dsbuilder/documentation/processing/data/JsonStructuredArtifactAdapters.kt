@@ -26,7 +26,6 @@ class ComponentInfoJsonAdapter(
         val bindings = grouped.map { (componentKey, styles) ->
             require(componentKey.isNotBlank())
             require(styles.map(ComponentDto::coreName).distinct().size == 1)
-            require(styles.all { style -> style.variations.all { it.name.isNotBlank() } })
             val coreName = styles.first().coreName
             CodeBinding(
                 id = deterministicId(artifact.id, "component-style", componentKey),

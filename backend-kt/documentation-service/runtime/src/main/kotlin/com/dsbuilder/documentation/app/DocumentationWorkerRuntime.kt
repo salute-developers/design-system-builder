@@ -9,6 +9,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 
@@ -86,6 +88,7 @@ fun CoroutineScope.launchDocumentationWorkers(
                 while (isActive) {
                     try {
                         val result = processNext("$workerId-$index")
+                        logProcessingResult(result)
                         health.succeeded(clock())
                         if (result is ProcessingRunResult.Idle) delay(pollingMs)
                     } catch (cancelled: CancellationException) {
@@ -99,5 +102,26 @@ fun CoroutineScope.launchDocumentationWorkers(
                 health.stopped()
             }
         }
+    }
+}
+
+private val processingLog = LoggerFactory.getLogger("DocumentationProcessing")
+
+/** Пишет исход попытки обработки: без него отказ задания виден только в базе. */
+internal fun logProcessingResult(result: ProcessingRunResult, log: Logger = processingLog) {
+    when (result) {
+        ProcessingRunResult.Idle -> Unit
+        is ProcessingRunResult.Published ->
+            log.info("Documentation job published: jobId={}, publicationId={}", result.jobId, result.publicationId)
+        is ProcessingRunResult.RetryScheduled -> log.warn(
+            "Documentation job scheduled for retry: jobId={}, attempt={}, code={}",
+            result.jobId,
+            result.attempt,
+            result.code,
+        )
+        is ProcessingRunResult.Failed ->
+            log.warn("Documentation job failed: jobId={}, code={}", result.jobId, result.code)
+        is ProcessingRunResult.LeaseLost ->
+            log.warn("Documentation job lease lost: jobId={}", result.jobId)
     }
 }

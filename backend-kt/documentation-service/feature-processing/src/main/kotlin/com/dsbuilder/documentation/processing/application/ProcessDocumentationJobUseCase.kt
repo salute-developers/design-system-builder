@@ -78,11 +78,11 @@ class ProcessDocumentationJobUseCase(
             if (!publications.publish(claim, candidate.publication.id)) {
                 throw LostLeaseException()
             }
-            ProcessingRunResult.Published(candidate.publication.id)
+            ProcessingRunResult.Published(claim.job.id, candidate.publication.id)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: LostLeaseException) {
-            ProcessingRunResult.LeaseLost
+            ProcessingRunResult.LeaseLost(claim.job.id)
         } catch (failure: ProcessingFailure) {
             handleFailure(claim, failure)
         } catch (failure: IllegalArgumentException) {
@@ -116,11 +116,12 @@ class ProcessDocumentationJobUseCase(
     ): ProcessingRunResult {
         val canRetry = failure.retryable && claim.job.attempt < policy.maxAttempts
         return when {
-            !jobs.ownsLease(claim) -> ProcessingRunResult.LeaseLost
-            canRetry && jobs.releaseForRetry(claim, failure) -> ProcessingRunResult.RetryScheduled(failure.code)
-            canRetry -> ProcessingRunResult.LeaseLost
-            jobs.fail(claim, failure) -> ProcessingRunResult.Failed(failure.code)
-            else -> ProcessingRunResult.LeaseLost
+            !jobs.ownsLease(claim) -> ProcessingRunResult.LeaseLost(claim.job.id)
+            canRetry && jobs.releaseForRetry(claim, failure) ->
+                ProcessingRunResult.RetryScheduled(claim.job.id, claim.job.attempt, failure.code)
+            canRetry -> ProcessingRunResult.LeaseLost(claim.job.id)
+            jobs.fail(claim, failure) -> ProcessingRunResult.Failed(claim.job.id, failure.code)
+            else -> ProcessingRunResult.LeaseLost(claim.job.id)
         }
     }
 
@@ -151,22 +152,33 @@ sealed interface ProcessingRunResult {
 
     /** Candidate опубликована. */
     data class Published(
+        /** Обработанное задание. */
+        val jobId: String,
         /** Идентификатор опубликованного candidate. */
         val publicationId: String,
     ) : ProcessingRunResult
 
     /** Transient failure поставлена на retry. */
     data class RetryScheduled(
+        /** Обработанное задание. */
+        val jobId: String,
+        /** Номер завершившейся попытки. */
+        val attempt: Int,
         /** Код transient failure. */
         val code: String,
     ) : ProcessingRunResult
 
     /** Job завершена terminal failure. */
     data class Failed(
+        /** Обработанное задание. */
+        val jobId: String,
         /** Код terminal failure. */
         val code: String,
     ) : ProcessingRunResult
 
     /** Worker потерял lease и прекратил writes. */
-    data object LeaseLost : ProcessingRunResult
+    data class LeaseLost(
+        /** Задание, аренду которого потерял worker. */
+        val jobId: String,
+    ) : ProcessingRunResult
 }

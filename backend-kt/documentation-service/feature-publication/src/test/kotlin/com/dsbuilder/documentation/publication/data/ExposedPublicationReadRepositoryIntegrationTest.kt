@@ -1,6 +1,7 @@
 package com.dsbuilder.documentation.publication.data
 
 import com.dsbuilder.documentation.publication.application.BindingQuery
+import com.dsbuilder.documentation.publication.application.JobFailureDto
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.Database
 import java.sql.DriverManager
@@ -8,6 +9,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ExposedPublicationReadRepositoryIntegrationTest {
@@ -62,6 +64,48 @@ class ExposedPublicationReadRepositoryIntegrationTest {
 
         assertEquals(listOf("binding-upper"), exact?.items?.map { it.id })
         assertEquals(listOf("binding-lower", "binding-upper"), legacy?.items?.map { it.id })
+    }
+
+    @Test
+    fun jobStatusShowsPublicationOnlyWhenPublishedAndFailureOnlyWhenNotPublished() = runBlocking {
+        if (url == null) return@runBlocking
+        val bundles = listOf("bundle-retried", "bundle-failed", "bundle-clean").joinToString(",\n") { id ->
+            """('$id', 'project-a', 'ds', '1', 'compose', '1', 'bucket', 'raw/$id', '${"1".repeat(64)}', 1, 1,
+                '{}', 'user', 'user', now())"""
+        }
+        sql(
+            """
+                INSERT INTO documentation_bundles (
+                    id, project_id, design_system_id, design_system_version, platform, schema_version,
+                    storage_bucket, storage_key, sha256, compressed_size, uncompressed_size,
+                    manifest_json, actor_type, actor_id, uploaded_at
+                ) VALUES $bundles;
+                INSERT INTO ingestion_jobs (
+                    id, bundle_id, status, current_step, publication_id, attempt,
+                    failure_code, failure_message, failure_retryable, created_at
+                ) VALUES
+                    ('job-retried', 'bundle-retried', 'published', 'published', 'pub', 2,
+                        'S3_UNAVAILABLE', 'Storage is unavailable', true, now()),
+                    ('job-failed', 'bundle-failed', 'failed', 'failed', 'reserved-candidate', 1,
+                        'INVALID_STRUCTURED_ARTIFACT', 'Structured artifact is invalid', false, now()),
+                    ('job-clean', 'bundle-clean', 'validating', 'validating', 'reserved-clean', 1,
+                        NULL, NULL, NULL, now());
+            """.trimIndent(),
+        )
+
+        val retried = requireNotNull(repository.ingestionJob("project-a", "job-retried"))
+        val failed = requireNotNull(repository.ingestionJob("project-a", "job-failed"))
+        val clean = requireNotNull(repository.ingestionJob("project-a", "job-clean"))
+
+        assertEquals("pub", retried.publicationId)
+        assertNull(retried.failure)
+        assertNull(failed.publicationId)
+        assertEquals(
+            JobFailureDto("INVALID_STRUCTURED_ARTIFACT", "Structured artifact is invalid", false),
+            failed.failure,
+        )
+        assertNull(clean.publicationId)
+        assertNull(clean.failure)
     }
 
     private fun sql(statement: String) {

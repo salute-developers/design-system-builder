@@ -24,6 +24,15 @@ class TarGzipBundleArchiveInspectorTest {
     }
 
     @Test
+    fun `PAX long path header is accepted as file path`() = withArchive(
+        validEntries() + (LONG_SCREENSHOT to "png".toByteArray()),
+        longFileMode = TarArchiveOutputStream.LONGFILE_POSIX,
+    ) { source ->
+        val result = runBlocking { TarGzipBundleArchiveInspector().inspect(source) }
+        assertEquals("design-system-1", result.manifest.designSystemId)
+    }
+
+    @Test
     fun `ZIP is rejected`() {
         val path = Files.createTempFile("bundle-", ".zip")
         try {
@@ -81,12 +90,17 @@ class TarGzipBundleArchiveInspectorTest {
         }
     }
 
-    private fun withArchive(entries: List<Pair<String, ByteArray?>>, duplicate: String? = null, block: (BundleSource) -> Unit) {
+    private fun withArchive(
+        entries: List<Pair<String, ByteArray?>>,
+        duplicate: String? = null,
+        longFileMode: Int = TarArchiveOutputStream.LONGFILE_ERROR,
+        block: (BundleSource) -> Unit,
+    ) {
         val path = Files.createTempFile("bundle-", ".tar.gz")
         try {
             GZIPOutputStream(Files.newOutputStream(path)).use { gzip ->
                 TarArchiveOutputStream(gzip).use { tar ->
-                    tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_ERROR)
+                    tar.setLongFileMode(longFileMode)
                     (entries + listOfNotNull(duplicate?.let { it to "duplicate".toByteArray() })).forEach { (name, bytes) ->
                         val entry = TarArchiveEntry(name).also { it.size = bytes?.size?.toLong() ?: 0L }
                         tar.putArchiveEntry(entry)
@@ -109,3 +123,7 @@ class TarGzipBundleArchiveInspectorTest {
         assertEquals(code, assertFailsWith<BundleInspectionException> { block() }.code)
     }
 }
+
+private const val LONG_SCREENSHOT =
+    "assets/screenshots/com_sdds_compose_uikit_fixtures_samples_navigationbar_" +
+        "NavigationBar_BottomTextAndContentMultiplyActions.png"

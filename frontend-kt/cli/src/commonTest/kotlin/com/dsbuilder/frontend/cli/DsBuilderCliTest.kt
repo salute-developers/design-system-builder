@@ -361,7 +361,7 @@ class DsBuilderCliTest {
         val runtime = fakeRuntime(
             fileSystem = fileSystem,
             environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "ignored-key"),
-            httpResults = successfulThemeHttpResults(),
+            httpResults = successfulThemeHttpResults() + (JOB_STATUS_PATH to jobStatus("published")),
             multipartResponse = AuthenticatedHttpResponse(200, """{"bundleId":"bundle-a","jobId":"job-a"}"""),
             credentialStore = testSessionStore(),
             tokenClient = testTokenClient(),
@@ -474,6 +474,14 @@ class DsBuilderCliTest {
                     202,
                     """{"bundleId":"bundle-a","jobId":"job-a"}""",
                 ),
+                httpResults = mapOf(
+                    JOB_STATUS_PATH to jobStatus(
+                        "published",
+                        """"publicationId":"pub-1","diagnostics":[{"level":"warning","code":"MISSING_LOCAL_LINK",""" +
+                            """"message":"Local markdown link target is missing: cli.md",""" +
+                            """"path":"content/quick_start.md"}]""",
+                    ),
+                ),
                 onPost = { path, file ->
                     uploadedPath = path
                     uploadedFile = file
@@ -484,10 +492,65 @@ class DsBuilderCliTest {
         assertEquals(0, result.exitCode, result.output)
         assertTrue(result.output.contains("Bundle ID: bundle-a"))
         assertTrue(result.output.contains("Job ID: job-a"))
+        assertTrue(result.output.contains("Publication ID: pub-1"), result.output)
+        assertTrue(result.output.contains("MISSING_LOCAL_LINK: Local markdown link target is missing: cli.md"))
         assertEquals("/api/projects/project-a/documentation/bundles", uploadedPath)
         assertEquals("bundle", uploadedFile!!.partName)
         assertEquals("docs-bundle.tar.gz", uploadedFile!!.fileName)
         assertEquals("application/gzip", uploadedFile!!.contentType)
+    }
+
+    @Test
+    fun docsPublishFailsWhenProcessingFails() = runTest {
+        val fileSystem = initializedFileSystem().apply {
+            writeBytes("/.sdds/temp/docs-bundle.tar.gz", byteArrayOf(1))
+        }
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                multipartResponse = AuthenticatedHttpResponse(202, """{"bundleId":"bundle-a","jobId":"job-a"}"""),
+                httpResults = mapOf(
+                    JOB_STATUS_PATH to jobStatus(
+                        "failed",
+                        """"failure":{"code":"DOCUMENTATION_VALIDATION_FAILED",""" +
+                            """"message":"Invalid","retryable":false},""" +
+                            """"diagnostics":[{"level":"error","code":"MISSING_LOCAL_ASSET","message":"Missing",""" +
+                            """"path":"content/page.md"}]""",
+                    ),
+                ),
+            ),
+        ).execute(listOf("docs", "publish"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("DOCUMENTATION_VALIDATION_FAILED: Invalid"), result.output)
+        assertTrue(result.output.contains("MISSING_LOCAL_ASSET: Missing (content/page.md)"), result.output)
+    }
+
+    @Test
+    fun docsPublishNoWaitSkipsStatusAndDeniedStatusOnlyWarns() = runTest {
+        val gets = mutableListOf<String>()
+        fun runtime(results: Map<String, AuthenticatedHttpResult>) = fakeRuntime(
+            fileSystem = initializedFileSystem().apply {
+                writeBytes("/.sdds/temp/docs-bundle.tar.gz", byteArrayOf(1))
+            },
+            environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+            multipartResponse = AuthenticatedHttpResponse(202, """{"bundleId":"bundle-a","jobId":"job-a"}"""),
+            httpResults = results,
+            onGet = { gets += it },
+        )
+
+        val noWait = DsBuilderCli(runtime(emptyMap())).execute(listOf("docs", "publish", "--no-wait"))
+        assertEquals(0, noWait.exitCode, noWait.output)
+        assertTrue(noWait.output.contains("Status: accepted"), noWait.output)
+        assertTrue(gets.isEmpty())
+
+        val denied = DsBuilderCli(
+            runtime(mapOf(JOB_STATUS_PATH to AuthenticatedHttpResult.Failure("Status: forbidden.", 403))),
+        ).execute(listOf("docs", "publish"))
+        assertEquals(0, denied.exitCode, denied.output)
+        assertTrue(denied.output.contains("cannot be read (HTTP 403)"), denied.output)
+        assertEquals(listOf(JOB_STATUS_PATH), gets)
     }
 
     @Test
@@ -2255,3 +2318,11 @@ private class RecordingClientAnalytics : Analytics {
     override suspend fun flush(timeoutMillis: Long): AnalyticsFlushResult = AnalyticsFlushResult.COMPLETED
     override fun close() = Unit
 }
+
+private const val JOB_STATUS_PATH = "/api/projects/project-a/documentation/ingestion-jobs/job-a"
+
+private fun jobStatus(status: String, fields: String = ""): AuthenticatedHttpResult =
+    AuthenticatedHttpResult.Success(
+        """{"jobId":"job-a","status":"$status","currentStep":"$status","attempt":1,""" +
+            (if (fields.isEmpty()) "" else "$fields,") + """"progress":{"completed":5,"total":5,"processedItems":0}}""",
+    )

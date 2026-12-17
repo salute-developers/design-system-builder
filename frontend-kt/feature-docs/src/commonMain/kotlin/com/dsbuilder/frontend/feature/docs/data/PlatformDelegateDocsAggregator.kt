@@ -22,7 +22,11 @@ internal class PlatformDelegateDocsAggregator(
     private val registry: PlatformDelegateRegistry,
     private val platformCapabilityRunner: PlatformCapabilityRunner,
 ) : DocsPlatformAggregator {
-    override suspend fun aggregate(platform: TargetPlatform, toolOverride: String?): DocsAggregationResult {
+    override suspend fun aggregate(
+        platform: TargetPlatform,
+        toolOverride: String?,
+        artifactVersion: String?,
+    ): DocsAggregationResult {
         val delegate = registry.forPlatform(platform)
         if (delegate == null || Capability.DOCS_AGGREGATE !in delegate.capabilities) {
             return DocsAggregationResult.Skipped
@@ -33,6 +37,7 @@ internal class PlatformDelegateDocsAggregator(
                 capability = Capability.DOCS_AGGREGATE,
                 platform = platform,
                 toolOverride = toolOverride,
+                artifactVersion = artifactVersion,
             ),
         )
 

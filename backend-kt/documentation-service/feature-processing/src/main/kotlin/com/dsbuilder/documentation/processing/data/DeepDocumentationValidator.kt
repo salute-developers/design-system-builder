@@ -214,18 +214,48 @@ class DeepDocumentationValidator(
                 error("UNSAFE_LOCAL_REFERENCE", "Local markdown reference is unsafe", sourcePath)
                 return
             }
-            val resolved = root.resolve(sourcePath).parent.resolve(pathPart).normalize()
-            if (!resolved.startsWith(root)) {
-                error("UNSAFE_LOCAL_REFERENCE", "Local markdown reference is unsafe", sourcePath)
-            } else if (!Files.isRegularFile(resolved)) {
-                error(
-                    if (image) "MISSING_LOCAL_ASSET" else "MISSING_LOCAL_LINK",
-                    "Local markdown target is missing",
-                    sourcePath,
-                )
-            } else if (resolved.startsWith(root.resolve(ASSETS_ROOT))) {
-                referencedAssets += bundlePath(resolved)
+            if (rejectedUriScheme(sourcePath, pathPart, image)) return
+            val exact = root.resolve(sourcePath).parent.resolve(pathPart).normalize()
+            val resolved = localTarget(exact, pathPart, image)
+            when {
+                !exact.startsWith(root) || !resolved.startsWith(root) ->
+                    error("UNSAFE_LOCAL_REFERENCE", "Local markdown reference is unsafe", sourcePath)
+                Files.isRegularFile(resolved) -> if (resolved.startsWith(root.resolve(ASSETS_ROOT))) {
+                    referencedAssets += bundlePath(resolved)
+                }
+                image -> error("MISSING_LOCAL_ASSET", "Local markdown target is missing", sourcePath)
+                // Битая ссылка портит навигацию одной страницы, но не делает документацию непригодной.
+                else -> warning("MISSING_LOCAL_LINK", "Local markdown link target is missing: $pathPart", sourcePath)
             }
+        }
+
+        /**
+         * URI со схемой (`ftp://user:password@host`, `file:///Users/...`) не относится к пакету. Его не
+         * разрешаем как путь и не выводим в диагностику: в нём бывают учётные данные и локальные пути.
+         */
+        private fun rejectedUriScheme(sourcePath: String, pathPart: String, image: Boolean): Boolean {
+            if (!URI_SCHEME.containsMatchIn(pathPart)) return false
+            if (image) {
+                error("MISSING_LOCAL_ASSET", "Local markdown target is missing", sourcePath)
+            } else {
+                warning("UNSUPPORTED_LINK_SCHEME", "Markdown link uses an unsupported URI scheme", sourcePath)
+            }
+            return true
+        }
+
+        /**
+         * Ссылки в стиле Docusaurus (`../focus`) указывают на страницу без расширения `.md`. Ссылка на
+         * каталог (`../button/`) и картинка разрешаются только по точному пути.
+         */
+        private fun localTarget(exact: Path, pathPart: String, image: Boolean): Path {
+            val directory = pathPart.endsWith('/') || pathPart.endsWith('\\')
+            return if (image || directory || Files.isRegularFile(exact)) exact else markdownPageFor(exact) ?: exact
+        }
+
+        private fun markdownPageFor(path: Path): Path? {
+            val name = path.fileName?.toString() ?: return null
+            if (name.contains('.')) return null
+            return path.resolveSibling("$name$MARKDOWN_EXTENSION").normalize()
         }
 
         private fun safePath(value: String): String {
@@ -300,7 +330,9 @@ class DeepDocumentationValidator(
         const val DOCS_PATH = "docs.json"
         const val ASSETS_ROOT = "assets"
         const val MARKDOWN_FORMAT = "markdown"
+        const val MARKDOWN_EXTENSION = ".md"
         val EXTERNAL_SCHEMES = listOf("http://", "https://", "mailto:")
+        val URI_SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
     }
 }
 

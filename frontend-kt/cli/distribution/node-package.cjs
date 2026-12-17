@@ -92,7 +92,7 @@ function smoke(tarball) {
         const payload = Buffer.from([0, 128, 255, 42]);
         fs.writeFileSync(path.join(docs, longName), payload);
         const archive = path.join(docs, 'z-docs.tar.gz');
-        run(command, ['docs', 'generate', '--docs-dir', docs, '--output', archive, '--platform', 'design'], { env, cwd: temporary });
+        run(command, ['docs', 'generate', '--docs-dir', docs, '--output', archive, '--platform', 'design', '--artifact-version', '1.0.0'], { env, cwd: temporary });
         const entries = tarEntries(zlib.gunzipSync(fs.readFileSync(archive)));
         assert(entries.has('docs.json'));
         assert(entries.has('manifest.json'));

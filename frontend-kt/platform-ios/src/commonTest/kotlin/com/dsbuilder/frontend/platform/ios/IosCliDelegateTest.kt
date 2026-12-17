@@ -96,6 +96,26 @@ class IosCliDelegateTest {
     }
 
     @Test
+    fun docsArtifactVersionReachesTheTool() = runTest {
+        val requests = mutableListOf<ProcessRequest>()
+        val delegate = delegate(runner = recording(requests))
+
+        delegate.run(invocation(Capability.DOCS_AGGREGATE).copy(artifactVersion = "0.30.0"))
+
+        assertEquals(
+            listOf(
+                "docs",
+                "aggregate",
+                "--sdds",
+                "/repo/Themes/PlasmaHomeDSTheme/.sdds",
+                "--artifact-version",
+                "0.30.0",
+            ),
+            requests.single().args,
+        )
+    }
+
+    @Test
     fun outputAndPassthroughReachTheTool() = runTest {
         val requests = mutableListOf<ProcessRequest>()
         val delegate = delegate(runner = recording(requests))

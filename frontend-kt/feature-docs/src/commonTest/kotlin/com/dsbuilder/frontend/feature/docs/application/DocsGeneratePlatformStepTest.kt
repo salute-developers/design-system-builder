@@ -2,11 +2,14 @@ package com.dsbuilder.frontend.feature.docs.application
 
 import com.dsbuilder.frontend.core.domain.TargetPlatform
 import com.dsbuilder.frontend.feature.docs.domain.DocsValidationEngine
+import com.dsbuilder.frontend.feature.docs.domain.DocumentationArtifactContext
+import com.dsbuilder.frontend.feature.docs.domain.DocumentationPlatformContext
 import com.dsbuilder.frontend.feature.docs.domain.Manifest
 import com.dsbuilder.frontend.feature.docs.domain.ResolvedDocs
 import com.dsbuilder.frontend.feature.docs.domain.Structure
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -20,7 +23,9 @@ class DocsGeneratePlatformStepTest {
         )
         val useCase = useCase(aggregator, configuredPlatforms = listOf(TargetPlatform.SWIFT_UI))
 
-        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz"))
+        val result = useCase.execute(
+            DocsGenerateCommand(artifactVersion = VERSION, outputGzipPath = "/out/docs.tar.gz"),
+        )
 
         val success = assertIs<DocsGenerateResult.Success>(result)
         assertEquals("/repo/.sdds/temp/docs", success.docsDir)
@@ -34,7 +39,11 @@ class DocsGeneratePlatformStepTest {
         val useCase = useCase(aggregator, configuredPlatforms = listOf(TargetPlatform.SWIFT_UI))
 
         val result = useCase.execute(
-            DocsGenerateCommand(docsDir = "/prepared/docs", outputGzipPath = "/out/docs.tar.gz"),
+            DocsGenerateCommand(
+                artifactVersion = VERSION,
+                docsDir = "/prepared/docs",
+                outputGzipPath = "/out/docs.tar.gz",
+            ),
         )
 
         val success = assertIs<DocsGenerateResult.Success>(result)
@@ -49,7 +58,7 @@ class DocsGeneratePlatformStepTest {
         val useCase = useCase(aggregator, configuredPlatforms = listOf(TargetPlatform.SWIFT_UI))
 
         val result = useCase.execute(
-            DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", aggregate = false),
+            DocsGenerateCommand(artifactVersion = VERSION, outputGzipPath = "/out/docs.tar.gz", aggregate = false),
         )
 
         assertEquals(".sdds/temp/docs", assertIs<DocsGenerateResult.Success>(result).docsDir)
@@ -61,7 +70,9 @@ class DocsGeneratePlatformStepTest {
         val aggregator = RecordingAggregator(DocsAggregationResult.Skipped)
         val useCase = useCase(aggregator, configuredPlatforms = emptyList())
 
-        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", platform = "compose"))
+        val result = useCase.execute(
+            DocsGenerateCommand(artifactVersion = VERSION, outputGzipPath = "/out/docs.tar.gz", platform = "compose"),
+        )
 
         val success = assertIs<DocsGenerateResult.Success>(result)
         assertEquals(".sdds/temp/docs", success.docsDir)
@@ -75,7 +86,9 @@ class DocsGeneratePlatformStepTest {
         val fileSystem = RecordingDocsFileSystem()
         val useCase = useCase(aggregator, listOf(TargetPlatform.SWIFT_UI), fileSystem)
 
-        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz"))
+        val result = useCase.execute(
+            DocsGenerateCommand(artifactVersion = VERSION, outputGzipPath = "/out/docs.tar.gz"),
+        )
 
         assertEquals("Toolchain 'ios' failed with exit code 1.", assertIs<DocsGenerateResult.Failed>(result).message)
         assertTrue(fileSystem.writes.isEmpty())
@@ -89,7 +102,13 @@ class DocsGeneratePlatformStepTest {
         )
         val useCase = useCase(aggregator, configuredPlatforms = listOf(TargetPlatform.COMPOSE))
 
-        useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", toolOverride = "/tools/gradlew"))
+        useCase.execute(
+            DocsGenerateCommand(
+                artifactVersion = VERSION,
+                outputGzipPath = "/out/docs.tar.gz",
+                toolOverride = "/tools/gradlew",
+            ),
+        )
 
         assertEquals(TargetPlatform.COMPOSE to "/tools/gradlew", aggregator.requests.single())
     }
@@ -103,7 +122,9 @@ class DocsGeneratePlatformStepTest {
         val aggregator = RecordingAggregator(DocsAggregationResult.Skipped)
         val useCase = useCase(aggregator, configuredPlatforms = emptyList())
 
-        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz"))
+        val result = useCase.execute(
+            DocsGenerateCommand(artifactVersion = VERSION, outputGzipPath = "/out/docs.tar.gz"),
+        )
 
         assertEquals(".sdds/temp/docs", assertIs<DocsGenerateResult.Success>(result).docsDir)
         assertEquals(listOf(TargetPlatform.COMPOSE), aggregator.requests.map { it.first })
@@ -123,7 +144,9 @@ class DocsGeneratePlatformStepTest {
             fileSystem,
         )
 
-        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz"))
+        val result = useCase.execute(
+            DocsGenerateCommand(artifactVersion = VERSION, outputGzipPath = "/out/docs.tar.gz"),
+        )
 
         assertEquals(
             "Error: unknown platform 'ios' in /repo/.sdds/config.json.",
@@ -138,7 +161,9 @@ class DocsGeneratePlatformStepTest {
         val aggregator = RecordingAggregator(DocsAggregationResult.Skipped)
         val useCase = useCase(aggregator, DocsPlatformsRead.NotInitialized)
 
-        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz"))
+        val result = useCase.execute(
+            DocsGenerateCommand(artifactVersion = VERSION, outputGzipPath = "/out/docs.tar.gz"),
+        )
 
         assertEquals(".sdds/temp/docs", assertIs<DocsGenerateResult.Success>(result).docsDir)
         assertEquals(listOf(TargetPlatform.COMPOSE), aggregator.requests.map { it.first })
@@ -151,7 +176,9 @@ class DocsGeneratePlatformStepTest {
             configuredPlatforms = listOf(TargetPlatform.SWIFT_UI, TargetPlatform.COMPOSE),
         )
 
-        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz"))
+        val result = useCase.execute(
+            DocsGenerateCommand(artifactVersion = VERSION, outputGzipPath = "/out/docs.tar.gz"),
+        )
 
         val message = assertIs<DocsGenerateResult.Failed>(result).message
         assertTrue(message.contains("swiftui") && message.contains("compose"), message)
@@ -183,9 +210,16 @@ class DocsGeneratePlatformStepTest {
     }
 
     @Test
-    fun designCanUseAPreparedTreeWithoutVersion() = runTest {
+    fun designCanUseAPreparedTreeWithVersionInItsContext() = runTest {
         val delegate = RecordingAggregator(DocsAggregationResult.Skipped)
-        val useCase = useCase(delegate, configuredPlatforms = emptyList())
+        val useCase = useCase(
+            delegate,
+            DocsPlatformsRead.Configured(emptyList()),
+            treeContext = DocumentationPlatformContext(
+                DocumentationArtifactContext("sdds-design-docs", "2026.11.30"),
+                "design",
+            ),
+        )
         val command = DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", platform = "design")
         for (ready in listOf(command.copy(aggregate = false), command.copy(docsDir = "/ready"))) {
             val result = assertIs<DocsGenerateResult.Success>(useCase.execute(ready))
@@ -193,6 +227,39 @@ class DocsGeneratePlatformStepTest {
             assertEquals(ready.docsDir ?: ".sdds/temp/docs", result.docsDir)
         }
         assertTrue(delegate.requests.isEmpty())
+    }
+
+    @Test
+    fun artifactVersionIsPassedToThePlatformTool() = runTest {
+        val delegate = RecordingAggregator(DocsAggregationResult.Aggregated(".sdds/temp/docs", "ios"))
+        val useCase = useCase(delegate, DocsPlatformsRead.NotInitialized)
+
+        useCase.execute(
+            DocsGenerateCommand(
+                outputGzipPath = "/out/docs.tar.gz",
+                platform = "swiftui",
+                artifactVersion = " 0.30.0 ",
+            ),
+        )
+        useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", platform = "swiftui"))
+
+        assertEquals(listOf("0.30.0", null), delegate.versions)
+    }
+
+    @Test
+    fun aggregatedPlatformTreeWithoutVersionFailsWithoutWriting() = runTest {
+        val files = RecordingDocsFileSystem()
+        val useCase = useCase(
+            RecordingAggregator(DocsAggregationResult.Aggregated(".sdds/temp/docs", "android")),
+            DocsPlatformsRead.NotInitialized,
+            files,
+        )
+
+        val result = useCase.execute(DocsGenerateCommand(outputGzipPath = "/out/docs.tar.gz", platform = "compose"))
+
+        assertContains(assertIs<DocsGenerateResult.Failed>(result).message, "--artifact-version")
+        assertTrue(files.writes.isEmpty())
+        assertTrue(!files.archiveCreated)
     }
 
     @Test
@@ -221,15 +288,14 @@ class DocsGeneratePlatformStepTest {
         platformsRead: DocsPlatformsRead,
         fileSystem: RecordingDocsFileSystem = RecordingDocsFileSystem(),
         design: DesignDocsAggregator = DesignDocsAggregator { error("Unexpected design aggregation") },
+        treeContext: DocumentationPlatformContext? = null,
     ) = DocsGenerateUseCase(
         structureReader = object : DocsStructureReader {
             override fun readStructure(path: String) = Structure("1.0", emptyList())
         },
-        platformContextReader = DocsPlatformContextReader { null },
+        platformContextReader = DocsPlatformContextReader { treeContext },
         projectContextReader = object : DocsProjectContextReader {
             override fun designSystemId() = "design-system"
-
-            override fun designSystemVersion() = "0.0.0"
 
             override fun platforms() = platformsRead
         },
@@ -259,9 +325,15 @@ private class RecordingAggregator(
     private val result: DocsAggregationResult,
 ) : DocsPlatformAggregator {
     val requests: MutableList<Pair<TargetPlatform, String?>> = mutableListOf()
+    val versions: MutableList<String?> = mutableListOf()
 
-    override suspend fun aggregate(platform: TargetPlatform, toolOverride: String?): DocsAggregationResult {
+    override suspend fun aggregate(
+        platform: TargetPlatform,
+        toolOverride: String?,
+        artifactVersion: String?,
+    ): DocsAggregationResult {
         requests += platform to toolOverride
+        versions += artifactVersion
         return result
     }
 }
@@ -279,3 +351,5 @@ private class RecordingDocsFileSystem : DocsFileSystem {
         archiveCreated = true
     }
 }
+
+private const val VERSION = "1.0.0"

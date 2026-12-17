@@ -28,7 +28,7 @@ class DocsGenerateUseCaseTest {
             val codec = RecordingDocsCodec()
             val generator = useCase(RecordingDocsFileSystem(), codec, null, core = core, user = user)
             assertIs<DocsGenerateResult.Success>(
-                generator.execute(DocsGenerateCommand("/docs", "/out.tar.gz", platform)),
+                generator.execute(DocsGenerateCommand("/docs", "/out.tar.gz", platform, artifactVersion = "1.0.0")),
             )
             val nodes = requireNotNull(codec.docs).navigation
             if (platform in setOf("react", "design")) {
@@ -53,8 +53,6 @@ class DocsGenerateUseCaseTest {
             platformContextReader = DocsPlatformContextReader { platformContext() },
             projectContextReader = object : DocsProjectContextReader {
                 override fun designSystemId() = "design-system"
-
-                override fun designSystemVersion() = "0.0.0"
             },
             codec = codec,
             fileSystem = fileSystem,
@@ -88,16 +86,84 @@ class DocsGenerateUseCaseTest {
     }
 
     @Test
-    fun `missing platform context uses project context version`() = runTest {
+    fun `artifact version option is used when platform tool reports none`() = runTest {
         val fileSystem = RecordingDocsFileSystem()
         val codec = RecordingDocsCodec()
-        val useCase = useCase(fileSystem, codec, null, fallbackVersion = "0.0.0")
 
-        val result = useCase.execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "compose"))
+        val result = useCase(fileSystem, codec, null)
+            .execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "compose", artifactVersion = "0.12.0"))
 
         assertIs<DocsGenerateResult.Success>(result)
-        assertEquals("0.0.0", codec.manifest?.designSystem?.version)
+        assertEquals("0.12.0", codec.manifest?.designSystem?.version)
         assertTrue(fileSystem.archiveCreated)
+    }
+
+    @Test
+    fun `placeholder tree version from the iOS tool counts as not reported`() = runTest {
+        val swiftUi = platformContext(version = "0.0.0", platform = "swiftui")
+        val codec = RecordingDocsCodec()
+
+        val withOption = useCase(RecordingDocsFileSystem(), codec, swiftUi)
+            .execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "swiftui", artifactVersion = "0.30.0"))
+        val withoutOption = useCase(RecordingDocsFileSystem(), RecordingDocsCodec(), swiftUi)
+            .execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "swiftui"))
+
+        assertIs<DocsGenerateResult.Success>(withOption)
+        assertEquals("0.30.0", codec.manifest?.designSystem?.version)
+        assertContains(assertIs<DocsGenerateResult.Failed>(withoutOption).message, "--artifact-version")
+    }
+
+    @Test
+    fun `explicit placeholder version is rejected`() = runTest {
+        val fileSystem = RecordingDocsFileSystem()
+
+        val result = useCase(fileSystem, RecordingDocsCodec(), null)
+            .execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "swiftui", artifactVersion = "0.0.0"))
+
+        assertContains(assertIs<DocsGenerateResult.Failed>(result).message, "placeholder")
+        assertFalse(fileSystem.archiveCreated)
+    }
+
+    @Test
+    fun `matching tree and option versions are accepted`() = runTest {
+        val codec = RecordingDocsCodec()
+
+        val result = useCase(RecordingDocsFileSystem(), codec, platformContext(version = "0.385.0"))
+            .execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "compose", artifactVersion = "0.385.0"))
+
+        assertIs<DocsGenerateResult.Success>(result)
+        assertEquals("0.385.0", codec.manifest?.designSystem?.version)
+    }
+
+    @Test
+    fun `different tree and option versions fail before writing anything`() = runTest {
+        val fileSystem = RecordingDocsFileSystem()
+        val codec = RecordingDocsCodec()
+
+        val result = useCase(fileSystem, codec, platformContext(version = "0.385.0"))
+            .execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "compose", artifactVersion = "0.386.0"))
+
+        val failure = assertIs<DocsGenerateResult.Failed>(result)
+        assertContains(failure.message, "0.385.0")
+        assertContains(failure.message, "0.386.0")
+        assertEquals(null, codec.docs)
+        assertFalse(fileSystem.archiveCreated)
+    }
+
+    @Test
+    fun `missing or blank version fails instead of publishing 0_0_0`() = runTest {
+        listOf(null, "  ").forEach { option ->
+            val fileSystem = RecordingDocsFileSystem()
+            val codec = RecordingDocsCodec()
+
+            val result = useCase(fileSystem, codec, null)
+                .execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "compose", artifactVersion = option))
+
+            val failure = assertIs<DocsGenerateResult.Failed>(result)
+            assertContains(failure.message, "--artifact-version")
+            assertEquals(null, codec.docs)
+            assertFalse(fileSystem.archiveCreated)
+        }
     }
 
     @Test
@@ -118,8 +184,6 @@ class DocsGenerateUseCaseTest {
             platformContextReader = DocsPlatformContextReader { null },
             projectContextReader = object : DocsProjectContextReader {
                 override fun designSystemId() = "design-system"
-
-                override fun designSystemVersion() = "0.0.0"
             },
             codec = codec,
             fileSystem = fileSystem,
@@ -132,7 +196,9 @@ class DocsGenerateUseCaseTest {
             },
         )
 
-        val result = useCase.execute(DocsGenerateCommand("/docs", "/output/docs.tar.gz", "compose"))
+        val result = useCase.execute(
+            DocsGenerateCommand("/docs", "/output/docs.tar.gz", "compose", artifactVersion = "1.0.0"),
+        )
 
         assertIs<DocsGenerateResult.Success>(result)
         assertEquals("Button", codec.docs?.navigation?.single()?.title)
@@ -157,7 +223,6 @@ class DocsGenerateUseCaseTest {
         fileSystem: RecordingDocsFileSystem,
         codec: RecordingDocsCodec,
         platformContext: DocumentationPlatformContext?,
-        fallbackVersion: String = "0.0.0",
         core: Structure = Structure("1.0", emptyList()),
         user: Structure? = null,
     ) = DocsGenerateUseCase(
@@ -170,8 +235,6 @@ class DocsGenerateUseCaseTest {
         platformContextReader = DocsPlatformContextReader { platformContext },
         projectContextReader = object : DocsProjectContextReader {
             override fun designSystemId() = "design-system"
-
-            override fun designSystemVersion() = fallbackVersion
         },
         codec = codec,
         fileSystem = fileSystem,

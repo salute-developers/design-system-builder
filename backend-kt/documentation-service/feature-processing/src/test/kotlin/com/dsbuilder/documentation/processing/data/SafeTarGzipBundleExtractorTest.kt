@@ -47,6 +47,20 @@ class SafeTarGzipBundleExtractorTest {
     }
 
     @Test
+    fun paxLongPathIsExtractedUnderFullName() = runBlocking {
+        val path = "assets/screenshots/com_sdds_compose_uikit_fixtures_samples_navigationbar_" +
+            "NavigationBar_BottomTextAndContentMultiplyActions.png"
+        val archive = archive("docs.json" to "{}", path to "png")
+        val extractor = extractor(archive)
+
+        val bundle = extractor.downloadAndExtract(job())
+
+        assertEquals("png", Files.readString(bundle.root.resolve(path)))
+        assertFalse(Files.exists(bundle.root.resolve("PaxHeaders")))
+        extractor.cleanup(bundle)
+    }
+
+    @Test
     fun checksumMismatchIsNonRetryableAndLeavesNoFiles() = runBlocking {
         val archive = archive("docs.json" to "{}")
         val extractor = extractor(archive, expectedSha = "0".repeat(64))
@@ -112,6 +126,7 @@ class SafeTarGzipBundleExtractorTest {
     private fun archive(vararg files: Pair<String, String>): ByteArray = ByteArrayOutputStream().use { bytes ->
         GZIPOutputStream(bytes).use { gzip ->
             TarArchiveOutputStream(gzip).use { tar ->
+                tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
                 files.forEach { (path, content) ->
                     val value = content.toByteArray()
                     tar.putArchiveEntry(TarArchiveEntry(path).apply { size = value.size.toLong() })

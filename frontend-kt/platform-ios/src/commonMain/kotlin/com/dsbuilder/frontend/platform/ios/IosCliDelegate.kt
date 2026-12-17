@@ -130,6 +130,11 @@ public class IosCliDelegate internal constructor(
             add("--output")
             add(it)
         }
+        // Без версии dsbuilder-ios пишет в meta/platform-context.json заглушку 0.0.0.
+        invocation.artifactVersion?.let {
+            add("--artifact-version")
+            add(it)
+        }
         addAll(invocation.passthrough)
     }
 

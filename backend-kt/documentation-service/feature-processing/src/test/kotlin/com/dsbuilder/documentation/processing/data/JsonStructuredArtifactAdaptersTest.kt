@@ -49,6 +49,27 @@ class JsonStructuredArtifactAdaptersTest {
     }
 
     @Test
+    fun swiftUiBaseVariationWithoutNameIsKeptWithoutNameTerm() {
+        val source = """
+            {"name":"SDDSservTheme","packageName":"SDDSservTheme","components":[
+              {"key":"navigation-bar-main-page","coreName":"NavigationBarMainPage",
+               "styleName":"NavigationBarMainPage","props":[],
+               "variations":[{"name":"","props":[],"reference":"NavigationBarMainPage"}]}
+            ]}
+        """.trimIndent()
+
+        val result = componentAdapter("swiftui", "sdds-swiftui-components-info-v1")
+            .adapt(artifact(StructuredArtifactType.COMPONENTS_INFO), source)
+
+        val binding = result.bindings.single()
+        assertEquals("components.navigation-bar-main-page", binding.subject)
+        assertTrue(binding.platformPayload.contains("\"name\":\"\""))
+        assertTrue(result.lookupTerms.none { it.category == "variation" })
+        assertTrue(result.lookupTerms.none { it.original.isBlank() })
+        assertTrue(result.lookupTerms.any { it.category == "reference" && it.original == "NavigationBarMainPage" })
+    }
+
+    @Test
     fun themeFormatsPreservePlatformReferences() {
         val cases = listOf(
             Triple("compose", "sdds-compose-theme-info-v1", "compose-theme.json"),

@@ -44,7 +44,8 @@ public sealed interface DocsInitResult {
  * @property toolOverride путь платформенного инструмента из `--tool`.
  * @property designCoreDir каталог общего слоя документации дизайна.
  * @property designLayerDir каталог дополнений вертикали.
- * @property artifactVersion версия публикуемой документации дизайна.
+ * @property artifactVersion версия публикации для любой платформы; обязательна, если платформенный
+ *   инструмент не записал её в `meta/platform-context.json`.
  */
 public data class DocsGenerateCommand(
     public val docsDir: String? = null,
@@ -100,13 +101,20 @@ public sealed interface DocsGenerateResult {
  * @property apiKeyOverride runtime override из `--api-key`.
  * @property apiUrlOverride runtime API URL override.
  * @property designSystemUri явная ссылка на дизайн-систему.
+ * @property waitForResult ждать ли завершения обработки после приёма (`--no-wait` выключает).
+ * @property waitTimeoutSeconds сколько ждать результата обработки.
  */
 public data class DocsPublishCommand(
     public val bundlePath: String,
     public val apiKeyOverride: String?,
     public val apiUrlOverride: String?,
     public val designSystemUri: String? = null,
+    public val waitForResult: Boolean = true,
+    public val waitTimeoutSeconds: Long = DEFAULT_WAIT_TIMEOUT_SECONDS,
 )
+
+/** Время ожидания результата обработки по умолчанию. */
+public const val DEFAULT_WAIT_TIMEOUT_SECONDS: Long = 600
 
 /**
  * Результат команды `docs publish`.
@@ -126,6 +134,64 @@ public sealed interface DocsPublishResult {
     ) : DocsPublishResult
 
     /**
+     * Документация обработана и опубликована.
+     *
+     * @property bundleId идентификатор принятого пакета.
+     * @property jobId идентификатор задачи обработки.
+     * @property publicationId активированная публикация.
+     * @property warnings предупреждения обработки.
+     */
+    public data class Published(
+        public val bundleId: String,
+        public val jobId: String,
+        public val publicationId: String?,
+        public val warnings: List<DocsJobDiagnostic>,
+    ) : DocsPublishResult
+
+    /**
+     * Обработка завершилась отказом.
+     *
+     * @property bundleId идентификатор принятого пакета.
+     * @property jobId идентификатор задачи обработки.
+     * @property failure код и сообщение отказа.
+     * @property errors блокирующие диагностики.
+     */
+    public data class ProcessingFailed(
+        public val bundleId: String,
+        public val jobId: String,
+        public val failure: DocsJobFailure?,
+        public val errors: List<DocsJobDiagnostic>,
+    ) : DocsPublishResult
+
+    /**
+     * Обработка не завершилась за время ожидания.
+     *
+     * @property bundleId идентификатор принятого пакета.
+     * @property jobId идентификатор задачи обработки.
+     * @property lastStatus последний прочитанный статус.
+     * @property timeoutSeconds сколько ждали.
+     */
+    public data class StillProcessing(
+        public val bundleId: String,
+        public val jobId: String,
+        public val lastStatus: String?,
+        public val timeoutSeconds: Long,
+    ) : DocsPublishResult
+
+    /**
+     * Пакет принят, но статус обработки прочитать нельзя (нет права чтения, сеть).
+     *
+     * @property bundleId идентификатор принятого пакета.
+     * @property jobId идентификатор задачи обработки.
+     * @property httpStatus HTTP-статус отказа или `null` при сетевой ошибке.
+     */
+    public data class StatusUnavailable(
+        public val bundleId: String,
+        public val jobId: String,
+        public val httpStatus: Int?,
+    ) : DocsPublishResult
+
+    /**
      * Ошибка публикации.
      *
      * @property message user-facing ошибка.
@@ -134,3 +200,29 @@ public sealed interface DocsPublishResult {
         public val message: String,
     ) : DocsPublishResult
 }
+
+/**
+ * Диагностика обработки документации.
+ *
+ * @property level `error` или `warning`.
+ * @property code стабильный код.
+ * @property message безопасное сообщение.
+ * @property path путь внутри пакета.
+ */
+public data class DocsJobDiagnostic(
+    public val level: String,
+    public val code: String,
+    public val message: String,
+    public val path: String?,
+)
+
+/**
+ * Отказ обработки документации.
+ *
+ * @property code стабильный код.
+ * @property message безопасное сообщение.
+ */
+public data class DocsJobFailure(
+    public val code: String,
+    public val message: String,
+)
