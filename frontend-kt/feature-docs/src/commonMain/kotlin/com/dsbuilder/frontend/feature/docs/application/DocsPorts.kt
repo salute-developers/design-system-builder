@@ -45,11 +45,6 @@ internal interface DocsProjectContextReader {
     fun designSystemId(): String
 
     /**
-     * Возвращает fallback-версию дизайн-системы, если платформенный агрегатор её не предоставил.
-     */
-    fun designSystemVersion(): String
-
-    /**
      * Возвращает целевые платформы проекта из локального config.
      */
     fun platforms(): DocsPlatformsRead = DocsPlatformsRead.NotInitialized
@@ -106,11 +101,6 @@ internal class DocsProjectContextAdapter(
             is ProjectContextReadResult.Found -> result.context.designSystemId.value
             is ProjectContextReadResult.Failed -> "unknown"
         }
-    }
-
-    override fun designSystemVersion(): String {
-        // TODO: получать фактическую версию дизайн-системы из versioned project context.
-        return "0.0.0"
     }
 }
 

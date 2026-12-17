@@ -27,6 +27,21 @@ data class IngestionJobStatusDto(
     val finishedAt: String?,
     /** Ordered diagnostics. */
     val diagnostics: List<DiagnosticDto>,
+    /** Публикация, созданная заданием; только для статуса `published`. */
+    val publicationId: String? = null,
+    /** Последний сохранённый отказ; для `published` не отдаётся. */
+    val failure: JobFailureDto? = null,
+)
+
+/** DTO последнего отказа ingestion job. */
+@Serializable
+data class JobFailureDto(
+    /** Стабильный код отказа. */
+    val code: String,
+    /** Безопасное сообщение. */
+    val message: String,
+    /** Можно ли повторить задание. */
+    val retryable: Boolean,
 )
 
 /** DTO прогресса ingestion job. */

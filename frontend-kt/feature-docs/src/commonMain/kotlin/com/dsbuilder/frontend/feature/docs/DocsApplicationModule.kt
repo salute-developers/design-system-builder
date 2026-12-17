@@ -10,6 +10,7 @@ import com.dsbuilder.frontend.feature.docs.application.DocsFileSystem
 import com.dsbuilder.frontend.feature.docs.application.DocsGenerateUseCase
 import com.dsbuilder.frontend.feature.docs.application.DocsHttpClient
 import com.dsbuilder.frontend.feature.docs.application.DocsInitUseCase
+import com.dsbuilder.frontend.feature.docs.application.DocsJobStatusReader
 import com.dsbuilder.frontend.feature.docs.application.DocsPlatformAggregator
 import com.dsbuilder.frontend.feature.docs.application.DocsPlatformContextReader
 import com.dsbuilder.frontend.feature.docs.application.DocsProjectContextAdapter
@@ -23,6 +24,7 @@ import com.dsbuilder.frontend.feature.docs.data.FilesystemPlatformContextReader
 import com.dsbuilder.frontend.feature.docs.data.FilesystemStructureReader
 import com.dsbuilder.frontend.feature.docs.data.FilesystemValidationEngine
 import com.dsbuilder.frontend.feature.docs.data.GzipDocsFileSystem
+import com.dsbuilder.frontend.feature.docs.data.HttpDocsJobStatusReader
 import com.dsbuilder.frontend.feature.docs.data.HttpDocsPublisher
 import com.dsbuilder.frontend.feature.docs.data.HttpDocsReadRemoteSource
 import com.dsbuilder.frontend.feature.docs.data.JsonDocsCodec
@@ -62,6 +64,7 @@ public fun docsApplicationModule(): Module = module {
     single<DocsFileSystem> { GzipDocsFileSystem(get<WorkspaceFileSystem>()) }
     single<DocsValidationEngine> { FilesystemValidationEngine(get<WorkspaceFileSystem>()) }
     single<DocsHttpClient> { HttpDocsPublisher(get<WorkspaceFileSystem>(), get(), get()) }
+    single<DocsJobStatusReader> { HttpDocsJobStatusReader(get()) }
     single<DesignDocsAggregator> { FilesystemDesignDocsAggregator(get(), get(), get()) }
     single<DocsPlatformAggregator> {
         PlatformDelegateDocsAggregator(
@@ -88,6 +91,6 @@ public fun docsApplicationModule(): Module = module {
         )
     }
     single { DocsInitUseCase(get(), get()) }
-    single { DocsPublishUseCase(get(), get(), get(), get()) }
+    single { DocsPublishUseCase(get(), get(), get(), get(), get()) }
     single { DocsReadUseCases(RuntimeRequestResolver(get(), get(), get()), get()) }
 }

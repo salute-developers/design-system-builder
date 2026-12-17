@@ -12,8 +12,13 @@ internal fun interface DocsPlatformAggregator {
      *
      * @param platform целевая платформа.
      * @param toolOverride путь инструмента из `--tool`.
+     * @param artifactVersion версия из `--artifact-version`, чтобы инструмент записал её в дерево.
      */
-    suspend fun aggregate(platform: TargetPlatform, toolOverride: String?): DocsAggregationResult
+    suspend fun aggregate(
+        platform: TargetPlatform,
+        toolOverride: String?,
+        artifactVersion: String?,
+    ): DocsAggregationResult
 }
 
 /**

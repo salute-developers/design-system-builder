@@ -110,7 +110,7 @@ class PlatformCommandsCliTest {
 
     @Test
     fun docsGenerateRejectsDesignOptionsForCompose() = runTest {
-        for (option in listOf("--design-core", "--design-layer", "--artifact-version")) {
+        for (option in listOf("--design-core", "--design-layer")) {
             val result = cli().execute(listOf("docs", "generate", "--platform", "compose", option, "value"))
             assertEquals(1, result.exitCode, result.output)
             assertTrue(result.output.contains("$option requires --platform design"), result.output)

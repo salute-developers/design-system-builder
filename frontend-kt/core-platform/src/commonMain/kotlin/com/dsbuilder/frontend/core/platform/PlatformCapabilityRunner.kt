@@ -71,6 +71,7 @@ public class PlatformCapabilityRunner internal constructor(
             output = command.output?.let(fileSystem::absolutePath),
             passthrough = command.passthrough,
             toolOverride = toolOverride,
+            artifactVersion = command.artifactVersion,
         )
 
         return when (val result = delegate.run(invocation)) {
@@ -104,6 +105,7 @@ public class PlatformCapabilityRunner internal constructor(
  * @property platform платформа из `--platform`; `null` — взять из project config.
  * @property output значение `--output`; относительный путь приводится к абсолютному.
  * @property passthrough аргументы после `--` для платформенного инструмента.
+ * @property artifactVersion версия публикации из `--artifact-version`, если её задали.
  * @property toolOverride путь инструмента из `--tool`.
  */
 public data class PlatformRunCommand(
@@ -112,6 +114,7 @@ public data class PlatformRunCommand(
     public val output: String? = null,
     public val passthrough: List<String> = emptyList(),
     public val toolOverride: String? = null,
+    public val artifactVersion: String? = null,
 )
 
 /**

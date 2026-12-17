@@ -1,5 +1,8 @@
 package com.dsbuilder.documentation.processing.data
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.dsbuilder.documentation.processing.application.ChunkedCandidate
 import com.dsbuilder.documentation.processing.application.ClaimedIngestionJob
 import com.dsbuilder.documentation.processing.application.DefaultCleanupSupersededPublicationUseCase
@@ -26,6 +29,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import java.sql.DriverManager
 import java.time.Duration
@@ -112,13 +116,24 @@ class ExposedProcessingJobStoreIntegrationTest {
             """.trimIndent(),
         )
 
-        val claim = store.claim("worker-1", Duration.ofSeconds(60), MAX_ATTEMPTS)
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(ExposedProcessingJobStore::class.java) as Logger
+        logger.addAppender(appender)
+        val claim = try {
+            store.claim("worker-1", Duration.ofSeconds(60), MAX_ATTEMPTS)
+        } finally {
+            logger.detachAppender(appender)
+        }
 
         assertNull(claim)
         assertEquals("failed", text("SELECT status FROM ingestion_jobs WHERE id = 'job-1'"))
         assertEquals(
             "PROCESSING_ATTEMPTS_EXHAUSTED",
             text("SELECT failure_code FROM ingestion_jobs WHERE id = 'job-1'"),
+        )
+        assertEquals(
+            listOf("Documentation job failed: jobId=job-1, code=PROCESSING_ATTEMPTS_EXHAUSTED"),
+            appender.list.map { it.formattedMessage },
         )
     }
 

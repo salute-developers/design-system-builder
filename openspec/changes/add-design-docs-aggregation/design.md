@@ -169,8 +169,9 @@ internal sealed interface LinkRewrite {
 
 `DesignDocsAggregator` возвращает тот же `DocsAggregationResult`, что агрегатор делегата: `Aggregated` с
 `toolchain = "dsbuilder-design"`, `Failed` с сообщением для пользователя. `--docs-dir` и `--no-aggregate` отключают
-шаг так же, как для других платформ. Опции `--design-core`, `--design-layer` и `--artifact-version` с другой платформой —
-ошибка, чтобы опечатка в платформе не собрала пакет без агрегации.
+шаг так же, как для других платформ. Опции `--design-core` и `--design-layer` с другой платформой — ошибка, чтобы
+опечатка в платформе не собрала пакет без агрегации. `--artifact-version` с изменения `fix-docs-publication-pipeline`
+допустима для любой платформы.
 
 `MarkdownLocalLinks` разбирает только inline-ссылки и картинки markdown (`[..](..)`, `![..](..)`) и не трогает код в
 fenced-блоках и `code spans`. Границы блоков, в том числе внутри цитат и списков, определяет

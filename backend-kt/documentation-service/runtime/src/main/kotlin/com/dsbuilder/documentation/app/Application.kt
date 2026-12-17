@@ -70,6 +70,8 @@ import org.koin.ktor.plugin.Koin
 import org.koin.logger.slf4jLogger
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient
 import software.amazon.awssdk.regions.Region
@@ -489,6 +491,16 @@ private fun createS3ClientBuilder(
         )
         .httpClientBuilder(httpClient)
         .overrideConfiguration(clientConfiguration)
+        .withS3CompatibleChecksums()
+}
+
+/**
+ * AWS SDK с 2.30 по умолчанию шлёт CRC32-сумму каждой записи (`aws-chunked` с trailer). S3-совместимые
+ * хранилища (SberCloud OBS) такую запись отклоняют, поэтому суммы — только где их требует операция.
+ */
+internal fun S3ClientBuilder.withS3CompatibleChecksums(): S3ClientBuilder = apply {
+    requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+    responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
 }
 
 private fun createArchiveLimits(environment: EnvironmentConfiguration) = ArchiveLimits(

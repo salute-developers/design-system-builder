@@ -23,7 +23,7 @@ public class DocsGenerateUseCase internal constructor(
     private val fileSystem: DocsFileSystem,
     private val validationEngine: DocsValidationEngine,
     designAggregator: DesignDocsAggregator,
-    platformAggregator: DocsPlatformAggregator = DocsPlatformAggregator { _, _ ->
+    platformAggregator: DocsPlatformAggregator = DocsPlatformAggregator { _, _, _ ->
         DocsAggregationResult.Skipped
     },
 ) {
@@ -50,6 +50,9 @@ public class DocsGenerateUseCase internal constructor(
             is PlatformContextRead.Failure -> return DocsGenerateResult.Failed(result.message)
             is PlatformContextRead.Read -> result.context
         }
+        val version = resolveVersion(platformContext?.artifact?.version, command.artifactVersion)
+            ?.getOrElse { return DocsGenerateResult.Failed(it.message ?: MISSING_VERSION) }
+            ?: return DocsGenerateResult.Failed(MISSING_VERSION)
 
         // 1. Read and merge structures
         val resolvedDocs = when (val result = readResolvedDocs(docsDir, platform)) {
@@ -64,8 +67,7 @@ public class DocsGenerateUseCase internal constructor(
             buildManifest(
                 docsDir = docsDir,
                 designSystemId = projectContextReader.designSystemId(),
-                designSystemVersion = platformContext?.artifact?.version
-                    ?: projectContextReader.designSystemVersion(),
+                designSystemVersion = version,
                 platform = platform,
             )
         } catch (error: IllegalArgumentException) {
@@ -85,6 +87,25 @@ public class DocsGenerateUseCase internal constructor(
             docsDir = docsDir,
             aggregatedBy = tree.aggregatedBy,
         )
+    }
+
+    /**
+     * Версия публикации: из platform context дерева или из `--artifact-version`. Если заданы оба, они
+     * обязаны совпасть; пустая опция считается отсутствующей. `null` — версии нет ни там, ни там.
+     * `0.0.0` — заглушка `dsbuilder-ios` по умолчанию, а не версия библиотеки: из дерева она считается
+     * несообщённой версией, а явно переданную отклоняет [DocsGenerationSource] до платформенного шага.
+     */
+    private fun resolveVersion(fromTree: String?, fromOption: String?): Result<String>? {
+        val tree = fromTree?.takeIf { it.isNotBlank() && it != PLACEHOLDER_VERSION }
+        val option = fromOption?.trim()?.takeIf { it.isNotEmpty() }
+        return when {
+            tree != null && option != null && tree != option -> Result.failure(
+                IllegalArgumentException(
+                    "Documentation version mismatch: platform context has $tree, --artifact-version is $option",
+                ),
+            )
+            else -> (tree ?: option)?.let { Result.success(it) }
+        }
     }
 
     /**
@@ -223,3 +244,6 @@ private sealed interface ResolvedDocsRead {
         val message: String,
     ) : ResolvedDocsRead
 }
+
+private const val MISSING_VERSION =
+    "Documentation version is unknown: pass --artifact-version (the platform tool did not report it)"

@@ -80,9 +80,7 @@ internal class DocsGenerationSource(
         command: DocsGenerateCommand,
         platform: PlatformSelection.Selected,
     ): DocsTreeSelection {
-        if (platform.documentation != DocumentationPlatform.DESIGN) {
-            command.designOption()?.let { return DocsTreeSelection.Failure("$it requires --platform design.") }
-        }
+        command.optionError(platform.documentation)?.let { return DocsTreeSelection.Failure(it) }
         if (command.docsDir != null) {
             return DocsTreeSelection.Selected(docsDir = command.docsDir, aggregatedBy = null)
         }
@@ -91,7 +89,11 @@ internal class DocsGenerationSource(
             platform.documentation == DocumentationPlatform.DESIGN -> designAggregator.aggregate(
                 DesignDocsRequest(command.designCoreDir, command.designLayerDir, command.artifactVersion),
             )
-            platform.target != null -> platformAggregator.aggregate(platform.target, command.toolOverride)
+            platform.target != null -> platformAggregator.aggregate(
+                platform.target,
+                command.toolOverride,
+                command.artifactVersion?.trim()?.takeIf { it.isNotEmpty() },
+            )
             else -> DocsAggregationResult.Skipped
         }
         return when (aggregation) {
@@ -110,10 +112,21 @@ internal class DocsGenerationSource(
     }
 }
 
+/**
+ * Ошибка опций до платформенного шага: опции дизайна с другой платформой и заглушка версии `0.0.0`.
+ * Проверяем до агрегации, чтобы не запускать инструмент впустую.
+ */
+private fun DocsGenerateCommand.optionError(platform: DocumentationPlatform): String? = when {
+    platform != DocumentationPlatform.DESIGN && designOption() != null ->
+        "${designOption()} requires --platform design."
+    artifactVersion?.trim() == PLACEHOLDER_VERSION ->
+        "--artifact-version $PLACEHOLDER_VERSION is a placeholder; pass the published library version"
+    else -> null
+}
+
 private fun DocsGenerateCommand.designOption(): String? = when {
     designCoreDir != null -> "--design-core"
     designLayerDir != null -> "--design-layer"
-    artifactVersion != null -> "--artifact-version"
     else -> null
 }
 
@@ -144,3 +157,6 @@ internal sealed interface DocsTreeSelection {
         val message: String,
     ) : DocsTreeSelection
 }
+
+/** Версия, которую `dsbuilder-ios` пишет в `meta/platform-context.json`, если её не передали. */
+internal const val PLACEHOLDER_VERSION: String = "0.0.0"

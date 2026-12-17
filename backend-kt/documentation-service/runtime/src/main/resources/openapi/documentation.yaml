@@ -27,7 +27,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/JobId'
       responses:
-        '200': { description: Ingestion job, content: { application/json: { schema: { type: object } } } }
+        '200': { description: Ingestion job, content: { application/json: { schema: { $ref: '#/components/schemas/IngestionJob' } } } }
         '404': { description: Job not found }
   /documentation/publications/active:
     get:
@@ -178,6 +178,51 @@ paths:
         - { name: detail, in: query, schema: { type: string, enum: [full, compact], default: full } }
       responses: { '200': { description: Knowledge-base chunk, content: { application/json: { schema: { type: object } } } } }
 components:
+  schemas:
+    IngestionJob:
+      type: object
+      required: [jobId, status, currentStep, attempt, progress, createdAt, updatedAt, diagnostics]
+      properties:
+        jobId: { type: string }
+        status: { type: string, enum: [accepted, validating, normalizing, chunking, indexing, publishing, published, failed] }
+        currentStep: { type: string }
+        attempt: { type: integer }
+        progress:
+          type: object
+          properties:
+            completed: { type: integer }
+            total: { type: integer }
+            processedItems: { type: integer, format: int64 }
+            totalItems: { type: integer, format: int64, nullable: true }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        diagnostics:
+          type: array
+          items:
+            type: object
+            required: [level, code, message]
+            properties:
+              level: { type: string }
+              code: { type: string }
+              message: { type: string }
+              path: { type: string, nullable: true }
+              artifactType: { type: string, nullable: true }
+              subject: { type: string, nullable: true }
+        publicationId:
+          type: string
+          nullable: true
+          description: Only for status published.
+        failure:
+          type: object
+          nullable: true
+          description: Last stored failure; omitted for status published.
+          required: [code, message, retryable]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            retryable: { type: boolean }
   parameters:
     JobId: { name: jobId, in: path, required: true, schema: { type: string } }
     PublicationId: { name: publicationId, in: path, required: true, schema: { type: string } }

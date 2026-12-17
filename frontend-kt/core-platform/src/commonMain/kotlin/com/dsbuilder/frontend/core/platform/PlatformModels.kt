@@ -109,6 +109,8 @@ public data class WorkspacePaths(
  * @property output абсолютный путь выходной директории, если пользователь задал `--output`; иначе умолчание инструмента.
  * @property passthrough аргументы после `--`, которые инструмент получает без изменений.
  * @property toolOverride абсолютный путь инструмента из `--tool`, если пользователь задал его явно.
+ * @property artifactVersion версия публикации из `--artifact-version`; инструмент, который пишет её в
+ *   результат (например, `meta/platform-context.json` документации), получает её явно.
  */
 public data class DelegateInvocation(
     public val capability: Capability,
@@ -117,6 +119,7 @@ public data class DelegateInvocation(
     public val output: String? = null,
     public val passthrough: List<String> = emptyList(),
     public val toolOverride: String? = null,
+    public val artifactVersion: String? = null,
 ) {
     init {
         require(output == null || isAbsolutePath(output)) { "output must be an absolute path: '$output'." }

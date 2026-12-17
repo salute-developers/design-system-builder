@@ -48,7 +48,7 @@ CLI SHALL требовать `--artifact-version` для платформы `des
 
 #### Scenario: Опции дизайна с другой платформой
 
-- **WHEN** `--design-core`, `--design-layer` или `--artifact-version` переданы с платформой, отличной от `design`
+- **WHEN** `--design-core` или `--design-layer` переданы с платформой, отличной от `design`
 - **THEN** CLI MUST завершиться ошибкой, называющей опцию и платформу `design`
 
 ### Requirement: Раскладка дерева документации дизайна
@@ -81,7 +81,8 @@ CLI SHALL раскладывать слои в дерево `.sdds/temp/docs` т
 #### Scenario: Готовое дерево не пересобирается
 
 - **WHEN** разработчик передаёт `--docs-dir <dir>` или `--no-aggregate` вместе с `--platform design`
-- **THEN** CLI MUST NOT выполнять агрегацию дизайна и MUST NOT требовать `--artifact-version`
+- **THEN** CLI MUST NOT выполнять агрегацию дизайна и MUST NOT требовать `--artifact-version`, если версия есть в
+  `meta/platform-context.json` готового дерева
 
 ### Requirement: Локальные ссылки markdown документации дизайна
 
