@@ -107,7 +107,7 @@ def refresh(root, android, plugin, source_commit, read=fetch):
         from update_backend_compose_seed import update, BACKEND_SEED, CORE_FIXTURE
         update(staged)
         staged_manifest = load(staged, MANIFEST)
-        check(staged)
+        check(staged, token_root=root)
         readme = (staged / 'local-dev/README.md').read_text()
         require(len(re.findall(r'<!-- provenance:start -->.*?<!-- provenance:end -->', readme, re.S)) == 1,
                 'Неоднозначный блок происхождения README')

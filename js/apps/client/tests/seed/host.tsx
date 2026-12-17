@@ -5,7 +5,8 @@ import { tokenStore } from '../../src/api/tokenStore';
 import { tokenRepository } from '../../src/api/tokenRepository';
 import { componentRepository } from '../../src/api/componentRepository';
 import type { EditorContextKey } from '../../src/api/editorContracts';
-import { Config, buildTheme, resolveStyleReference } from '../../src/controllers';
+import { assembleWebPreviewPayload, DEFAULT_WEB_STORY_ID } from '../../src/composePreview/webPreview';
+import { DesignSystem, Config, buildTheme, resolveStyleReference } from '../../src/controllers';
 import { createComponentPreviewDraft } from '../../src/composePreview/draft';
 import { assembleComposePreviewPayload } from '../../src/composePreview/assembler';
 import { COMPOSE_HOST_DEFAULTS } from '../../src/composePreview/hostDefaults';
@@ -22,7 +23,7 @@ interface Case {
 const canonical = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 async function run(
-    context: EditorContextKey,
+    context: EditorContextKey & { seedPlatform?: 'web' | 'compose' },
     tokens: { access_token: string; refresh_token: string; expires_in: number },
     preview: { pluginUrl: string },
     matrix: Case[],
@@ -38,14 +39,16 @@ async function run(
     // Полный обход может пережить исходный access token: проверяем настоящий refresh заранее.
     await authService.refreshAccessToken();
     record('session-refreshed');
+    const web = context.seedPlatform === 'web';
     const [snapshot, metadata] = await Promise.all([
         tokenRepository.loadTokenData(context),
-        componentRepository.loadComposeComponentData(context),
+        web ? componentRepository.loadComponentData(context) : componentRepository.loadComposeComponentData(context),
     ]);
     const theme = buildTheme(snapshot.themeData.meta, snapshot.themeData.variations, true);
     const icons = await getIconCatalog(context.projectId);
-    if (!metadata.length) throw new Error('Нет Compose-конфигураций после чтения редактором');
-    const plugin = await loadComposePreviewManifest(preview.pluginUrl);
+    if (!metadata.length) throw new Error('Нет конфигураций после чтения редактором');
+    const designSystem = DesignSystem.fromSnapshot({ name: 'seed', componentsData: metadata });
+    const plugin = await loadComposePreviewManifest(preview.pluginUrl, web ? 'web' : 'compose');
     const frame = document.createElement('iframe');
     frame.width = '600'; frame.height = '400';
     document.body.append(frame);
@@ -85,16 +88,25 @@ async function run(
                     if (!style) throw new Error(`Нет стиля ${entry.style}/${variation.getName()}/${value}`);
                     args[variation.getName()] = style.getID();
                 }
-                const draft = createComponentPreviewDraft({
-                    config, theme, args, variationSelections: args,
-                    resolveStyleReference: (reference) => resolveStyleReference(metadata, reference),
-                    hostDefaults: COMPOSE_HOST_DEFAULTS,
-                    themeMode: 'light', themeValuePlatform: 'android',
-                    surface: { width: 360, height: 240, background: '#FFFFFFFF' },
-                    resolveIconAsset: (name) => iconPreviewAsset(icons, name),
-                });
-                if (!draft.ok) throw new Error(JSON.stringify({ entry, combination, diagnostics: draft.diagnostics }));
-                const assembled = assembleComposePreviewPayload(draft.draft);
+                const assembleCompose = () => {
+                    const draft = createComponentPreviewDraft({
+                        config, theme, args, variationSelections: args,
+                        resolveStyleReference: (reference) => resolveStyleReference(metadata, reference),
+                        hostDefaults: COMPOSE_HOST_DEFAULTS,
+                        themeMode: 'light', themeValuePlatform: 'android',
+                        surface: { width: 360, height: 240, background: '#FFFFFFFF' },
+                        resolveIconAsset: (name) => iconPreviewAsset(icons, name),
+                    });
+                    if (!draft.ok) throw new Error(JSON.stringify({ entry, combination, diagnostics: draft.diagnostics }));
+                    return assembleComposePreviewPayload(draft.draft);
+                };
+                const assembled = web
+                    ? assembleWebPreviewPayload({
+                          config, theme, args, themeMode: 'light', storyId: DEFAULT_WEB_STORY_ID,
+                          storyProps: {}, backgroundToken: 'light.background.default.primary', designSystem,
+                          describedRelated: (await session.describeComponent(entry.component).result).relatedComponents,
+                      })
+                    : assembleCompose();
                 if (!assembled.ok) throw new Error(JSON.stringify({ entry, combination, diagnostics: assembled.diagnostics }));
                 let response;
                 const started = performance.now();

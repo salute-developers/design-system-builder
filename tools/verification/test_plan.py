@@ -79,14 +79,29 @@ class SelectionTest(unittest.TestCase):
         self.assertTrue(selected['jobs']['client'])
         self.assertTrue(self.select('backend-kt/docker/minio/Dockerfile')['jobs']['delivery'])
 
-    def test_backend_seed_inputs_keep_browser_import_generation_gate(self):
+    def test_backend_seed_inputs_select_fast_compose_check(self):
         for path in ('backend-kt/ds-service/feature-components/src/main/resources/compose-component-seeds.json',
                      'backend-kt/ds-service/runtime/src/test/resources/compose-seed/core-import.json'):
             with self.subTest(path=path):
                 selected = self.select(path)
-                self.assertTrue(selected['jobs']['seed'])
+                self.assertTrue(selected['jobs']['seed_compose'])
                 self.assertTrue(selected['jobs']['backend'])
                 self.assertTrue(selected['jobs']['client'])
+
+    def test_seed_selection_is_independent_of_gradle_scope(self):
+        for path in ('.verification/module-graph.json', 'tools/verification/plan.py',
+                     'local-dev/test_publish_documentation.py', 'js/apps/client/src/features/aiChat/card.html'):
+            jobs = self.select(path)['jobs']
+            self.assertFalse(jobs['seed_compose'] or jobs['seed_web'], path)
+
+    def test_platform_inputs_and_fallback(self):
+        web = 'local-dev/web-preview/preview-web-plugin.zip'
+        compose = 'local-dev/design-system/theme/deleted.json'
+        for paths, full, expected in (([web], False, (False, True)), ([compose], False, (True, False)),
+                                      ([web, compose], False, (True, True)), ([], True, (True, True)),
+                                      (['.github/workflows/validate-compose-seed.yml'], False, (True, True))):
+            jobs = plan.select(paths, self.snapshot, validate=False, full=full)['jobs']
+            self.assertEqual((jobs['seed_compose'], jobs['seed_web']), expected, paths)
 
     def test_shared_mcp_widget_selects_generator_and_consumers(self):
         selected = self.select('js/apps/client/src/features/aiChat/card.html')

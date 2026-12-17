@@ -1,12 +1,24 @@
-name: Validate Compose seed
+name: Validate design system seeds
 
 on:
   pull_request:
   push:
     branches: [dev, master]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Платформа полной проверки
+        type: choice
+        options: [both, compose, web]
+        default: both
+        required: true
   schedule:
+    - cron: '17 0 * * *'
     - cron: '17 6 * * 1'
+
+concurrency:
+  group: seeds-${{ github.event.pull_request.number || github.run_id }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -16,19 +28,26 @@ jobs:
     uses: ./.github/workflows/verification-plan.yml
   strictacode:
     needs: plan
-    if: github.event_name != 'schedule' && needs.plan.outputs.seed == 'true'
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '17 0 * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'compose'))
     uses: ./.github/workflows/validate-strictacode.yml
     with:
       contour: backend
   javascript-metrics:
     needs: plan
-    if: github.event_name != 'schedule' && needs.plan.outputs.seed == 'true'
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '17 0 * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'compose'))
     uses: ./.github/workflows/validate-strictacode.yml
     with:
       contour: javascript
   files:
     needs: plan
-    if: github.event_name != 'schedule' && needs.plan.outputs.seed == 'true'
+    if: >-
+      ((github.event_name == 'pull_request' || github.event_name == 'push') && needs.plan.outputs.seed_compose == 'true') ||
+      (github.event_name == 'schedule' && github.event.schedule == '17 0 * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'compose'))
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +55,8 @@ jobs:
         run: |
           python3 -m unittest discover -s local-dev -p 'test_compose_seed.py' -v
           python3 local-dev/validate_compose_seed.py --check
-          bash -n refresh-local-dev-assets.sh check-compose-seed.sh
+          bash -n refresh-local-dev-assets.sh
+          bash -n check-compose-seed.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -45,9 +65,81 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  web-files:
+    needs: plan
+    if: >-
+      ((github.event_name == 'pull_request' || github.event_name == 'push') && needs.plan.outputs.seed_web == 'true') ||
+      (github.event_name == 'schedule' && github.event.schedule == '17 0 * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'web'))
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m unittest discover -s local-dev -p 'test_web_seed.py' -v
+          python3 local-dev/validate_web_seed.py
+          bash -n check-web-seed.sh
+
+  web-full:
+    # Full runs validate files themselves and preserve a report even on invalid input.
+    needs: plan
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '17 0 * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'web'))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+          cache: npm
+          cache-dependency-path: js/apps/client/package-lock.json
+      - uses: ./.github/actions/setup-verification-gradle
+        with:
+          frontend: 'true'
+      - run: npm ci --no-progress
+        working-directory: js/apps/client
+      - run: npx playwright install --with-deps chromium
+        working-directory: js/apps/client
+      - name: Test browser diagnostic failure paths
+        run: |
+          node --test scripts/seed-browser-diagnostics.test.mjs
+          npx tsc --noEmit -p tests/seed/tsconfig.json
+        working-directory: js/apps/client
+      - run: npm ci --no-progress
+        working-directory: js/cli
+      - name: Web generation and preview
+        run: ./check-web-seed.sh --full
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-seed-full
+          path: |
+            .agent-workflow/validate-web-seed/reports/*/report.*
+            .agent-workflow/validate-web-seed/reports/*/browser-*.json
+            .agent-workflow/validate-web-seed/reports/*/browser-failure.png
+            .agent-workflow/validate-web-seed/reports/*/fetch.log
+            .agent-workflow/validate-web-seed/reports/*/bootstrap.log
+            .agent-workflow/validate-web-seed/reports/*/publish-*.log
+            .agent-workflow/validate-web-seed/reports/*/backend-build.log
+            .agent-workflow/validate-web-seed/reports/*/cli-build.log
+            .agent-workflow/validate-web-seed/reports/*/docker-up.log
+            .agent-workflow/validate-web-seed/reports/*/docker-cleanup.log
+            .agent-workflow/validate-web-seed/reports/*/docker-image-cleanup.log
+            .agent-workflow/validate-web-seed/reports/*/generate.log
+            .agent-workflow/validate-web-seed/reports/*/manifests.log
+            .agent-workflow/validate-web-seed/reports/*/install.log
+            .agent-workflow/validate-web-seed/reports/*/build.log
+            .agent-workflow/validate-web-seed/reports/*/browser.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   full:
     needs: [plan, files, strictacode, javascript-metrics]
-    if: github.event_name != 'schedule' && needs.plan.outputs.seed == 'true'
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '17 0 * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'compose'))
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -84,7 +176,7 @@ jobs:
           retention-days: 7
 
   upstream:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' && github.event.schedule == '17 6 * * 1'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -101,7 +193,7 @@ jobs:
   result:
     name: Compose seed validation
     if: always()
-    needs: [plan, files, full, strictacode, javascript-metrics, upstream]
+    needs: [plan, files, full, web-files, web-full, strictacode, javascript-metrics, upstream]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -109,17 +201,6 @@ jobs:
           VERIFICATION_SELECTION: ${{ needs.plan.outputs.selection }}
           VERIFICATION_NEEDS: ${{ toJSON(needs) }}
           EVENT_NAME: ${{ github.event_name }}
-        run: |
-          python3 - <<'PYCODE'
-          import json, os, sys
-          sys.path.insert(0, 'tools/verification')
-          from status import validate
-          needs = json.loads(os.environ['VERIFICATION_NEEDS'])
-          plan = json.loads(os.environ.get('VERIFICATION_SELECTION') or '{}')
-          schedule = os.environ['EVENT_NAME'] == 'schedule'
-          flags = {'selected': not schedule and plan.get('jobs', {}).get('seed', False), 'upstream': schedule}
-          expected = {name: 'selected' for name in ('files', 'full', 'strictacode', 'javascript-metrics')}
-          expected['upstream'] = 'upstream'
-          errors = validate(needs, flags, expected)
-          if errors: raise SystemExit('\n'.join(errors))
-          PYCODE
+          PLATFORM: ${{ inputs.platform }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: python3 tools/verification/seed_status.py

@@ -69,7 +69,7 @@ def check_upstream(manifest, read=fetch, resolve=None):
     return dict(commit=commit, pinned=pinned, found=found, changed=found != pinned)
 
 
-def check(root):
+def check(root, *, token_root=None):
     manifest = load(root, MANIFEST)
     require(manifest['schemaVersion'] == 1, 'Неподдерживаемая версия манифеста')
     sources = manifest['sources']
@@ -142,6 +142,8 @@ def check(root):
             'Backend-сид устарел: выполните python3 local-dev/update_backend_compose_seed.py')
     require([(e['componentName'], e['styleName']) for e in generated['components']] ==
             [(e['componentName'], e['styleName']) for e in package['components']], 'Состав backend-сида отличается')
+    from seed_checks import verify_compose
+    verify_compose(token_root or root, generated["components"], metadata)
     matrix = []
     for entry in package['components']:
         path = safe_path(root / 'local-dev/design-system/components', entry['config'])
@@ -156,11 +158,19 @@ def check(root):
 def write_report(report, directory):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
-    lines = ['# Проверка Compose-сида', '', 'Результат: ' + report['status'], '']
+    lines = ['# Проверка ' + report.get('platform', 'compose') + '-сида', report.get('sha', ''), '', 'Результат: ' + report['status'], '']
     if report.get('error'):
         lines += [report['error'], '']
     for stage in report['stages']:
         lines += ['## ' + stage['name'], '', stage['status'], '']
+        if 'seconds' in stage:
+            lines += [f"Длительность: {stage['seconds']} с", '']
+        if report.get('platform') == 'web' and 'data' in stage:
+            details = stage['data']
+            if 'plugin' in details:
+                lines += [f"Web Core: {details['core']['version']}, плагин: {details['plugin']}", '']
+            if 'components' in details:
+                lines += [f"Компонентов: {len(details['components'])}", '']
         if 'error' in stage:
             lines += [stage['error'], '']
     if data := report.get('data'):
