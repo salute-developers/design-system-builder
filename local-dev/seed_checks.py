@@ -40,12 +40,14 @@ def verify_compose(root, components, metadata):
     core = {canonical(item['componentName']): {p['id'] for p in item['params']} for item in metadata}
     for entry in components:
         name = entry['componentName']
+        properties = core.get(canonical(name))
+        require(properties is not None, f'{name}: компонент отсутствует в Compose Core')
         for node in objects(entry['config']):
             props = node.get('properties') or node.get('invariants')
             if not isinstance(props, dict):
                 continue
             for key, prop in props.items():
-                require(key in core[canonical(name)], f'{name}: неизвестное свойство {key}')
+                require(key in properties, f'{name}: неизвестное свойство {key}')
                 kind = prop['type']
                 for binding in [prop, *(prop.get('states') or [])]:
                     for value in (binding.get('value'), binding.get('default')):

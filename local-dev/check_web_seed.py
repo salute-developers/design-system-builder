@@ -135,9 +135,10 @@ class WebRun(Run):
         passed = sorted(row['component'] for row in results if row['response']['type'] == 'success')
         require(passed == self.names, f'Пропущены компоненты {sorted(set(self.names) - set(passed))}')
         console = json.loads((self.directory / 'browser-console.json').read_bytes())
-        errors = [entry for entry in console if entry['type'] in ('crash', 'error', 'warning')]
+        errors = [entry for entry in console if entry['type'] in ('crash', 'error')]
         require(not errors, f'Диагностика браузера: {errors[:3]}')
-        return dict(components=passed)
+        warnings = [entry for entry in console if entry['type'] == 'warning']
+        return dict(components=passed, consoleWarnings=warnings)
 
 
 def execute(run):

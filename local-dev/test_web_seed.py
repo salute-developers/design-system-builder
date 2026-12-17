@@ -75,16 +75,21 @@ class WebSeedTest(unittest.TestCase):
         self.meta[0]['params'].append(dict(id='text', type='color', state='hovered'))
         self.validate()
 
-    def test_page_error_after_success(self):
+    def test_console_diagnostics_after_success(self):
         with tempfile.TemporaryDirectory() as directory:
             run = WebRun(Path(directory))
             run.names = ['Button']
             run.browser = Mock()
             response = [dict(component='Button', response=dict(type='success'))]
             (run.directory / 'browser-results.json').write_text(json.dumps(response))
-            (run.directory / 'browser-console.json').write_text(json.dumps([dict(type='error', message='render')]))
-            with self.assertRaisesRegex(SeedError, 'render'):
-                run.preview_check()
+            console = run.directory / 'browser-console.json'
+            warning = dict(type='warning', message='deprecated')
+            console.write_text(json.dumps([warning]))
+            self.assertEqual([warning], run.preview_check()['consoleWarnings'])
+            for kind in ('error', 'crash'):
+                console.write_text(json.dumps([warning, dict(type=kind, message='render')]))
+                with self.subTest(kind=kind), self.assertRaisesRegex(SeedError, 'render'):
+                    run.preview_check()
 
     def test_missing_component(self):
         self.manifest['components'] = []

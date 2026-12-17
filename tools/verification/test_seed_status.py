@@ -1,9 +1,24 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 from seed_status import NIGHTLY, WEEKLY, errors, expected
 
 
 class SeedStatusTest(unittest.TestCase):
+    def test_missing_selection_preserves_plan_failure(self):
+        for result, message in [('failure', 'plan did not succeed'), ('cancelled', 'plan did not succeed'),
+                                ('success', 'Missing or invalid verification selection')]:
+            with self.subTest(result=result):
+                env = dict(EVENT_NAME='pull_request', SCHEDULE='', PLATFORM='', VERIFICATION_SELECTION='',
+                           VERIFICATION_NEEDS=json.dumps({'plan': {'result': result}}))
+                completed = subprocess.run([sys.executable, Path(__file__).with_name('seed_status.py')],
+                                           env=env, capture_output=True, text=True)
+                self.assertEqual(1, completed.returncode)
+                self.assertEqual(message, completed.stderr.strip())
+
     def test_events(self):
         compose = {'files', 'strictacode', 'javascript-metrics', 'full'}
         web = {'web-files', 'web-full'}

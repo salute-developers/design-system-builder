@@ -28,6 +28,12 @@ class SeedTest(unittest.TestCase):
         self.assertTrue(any(c.get('size') == 'm' and c.get('label-placement') == 'outer'
                             and c.get('required-placement') == 'start' for c in entry['combinations']))
 
+    def test_missing_compose_component_has_named_error_even_without_properties(self):
+        from seed_checks import verify_compose
+        entry = dict(componentName='Button', styleName='button', config={})
+        with self.assertRaisesRegex(SeedError, 'Button: компонент отсутствует в Compose Core'):
+            verify_compose(ROOT, [entry], [])
+
     def test_fast_check_rejects_broken_state_token_and_nested_style(self):
         from seed_checks import verify_compose
         metadata = [dict(componentName='Button', params=[dict(id='text')])]

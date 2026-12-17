@@ -36,8 +36,16 @@ def errors(needs, flags):
 
 
 if __name__ == '__main__':
-    required = expected(os.environ['EVENT_NAME'], os.environ['SCHEDULE'], os.environ['PLATFORM'],
-                        json.loads(os.environ['VERIFICATION_SELECTION'])['jobs'])
-    failures = errors(json.loads(os.environ['VERIFICATION_NEEDS']), required)
+    needs = json.loads(os.environ['VERIFICATION_NEEDS'])
+    if needs.get('plan', {}).get('result') != 'success':
+        raise SystemExit('plan did not succeed')
+    try:
+        jobs = json.loads(os.environ.get('VERIFICATION_SELECTION') or '{}')['jobs']
+        if not isinstance(jobs, dict) or not all(isinstance(jobs.get(k), bool) for k in ('seed_compose', 'seed_web')):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit('Missing or invalid verification selection')
+    required = expected(os.environ['EVENT_NAME'], os.environ['SCHEDULE'], os.environ['PLATFORM'], jobs)
+    failures = errors(needs, required)
     if failures:
         raise SystemExit('\n'.join(failures))
