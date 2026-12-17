@@ -83,6 +83,16 @@ public interface WorkspaceFileSystem {
     public fun writeBytes(path: String, bytes: ByteArray)
 
     /**
+     * Заменяет `target` файлом `source` атомарным переименованием в том же каталоге: читатель видит либо прежний,
+     * либо новый файл целиком. Реализация по умолчанию (копия и удаление) неатомарна и нужна только тестовым
+     * файловым системам; боевые адаптеры её переопределяют.
+     */
+    public fun atomicReplace(source: String, target: String) {
+        writeBytes(target, readBytes(source))
+        deleteFile(source)
+    }
+
+    /**
      * Возвращает буферизованный sink для записи в файл.
      */
     public fun sink(path: String): BufferedSink

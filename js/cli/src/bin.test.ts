@@ -83,7 +83,7 @@ describe('dsbuilder-web-generator', () => {
             const result = run(process.execPath, [bin, ...args], root);
 
             assert.equal(result.status, 2);
-            assert.match(result.stderr, /Commands:[\s\S]*theme[\s\S]*components[\s\S]*ds/);
+            assert.match(result.stderr, /Commands:[\s\S]*theme[\s\S]*components[\s\S]*palette[\s\S]*ds/);
         }
         assert.match(run(process.execPath, [bin, 'publish'], root).stderr, /Unknown command: publish/);
     });
@@ -105,6 +105,53 @@ describe('dsbuilder-web-generator', () => {
 
         assert.deepEqual(await snapshot(join(root, 'bin')), await snapshot(join(root, 'script')));
         assert.equal(JSON.parse(await readFile(join(root, 'bin', 'package.json'), 'utf8')).name, '@sddsjs/base');
+    });
+
+    it('palette пишет то же, что npm run generate:palette', async () => {
+        const sdds = join(root, '.sdds');
+        await writeJson(join(sdds, 'palette', 'colors.json'), { base: { red: { '1000': '#120809', '500': '#FF293E' } } });
+        const args = ['--sdds', sdds, '--package', '--name', 'base'];
+        const fromBin = run(process.execPath, [bin, 'palette', ...args, '--out', join(root, 'bin')], root);
+        assert.equal(fromBin.status, 0, fromBin.stderr);
+        const fromScript = run(
+            process.execPath,
+            ['--import', 'tsx', join(cliDirectory, 'src', 'palette.ts'), ...args, '--out', join(root, 'script')],
+            cliDirectory,
+        );
+        assert.equal(fromScript.status, 0, fromScript.stderr);
+
+        assert.deepEqual(await snapshot(join(root, 'bin')), await snapshot(join(root, 'script')));
+        assert.match(await readFile(join(root, 'bin', 'src', 'palette', 'index.ts'), 'utf8'), /export const palette = /);
+    });
+
+    it('palette без --package пишет то же, что npm run generate:palette', async () => {
+        const sdds = join(root, '.sdds');
+        await writeJson(join(sdds, 'palette', 'colors.json'), { base: { red: { '1000': '#120809', '500': '#FF293E' } } });
+        // Уже готовые исходники: заменяется только src/palette, индекс пересобирается по src.
+        for (const out of ['bin', 'script']) {
+            await writeJson(join(root, out, 'src', 'theme', 'index.json'), {});
+            await writeJson(join(root, out, 'src', 'palette', 'old.json'), {});
+        }
+        const fromBin = run(process.execPath, [bin, 'palette', '--sdds', sdds, '--out', join(root, 'bin')], root);
+        assert.equal(fromBin.status, 0, fromBin.stderr);
+        const fromScript = run(
+            process.execPath,
+            ['--import', 'tsx', join(cliDirectory, 'src', 'palette.ts'), '--sdds', sdds, '--out', join(root, 'script')],
+            cliDirectory,
+        );
+        assert.equal(fromScript.status, 0, fromScript.stderr);
+
+        const files = await snapshot(join(root, 'bin'));
+        assert.deepEqual(files, await snapshot(join(root, 'script')));
+        assert.deepEqual(Object.keys(files).sort(), ['src/index.ts', 'src/palette/index.ts', 'src/theme/index.json']);
+        assert.equal(files['src/index.ts'], "export * from './theme';\n\nexport * from './palette';\n");
+    });
+
+    it('palette без файла палитры завершается ошибкой с путём', () => {
+        const result = run(process.execPath, [bin, 'palette'], root);
+
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /Failed to generate the palette[\s\S]*palette\/colors\.json/);
     });
 
     it('без --sdds и --out читает ./.sdds и пишет в ./output текущего каталога', async () => {

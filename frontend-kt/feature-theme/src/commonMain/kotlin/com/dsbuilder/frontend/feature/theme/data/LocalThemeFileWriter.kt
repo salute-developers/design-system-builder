@@ -82,24 +82,7 @@ internal class LocalThemeFileWriter(
     private fun resolveConfigPath(context: ProjectContext, destinationDirectory: String?): String {
         if (destinationDirectory == null) return context.configPath
         val directory = fileSystem.absolutePath(destinationDirectory)
-        return projectConfigStore.createConfig(
-            directory,
-            ProjectConfig(
-                projectId = context.projectId.value,
-                designSystemId = context.designSystemId.value,
-                credential = CredentialReference(
-                    type = when (context.credentialPolicy) {
-                        CredentialPolicy.AUTO -> CredentialReferenceType.AUTO
-                        CredentialPolicy.USER_SESSION -> CredentialReferenceType.USER_SESSION
-                        CredentialPolicy.PAT_ENV -> CredentialReferenceType.PAT_ENV
-                        // The service account policy belongs to global commands and is never kept in a project config.
-                        CredentialPolicy.SERVICE_ACCOUNT_OR_USER_SESSION -> CredentialReferenceType.USER_SESSION
-                    },
-                    name = context.credentialEnvName.value,
-                ),
-                platforms = context.platforms.map { it.cliValue },
-            ),
-        )
+        return projectConfigStore.createConfig(directory, context.toNewProjectConfig())
     }
 
     private fun knownTenantDirectories(
@@ -152,3 +135,20 @@ private const val PALETTE_PATH = ".sdds/$TENANTS_DIRECTORY/$PALETTE_FILE_NAME"
 private const val PALETTE_PATH_WITHOUT_CONFIG_DIRECTORY = "$TENANTS_DIRECTORY/$PALETTE_FILE_NAME"
 private const val JSON_EXTENSION = ".json"
 private val GENERATED_PLATFORMS = setOf("android", "ios", "web")
+
+/** Конфиг нового `.sdds` для загрузки по ссылке с `--destination`: тема и палитра создают его одинаково. */
+internal fun ProjectContext.toNewProjectConfig(): ProjectConfig = ProjectConfig(
+    projectId = projectId.value,
+    designSystemId = designSystemId.value,
+    credential = CredentialReference(
+        type = when (credentialPolicy) {
+            CredentialPolicy.AUTO -> CredentialReferenceType.AUTO
+            CredentialPolicy.USER_SESSION -> CredentialReferenceType.USER_SESSION
+            CredentialPolicy.PAT_ENV -> CredentialReferenceType.PAT_ENV
+            // The service account policy belongs to global commands and is never kept in a project config.
+            CredentialPolicy.SERVICE_ACCOUNT_OR_USER_SESSION -> CredentialReferenceType.USER_SESSION
+        },
+        name = credentialEnvName.value,
+    ),
+    platforms = platforms.map { it.cliValue },
+)

@@ -19,6 +19,7 @@ import com.dsbuilder.ds.tokens.application.GetPaletteEntryUseCase
 import com.dsbuilder.ds.tokens.application.ListPaletteByTypeUseCase
 import com.dsbuilder.ds.tokens.application.ListPaletteUseCase
 import com.dsbuilder.ds.tokens.application.UpdatePaletteEntryUseCase
+import com.dsbuilder.ds.tokens.domain.PaletteColorSpace
 import com.dsbuilder.ds.tokens.domain.PaletteEntry
 import com.dsbuilder.ds.tokens.domain.PaletteType
 import io.ktor.http.HttpStatusCode
@@ -60,7 +61,10 @@ fun Route.paletteRoutes(
                 call.request.queryParameters["versionId"],
             )
                 ?: return@get call.respondFailure(DsFailure.Forbidden)
-            when (val result = list.execute(context)) {
+            val colorSpace = call.request.queryParameters["colorSpace"]
+                ?.let { PaletteColorSpace.fromWire(it) ?: return@get call.respondFailure(INVALID_COLOR_SPACE) }
+                ?: PaletteColorSpace.HEX
+            when (val result = list.execute(context, colorSpace)) {
                 is DsResult.Success -> call.respondSuccess(result, result.value.map(PaletteEntryResponse::from))
                 is DsResult.Failure -> call.respondFailure(result.error)
             }
@@ -170,5 +174,11 @@ fun Route.paletteRoutes(
         }
     }
 }
+
+/** Параметр `colorSpace` есть только у списка каталога; остальные маршруты палитры отвечают HEX. */
+private val INVALID_COLOR_SPACE = DsFailure.InvalidRequest(
+    "INVALID_COLOR_SPACE",
+    message = "colorSpace must be one of: ${PaletteColorSpace.entries.joinToString { it.wireValue }}.",
+)
 
 private fun String.paletteUuid(): UUID? = runCatching { UUID.fromString(this) }.getOrNull()

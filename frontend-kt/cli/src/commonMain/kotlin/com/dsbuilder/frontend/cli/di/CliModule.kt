@@ -7,6 +7,7 @@ import com.dsbuilder.frontend.cli.feature.ds.presentation.DsCliCommand
 import com.dsbuilder.frontend.cli.feature.icons.presentation.IconsCliCommand
 import com.dsbuilder.frontend.cli.feature.init.presentation.InitCliCommand
 import com.dsbuilder.frontend.cli.feature.mcp.presentation.McpCliCommand
+import com.dsbuilder.frontend.cli.feature.palette.presentation.PaletteCliCommand
 import com.dsbuilder.frontend.cli.feature.previewplugin.presentation.PreviewPluginCliCommand
 import com.dsbuilder.frontend.cli.feature.status.presentation.StatusCliCommand
 import com.dsbuilder.frontend.cli.feature.theme.presentation.ThemeCliCommand
@@ -25,6 +26,7 @@ public fun cliModule(): Module = module {
         val statusCommand = get<StatusCliCommand>()
         val themeCommand = get<ThemeCliCommand>()
         val componentsCommand = get<ComponentsCliCommand>()
+        val paletteCommand = get<PaletteCliCommand>()
         val dsCommand = get<DsCliCommand>()
         val docsCommand = get<DocsCliCommand>()
         val toolchainCommand = get<ToolchainCliCommand>()
@@ -39,6 +41,7 @@ public fun cliModule(): Module = module {
                 statusCommand,
                 themeCommand,
                 componentsCommand,
+                paletteCommand,
                 dsCommand,
                 docsCommand,
                 toolchainCommand,

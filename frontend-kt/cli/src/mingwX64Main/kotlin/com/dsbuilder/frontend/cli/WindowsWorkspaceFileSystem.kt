@@ -28,6 +28,9 @@ import platform.windows.GetFileAttributesW
 import platform.windows.GetFinalPathNameByHandleW
 import platform.windows.GetLastError
 import platform.windows.INVALID_HANDLE_VALUE
+import platform.windows.MOVEFILE_REPLACE_EXISTING
+import platform.windows.MOVEFILE_WRITE_THROUGH
+import platform.windows.MoveFileExW
 import platform.windows.OPEN_EXISTING
 import platform.windows.RemoveDirectoryW
 
@@ -108,6 +111,12 @@ internal object WindowsWorkspaceFileSystem : WorkspaceFileSystem {
 
     override fun writeBytes(path: String, bytes: ByteArray) {
         system.write(path.toPath()) { write(bytes) }
+    }
+
+    override fun atomicReplace(source: String, target: String) {
+        check(MoveFileExW(source, target, (MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH).toUInt()) != 0) {
+            "Cannot replace $target: Windows error ${GetLastError()}"
+        }
     }
 
     override fun sink(path: String): BufferedSink = system.sink(path.toPath()).buffer()

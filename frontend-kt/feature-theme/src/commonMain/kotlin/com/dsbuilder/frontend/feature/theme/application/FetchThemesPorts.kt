@@ -50,6 +50,8 @@ internal sealed interface RemoteThemeResult<out T> {
 
     data class Failed(
         val message: String,
+        /** HTTP-статус отказа сервера; `null`, если ответа не было или он не разобран. */
+        val statusCode: Int? = null,
     ) : RemoteThemeResult<Nothing>
 }
 

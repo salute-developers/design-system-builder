@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonArray
  * Хранятся строками: config — модель хранения, разбор значения в доменный тип делает читатель контекста.
  * @property breakpoints экраны адаптивной web-типографики. Хранятся как есть: смысл и проверку значения
  * определяет web-генератор тем. Без значения поле в config не записывается.
+ * @property palette источник палитры для `palette fetch`. Без значения поле в config не записывается.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -33,6 +34,21 @@ public data class ProjectConfig(
     /** Явно выбранная версия; отсутствие оставляет выбор серверу. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     public val version: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val palette: ProjectPaletteConfig? = null,
+)
+
+/**
+ * Источник палитры в `.sdds/config.json`.
+ *
+ * @property tenant тема (`id`, имя или alias), палитру которой загружает `palette fetch`; без значения —
+ * базовая палитра дизайн-системы.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+public data class ProjectPaletteConfig(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    public val tenant: String? = null,
 )
 
 /**

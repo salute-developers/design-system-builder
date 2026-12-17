@@ -41,6 +41,9 @@ public enum class Capability(
     /** Сгенерировать код компонентов: вариации, стили и info-артефакты компонентов. */
     COMPONENTS("components generation"),
 
+    /** Сгенерировать палитру из `.sdds/palette/colors.json`; поддерживает только web. */
+    PALETTE("palette generation"),
+
     /** Собрать платформенно насыщенное дерево документации в `.sdds/temp/docs`. */
     DOCS_AGGREGATE("documentation aggregation"),
 

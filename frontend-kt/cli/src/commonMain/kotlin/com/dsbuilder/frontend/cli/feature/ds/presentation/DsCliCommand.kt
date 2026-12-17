@@ -15,7 +15,8 @@ internal class DsCliCommand(
         subcommands(fetchCommand, generateCommand)
     }
 
-    override fun help(context: Context): String = "Fetch or generate the whole design system: theme and components."
+    override fun help(context: Context): String =
+        "Fetch or generate the whole design system: theme, components and palette."
 
     override suspend fun run(): Unit = Unit
 }

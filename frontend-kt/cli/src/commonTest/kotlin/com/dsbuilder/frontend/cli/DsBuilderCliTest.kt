@@ -29,6 +29,7 @@ import com.dsbuilder.frontend.core.workspace.ProjectConfig
 import com.dsbuilder.frontend.core.workspace.ProjectConfigCodec
 import com.dsbuilder.frontend.core.workspace.ProjectConfigStore
 import com.dsbuilder.frontend.core.workspace.ProjectConfigTenant
+import com.dsbuilder.frontend.core.workspace.ProjectPaletteConfig
 import com.dsbuilder.frontend.core.workspace.WorkspaceFileSystem
 import com.github.ajalt.mordant.terminal.Terminal
 import kotlinx.coroutines.test.runTest
@@ -1499,12 +1500,18 @@ class DsBuilderCliTest {
         assertEquals(0, result.exitCode, result.output)
         assertTrue(result.output.contains("Status: themes fetched"), result.output)
         assertTrue(result.output.contains("Written to: /repo/.sdds/components"), result.output)
-        // Сначала тема, затем компоненты; без React web-адаптер не запрашивается.
+        assertTrue(result.output.contains("Status: palette fetched"), result.output)
+        // Сначала тема, затем компоненты, затем палитра; без React web-адаптер не запрашивается.
         assertThemeFetchCalls(calls.take(4))
         assertEquals(
-            listOf("/api/projects/project-a/design-systems/design-system-a/component-config/export"),
+            listOf(
+                "/api/projects/project-a/design-systems/design-system-a/component-config/export",
+                "/api/projects/project-a/design-systems/design-system-a/tenants",
+                PALETTE_CATALOG_PATH,
+            ),
             calls.drop(4),
         )
+        assertTrue(fileSystem.exists("/repo/.sdds/palette/colors.json"))
         assertFalse(result.output.contains("secret-value"))
         assertEquals(1, analytics.events.size)
         assertEquals(AnalyticsValue.Text("ds fetch"), analytics.events.single().properties["operation"])
@@ -1528,6 +1535,748 @@ class DsBuilderCliTest {
         assertTrue(calls.none { it.contains("component-config") }, calls.toString())
     }
 
+    @Test
+    fun dsFetchFailsOnPaletteButKeepsThemeAndComponents() = runTest {
+        val fileSystem = initializedFileSystem()
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults() + successfulComponentHttpResults(),
+                // Запись colors.json ломается только после компонентов: тема и компоненты к этому моменту записаны.
+                onGet = { path ->
+                    if (path.endsWith("/component-config/export")) {
+                        fileSystem.writeFailurePath = "/repo/.sdds/palette/colors.json"
+                    }
+                },
+            ),
+        ).execute(listOf("ds", "fetch"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Cannot write palette"), result.output)
+        assertTrue(fileSystem.exists("/repo/.sdds/tenants/palette.json"))
+        assertTrue(fileSystem.exists("/repo/.sdds/components/meta.json"))
+        assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun paletteWriteOrReplaceFailureKeepsPreviousFileWithoutTemporaryFiles() = runTest {
+        listOf<(FakeFileSystem) -> Unit>(
+            { it.writeFailurePath = "/repo/.sdds/palette/colors.json" },
+            { it.replaceFailurePath = "/repo/.sdds/palette/colors.json" },
+        ).forEach { breakWrite ->
+            val fileSystem = initializedFileSystem()
+            fileSystem.createDirectories("/repo/.sdds/palette")
+            fileSystem.writeText("/repo/.sdds/palette/colors.json", PREVIOUS_COLORS)
+            breakWrite(fileSystem)
+
+            val result = DsBuilderCli(
+                fakeRuntime(
+                    fileSystem = fileSystem,
+                    environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                    httpResults = successfulThemeHttpResults(),
+                ),
+            ).execute(listOf("palette", "fetch"))
+
+            assertEquals(1, result.exitCode, result.output)
+            assertTrue(result.output.contains("Cannot write palette"), result.output)
+            assertEquals(PREVIOUS_COLORS, fileSystem.readText("/repo/.sdds/palette/colors.json"))
+            assertEquals(listOf("/repo/.sdds/palette/colors.json"), fileSystem.listFiles("/repo/.sdds/palette"))
+        }
+    }
+
+    @Test
+    fun paletteFetchLeavesNoTemporaryFiles() = runTest {
+        val fileSystem = initializedFileSystem()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults(),
+            ),
+        ).execute(listOf("palette", "fetch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertEquals(listOf("/repo/.sdds/palette/colors.json"), fileSystem.listFiles("/repo/.sdds/palette"))
+    }
+
+    @Test
+    fun publicDsFetchPassesThemeBoundaryToPalette() = runTest {
+        val calls = mutableListOf<String>()
+        val versionId = "550e8400-e29b-41d4-a716-446655440001"
+        val metadata = """{
+            "designSystemId":"design-system-a","version":"1.0.0","versionId":"$versionId","accessMode":"public"
+        }
+        """.trimIndent()
+        val selected = (successfulThemeHttpResults() + successfulComponentHttpResults()).map { (path, response) ->
+            val selectedPath = when {
+                path.endsWith("/tenants") || path == PALETTE_CATALOG_PATH -> path
+                else -> "$path?versionId=$versionId"
+            }
+            // Каталог не версионируется и заголовок границы не возвращает.
+            val headers = if (path == PALETTE_CATALOG_PATH) emptyMap() else mapOf("x-ds-read-context" to metadata)
+            selectedPath to (response as AuthenticatedHttpResult.Success).copy(headers = headers)
+        }.toMap()
+        val tenantsPath = "/api/projects/project-a/design-systems/design-system-a/tenants"
+        val responses = selected + ("$tenantsPath?versionId=$versionId" to selected.getValue(tenantsPath))
+        val fileSystem = initializedFileSystem()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = responses,
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("ds", "fetch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        // Палитра читает темы на границе темы, затем каталог без границы.
+        assertEquals(
+            listOf(
+                "/api/projects/project-a/design-systems/design-system-a/tenants?versionId=$versionId",
+                PALETTE_CATALOG_PATH,
+            ),
+            calls.takeLast(2),
+        )
+        assertTrue(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun anonymousDsFetchSkipsBasePaletteAndKeepsPreviousFile() = runTest {
+        val (fileSystem, calls, result) = anonymousDsFetch(extraArgs = emptyList())
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(result.output.contains("Palette: skipped, the base palette requires sign-in"), result.output)
+        assertTrue(fileSystem.exists("/repo/.sdds/tenants/palette.json"))
+        assertTrue(fileSystem.exists("/repo/.sdds/components/meta.json"))
+        assertEquals(PREVIOUS_COLORS, fileSystem.readText("/repo/.sdds/palette/colors.json"))
+        assertFalse(calls.any { it.startsWith(PALETTE_CATALOG_PATH) })
+    }
+
+    @Test
+    fun anonymousDsFetchWithColorSpaceRequiresSignIn() = runTest {
+        val (fileSystem, calls, result) = anonymousDsFetch(extraArgs = listOf("--color-space", "oklch"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Base palette requires sign-in"), result.output)
+        assertTrue(fileSystem.exists("/repo/.sdds/tenants/palette.json"))
+        assertTrue(fileSystem.exists("/repo/.sdds/components/meta.json"))
+        assertEquals(PREVIOUS_COLORS, fileSystem.readText("/repo/.sdds/palette/colors.json"))
+        assertFalse(calls.any { it.startsWith(PALETTE_CATALOG_PATH) })
+    }
+
+    @Test
+    fun anonymousPaletteFetchStillRequiresSignIn() = runTest {
+        val fileSystem = initializedFileSystem()
+
+        val result = DsBuilderCli(fakeRuntime(fileSystem = fileSystem)).execute(listOf("palette", "fetch"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Base palette requires sign-in"), result.output)
+        assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    private suspend fun anonymousDsFetch(extraArgs: List<String>): Triple<FakeFileSystem, List<String>, CliResult> {
+        val calls = mutableListOf<String>()
+        val versionId = "550e8400-e29b-41d4-a716-446655440001"
+        val metadata = """{
+            "designSystemId":"design-system-a","version":"1.0.0","versionId":"$versionId","accessMode":"public"
+        }
+        """.trimIndent()
+        val responses = (successfulThemeHttpResults() + successfulComponentHttpResults()).map { (path, response) ->
+            val selectedPath = if (path.endsWith("/tenants")) path else "$path?versionId=$versionId"
+            selectedPath to (response as AuthenticatedHttpResult.Success).copy(
+                headers = mapOf("x-ds-read-context" to metadata),
+            )
+        }.toMap()
+        val fileSystem = initializedFileSystem()
+        fileSystem.createDirectories("/repo/.sdds/palette")
+        fileSystem.writeText("/repo/.sdds/palette/colors.json", PREVIOUS_COLORS)
+
+        val result = DsBuilderCli(
+            fakeRuntime(fileSystem = fileSystem, httpResults = responses, onGet = { calls += it }),
+        ).execute(listOf("ds", "fetch") + extraArgs)
+        return Triple(fileSystem, calls, result)
+    }
+
+    @Test
+    fun paletteFetchWritesBasePaletteAsOneGroup() = runTest {
+        val fileSystem = initializedFileSystem()
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults(),
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("palette", "fetch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(result.output.contains("Palette: base"), result.output)
+        assertTrue(result.output.contains("Written to: /repo/.sdds/palette/colors.json"), result.output)
+        assertEquals(
+            listOf("/api/projects/project-a/design-systems/design-system-a/tenants", PALETTE_CATALOG_PATH),
+            calls,
+        )
+        val colors = Json.parseToJsonElement(fileSystem.readText("/repo/.sdds/palette/colors.json")).jsonObject
+        assertEquals(listOf("base"), colors.keys.toList())
+        // Палитра целиком: растяжка каталога без ссылок токенов тоже в файле.
+        assertEquals("#F5B800", colors["base"]!!.jsonObject["gold"]!!.jsonObject["500"]!!.jsonPrimitive.content)
+        // В фикстуре две строки blue.100: как и в tenants/palette.json, побеждает последняя.
+        assertEquals("#DFF2FF", colors["base"]!!.jsonObject["blue"]!!.jsonObject["100"]!!.jsonPrimitive.content)
+        assertFalse(result.output.contains("secret-value"))
+    }
+
+    @Test
+    fun paletteColorSpaceFlagFetchesOklchCatalogWithoutChangingConfig() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = null)
+        val configBefore = fileSystem.readText("/repo/.sdds/config.json")
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults() + oklchCatalogHttpResult(),
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("palette", "fetch", "--color-space", "oklch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(result.output.contains("Palette: base (oklch)"), result.output)
+        assertEquals(OKLCH_CATALOG_PATH, calls.last())
+        val colors = Json.parseToJsonElement(fileSystem.readText("/repo/.sdds/palette/colors.json")).jsonObject
+        assertEquals(
+            "oklch(62.62% 0.2416 21.07)",
+            colors["base"]!!.jsonObject["red"]!!.jsonObject["500"]!!.jsonPrimitive.content,
+        )
+        assertEquals(listOf("red", "violet"), colors["base"]!!.jsonObject.keys.toList())
+        assertEquals(configBefore, fileSystem.readText("/repo/.sdds/config.json"))
+    }
+
+    @Test
+    fun paletteColorSpaceFlagLastsOneRun() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = null)
+        val calls = mutableListOf<String>()
+        val cli = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults() + oklchCatalogHttpResult(),
+                onGet = { calls += it },
+            ),
+        )
+
+        assertEquals(0, cli.execute(listOf("palette", "fetch", "--color-space", "oklch")).exitCode)
+        assertEquals(OKLCH_CATALOG_PATH, calls.last())
+        val result = cli.execute(listOf("palette", "fetch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(result.output.contains("Palette: base (hex)"), result.output)
+        assertEquals(PALETTE_CATALOG_PATH, calls.last())
+    }
+
+    @Test
+    fun paletteColorSpaceFlagIsNotWrittenIntoCreatedConfig() = runTest {
+        val fileSystem = FakeFileSystem(currentDirectory = "/repo")
+        val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                credentialStore = testSessionStore(),
+                tokenClient = testTokenClient(),
+                httpResults = successfulThemeHttpResults().withVersionQuery() + oklchCatalogHttpResult(),
+            ),
+        ).execute(
+            listOf("palette", "fetch", "--design-system", link, "--destination", "/target", "--color-space", "oklch"),
+        )
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(fileSystem.readText("/target/.sdds/palette/colors.json").contains("oklch("))
+        assertFalse(fileSystem.readText("/target/.sdds/config.json").contains("colorSpace"))
+    }
+
+    @Test
+    fun unknownPaletteColorSpaceFailsBeforeRequests() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = null)
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults(),
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("palette", "fetch", "--color-space", "rgb"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Unknown palette color space `rgb`. Use one of: hex, oklch."), result.output)
+        assertTrue(calls.isEmpty())
+        assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun themePaletteInOklchFailsBeforeRequests() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = "main")
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = tenantPaletteHttpResults(),
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("palette", "fetch", "--color-space", "oklch"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Theme palettes are available only in hex"), result.output)
+        assertTrue(calls.isEmpty())
+        assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun oklchRequestToServerWithoutOklchPaletteWritesNothing() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = null)
+        val oldServer = OKLCH_CATALOG_PATH to AuthenticatedHttpResult.Success(paletteCatalogResponse())
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults() + oldServer,
+            ),
+        ).execute(listOf("palette", "fetch", "--color-space", "oklch"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("does not provide the OKLCH palette"), result.output)
+        assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun dsFetchColorSpaceFlagFetchesOklchWithoutChangingConfig() = runTest {
+        val fileSystem = initializedFileSystem()
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults() + successfulComponentHttpResults() +
+                    oklchCatalogHttpResult(),
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("ds", "fetch", "--color-space", "oklch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(result.output.contains("Palette: base (oklch)"), result.output)
+        assertEquals(OKLCH_CATALOG_PATH, calls.last())
+        assertTrue(fileSystem.readText("/repo/.sdds/palette/colors.json").contains("oklch("))
+        val config = fileSystem.readText("/repo/.sdds/config.json")
+        assertFalse(config.contains("colorSpace") || config.contains("oklch"), config)
+    }
+
+    @Test
+    fun dsFetchWithoutColorSpaceFlagFetchesHex() = runTest {
+        val fileSystem = initializedFileSystem()
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = successfulThemeHttpResults() + successfulComponentHttpResults(),
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("ds", "fetch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(result.output.contains("Palette: base (hex)"), result.output)
+        assertEquals(PALETTE_CATALOG_PATH, calls.last())
+    }
+
+    @Test
+    fun dsFetchRejectsPaletteArgumentsBeforeRequests() = runTest {
+        val cases = listOf(
+            ProjectPaletteConfig(tenant = "tenant-a") to "oklch" to "Theme palettes are available only in hex",
+            null to "rgb" to "Unknown palette color space `rgb`",
+        )
+        for ((setup, expected) in cases) {
+            val (palette, colorSpace) = setup
+            val fileSystem = initializedFileSystem().apply { palette?.let { withPaletteConfig(it) } }
+            val calls = mutableListOf<String>()
+
+            val result = DsBuilderCli(
+                fakeRuntime(
+                    fileSystem = fileSystem,
+                    environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                    httpResults = successfulThemeHttpResults() + successfulComponentHttpResults(),
+                    onGet = { calls += it },
+                ),
+            ).execute(listOf("ds", "fetch", "--color-space", colorSpace))
+
+            assertEquals(1, result.exitCode, result.output)
+            assertTrue(result.output.contains(expected), result.output)
+            assertFalse(result.output.contains("Status: themes fetched"), result.output)
+            assertTrue(calls.isEmpty(), calls.toString())
+            assertFalse(fileSystem.exists("/repo/.sdds/components/meta.json"))
+            assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+        }
+    }
+
+    @Test
+    fun paletteFetchUsesThemeFromConfigAliasWithAllGroups() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = "main")
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = tenantPaletteHttpResults(),
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("palette", "fetch"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(result.output.contains("Palette: SDDS CS"), result.output)
+        assertEquals(
+            listOf(
+                "/api/projects/project-a/design-systems/design-system-a/tenants",
+                "/api/projects/project-a/design-systems/design-system-a/tenants/tenant-a/palette",
+            ),
+            calls,
+        )
+        val colors = Json.parseToJsonElement(fileSystem.readText("/repo/.sdds/palette/colors.json")).jsonObject
+        assertEquals(listOf("neutral", "accent", "Avatars"), colors.keys.toList())
+        assertEquals("#24B23E", colors["neutral"]!!.jsonObject["green"]!!.jsonObject["500"]!!.jsonPrimitive.content)
+        assertEquals("#00AA00", colors["accent"]!!.jsonObject["green"]!!.jsonObject["500"]!!.jsonPrimitive.content)
+        assertEquals("#3AC152", colors["accent"]!!.jsonObject["green"]!!.jsonObject["400"]!!.jsonPrimitive.content)
+        // Поле palette конфига переживает загрузку.
+        val config = ProjectConfigCodec().decode(fileSystem.readText("/repo/.sdds/config.json"))
+        assertEquals(ProjectPaletteConfig(tenant = "main"), config.palette)
+    }
+
+    @Test
+    fun paletteTenantFlagOverridesConfig() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = "missing")
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = tenantPaletteHttpResults(),
+            ),
+        ).execute(listOf("palette", "fetch", "--tenant", "SDDS CS"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun unknownPaletteThemeFailsWithAvailableThemesAndWritesNothing() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = null)
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = tenantPaletteHttpResults(),
+            ),
+        ).execute(listOf("palette", "fetch", "--tenant", "dark"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Theme `dark` is not found. Available themes: SDDS CS."), result.output)
+        assertFalse(fileSystem.exists("/repo/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun themeWithoutPaletteIsReportedAndExistingFileIsKept() = runTest {
+        val fileSystem = paletteProjectFileSystem(paletteTenant = "main")
+        fileSystem.writeText("/repo/.sdds/palette/colors.json", "{\"base\":{}}")
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                environment = mapOf("DSBUILDER_PROJECT_A_API_KEY" to "secret-value"),
+                httpResults = tenantPaletteHttpResults() + mapOf(
+                    "/api/projects/project-a/design-systems/design-system-a/tenants/tenant-a/palette" to
+                        AuthenticatedHttpResult.Failure("Not found", statusCode = 404),
+                ),
+            ),
+        ).execute(listOf("palette", "fetch"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("Theme `SDDS CS` has no palette"), result.output)
+        assertEquals("{\"base\":{}}", fileSystem.readText("/repo/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun paletteFetchRejectsDestinationInsideProject() = runTest {
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(fileSystem = initializedFileSystem(), onGet = { calls += it }),
+        ).execute(listOf("palette", "fetch", "--destination", "/target"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("--destination is only supported"), result.output)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun paletteFetchWithLinkWritesIntoDestinationSdds() = runTest {
+        val fileSystem = FakeFileSystem(currentDirectory = "/repo")
+        val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                credentialStore = testSessionStore(),
+                tokenClient = testTokenClient(),
+                httpResults = successfulThemeHttpResults().withVersionQuery(),
+            ),
+        ).execute(listOf("palette", "fetch", "--design-system", link, "--destination", "/target"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(fileSystem.exists("/target/.sdds/palette/colors.json"))
+        // Конфиг как у theme fetch --destination: palette generate в /target найдёт проект.
+        val config = ProjectConfigCodec().decode(fileSystem.readText("/target/.sdds/config.json"))
+        assertEquals("project-a", config.projectId)
+        assertEquals("design-system-a", config.designSystemId)
+    }
+
+    @Test
+    fun basePaletteFetchForUnreadableDesignSystemWritesNothing() = runTest {
+        val fileSystem = FakeFileSystem(currentDirectory = "/repo")
+        val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
+        val calls = mutableListOf<String>()
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                credentialStore = testSessionStore(),
+                tokenClient = testTokenClient(),
+                httpResults = successfulThemeHttpResults().withVersionQuery() + (
+                    "/api/projects/project-a/design-systems/design-system-a/tenants?version=1.0.0" to
+                        AuthenticatedHttpResult.Failure("Status: not found.", statusCode = 404)
+                    ),
+                onGet = { calls += it },
+            ),
+        ).execute(listOf("palette", "fetch", "--design-system", link, "--destination", "/target"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertFalse(fileSystem.exists("/target/.sdds/palette/colors.json"))
+        assertFalse(fileSystem.exists("/target/.sdds/config.json"))
+        assertFalse(calls.contains(PALETTE_CATALOG_PATH))
+    }
+
+    @Test
+    fun paletteFetchReusesConfigOfTheSameDesignSystemInDestination() = runTest {
+        val fileSystem = FakeFileSystem(currentDirectory = "/repo")
+        val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
+        val runtime = fakeRuntime(
+            fileSystem = fileSystem,
+            credentialStore = testSessionStore(),
+            tokenClient = testTokenClient(),
+            httpResults = successfulThemeHttpResults().withVersionQuery(),
+        )
+
+        val theme = DsBuilderCli(runtime).execute(
+            listOf("theme", "fetch", "--design-system", link, "--destination", "/target"),
+        )
+        val configBefore = fileSystem.readText("/target/.sdds/config.json")
+        val palette = DsBuilderCli(runtime).execute(
+            listOf("palette", "fetch", "--design-system", link, "--destination", "/target"),
+        )
+
+        assertEquals(0, theme.exitCode, theme.output)
+        assertEquals(0, palette.exitCode, palette.output)
+        assertEquals(configBefore, fileSystem.readText("/target/.sdds/config.json"))
+        assertTrue(fileSystem.exists("/target/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun paletteFetchRejectsConfigOfAnotherDesignSystemInDestination() = runTest {
+        val fileSystem = FakeFileSystem(currentDirectory = "/repo")
+        fileSystem.writeText(
+            "/target/.sdds/config.json",
+            ProjectConfigCodec().encode(projectConfig().copy(designSystemId = "design-system-b")),
+        )
+        val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                credentialStore = testSessionStore(),
+                tokenClient = testTokenClient(),
+                httpResults = successfulThemeHttpResults().withVersionQuery(),
+            ),
+        ).execute(listOf("palette", "fetch", "--design-system", link, "--destination", "/target"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("belongs to another design system"), result.output)
+        assertFalse(fileSystem.exists("/target/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun paletteFetchUsesPaletteSourceOfExistingDestinationConfig() = runTest {
+        val fileSystem = FakeFileSystem(currentDirectory = "/repo")
+        fileSystem.writeText(
+            "/target/.sdds/config.json",
+            ProjectConfigCodec().encode(
+                projectConfig().copy(
+                    tenants = listOf(configTenant("tenant-a").copy(alias = "main")),
+                    palette = ProjectPaletteConfig(tenant = "main"),
+                ),
+            ),
+        )
+        val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                credentialStore = testSessionStore(),
+                tokenClient = testTokenClient(),
+                httpResults = tenantPaletteHttpResults().mapKeys { (path, _) -> "$path?version=1.0.0" },
+            ),
+        ).execute(listOf("palette", "fetch", "--design-system", link, "--destination", "/target"))
+
+        assertEquals(0, result.exitCode, result.output)
+        // Тот же .sdds даёт ту же палитру, что и запуск внутри проекта: тема из palette.tenant по alias.
+        assertTrue(result.output.contains("Palette: SDDS CS"), result.output)
+        val colors = Json.parseToJsonElement(fileSystem.readText("/target/.sdds/palette/colors.json")).jsonObject
+        assertEquals(listOf("neutral", "accent", "Avatars"), colors.keys.toList())
+    }
+
+    @Test
+    fun dsFetchWithLinkWritesThemeComponentsAndPaletteIntoOneDestinationSdds() = runTest {
+        val fileSystem = FakeFileSystem(currentDirectory = "/repo")
+        val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
+
+        val result = DsBuilderCli(
+            fakeRuntime(
+                fileSystem = fileSystem,
+                credentialStore = testSessionStore(),
+                tokenClient = testTokenClient(),
+                httpResults = (successfulThemeHttpResults() + successfulComponentHttpResults()).withVersionQuery(),
+            ),
+        ).execute(
+            listOf(
+                "ds",
+                "fetch",
+                "--design-system",
+                link,
+                "--destination",
+                "/target",
+                "--to",
+                "/target/.sdds/components",
+            ),
+        )
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue(fileSystem.exists("/target/.sdds/config.json"))
+        assertTrue(fileSystem.exists("/target/.sdds/tenants/palette.json"))
+        assertTrue(fileSystem.exists("/target/.sdds/components/meta.json"))
+        assertTrue(fileSystem.exists("/target/.sdds/palette/colors.json"))
+    }
+
+    @Test
+    fun paletteGenerateForComposeNamesTheCapability() = runTest {
+        val result = DsBuilderCli(fakeRuntime(fileSystem = initializedFileSystem()))
+            .execute(listOf("palette", "generate", "--platform", "compose"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("palette generation"), result.output)
+    }
+
+    @Test
+    fun paletteGenerateHelpListsPlatformOutputAndTool() = runTest {
+        val result = DsBuilderCli(fakeRuntime()).execute(listOf("palette", "generate", "--help"))
+
+        assertEquals(0, result.exitCode, result.output)
+        listOf("--platform", "--output", "--tool").forEach { assertTrue(result.output.contains(it), result.output) }
+    }
+
+    @Test
+    fun paletteGenerateRejectsUnknownPlatformBeforeReadingProject() = runTest {
+        val result = DsBuilderCli(fakeRuntime()).execute(listOf("palette", "generate", "--platform", "flutter"))
+
+        assertEquals(1, result.exitCode, result.output)
+        assertFalse(result.output.contains("Project is not initialized"), result.output)
+    }
+
+    private fun FakeFileSystem.withPaletteConfig(palette: ProjectPaletteConfig): FakeFileSystem = apply {
+        val codec = ProjectConfigCodec()
+        writeText(
+            "/repo/.sdds/config.json",
+            codec.encode(codec.decode(readText("/repo/.sdds/config.json")).copy(palette = palette)),
+        )
+    }
+
+    private fun oklchCatalogHttpResult(): Pair<String, AuthenticatedHttpResult> =
+        OKLCH_CATALOG_PATH to AuthenticatedHttpResult.Success(
+            """
+                [
+                  { "id": "o1", "type": "general", "shade": "red", "saturation": 500,
+                    "value": "oklch(62.62% 0.2416 21.07)",
+                    "createdAt": "2026-12-11T00:00:00", "updatedAt": "2026-12-11T00:00:00" },
+                  { "id": "o2", "type": "general", "shade": "violet", "saturation": 500,
+                    "value": "oklch(56.1% 0.2468 293.29)",
+                    "createdAt": "2026-12-11T00:00:00", "updatedAt": "2026-12-11T00:00:00" }
+                ]
+            """.trimIndent(),
+        )
+
+    private fun paletteProjectFileSystem(paletteTenant: String?): FakeFileSystem {
+        val fileSystem = FakeFileSystem(currentDirectory = "/repo/src")
+        fileSystem.writeText(
+            "/repo/.sdds/config.json",
+            ProjectConfigCodec().encode(
+                projectConfig().copy(
+                    tenants = listOf(configTenant("tenant-a").copy(alias = "main")),
+                    palette = paletteTenant?.let { ProjectPaletteConfig(tenant = it) },
+                ),
+            ),
+        )
+        return fileSystem
+    }
+
+    private fun tenantPaletteHttpResults(): Map<String, AuthenticatedHttpResult> = mapOf(
+        "/api/projects/project-a/design-systems/design-system-a/tenants" to
+            AuthenticatedHttpResult.Success(tenantsResponse()),
+        "/api/projects/project-a/design-systems/design-system-a/tenants/tenant-a/palette" to
+            AuthenticatedHttpResult.Success(
+                """
+                    {
+                      "tenantId": "tenant-a", "editRevision": 3, "canEdit": true, "offBrand": true, "tokens": [],
+                      "groups": [
+                        { "id": "g1", "kind": "system", "systemKey": "neutral", "label": "Neutral", "ramps": [] },
+                        { "id": "g2", "kind": "system", "systemKey": "accent", "label": "Accent", "ramps": [
+                          { "slot": { "type": "general", "shade": "green" },
+                            "source": { "type": "additional", "shade": "h190" },
+                            "displayName": "Green", "origin": "template", "anchor": null, "added": false,
+                            "modified": true, "linkedCount": 1,
+                            "steps": [ { "step": 500, "value": "#00AA00", "templateValue": "#24B23E",
+                                         "overridden": true, "linkedCount": 1 } ] }
+                        ] },
+                        { "id": "g3", "kind": "custom", "systemKey": null, "label": "Avatars", "ramps": [] }
+                      ],
+                      "template": [
+                        { "type": "general", "shade": "green",
+                          "steps": [ { "step": 500, "value": "#24B23E" }, { "step": 400, "value": "#3AC152" } ] }
+                      ]
+                    }
+                """.trimIndent(),
+            ),
+    )
+
     private fun assertThemeFetchCalls(calls: List<String>) {
         assertEquals(
             listOf(
@@ -1547,7 +2296,7 @@ class DsBuilderCliTest {
             fileSystem = fileSystem,
             credentialStore = testSessionStore(),
             tokenClient = testTokenClient(),
-            httpResults = successfulThemeHttpResults().mapKeys { (path, _) -> "$path?version=1.0.0" },
+            httpResults = successfulThemeHttpResults().withVersionQuery(),
         )
         val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
 
@@ -1588,7 +2337,7 @@ class DsBuilderCliTest {
             fileSystem = fileSystem,
             credentialStore = testSessionStore(),
             tokenClient = testTokenClient(),
-            httpResults = successfulThemeHttpResults().mapKeys { (path, _) -> "$path?version=1.0.0" },
+            httpResults = successfulThemeHttpResults().withVersionQuery(),
         )
         val link = "dsbuilder://projects/project-a/design-systems/design-system-a?version=1.0.0&platform=compose"
 
@@ -1718,7 +2467,7 @@ class DsBuilderCliTest {
             "designSystemId":"design-system-a","version":"1.0.0","versionId":"$versionId","accessMode":"public"
         }
         """.trimIndent()
-        val responses = successfulThemeHttpResults().map { (path, response) ->
+        val responses = successfulThemeHttpResults().filterKeys { it != PALETTE_CATALOG_PATH }.map { (path, response) ->
             val selectedPath = if (path.endsWith("/tenants")) path else "$path?versionId=$versionId"
             selectedPath to (response as AuthenticatedHttpResult.Success).copy(
                 headers = mapOf("x-ds-read-context" to metadata),
@@ -1753,7 +2502,22 @@ class DsBuilderCliTest {
         ),
         "/api/projects/project-a/design-systems/design-system-a/tenants/tenant-a/token-values" to
             AuthenticatedHttpResult.Success(tokenValuesResponse()),
+        PALETTE_CATALOG_PATH to AuthenticatedHttpResult.Success(paletteCatalogResponse()),
     )
+
+    /** Каталог шире палитры ДС: в нём есть `gold`, на который токены не ссылаются. */
+    private fun paletteCatalogResponse(): String = paletteResponse().trimEnd().removeSuffix("]") + """,
+              {
+                "id": "palette-gold-500",
+                "type": "general",
+                "shade": "gold",
+                "saturation": 500,
+                "value": "#F5B800",
+                "createdAt": "2026-03-25T10:26:34.485Z",
+                "updatedAt": "2026-04-09T08:25:46.365Z"
+              }
+            ]
+    """.trimIndent()
 
     private fun tenantsResponse(): String = Json.encodeToString(
         ListSerializer(ProjectConfigTenant.serializer()),
@@ -2209,7 +2973,10 @@ private class FakeFileSystem(
 ) : WorkspaceFileSystem {
     private val files = mutableMapOf<String, ByteArray>()
     private val directories = mutableSetOf<String>()
+
+    /** Запись ломается для этого пути и временных файлов рядом с ним (`<path>.<суффикс>.tmp`). */
     var writeFailurePath: String? = null
+    var replaceFailurePath: String? = null
 
     override fun currentWorkingDirectory(): String = normalize(currentDirectory)
 
@@ -2258,7 +3025,7 @@ private class FakeFileSystem(
         files[normalize(path)] ?: error("Missing file: $path")
 
     override fun writeText(path: String, text: String) {
-        check(path != writeFailurePath) { "Cannot write $path" }
+        check(writeFailurePath?.let { path == it || path.startsWith("$it.") } != true) { "Cannot write $path" }
         val normalized = normalize(path)
         parent(normalized)?.let { directories += it }
         files[normalized] = text.encodeToByteArray()
@@ -2289,6 +3056,11 @@ private class FakeFileSystem(
 
             override fun timeout() = okio.Timeout.NONE
         }.buffer()
+    }
+
+    override fun atomicReplace(source: String, target: String) {
+        check(target != replaceFailurePath) { "Cannot replace $target" }
+        files[normalize(target)] = files.remove(normalize(source)) ?: error("Missing file: $source")
     }
 
     override fun deleteFile(path: String) {
@@ -2326,3 +3098,11 @@ private fun jobStatus(status: String, fields: String = ""): AuthenticatedHttpRes
         """{"jobId":"job-a","status":"$status","currentStep":"$status","attempt":1,""" +
             (if (fields.isEmpty()) "" else "$fields,") + """"progress":{"completed":5,"total":5,"processedItems":0}}""",
     )
+
+private const val PALETTE_CATALOG_PATH = "/api/projects/project-a/design-systems/catalog/palette"
+private const val OKLCH_CATALOG_PATH = "$PALETTE_CATALOG_PATH?colorSpace=oklch"
+private const val PREVIOUS_COLORS = "{ \"base\": { \"red\": { \"500\": \"#FF0000\" } } }\n"
+
+/** Версия ссылки в запросах ДС; общий каталог палитры не версионируется. */
+private fun Map<String, AuthenticatedHttpResult>.withVersionQuery(): Map<String, AuthenticatedHttpResult> =
+    mapKeys { (path, _) -> if (path == PALETTE_CATALOG_PATH) path else "$path?version=1.0.0" }

@@ -34,6 +34,17 @@ class IosCliDelegateTest {
     }
 
     @Test
+    fun paletteIsUnsupportedWithoutStartingTheTool() = runTest {
+        val requests = mutableListOf<ProcessRequest>()
+
+        val result = delegate(runner = recording(requests)).run(invocation(Capability.PALETTE))
+
+        val message = assertIs<DelegateResult.Unsupported>(result).message
+        assertTrue(message.contains("palette generation"), message)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun designSystemRunsThemeThenComponentsGeneration() = runTest {
         val requests = mutableListOf<ProcessRequest>()
         val delegate = delegate(runner = recording(requests))

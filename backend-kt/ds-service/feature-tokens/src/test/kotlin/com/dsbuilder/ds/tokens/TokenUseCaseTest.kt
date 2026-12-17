@@ -21,11 +21,14 @@ import com.dsbuilder.ds.tokens.application.CreateToken
 import com.dsbuilder.ds.tokens.application.CreateTokenUseCase
 import com.dsbuilder.ds.tokens.application.GetTokenUseCase
 import com.dsbuilder.ds.tokens.application.GetTokenValuesUseCase
+import com.dsbuilder.ds.tokens.application.ListPaletteUseCase
 import com.dsbuilder.ds.tokens.application.ListTokensUseCase
+import com.dsbuilder.ds.tokens.application.OklchPaletteRepository
 import com.dsbuilder.ds.tokens.application.PaletteRepository
 import com.dsbuilder.ds.tokens.application.TokenRepository
 import com.dsbuilder.ds.tokens.application.TokenValueFilter
 import com.dsbuilder.ds.tokens.application.UpdateToken
+import com.dsbuilder.ds.tokens.domain.PaletteColorSpace
 import com.dsbuilder.ds.tokens.domain.PaletteEntry
 import com.dsbuilder.ds.tokens.domain.PaletteType
 import com.dsbuilder.ds.tokens.domain.Token
@@ -34,6 +37,7 @@ import com.dsbuilder.ds.tokens.domain.TokenPlatform
 import com.dsbuilder.ds.tokens.domain.TokenType
 import com.dsbuilder.ds.tokens.domain.TokenValue
 import kotlinx.coroutines.runBlocking
+import java.time.Instant
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -126,6 +130,46 @@ class TokenUseCaseTest {
         assertEquals(filter, repository.valuesFilter)
     }
 
+    @Test
+    fun `palette list reads hex by default and the designers palette for oklch`() = runBlocking {
+        val hex = entry("#FF293E")
+        val oklch = entry("oklch(62.62% 0.2416 21.07)")
+        val useCase = ListPaletteUseCase(policy, transactions, ListedPaletteRepository(hex), OklchPalette(oklch))
+
+        assertEquals(
+            listOf(hex),
+            assertIs<DsResult.Success<List<PaletteEntry>>>(useCase.execute(viewerContext())).value,
+        )
+        assertEquals(
+            listOf(oklch),
+            assertIs<DsResult.Success<List<PaletteEntry>>>(
+                useCase.execute(viewerContext(), PaletteColorSpace.OKLCH),
+            ).value,
+        )
+    }
+
+    @Test
+    fun `oklch palette needs the same token read right as hex`() = runBlocking {
+        val useCase = ListPaletteUseCase(
+            policy,
+            transactions,
+            UnusedPaletteRepository(),
+            object : OklchPaletteRepository {
+                override suspend fun list(): List<PaletteEntry> = error("not called")
+            },
+        )
+
+        val result = useCase.execute(context("stranger"), PaletteColorSpace.OKLCH)
+        assertEquals(DsFailure.Forbidden, assertIs<DsResult.Failure>(result).error)
+    }
+
+    @Test
+    fun `palette color space parses only hex and oklch`() {
+        assertEquals(PaletteColorSpace.HEX, PaletteColorSpace.fromWire("hex"))
+        assertEquals(PaletteColorSpace.OKLCH, PaletteColorSpace.fromWire("oklch"))
+        assertEquals(null, PaletteColorSpace.fromWire("rgb"))
+    }
+
     private fun viewerContext() = context("viewer")
 
     private fun ownerContext() = context("owner")
@@ -193,6 +237,29 @@ class TokenUseCaseTest {
             valuesFilter = filter
             return null
         }
+    }
+
+    private fun entry(value: String) = PaletteEntry(
+        UUID.randomUUID(),
+        PaletteType.GENERAL,
+        "red",
+        500,
+        value,
+        Instant.EPOCH,
+        Instant.EPOCH,
+    )
+
+    private class OklchPalette(private vararg val entries: PaletteEntry) : OklchPaletteRepository {
+        override suspend fun list(): List<PaletteEntry> = entries.toList()
+    }
+
+    private class ListedPaletteRepository(private vararg val entries: PaletteEntry) : PaletteRepository {
+        override suspend fun list(): List<PaletteEntry> = entries.toList()
+        override suspend fun listByType(type: PaletteType): List<PaletteEntry> = error("not called")
+        override suspend fun find(id: UUID): PaletteEntry? = error("not called")
+        override suspend fun create(command: CreatePaletteEntry): PaletteEntry = error("not called")
+        override suspend fun updateValue(id: UUID, value: String): PaletteEntry? = error("not called")
+        override suspend fun delete(id: UUID): Boolean = error("not called")
     }
 
     private class UnusedPaletteRepository : PaletteRepository {

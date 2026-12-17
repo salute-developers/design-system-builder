@@ -33,7 +33,13 @@ class WebNpmDelegateTest {
         assertEquals(ToolchainId("web"), delegate.toolchain)
         assertEquals(setOf(TargetPlatform.REACT), delegate.platforms)
         assertEquals(
-            setOf(Capability.THEME, Capability.COMPONENTS, Capability.DESIGN_SYSTEM, Capability.DOCS_AGGREGATE),
+            setOf(
+                Capability.THEME,
+                Capability.COMPONENTS,
+                Capability.PALETTE,
+                Capability.DESIGN_SYSTEM,
+                Capability.DOCS_AGGREGATE,
+            ),
             delegate.capabilities,
         )
     }
@@ -46,6 +52,7 @@ class WebNpmDelegateTest {
         delegate.run(invocation(Capability.THEME))
         delegate.run(invocation(Capability.COMPONENTS))
         delegate.run(invocation(Capability.DESIGN_SYSTEM))
+        delegate.run(invocation(Capability.PALETTE))
 
         // Без --output результат идёт в рабочую копию, а не в каталог генератора, из которого запускается npm.
         val arguments = { script: String ->
@@ -63,6 +70,7 @@ class WebNpmDelegateTest {
         assertEquals(arguments("generate:components"), requests[1].args)
         // Дизайн-система — один запуск: с `--package` он даёт один пакет с темой и компонентами.
         assertEquals(arguments("generate:ds"), requests[2].args)
+        assertEquals(arguments("generate:palette"), requests[3].args)
         assertEquals(npm, requests[0].executable)
         // Скрипты разрешают код генератора относительно каталога пакета.
         assertEquals(tool, requests[0].workingDirectory)
@@ -134,6 +142,8 @@ class WebNpmDelegateTest {
         assertEquals(arguments("theme"), requests[0].args)
         assertEquals(arguments("components"), requests[1].args)
         assertEquals(arguments("ds") + listOf("--package", "--name", "base"), requests[2].args)
+        delegate.run(invocation(Capability.PALETTE, passthrough = listOf("--package", "--name", "base")))
+        assertEquals(arguments("palette") + listOf("--package", "--name", "base"), requests.last().args)
         delegate.run(invocation(Capability.DOCS_AGGREGATE))
         assertEquals(listOf("docs", "--sdds", "/project/.sdds"), requests.last().args)
         assertEquals(globalGenerator, requests[0].executable)

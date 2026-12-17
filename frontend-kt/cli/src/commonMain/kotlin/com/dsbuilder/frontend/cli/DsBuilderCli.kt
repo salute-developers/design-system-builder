@@ -11,6 +11,7 @@ import com.dsbuilder.frontend.cli.feature.init.di.initCliPresentationModule
 import com.dsbuilder.frontend.cli.feature.init.presentation.InitSelectionMenu
 import com.dsbuilder.frontend.cli.feature.init.presentation.MordantInitSelectionMenu
 import com.dsbuilder.frontend.cli.feature.mcp.di.mcpCliPresentationModule
+import com.dsbuilder.frontend.cli.feature.palette.di.paletteCliPresentationModule
 import com.dsbuilder.frontend.cli.feature.previewplugin.di.previewPluginCliPresentationModule
 import com.dsbuilder.frontend.cli.feature.status.di.statusCliPresentationModule
 import com.dsbuilder.frontend.cli.feature.theme.di.themeCliPresentationModule
@@ -139,6 +140,7 @@ public class DsBuilderCli(
                 statusCliPresentationModule(),
                 themeApplicationModule(),
                 themeCliPresentationModule(),
+                paletteCliPresentationModule(),
                 componentsApplicationModule(),
                 componentsCliPresentationModule(),
                 previewPluginCliPresentationModule(),

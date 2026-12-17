@@ -190,6 +190,83 @@ class DesignSystemRequestScopeHttpPostgresIntegrationTest {
     }
 
     @Test
+    fun `palette catalog returns the oklch palette only by colorSpace and keeps every other read hex`() {
+        IsolatedPostgresDatabase.create().use { database ->
+            integrationTestApplication {
+                application { partialCatalogModule(configuration(database)) }
+                val hexRow = api(
+                    client,
+                    "POST",
+                    "$ROOT/catalog/palette",
+                    """{"type":"general","shade":"red","saturation":50,"value":"#FF293E"}""",
+                    admin = true,
+                )
+                assertEquals(HttpStatusCode.Created, hexRow.status, hexRow.bodyAsText())
+                val oklch = api(client, "GET", "$ROOT/catalog/palette?colorSpace=oklch")
+                assertEquals(HttpStatusCode.OK, oklch.status, oklch.bodyAsText())
+                val rows = Json.parseToJsonElement(oklch.bodyAsText()).jsonArray.map { it.jsonObject }
+                fun key(row: kotlinx.serialization.json.JsonObject) =
+                    "${row.getValue("shade").jsonPrimitive.content}.${row.getValue("saturation").jsonPrimitive.content}"
+                assertEquals(306, rows.size)
+                assertEquals("red.1000", key(rows.first()))
+                assertEquals("gray.50", key(rows.last()))
+                assertEquals(
+                    "oklch(62.62% 0.2416 21.07)",
+                    rows.single { key(it) == "red.500" }.getValue("value").jsonPrimitive.content,
+                )
+                assertTrue(rows.all { it.getValue("value").jsonPrimitive.content.startsWith("oklch(") })
+
+                for (path in listOf("$ROOT/catalog/palette", "$ROOT/catalog/palette?colorSpace=hex")) {
+                    val hex = api(client, "GET", path)
+                    assertEquals(HttpStatusCode.OK, hex.status, hex.bodyAsText())
+                    assertEquals(
+                        listOf("#FF293E"),
+                        Json.parseToJsonElement(hex.bodyAsText()).jsonArray.map {
+                            it.jsonObject.getValue("value").jsonPrimitive.content
+                        },
+                        path,
+                    )
+                }
+                val invalid = api(client, "GET", "$ROOT/catalog/palette?colorSpace=rgb")
+                assertEquals(HttpStatusCode.BadRequest, invalid.status)
+                assertTrue(invalid.bodyAsText().contains("INVALID_COLOR_SPACE"), invalid.bodyAsText())
+                val byType = api(client, "GET", "$ROOT/catalog/palette/by-type/general?colorSpace=oklch")
+                assertTrue(byType.bodyAsText().contains("#FF293E"), "by-type отвечает HEX и параметр не читает")
+                assertFalse(byType.bodyAsText().contains("oklch("))
+
+                val oklchId = rows.first().getValue("id").jsonPrimitive.content
+                assertEquals(HttpStatusCode.NotFound, api(client, "GET", "$ROOT/catalog/palette/$oklchId").status)
+                assertEquals(
+                    HttpStatusCode.NotFound,
+                    api(client, "PATCH", "$ROOT/catalog/palette/$oklchId", """{"value":"#000000"}""", admin = true)
+                        .status,
+                )
+                assertEquals(
+                    HttpStatusCode.NotFound,
+                    api(client, "DELETE", "$ROOT/catalog/palette/$oklchId", admin = true).status,
+                )
+                assertEquals("306", sql(database, "SELECT count(*) FROM palette_oklch"))
+
+                val system = createdId(api(client, "POST", ROOT, """{"name":"oklch-theme","projectName":"scope"}"""))
+                val tenant = createdId(api(client, "POST", "$ROOT/$system/tenants", """{"name":"hex-only"}"""))
+                assertEquals(
+                    "0",
+                    sql(
+                        database,
+                        "SELECT count(*) FROM tenant_palette_template " +
+                            "WHERE tenant_id = '$tenant' AND value LIKE 'oklch(%'",
+                    ),
+                )
+                assertEquals(
+                    sql(database, "SELECT count(*) FROM palette"),
+                    sql(database, "SELECT count(*) FROM tenant_palette_template WHERE tenant_id = '$tenant'"),
+                    "шаблон темы — копия HEX-палитры",
+                )
+            }
+        }
+    }
+
+    @Test
     fun `admin token value creation checks owners before policies and retains deleted system replay`() {
         IsolatedPostgresDatabase.create().use { database ->
             integrationTestApplication {

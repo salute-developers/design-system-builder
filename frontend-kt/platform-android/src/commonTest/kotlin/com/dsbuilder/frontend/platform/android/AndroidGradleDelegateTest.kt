@@ -126,6 +126,19 @@ class AndroidGradleDelegateTest {
     }
 
     @Test
+    fun paletteIsUnsupportedAndNothingIsStarted() = runTest {
+        val requests = mutableListOf<ProcessRequest>()
+        val delegate = delegate(runner = recording(requests))
+
+        val result = delegate.run(invocation(Capability.PALETTE, TargetPlatform.COMPOSE))
+
+        val message = assertIs<DelegateResult.Unsupported>(result).message
+        assertTrue(message.contains("palette generation"), message)
+        assertTrue(Capability.PALETTE !in delegate.capabilities)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun toolOverrideWins() = runTest {
         val requests = mutableListOf<ProcessRequest>()
         val delegate = delegate(runner = recording(requests))

@@ -347,6 +347,67 @@ dsbuilder theme alias set --tenant-id tenant-123 --alias default
 dsbuilder theme alias unset default
 ```
 
+## Загрузка палитры
+
+Команда `palette fetch` загружает палитру дизайн-системы и пишет `.sdds/palette/colors.json` — один объект
+групп `{ <группа>: { <растяжка>: { <ступень>: <цвет> } } }`:
+
+```bash
+dsbuilder palette fetch
+dsbuilder palette fetch --tenant main
+dsbuilder palette fetch --color-space oklch
+dsbuilder palette fetch --design-system <ссылка> --destination ./out   # ./out/.sdds/palette/colors.json
+```
+
+Источник палитры:
+
+1. `--tenant <id, имя или alias темы>`;
+2. иначе поле `palette.tenant` в `.sdds/config.json`:
+
+   ```json
+   { "palette": { "tenant": "main" } }
+   ```
+
+3. иначе базовая палитра — общая палитра стенда целиком (все растяжки `general` и `additional`, а не только те, на
+   которые ссылаются токены ДС) одной группой `base`. Перед чтением каталога команда проверяет, что дизайн-система
+   доступна. Базовая палитра требует входа (`dsbuilder auth login` или `--api-key`): без него команда завершается
+   ошибкой, а палитра темы публичной ДС загружается и анонимно. Шаг палитры в `ds fetch` без входа базовую палитру
+   пропускает (см. «Дизайн-система целиком»).
+
+Для темы в файл попадают все группы её палитры: системные `neutral`, `accent`, `status`, `data`, `syntax` и
+пользовательские под своими названиями. В каждой группе — все растяжки шаблона темы с цветами, которые получают
+токены этой группы: `colors.accent.green["500"]` совпадает с цветом токена Accent со ссылкой `[general.green.500]`.
+Цвета записываются так, как их хранит сервер (HEX).
+
+Если у темы нет палитры в выбранной версии, команда завершается ошибкой и не подменяет палитру базовой.
+
+Базовая палитра бывает в двух цветовых пространствах: `hex` — палитра, на которую ссылаются токены и темы, и
+`oklch` — палитра дизайнеров (только `general`, есть `violet` и ступени 125 и 175 у серых растяжек). Это разные
+палитры, а не пересчёт одной в другую. В `colors.json` попадает одна из них, значения записываются строками
+`oklch(L% C H)` как есть. Пространство задаёт флаг `--color-space hex|oklch`, без него — `hex`. Флаг действует
+только на этот запуск и в `.sdds/config.json` не записывается (даже когда команда сама создаёт конфиг с
+`--destination`): конфиг общий для всех платформ проекта, а OKLCH-палитру поддерживает только web.
+
+Неизвестное значение — ошибка до обращения к серверу. Палитра темы бывает только в HEX: `--tenant` или
+`palette.tenant` вместе с `--color-space oklch` дают ошибку `Theme palettes are available only in hex` до
+обращения к серверу. Если сервер ещё не умеет отдавать OKLCH-палитру, команда завершается ошибкой и `colors.json` не меняет.
+Новая палитра пишется во временный файл рядом и заменяет `colors.json` только после успешной записи: при ошибке
+записи прежний файл остаётся целым.
+Вывод называет пространство рядом с источником: `Palette: base (oklch)`.
+
+Поле `palette` требует `dsbuilder` с его поддержкой: прежние версии такой `config.json` не прочитают.
+`.sdds/tenants/palette.json`, которым генераторы тем раскрывают ссылки на палитру, команда не трогает.
+
+Сгенерировать палитру в web-пакет:
+
+```bash
+dsbuilder palette generate --platform react --output ./web
+dsbuilder palette generate --platform react -- --package --name brand
+```
+
+Пакет экспортирует объект `palette` со всеми группами: `import { palette } from '@sddsjs/brand/palette'` или из
+корня пакета. Android и iOS палитру пока не генерируют.
+
 ## Загрузка компонентов
 
 Команда `components push` берёт native-конфигурации компонентов, преобразует их в общий формат
@@ -876,15 +937,24 @@ $env:NPM_PACKAGE_SCOPE = '@acme'; dsbuilder ds generate --platform react -- --pa
 
 ```bash
 dsbuilder ds fetch
+dsbuilder ds fetch --color-space oklch   # базовая палитра в OKLCH на этот запуск
 dsbuilder ds generate --platform react --output ./web
 dsbuilder ds generate --platform react -- --package --name base
 ```
 
-`ds fetch` выполняет `theme fetch`, затем `components fetch` с теми же опциями контекста и ключа
-(`--destination` уходит загрузке темы, `--to` и `--platform` — загрузке компонентов). Если тема не
-загрузилась, компоненты не загружаются, код возврата 1.
+`ds fetch` выполняет `theme fetch`, затем `components fetch`, затем `palette fetch` с теми же опциями
+контекста и ключа и той же версией (`--destination` уходит загрузкам темы и палитры, `--to` и `--platform` —
+загрузке компонентов; источник палитры — `palette.tenant` конфига, цветовое пространство — флаг
+`--color-space`, как у `palette fetch`). Неизвестное пространство и тема вместе с `oklch` дают ошибку до первой
+загрузки. Если тема не загрузилась, остальное не загружается, код возврата 1. Ошибка палитры тоже даёт код 1, но тема и компоненты остаются записанными.
 
-`ds generate` одним вызовом делегата генерирует дизайн-систему целиком: тему и компоненты. Для React это `dsbuilder-web-generator ds` (или `npm run generate:ds` с `DSBUILDER_WEB_TOOL`) — с `--package` он
+Без входа (публичная ДС) и без `palette.tenant` базовая палитра пропускается: команда пишет
+`Palette: skipped, the base palette requires sign-in…` и завершается с кодом 0, поэтому анонимный `ds fetch` в CI
+не падает. Прежний `.sdds/palette/colors.json`, если он есть, остаётся и попадёт в следующий `ds generate`. С явным
+`--color-space` пропуска нет: без входа это ошибка с кодом 1.
+
+`ds generate` одним вызовом делегата генерирует дизайн-систему целиком: тему, компоненты и — для React, если
+есть `.sdds/palette/colors.json`, — палитру. Для React это `dsbuilder-web-generator ds` (или `npm run generate:ds` с `DSBUILDER_WEB_TOOL`) — с `--package` он
 пишет папку одного пакета с темой и компонентами; имя пакета задаёт `--name` (обязательно с `--package`). Для Android запускаются таски темы и компонентов одним
 вызовом `gradlew`, для iOS — `theme generate`, затем `components generate`: общей команды у
 инструмента нет, при неудаче темы компоненты не запускаются.

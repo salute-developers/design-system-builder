@@ -18,7 +18,8 @@ import kotlin.time.ExperimentalTime
 internal val CLI_ANALYTICS_OPERATIONS: Set<String> = setOf(
     "init", "status", "auth login", "auth status", "auth logout", "theme fetch", "theme generate",
     "theme alias list", "theme alias set", "theme alias unset", "components fetch", "components push",
-    "components generate", "components import-api", "ds fetch", "ds generate", "docs init",
+    "components generate", "components import-api", "palette fetch", "palette generate", "ds fetch",
+    "ds generate", "docs init",
     "docs generate", "docs publish", "toolchain list", "toolchain doctor", "toolchain install",
     "preview-plugin publish",
 )

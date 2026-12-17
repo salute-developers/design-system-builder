@@ -1,17 +1,26 @@
+import { access } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { COMPONENTS_PACKAGE, readComponentsForGeneration } from './components-input.ts';
 import { generateThemes } from './generate-theme.ts';
 import { generateComponentsFiles } from './generator/generate.ts';
-import { CORE_VERSION, cliDirectory, writePackagePart } from './package-output.ts';
+import {
+    CORE_VERSION,
+    OUTDATED_PALETTE_SCAFFOLD_HINT,
+    cliDirectory,
+    findOutdatedPaletteScaffold,
+    writePackagePart,
+} from './package-output.ts';
+import { type PaletteColors, generatePalette, paletteColorsPath, readPaletteColors } from './palette.ts';
 import { readThemeSetSource } from './theme-source.ts';
 import { resolveLocalThemes } from './local-theme-source.ts';
 import { isEntrypoint } from './entrypoint.ts';
 
 /**
- * Генерирует дизайн-систему целиком: тему и компоненты из .sdds одним запуском.
- * Без `--package` в `output` заменяются `src/theme` и `src/components`; с `--package` в `output` пишется
+ * Генерирует дизайн-систему целиком: тему, компоненты и, если есть `.sdds/palette/colors.json`, палитру одним запуском.
+ * Без `--package` в `output` заменяются `src/theme`, `src/components` и `src/palette` (без файла палитры прежний
+ * `src/palette` удаляется); с `--package` в `output` пишется
  * папка полного пакета без сборки. К бэкенду CLI не обращается.
  */
 export async function main(args: string[] = process.argv.slice(2)) {
@@ -33,7 +42,7 @@ export async function main(args: string[] = process.argv.slice(2)) {
     });
 
     if (values.help) {
-        console.log(`Generate a local React design system package (theme and components).
+        console.log(`Generate a local React design system package (theme, components and palette).
 
 Usage: npm run generate:ds -- [options]
   --sdds <directory>       Local data directory (default: js/cli/.sdds)
@@ -54,7 +63,11 @@ e.g. [{"name":"screenS","to":959},{"name":"screenM","from":960,"to":1280},{"name
 ("from" is min-width, "to" is max-width); only the listed screens are generated.
 Combines generate:theme and generate:components: every theme from .sdds/tenants, the components from
 the components directory and the bundled web-adapter.json, web token mappings from ${COMPONENTS_PACKAGE}.
-Replaces src/theme, src/components and src/index.ts in the output directory; with --package writes
+The palette (src/palette) comes from <sdds>/palette/colors.json (dsbuilder palette fetch); without the file
+it is skipped with a note and an existing src/palette is removed. If the package files in the output directory
+were generated without the palette, it is skipped with a warning and src/palette is left as is
+(regenerate the whole package with --package; it replaces all of src).
+Replaces src/theme, src/components, src/palette and src/index.ts in the output directory; with --package writes
 the package files and replaces src. Build it with npm install && npm run build, pack it with npm pack.`);
         return;
     }
@@ -72,9 +85,25 @@ the package files and replaces src. Build it with npm install && npm run build, 
         }),
     );
 
+    const outputDirectory = resolve(values.out);
+    const paletteFile = paletteColorsPath(sddsDirectory);
+    let colors = await readOptionalPaletteColors(sddsDirectory);
+    // Заготовка прежнего генератора не соберёт палитру: тема и компоненты генерируются, `src/palette` не трогается.
+    const outdated = colors && !values.package ? await findOutdatedPaletteScaffold(outputDirectory) : null;
+    if (!colors) {
+        console.log(`Palette skipped: ${paletteFile} not found (run \`dsbuilder palette fetch\` to add it).`);
+    } else if (outdated) {
+        colors = null;
+        console.warn(
+            `Warning: palette skipped: ${outdated} was generated without the palette and will not build it. ` +
+                OUTDATED_PALETTE_SCAFFOLD_HINT,
+        );
+    }
+
     const result = await writePackagePart({
-        parts: ['theme', 'components'],
-        outputDirectory: resolve(values.out),
+        parts: colors ? ['theme', 'components', 'palette'] : ['theme', 'components'],
+        removedParts: colors || outdated ? [] : ['palette'],
+        outputDirectory,
         packageName: values.name,
         packageVersion: values['ds-version'],
         coreVersion: values['core-version'],
@@ -82,9 +111,24 @@ the package files and replaces src. Build it with npm install && npm run build, 
         fill: async (pathToDir) => {
             await generateThemes(source, join(pathToDir, 'src', 'theme'));
             await generateComponentsFiles({ pathToDir, componentsMeta, hasTheme: true });
+            if (colors) await generatePalette(colors, pathToDir);
         },
     });
     console.log(`Generated ${result}`);
+}
+
+/**
+ * Палитра для `generate:ds`: `null` только если файла нет (ENOENT). Иная ошибка чтения (права, каталог вместо файла)
+ * и неверное содержимое пробрасываются до записи в `output`, чтобы прежний `src/palette` не удалился.
+ */
+async function readOptionalPaletteColors(sddsDirectory: string): Promise<PaletteColors | null> {
+    try {
+        await access(paletteColorsPath(sddsDirectory));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+    }
+    return readPaletteColors(sddsDirectory);
 }
 
 if (isEntrypoint(import.meta.url)) {
