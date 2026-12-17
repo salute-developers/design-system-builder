@@ -113,7 +113,6 @@ internal class DocsGenerationSource(
 private fun DocsGenerateCommand.designOption(): String? = when {
     designCoreDir != null -> "--design-core"
     designLayerDir != null -> "--design-layer"
-    artifactVersion != null -> "--artifact-version"
     else -> null
 }
 

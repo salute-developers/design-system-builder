@@ -22,7 +22,7 @@ class ProcessDocumentationJobUseCaseTest {
 
         val result = fixture.useCase().processNext("worker-1")
 
-        assertEquals(ProcessingRunResult.Published("publication-1"), result)
+        assertEquals(ProcessingRunResult.Published("job-1", "publication-1"), result)
         assertEquals(
             listOf(
                 IngestionStatus.VALIDATING,
@@ -43,7 +43,7 @@ class ProcessDocumentationJobUseCaseTest {
 
         val result = fixture.useCase().processNext("worker-1")
 
-        assertEquals(ProcessingRunResult.Failed("MISSING_CONTENT_REF"), result)
+        assertEquals(ProcessingRunResult.Failed("job-1", "MISSING_CONTENT_REF"), result)
         assertEquals("MISSING_CONTENT_REF", fixture.jobs.failed?.code)
         assertFalse(fixture.published)
         assertTrue(fixture.cleaned)
@@ -55,7 +55,7 @@ class ProcessDocumentationJobUseCaseTest {
 
         val result = fixture.useCase().processNext("worker-1")
 
-        assertEquals(ProcessingRunResult.RetryScheduled("STORAGE_UNAVAILABLE"), result)
+        assertEquals(ProcessingRunResult.RetryScheduled("job-1", 1, "STORAGE_UNAVAILABLE"), result)
         assertEquals("STORAGE_UNAVAILABLE", fixture.jobs.retried?.code)
         assertFalse(fixture.published)
     }
@@ -69,7 +69,7 @@ class ProcessDocumentationJobUseCaseTest {
 
         val result = fixture.useCase().processNext("worker-1")
 
-        assertEquals(ProcessingRunResult.Failed("DATABASE_UNAVAILABLE"), result)
+        assertEquals(ProcessingRunResult.Failed("job-1", "DATABASE_UNAVAILABLE"), result)
         assertEquals("DATABASE_UNAVAILABLE", fixture.jobs.failed?.code)
         assertFalse(fixture.published)
     }
@@ -80,7 +80,7 @@ class ProcessDocumentationJobUseCaseTest {
 
         val result = fixture.useCase().processNext("worker-1")
 
-        assertEquals(ProcessingRunResult.RetryScheduled("UNEXPECTED_PROCESSING_FAILURE"), result)
+        assertEquals(ProcessingRunResult.RetryScheduled("job-1", 1, "UNEXPECTED_PROCESSING_FAILURE"), result)
         assertEquals("UNEXPECTED_PROCESSING_FAILURE", fixture.jobs.retried?.code)
         assertEquals(null, fixture.jobs.failed)
         assertTrue(fixture.cleaned)
@@ -92,7 +92,7 @@ class ProcessDocumentationJobUseCaseTest {
 
         val result = fixture.useCase().processNext("worker-1")
 
-        assertEquals(ProcessingRunResult.Failed("UNEXPECTED_PROCESSING_FAILURE"), result)
+        assertEquals(ProcessingRunResult.Failed("job-1", "UNEXPECTED_PROCESSING_FAILURE"), result)
         assertEquals("UNEXPECTED_PROCESSING_FAILURE", fixture.jobs.failed?.code)
         assertEquals(null, fixture.jobs.retried)
         assertTrue(fixture.cleaned)
@@ -104,7 +104,7 @@ class ProcessDocumentationJobUseCaseTest {
 
         val result = fixture.useCase().processNext("worker-1")
 
-        assertEquals(ProcessingRunResult.LeaseLost, result)
+        assertEquals(ProcessingRunResult.LeaseLost("job-1"), result)
         assertFalse(fixture.published)
         assertEquals(null, fixture.jobs.failed)
         assertEquals(null, fixture.jobs.retried)

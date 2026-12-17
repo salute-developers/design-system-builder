@@ -26,6 +26,7 @@ import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
+import org.slf4j.LoggerFactory
 import java.sql.ResultSet
 import java.time.Duration
 import java.util.UUID
@@ -88,6 +89,7 @@ class ExposedProcessingJobStore(
     }
 
     private fun JdbcTransaction.failExhaustedJobs(maxAttempts: Int) {
+        val exhausted = mutableListOf<String>()
         exec(
             """
                 UPDATE ingestion_jobs
@@ -103,9 +105,17 @@ class ExposedProcessingJobStore(
                       OR (status IN ('validating', 'normalizing', 'chunking', 'indexing', 'publishing')
                           AND (lease_until IS NULL OR lease_until < now()))
                   )
+                RETURNING id
             """.trimIndent(),
             args = listOf(IntegerColumnType() to maxAttempts),
-        )
+            explicitStatementType = StatementType.SELECT,
+        ) { result ->
+            while (result.next()) exhausted += result.getString("id")
+        }
+        // Эти задания переходят в failed без ProcessingRunResult, поэтому журнал пишется здесь.
+        exhausted.forEach { jobId ->
+            log.warn("Documentation job failed: jobId={}, code={}", jobId, ATTEMPTS_EXHAUSTED_CODE)
+        }
     }
 
     override suspend fun heartbeat(claim: ClaimedIngestionJob, leaseDuration: Duration): Boolean = dbTransaction {
@@ -406,3 +416,5 @@ private val IngestionStatus.dbValue: String get() = name.lowercase()
 
 private const val ATTEMPTS_EXHAUSTED_CODE = "PROCESSING_ATTEMPTS_EXHAUSTED"
 private const val ATTEMPTS_EXHAUSTED_MESSAGE = "Documentation processing attempts exhausted"
+
+private val log = LoggerFactory.getLogger(ExposedProcessingJobStore::class.java)

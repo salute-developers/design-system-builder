@@ -4,6 +4,7 @@ import com.dsbuilder.documentation.ingestion.domain.IngestionJob
 import com.dsbuilder.documentation.ingestion.domain.IngestionStatus
 import com.dsbuilder.documentation.processing.application.ExtractedBundle
 import com.dsbuilder.documentation.processing.application.ResolvedContentSource
+import com.dsbuilder.documentation.publication.domain.DiagnosticLevel
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.time.Instant
@@ -89,6 +90,51 @@ class DeepDocumentationValidatorTest {
         assertTrue("UNUSED_ASSET" in codes)
         assertTrue("PAGE_WITHOUT_SUBJECTS" in codes)
         assertFalse(diagnostics.any { it.path?.contains("example.com") == true })
+    }
+
+    @Test
+    fun resolvesExtensionlessLinksToMarkdownPages() = runBlocking {
+        write("content/components/Button/Usage.md", "[focus](../../focus) [shape](../../theme/ShapeAppearance#top)")
+        write("content/focus.md", "Focus")
+        write("content/theme/ShapeAppearance.md", "Shape")
+        writeDocs(pageDocs("content/components/Button/Usage.md"))
+
+        val result = validator.validate(job(), bundle())
+
+        assertFalse(result.hasErrors)
+        assertTrue(result.diagnostics.none { it.code == "MISSING_LOCAL_LINK" })
+    }
+
+    @Test
+    fun missingPageLinkIsWarningButMissingImageIsError() = runBlocking {
+        write("content/quick_start.md", "[cli](cli.md) [mcp](mcp)")
+        writeDocs(pageDocs("content/quick_start.md"))
+
+        val links = validator.validate(job(), bundle())
+
+        assertFalse(links.hasErrors)
+        val warnings = links.diagnostics.filter { it.code == "MISSING_LOCAL_LINK" }
+        assertEquals(2, warnings.size)
+        assertTrue(warnings.all { it.level == DiagnosticLevel.WARNING && it.path == "content/quick_start.md" })
+        assertEquals(
+            listOf("Local markdown link target is missing: cli.md", "Local markdown link target is missing: mcp"),
+            warnings.map { it.message },
+        )
+
+        write("content/quick_start.md", "![shot](../assets/missing)")
+        val images = validator.validate(job(), bundle())
+        assertTrue(images.hasErrors)
+        assertEquals(DiagnosticLevel.ERROR, images.diagnostics.single { it.code == "MISSING_LOCAL_ASSET" }.level)
+    }
+
+    @Test
+    fun extensionlessLinkOutsideBundleStaysUnsafe() = runBlocking {
+        write("content/page.md", "[outside](../../outside)")
+        writeDocs(pageDocs("content/page.md"))
+
+        val result = validator.validate(job(), bundle())
+
+        assertTrue(result.diagnostics.any { it.code == "UNSAFE_LOCAL_REFERENCE" })
     }
 
     @Test

@@ -40,37 +40,55 @@ internal class DocsTarWriter(private val fileSystem: WorkspaceFileSystem) {
 
     private fun writeTar(sink: okio.BufferedSink, root: String, entries: List<TarEntry>) {
         for (entry in entries) {
-            writeHeader(sink, entry.name, entry.size, entry.isDir)
+            writeEntryHeaders(sink, entry.name, entry.size, entry.isDir)
             if (!entry.isDir) {
                 sink.write(fileSystem.readBytes(joinPath(root, entry.name)))
-                val pad = (TAR_BLOCK - entry.size % TAR_BLOCK) % TAR_BLOCK
-                if (pad > 0) sink.write(ByteArray(pad.toInt()))
+                writePadding(sink, entry.size)
             }
         }
         sink.write(ByteArray(TAR_BLOCK * 2))
     }
 
-    private fun writeHeader(sink: okio.BufferedSink, name: String, size: Long, isDir: Boolean) {
+    /**
+     * Путь, который помещается в поля USTAR, пишется как раньше. Более длинный путь передаётся
+     * расширенным заголовком PAX (`typeflag 'x'`, запись `path`), а в USTAR-заголовке остаётся
+     * усечённое имя для читателей без поддержки PAX.
+     */
+    private fun writeEntryHeaders(sink: okio.BufferedSink, name: String, size: Long, isDir: Boolean) {
         require(name.isNotEmpty()) { "Tar entry name must not be empty" }
         require(size < (1L shl 33)) { "File too large for ustar size field: $size bytes" }
         val nameBytes = name.encodeToByteArray()
-        val (prefixBytes, tailBytes) = if (nameBytes.size <= 100) {
-            ByteArray(0) to nameBytes
-        } else {
-            splitUstarName(nameBytes)
+        val ustar = ustarName(nameBytes)
+        if (ustar != null) {
+            writeHeader(sink, ustar.first, ustar.second, size, if (isDir) DIRECTORY else REGULAR)
+            return
         }
-        check(tailBytes.size <= 100) { "Tar tail name too long (>100): ${tailBytes.decodeToString()}" }
-        check(prefixBytes.size <= 155) { "Tar prefix too long (>155): ${prefixBytes.decodeToString()}" }
+        val record = paxRecord("path", name)
+        writeHeader(sink, ByteArray(0), paxHeaderName(nameBytes), record.size.toLong(), PAX_HEADER)
+        sink.write(record)
+        writePadding(sink, record.size.toLong())
+        writeHeader(sink, ByteArray(0), fallbackName(nameBytes, isDir), size, if (isDir) DIRECTORY else REGULAR)
+    }
 
+    private fun writeHeader(
+        sink: okio.BufferedSink,
+        prefixBytes: ByteArray,
+        nameBytes: ByteArray,
+        size: Long,
+        type: Char,
+    ) {
+        check(nameBytes.size <= NAME_FIELD) { "Tar name field overflow" }
+        check(prefixBytes.size <= PREFIX_FIELD) { "Tar prefix field overflow" }
+        val isDir = type == DIRECTORY
         val header = ByteArray(TAR_BLOCK)
-        tailBytes.copyInto(header, 0, 0, tailBytes.size)
+        nameBytes.copyInto(header, 0, 0, nameBytes.size)
         writeOctal(header, 100, 8, if (isDir) "0000755" else "0000644")
         writeOctal(header, 108, 8, "0000000")
         writeOctal(header, 116, 8, "0000000")
         writeOctal(header, 124, 12, size.toString(8))
         writeOctal(header, 136, 12, "00000000000")
         for (i in 148..155) header[i] = ' '.code.toByte()
-        header[156] = if (isDir) '5'.code.toByte() else '0'.code.toByte()
+        header[156] = type.code.toByte()
         "ustar\u0000".encodeToByteArray().copyInto(header, 257)
         header[263] = '0'.code.toByte()
         header[264] = '0'.code.toByte()
@@ -82,15 +100,44 @@ internal class DocsTarWriter(private val fileSystem: WorkspaceFileSystem) {
         sink.write(header)
     }
 
-    private fun splitUstarName(nameBytes: ByteArray): Pair<ByteArray, ByteArray> {
-        val minCut = (nameBytes.size - 101).coerceAtLeast(1)
-        val maxCut = minOf(155, nameBytes.size - 1)
+    /** Разбивает путь на `prefix` и `name` USTAR или возвращает `null`, если путь не помещается. */
+    private fun ustarName(nameBytes: ByteArray): Pair<ByteArray, ByteArray>? {
+        if (nameBytes.size <= NAME_FIELD) return ByteArray(0) to nameBytes
+        val minCut = (nameBytes.size - NAME_FIELD - 1).coerceAtLeast(1)
+        val maxCut = minOf(PREFIX_FIELD, nameBytes.size - 1)
         for (i in maxCut downTo minCut) {
             if (nameBytes[i] == '/'.code.toByte() && i < nameBytes.lastIndex) {
                 return nameBytes.copyOfRange(0, i) to nameBytes.copyOfRange(i + 1, nameBytes.size)
             }
         }
-        error("Tar entry name too long for ustar split: ${nameBytes.decodeToString()}")
+        return null
+    }
+
+    /** Запись PAX `"<длина> <ключ>=<значение>\n"`, где длина учитывает собственные цифры. */
+    private fun paxRecord(key: String, value: String): ByteArray {
+        val payload = " $key=$value\n".encodeToByteArray().size
+        var length = payload + 1
+        while (length.toString().length + payload != length) length = length.toString().length + payload
+        return "$length $key=$value\n".encodeToByteArray()
+    }
+
+    private fun paxHeaderName(nameBytes: ByteArray): ByteArray =
+        "PaxHeaders/".encodeToByteArray() + fallbackName(nameBytes, isDir = false).let {
+            it.copyOfRange(0, minOf(it.size, NAME_FIELD - PAX_HEADERS_PREFIX_BYTES))
+        }
+
+    /** Последние байты пути без разрыва UTF-8 символа: имя для читателей без поддержки PAX. */
+    private fun fallbackName(nameBytes: ByteArray, isDir: Boolean): ByteArray {
+        val trimmed = if (isDir) nameBytes.copyOfRange(0, nameBytes.size - 1) else nameBytes
+        var start = (trimmed.size - (NAME_FIELD - 1)).coerceAtLeast(0)
+        while (start < trimmed.size && (trimmed[start].toInt() and 0xC0) == 0x80) start++
+        val tail = trimmed.copyOfRange(start, trimmed.size)
+        return if (isDir) tail + '/'.code.toByte() else tail
+    }
+
+    private fun writePadding(sink: okio.BufferedSink, size: Long) {
+        val pad = (TAR_BLOCK - size % TAR_BLOCK) % TAR_BLOCK
+        if (pad > 0) sink.write(ByteArray(pad.toInt()))
     }
 
     private fun writeOctal(buf: ByteArray, offset: Int, length: Int, value: String) {
@@ -116,6 +163,12 @@ internal class DocsTarWriter(private val fileSystem: WorkspaceFileSystem) {
 
     private companion object {
         const val TAR_BLOCK = 512
+        const val NAME_FIELD = 100
+        const val PREFIX_FIELD = 155
+        const val PAX_HEADERS_PREFIX_BYTES = 11
+        const val REGULAR = '0'
+        const val DIRECTORY = '5'
+        const val PAX_HEADER = 'x'
         val EXCLUDED_FROM_ARCHIVE = setOf("structure-core.json", "structure-user.json")
     }
 }

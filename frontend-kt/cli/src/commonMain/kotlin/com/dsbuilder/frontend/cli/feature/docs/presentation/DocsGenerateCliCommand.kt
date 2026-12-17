@@ -45,7 +45,7 @@ internal class DocsGenerateCliCommand(
         .help("Vertical design documentation directory (default: docs/ in the working directory).")
 
     private val artifactVersion: String? by option("--artifact-version")
-        .help("Version to publish. Required when aggregating design documentation.")
+        .help("Version to publish; required unless the platform tool reports it and for design aggregation.")
 
     override suspend fun runOperation() {
         val result = generateUseCase.execute(

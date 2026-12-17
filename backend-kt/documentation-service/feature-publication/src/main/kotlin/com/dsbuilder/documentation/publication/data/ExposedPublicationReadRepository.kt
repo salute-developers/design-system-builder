@@ -8,6 +8,7 @@ import com.dsbuilder.documentation.publication.application.CodeBindingDto
 import com.dsbuilder.documentation.publication.application.ContentDto
 import com.dsbuilder.documentation.publication.application.DiagnosticDto
 import com.dsbuilder.documentation.publication.application.IngestionJobStatusDto
+import com.dsbuilder.documentation.publication.application.JobFailureDto
 import com.dsbuilder.documentation.publication.application.NavigationNodeDto
 import com.dsbuilder.documentation.publication.application.PageDto
 import com.dsbuilder.documentation.publication.application.ProgressDto
@@ -119,6 +120,12 @@ class ExposedPublicationReadRepository(private val database: Database) : Publica
             updatedAt = row[Jobs.updatedAt].toString(),
             finishedAt = row[Jobs.finishedAt]?.toString(),
             diagnostics = diagnostics,
+            // publication_id резервируется при захвате задания, поэтому до публикации его не показываем.
+            publicationId = row[Jobs.publicationId].takeIf { row[Jobs.status] == PUBLISHED_STATUS },
+            // failure_* остаются после успешного повтора; опубликованному заданию отказ не показываем.
+            failure = row[Jobs.failureCode]?.takeIf { row[Jobs.status] != PUBLISHED_STATUS }?.let { code ->
+                JobFailureDto(code, row[Jobs.failureMessage].orEmpty(), row[Jobs.failureRetryable] ?: false)
+            },
         )
     }
 
@@ -344,6 +351,10 @@ private object Jobs : Table("ingestion_jobs") {
     val startedAt = timestamp("started_at").nullable()
     val updatedAt = timestamp("updated_at")
     val finishedAt = timestamp("finished_at").nullable()
+    val publicationId = varchar("publication_id", 80).nullable()
+    val failureCode = varchar("failure_code", 128).nullable()
+    val failureMessage = text("failure_message").nullable()
+    val failureRetryable = bool("failure_retryable").nullable()
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -428,3 +439,5 @@ private object ContentAssets : Table("documentation_content_assets") {
     val contentId = varchar("content_id", 128)
     val assetId = varchar("asset_id", 128).references(Assets.id)
 }
+
+private const val PUBLISHED_STATUS = "published"
