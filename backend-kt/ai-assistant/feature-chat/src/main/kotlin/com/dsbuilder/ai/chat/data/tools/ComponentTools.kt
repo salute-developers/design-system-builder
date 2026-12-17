@@ -91,6 +91,12 @@ internal val componentTools = listOf(
                 "Omit when the question specifies no platform.",
             listOf("raw", "swift", "kotlin", "xml", "react"),
         ),
+        flag(
+            "previewTokensOnly",
+            "True only when the entire request is for token names of the current explicit preview selection. " +
+                "Include propertyNames. Omit for comparisons, edits or additional tasks.",
+            required = false,
+        ),
         componentStrings(
             "propertyNames",
             "Exact names from component_properties_get. Return all states for those properties; omit for all names.",

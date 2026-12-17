@@ -9,6 +9,8 @@ import com.dsbuilder.ai.chat.domain.ToolCall
 import com.dsbuilder.ai.chat.domain.ToolResult
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,7 +32,11 @@ class FocusedReadTurnTest {
     private val search = "documentation_search"
     private val unrelated = ToolCall("extra", "tokens_list", args())
     private val small = selection("s", "small")
+    private val preview = small.withFlag("previewTokensOnly")
     private val medium = selection("m", "medium")
+
+    private fun ToolCall.withFlag(key: String) =
+        copy(arguments = JsonObject(arguments + (key to JsonPrimitive(true))))
 
     private fun selection(id: String, size: String) = ToolCall(
         id,
@@ -49,11 +55,15 @@ class FocusedReadTurnTest {
         results = mapOf(
             config to { call ->
                 val rows = listOfNotNull(
-                    """{"propertyName":"shape","tokenName":"round.${call.id}","states":[]}""",
+                    if (call.id == "literal") {
+                        """{"propertyName":"shape","tokenName":null,"value":"8px","states":[]}"""
+                    } else {
+                        """{"propertyName":"shape","tokenName":"round.${call.id}","states":[]}"""
+                    },
                     if (call.id == "partial") {
                         null
                     } else {
-                        """{"propertyName":"labelStyle","tokenName":null,"value":"body.${call.id}.bold","states":[]}"""
+                        """{"propertyName":"labelStyle","tokenName":"body.${call.id}.bold","states":[]}"""
                     },
                 )
                 ToolResult(
@@ -72,17 +82,44 @@ class FocusedReadTurnTest {
     )
 
     @Test
-    fun selectedTokensFinishEvenOnLastStepAndSkipOtherCallsInTheBatch() = runBlocking {
-        val llm = ScriptedLlm({ LlmResponse.ToolCalls(listOf(small, medium, unrelated)) })
-        val harness = TurnHarness(llm, tools(), limits(maxSteps = 1))
-        val events = harness.run(listOf(user(question)), context = context)
+    fun selectedTokensGoToTheModelForOneTextOnlyStep() = runBlocking {
+        val answer = "У выбранного варианта форма round.s, подпись body.s.bold."
+        val llm = ScriptedLlm(
+            { LlmResponse.ToolCalls(listOf(preview, medium, unrelated)) },
+            { LlmResponse.Text(answer) },
+        )
+        val harness = TurnHarness(llm, tools())
+        val events = harness.run(listOf(user("Расскажи про кнопку, интересуют токены")), context = context)
         assertEquals(listOf("s"), harness.toolbox.executed.map { it.id })
-        val reply = events.filterIsInstance<ChatEvent.Message>().single().text
-        assertTrue("round.s" in reply && "body.s.bold" in reply)
-        assertEquals(reply, events.finalState().last().text)
+        assertEquals(2, llm.requests.size)
+        assertTrue(llm.requests.last().tools.isEmpty())
+        assertTrue("body.s.bold" in llm.requests.last().messages.last().toolResult!!.content)
+        assertEquals(answer, events.filterIsInstance<ChatEvent.Message>().single().text)
+        assertEquals(answer, events.finalState().last().text)
         assertEquals(listOf("s"), events.finalState().flatMap { it.toolCalls }.map { it.id })
         assertEquals(listOf("s"), events.finalState().mapNotNull { it.toolResult?.callId })
         assertTrue(events.none { it is ChatEvent.Error })
+    }
+
+    @Test
+    fun literalAndDefaultsAloneAreNotConfirmedTokenNamesForAnExplicitSelection() = runBlocking {
+        val defaults = context.copy(
+            component = context.component!!.let { component ->
+                component.copy(
+                    selectedValues = emptyList(),
+                    previewDefaults = component.selectedValues + component.previewDefaults,
+                )
+            },
+        )
+        for ((screen, call) in listOf(context to preview.copy(id = "literal"), defaults to preview)) {
+            val llm = ScriptedLlm(
+                { LlmResponse.ToolCalls(listOf(call)) },
+                { LlmResponse.Text("Уточните вариант") },
+            )
+            val events = TurnHarness(llm, tools()).run(listOf(user(question)), context = screen)
+            assertTrue(llm.requests.last().tools.isNotEmpty())
+            assertEquals("Уточните вариант", events.finalState().last().text)
+        }
     }
 
     @Test
@@ -105,12 +142,14 @@ class FocusedReadTurnTest {
     @Test
     fun otherSizesAndIncompleteResultsCannotEndASelectedRead() = runBlocking {
         val llm = ScriptedLlm(
-            { LlmResponse.ToolCalls(listOf(medium, small.copy(id = "partial"))) },
-            { LlmResponse.ToolCalls(listOf(small)) },
-            { LlmResponse.ToolCalls(listOf(unrelated)) },
+            { LlmResponse.ToolCalls(listOf(medium.withFlag("previewTokensOnly"), preview.copy(id = "partial"))) },
+            { LlmResponse.ToolCalls(listOf(preview)) },
+            { LlmResponse.Text("body.s.bold") },
         )
         val harness = TurnHarness(llm, tools())
         val events = harness.run(listOf(user(question)), context = context)
+        assertTrue(llm.requests[1].tools.isNotEmpty())
+        assertTrue(llm.requests.last().tools.isEmpty())
         assertEquals(listOf("m", "partial", "s"), harness.toolbox.executed.map { it.id })
         assertTrue("body.s.bold" in events.filterIsInstance<ChatEvent.Message>().single().text)
     }
@@ -121,14 +160,19 @@ class FocusedReadTurnTest {
         fun configByValue(id: String) = ToolCall(
             id,
             config,
-            Json.parseToJsonElement("""{"appearanceId":"button","selectedValueIds":["$id","d"]}""").jsonObject,
+            Json.parseToJsonElement(
+                """{"appearanceId":"button","selectedValueIds":["$id","d"],
+                    "previewTokensOnly":true,"propertyNames":["shape","labelStyle"]}""",
+            ).jsonObject,
         )
         val llm = ScriptedLlm(
             { LlmResponse.ToolCalls(listOf(variations)) },
             { LlmResponse.ToolCalls(listOf(configByValue("m"), configByValue("s"), unrelated)) },
+            { LlmResponse.Text("body.s.bold") },
         )
         val harness = TurnHarness(llm, tools())
         val events = harness.run(listOf(user("Какие у неё токены формы и типографики?")), context = context)
+        assertTrue(llm.requests.last().tools.isEmpty())
         assertEquals(listOf("axes", "m", "s"), harness.toolbox.executed.map { it.id })
         assertTrue("body.s.bold" in events.filterIsInstance<ChatEvent.Message>().single().text)
     }
@@ -149,7 +193,7 @@ class FocusedReadTurnTest {
             ),
         )
         val llm = ScriptedLlm(
-            { LlmResponse.ToolCalls(listOf(docs("wrong", "react"), docs("ios", "ios"))) },
+            { LlmResponse.ToolCalls(listOf(docs("wrong", "react"), docs("ios", "ios").withFlag("singlePlatform"))) },
             { LlmResponse.ToolCalls(listOf(fetch)) },
             { LlmResponse.Text("Пример из документации") },
         )
@@ -159,39 +203,52 @@ class FocusedReadTurnTest {
     }
 
     @Test
-    fun comparisonAndAdditionalPropertiesStillReachTheModel() = runBlocking {
-        for (request in listOf(
-            "$question для S и M",
-            "$question и отступы",
-            "$question в Swift и React",
-            "$question и измени цвет",
-            "$question в JSON",
-        )) {
-            val llm = ScriptedLlm(
-                { LlmResponse.ToolCalls(listOf(small, medium)) },
-                { LlmResponse.Text("сравнение") },
-            )
-            val harness = TurnHarness(llm, tools())
-            val events = harness.run(listOf(user(request)), context = context)
-            assertEquals(2, harness.toolbox.executed.size)
-            assertEquals("сравнение", events.finalState().last().text)
-        }
+    fun comparisonCanContinueWithoutTheSinglePreviewHint() = runBlocking {
+        val llm = ScriptedLlm(
+            { LlmResponse.ToolCalls(listOf(small)) },
+            { LlmResponse.ToolCalls(listOf(medium)) },
+            { LlmResponse.Text("сравнение") },
+        )
+        val harness = TurnHarness(llm, tools())
+        val events = harness.run(listOf(user("$question для S и M")), context = context)
+        assertEquals(listOf("s", "m"), harness.toolbox.executed.map { it.id })
+        assertTrue(llm.requests[1].tools.isNotEmpty())
+        assertEquals("сравнение", events.finalState().last().text)
     }
 
     @Test
-    fun missingRequestedPublicationStopsBeforeOtherPlatformsOrTokens() = runBlocking {
+    fun providerCannotExecuteMoreToolsDuringAnEarlyFinalAnswer() = runBlocking {
         val llm = ScriptedLlm(
-            { LlmResponse.ToolCalls(listOf(docs("ios", "SwiftUI"), docs("other", "compose"), unrelated)) },
-            { LlmResponse.ToolCalls(listOf(docs("web", "react"))) },
+            { LlmResponse.ToolCalls(listOf(preview)) },
+            { LlmResponse.ToolCalls(listOf(unrelated)) },
         )
         val harness = TurnHarness(llm, tools())
-        val events = harness.run(listOf(user("Как интегрировать эту дизайн-систему в iOS-приложение?")))
-        assertEquals(listOf("ios"), harness.toolbox.executed.map { it.id })
-        assertEquals(1, llm.requests.size)
-        val reply = events.filterIsInstance<ChatEvent.Message>().single().text
-        assertTrue("iOS" in reply && "пример" in reply)
-        assertEquals(reply, events.finalState().last().text)
-        assertTrue(events.none { it is ChatEvent.Error })
+        val events = harness.run(listOf(user(question)), context = context)
+        assertEquals(listOf("s"), harness.toolbox.executed.map { it.id })
+        assertTrue(llm.requests.last().tools.isEmpty())
+        assertEquals("llm_unavailable", events.filterIsInstance<ChatEvent.Error>().single().code)
+        assertTrue(events.none { it is ChatEvent.Message })
+    }
+
+    @Test
+    fun missingPublicationLeavesOnlyTheModelAnswerForAnyPlatform() = runBlocking {
+        for (platform in listOf("SwiftUI", "android-view", "compose", "react")) {
+            val first = docs("only", platform).withFlag("singlePlatform")
+            val answer = "Нет опубликованного руководства для $platform."
+            val llm = ScriptedLlm(
+                { LlmResponse.ToolCalls(listOf(first, docs("other", "web"), unrelated)) },
+                { LlmResponse.Text(answer) },
+            )
+            val harness = TurnHarness(llm, tools())
+            val events = harness.run(listOf(user("Расскажи, как интегрировать ДС в $platform")))
+            assertEquals(listOf("only"), harness.toolbox.executed.map { it.id })
+            assertEquals(2, llm.requests.size)
+            assertTrue(llm.requests.last().tools.isEmpty())
+            assertEquals("NOT_FOUND", llm.requests.last().messages.last().toolResult?.code)
+            assertEquals(answer, events.filterIsInstance<ChatEvent.Message>().single().text)
+            assertEquals(answer, events.finalState().last().text)
+            assertTrue(events.none { it is ChatEvent.Error })
+        }
     }
 
     @Test

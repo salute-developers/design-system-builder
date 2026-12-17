@@ -21,6 +21,12 @@ internal val designSystemTools = listOf(
         "documentation:read",
         ChatToolKind.READ,
         text("platform", "Documentation platform, e.g. react, swiftui, compose or android-view."),
+        flag(
+            "singlePlatform",
+            "True when this platform is the only requested documentation target and there are no other tasks. " +
+                "NOT_FOUND then leads directly to the final answer. Omit for multi-platform requests.",
+            required = false,
+        ),
         text("query", "Component name or documentation topic."),
         integer("cursor", "Offset from nextCursor to continue this search.", required = false),
     ),

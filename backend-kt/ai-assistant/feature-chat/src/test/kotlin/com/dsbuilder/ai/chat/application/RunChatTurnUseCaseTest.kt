@@ -80,7 +80,7 @@ class RunChatTurnUseCaseTest {
         val llm = ScriptedLlm(
             { search("setup", "ios") },
             { search("installation", "swiftui") },
-            { search("retry", "swift") },
+            { LlmResponse.Text("Для iOS нет подтверждённого примера.") },
         )
         val toolbox = FakeToolbox(
             allowed = setOf(name),
@@ -452,13 +452,27 @@ class RunChatTurnUseCaseTest {
     }
 
     @Test
-    fun `step limit ends the turn`() = runBlocking<Unit> {
-        val events = TurnHarness(
-            ScriptedLlm({ LlmResponse.ToolCalls(listOf(read)) }, { LlmResponse.ToolCalls(listOf(read)) }),
-            limits = limits(maxSteps = 2),
+    fun `last step always requests a text answer with previous results`() = runBlocking<Unit> {
+        val llm = ScriptedLlm(
+            { LlmResponse.ToolCalls(listOf(read)) },
+            { LlmResponse.Text("Нашёл Button") },
         )
-            .run(listOf(user("x")))
+        val events = TurnHarness(llm, limits = limits(maxSteps = 2)).run(listOf(user("Найди компонент")))
+        assertEquals(2, llm.requests.size)
+        assertTrue(llm.requests.first().tools.isNotEmpty())
+        assertTrue(llm.requests.last().tools.isEmpty())
+        assertEquals(read.id, llm.requests.last().messages.last().toolResult?.callId)
+        assertEquals("Нашёл Button", events.finalState().last().text)
+        assertTrue(events.none { it is ChatEvent.Error })
+    }
 
+    @Test
+    fun `single step budget never permits a tool even if the provider insists`() = runBlocking<Unit> {
+        val llm = ScriptedLlm({ LlmResponse.ToolCalls(listOf(write)) })
+        val harness = TurnHarness(llm, limits = limits(maxSteps = 1))
+        val events = harness.run(listOf(user("запрос")))
+        assertTrue(llm.requests.single().tools.isEmpty())
+        assertTrue(harness.toolbox.executed.isEmpty())
         assertEquals("step_limit_reached", events.filterIsInstance<ChatEvent.Error>().single().code)
         assertEquals(ChatEvent.Done, events.last())
     }

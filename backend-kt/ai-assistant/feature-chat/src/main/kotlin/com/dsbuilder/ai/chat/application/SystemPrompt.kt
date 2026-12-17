@@ -14,7 +14,12 @@ import kotlinx.serialization.json.put
  * редакторе» — только если клиент передал контекст экрана.
  */
 internal object SystemPrompt {
-    fun build(scope: ChatScope, interrupted: Boolean, context: ScreenContext? = null): String = buildString {
+    fun build(
+        scope: ChatScope,
+        interrupted: Boolean,
+        context: ScreenContext? = null,
+        answerOnly: Boolean = false,
+    ): String = buildString {
         appendLine(
             "Ты — ассистент DS Builder. Помогаешь менять одну дизайн-систему: " +
                 "токены, темы и конфигурации компонентов.",
@@ -54,6 +59,12 @@ internal object SystemPrompt {
             appendLine(INTERRUPTED_RULE)
         }
         context?.let { appendContext(it) }
+        if (answerOnly) {
+            appendLine(
+                "Сейчас дай итоговый текстовый ответ без вызова инструментов. Используй уже полученные данные. " +
+                    "Если сведений не хватает, сообщи, что не удалось подтвердить.",
+            )
+        }
     }.trimEnd()
 
     private fun StringBuilder.appendReadRules() {
@@ -63,7 +74,9 @@ internal object SystemPrompt {
                 "её значение и передай по одному id из component_variations_get в selectedValueIds. " +
                 "Не смешивай два списка. " +
                 "Для формы и типографики достаточно component_config_get с shape и labelStyle. " +
-                "Получив оба значения выбранного варианта, сразу ответь. Остальные варианты читай " +
+                "Если нужны только имена токенов выбранного варианта, укажи previewTokensOnly=true и " +
+                "propertyNames. Без явного выбора уточни вариант. Имена бери из tokenName, " +
+                "не выдавай литералы за токены. Остальные варианты читай " +
                 "только по явному запросу.",
         )
         appendLine(
@@ -76,7 +89,8 @@ internal object SystemPrompt {
             "- Для примера кода компонента ищи его по имени в документации запрошенной платформы. " +
                 "Для интеграции всей системы ищи руководство по подключению. Используй documentation_search " +
                 "и прочти источник через documentation_fetch. Пакеты, API и примеры бери из него и указывай " +
-                "источник. Для iOS указывай swiftui. При NOT_FOUND у documentation_search публикация отсутствует. " +
+                "источник. Для iOS указывай swiftui. Если нужна только интеграция одной платформы, укажи " +
+                "singlePlatform=true. При NOT_FOUND у documentation_search публикация отсутствует. " +
                 "Не повторяй поиск для этой платформы. Не ищи на незапрошенных платформах и не подменяй " +
                 "документацию токенами. По остальным запрошенным платформам ответь по " +
                 "источникам, отдельно укажи, где подтвердить пример не удалось.",
