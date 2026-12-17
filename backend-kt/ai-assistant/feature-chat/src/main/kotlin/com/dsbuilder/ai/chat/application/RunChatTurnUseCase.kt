@@ -10,7 +10,6 @@ import com.dsbuilder.ai.chat.domain.LlmResponse
 import com.dsbuilder.ai.chat.domain.ToolCall
 import com.dsbuilder.ai.chat.domain.ToolResult
 import com.dsbuilder.ai.chat.domain.ToolSpec
-import com.dsbuilder.ai.chat.domain.documentationPlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +30,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.time.Clock
 import java.util.UUID
 import kotlin.time.Duration
@@ -111,6 +109,7 @@ class RunChatTurnUseCase internal constructor(
         private val tools = mutableListOf<String>()
         private val missingPublications = mutableSetOf<String>()
         private var answerOnly = false
+        private val focusedRead = FocusedRead.from(command)
 
         suspend fun execute() {
             val halt = command.confirmed?.let { confirmed ->
@@ -163,9 +162,7 @@ class RunChatTurnUseCase internal constructor(
                         // Пустой ответ не попадает ни в поток, ни в историю: пользователь видит понятную ошибку.
                         error(ERROR_EMPTY_REPLY, "Ассистент не дал ответа. Попробуйте переформулировать просьбу.")
                     } else {
-                        val reply = guardedReply(response.text)
-                        history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
-                        emit(ChatEvent.Message(reply))
+                        reply(response.text)
                     }
                     false
                 }
@@ -273,10 +270,10 @@ class RunChatTurnUseCase internal constructor(
         private suspend fun runCalls(calls: List<ToolCall>): Boolean {
             // Провайдер повторил вызов, даже когда последний запрос уже не предлагал инструментов.
             if (answerOnly) {
-                val reply = "В документации этой дизайн-системы не удалось найти подтверждённый пример " +
-                    "для запрошенной платформы."
-                history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
-                emit(ChatEvent.Message(reply))
+                reply(
+                    "В документации этой дизайн-системы не удалось найти подтверждённый пример " +
+                        "для запрошенной платформы.",
+                )
                 return false
             }
             val batch = CallBatch()
@@ -291,12 +288,17 @@ class RunChatTurnUseCase internal constructor(
                     batch.executed.map { (_, result) -> ChatMessage(ChatRole.TOOL, toolResult = result) }
             }
             batch.finish?.let { (code, message) -> error(code, message) }
+            batch.answer?.let {
+                stopReason()?.let { (code, message) -> error(code, message) } ?: reply(it)
+                return false
+            }
             return batch.finish == null && batch.pending == null
         }
 
-        private fun ToolCall.publicationKey(): String? {
-            if (name != "documentation_search") return null
-            return (arguments["platform"] as? JsonPrimitive)?.content?.let(::documentationPlatform)
+        private fun reply(text: String) {
+            val reply = guardedReply(text)
+            history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
+            emit(ChatEvent.Message(reply))
         }
 
         /** Обрабатывает один вызов ответа модели; false — остальные вызовы ответа не выполняются. */
@@ -385,7 +387,8 @@ class RunChatTurnUseCase internal constructor(
             if (write && !result.isError) writes++
             emitFinished(result)
             batch.executed += prepared to result
-            return true
+            batch.answer = focusedRead?.answer(prepared, result)
+            return batch.answer == null
         }
 
         /** Ставит вызов на подтверждение; false — черновик не прочитан, и вызов получил ошибку. */
@@ -499,6 +502,7 @@ class RunChatTurnUseCase internal constructor(
     private class CallBatch {
         val executed = mutableListOf<Pair<ToolCall, ToolResult>>()
         var pending: ToolCall? = null
+        var answer: String? = null
         var finish: Pair<String, String>? = null
     }
 
