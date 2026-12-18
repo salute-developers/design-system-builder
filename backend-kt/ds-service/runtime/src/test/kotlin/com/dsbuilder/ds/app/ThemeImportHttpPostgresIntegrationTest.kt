@@ -120,6 +120,21 @@ class ThemeImportHttpPostgresIntegrationTest {
                 assertEquals("color", importedPrimary.getValue("type").jsonPrimitive.content)
                 val values = api.get("/api/design-systems/$system/tenants/$tenant/token-values").jsonArray
                 assertTrue(values.isNotEmpty())
+                // Стопы за краем градиентной линии и эллипс Radial импортируются как есть на всех платформах.
+                val cardId = definitions.single {
+                    it.jsonObject.getValue("name").jsonPrimitive.content == "surface.default.transparent-card"
+                }.jsonObject.getValue("id").jsonPrimitive.content
+                val card = values.map { it.jsonObject }
+                    .filter { it.getValue("tokenId").jsonPrimitive.content == cardId }
+                fun cardValue(platform: String) =
+                    card.single {
+                        it.getValue("platform").jsonPrimitive.content == platform &&
+                            it.getValue("mode").jsonPrimitive.content == "dark"
+                    }.getValue("value").toString()
+                assertTrue("269.94%" in cardValue("web"), cardValue("web"))
+                assertTrue("radial-gradient(88.00% 150.00% at 0% 100%" in cardValue("web"), cardValue("web"))
+                assertTrue(""""#007D80"""" in cardValue("web") && "rgb(" !in cardValue("web"), cardValue("web"))
+                listOf("ios", "android").forEach { assertTrue("[0.1393,2.6994]" in cardValue(it), cardValue(it)) }
                 val replay = upload(bytes, "one", "Imported")
                 assertEquals(HttpStatusCode.Created, replay.status, replay.bodyAsText())
                 assertEquals(body, replay.bodyAsText())
@@ -167,14 +182,16 @@ internal fun themeImportArchive(invalidColor: Boolean, primaryEnabled: Boolean =
         {"name":"dark.text.default.primary","type":"color","displayName":"Imported primary",
          "description":"Archive description","enabled":$primaryEnabled}]}"""
     val gradient = """{"dark.surface.default.transparent-card":[{
-        "kind":"linear","locations":[0,1],"colors":["#FFFFFF","#000000"],"angle":90},
+        "kind":"linear","locations":[0.1393,2.6994],"colors":["#FFFFFF","#000000"],"angle":90},
         {"kind":"angular","locations":[0,1],"colors":["#FFFFFF","#000000"],
          "centerX":0.5,"centerY":0.5,"startAngle":0,"endAngle":360},
         {"kind":"color","background":"#FFFFFF"}]}"""
     val files = linkedMapOf("meta.json" to meta)
     listOf("web", "ios", "android").forEach { platform ->
         files["$platform/${platform}_gradient.json"] = if (platform == "web") {
-            """{"dark.surface.default.transparent-card":["#FFFFFF"]}"""
+            // Эллипс Radial — как в `dark.text.default.accent-gradient` темы sdds_bizcom.
+            """{"dark.surface.default.transparent-card":["linear-gradient(90deg, #FFFFFF 13.93%, #000000 269.94%)",
+                "radial-gradient(88.00% 150.00% at 0% 100%, #00789999 0%, #197D6100 100%)", "rgb(0, 125, 128)"]}"""
         } else {
             gradient
         }

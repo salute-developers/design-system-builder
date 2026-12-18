@@ -116,7 +116,11 @@ private fun readWeb(value: JsonElement): Paint? {
         }
         is WebGradientLayer.Radial -> {
             fields["Центр"] = center(layer.centerX, layer.centerY)
-            fields["Радиус"] = text(layer.radius, "%")
+            fields["Радиус"] = if (layer.radiusX == layer.radiusY) {
+                text(layer.radiusX, "%")
+            } else {
+                center(layer.radiusX, layer.radiusY)
+            }
             "radial"
         }
         is WebGradientLayer.Conic -> {

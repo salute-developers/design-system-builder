@@ -646,7 +646,10 @@ describe('assembleComposePreviewPayload', () => {
         it.each([
             ['radial gradient', { kind: 'radial', colors: ['#FFFFFF', '#000000'], locations: [0, 1] }],
             ['single stop', { kind: 'linear', colors: ['#FFFFFF'], locations: [0], angle: 0 }],
-            ['location out of range', { kind: 'linear', colors: ['#FFFFFF', '#000000'], locations: [0, 2], angle: 0 }],
+            [
+                'location not a number',
+                { kind: 'linear', colors: ['#FFFFFF', '#000000'], locations: [0, 'x'], angle: 0 },
+            ],
             ['mismatched lengths', { kind: 'linear', colors: ['#FFFFFF', '#000000'], locations: [0], angle: 0 }],
             ['invalid colour', { kind: 'linear', colors: ['#FFFFFF', 'red'], locations: [0, 1], angle: 0 }],
             ['invalid solid layer', { kind: 'color', background: '[general.red.500]' }],

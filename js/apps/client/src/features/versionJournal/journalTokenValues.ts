@@ -131,17 +131,20 @@ export interface JournalPaintSource {
 
 /** Параметры градиента под названиями редактора; геометрия другого типа не показывается. */
 const gradientParameters = ({ model }: Extract<Paint, { kind: 'gradient' }>) => {
-    const [angle, from, centerX, centerY, radius] = [
+    const [angle, from, centerX, centerY, radius, radiusY] = [
         model.angle,
         model.from,
         model.centerX,
         model.centerY,
         model.radius,
+        model.radiusY,
     ].map((value) => Number(value.toFixed(3)));
+    // Эллипс показывает оба радиуса, как журнал ds-service; у круга радиус один.
+    const radii = [...new Set([radius, radiusY])].map((value) => `${value}%`).join(' · ');
     const center: [string, string] = ['Центр', `${centerX}% · ${centerY}%`];
     const geometry: Record<typeof model.type, Array<[string, string]>> = {
         linear: [['Угол', `${angle}°`]],
-        radial: [center, ['Радиус', `${radius}%`]],
+        radial: [center, ['Радиус', radii]],
         conic: [center, ['Начальный угол', `${from}°`]],
     };
     return new Map<string, JournalValue>([

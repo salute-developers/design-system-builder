@@ -78,6 +78,25 @@ describe('normalizeWebTokenValue', () => {
         expect(normalizeWebTokenValue('gradient', ['radial-gradient(#000, #fff)'], 'g')).toMatchObject({ ok: false });
     });
 
+    it('clips gradient stops beyond the line with the gradient color at the edge instead of clamping', () => {
+        expect(
+            normalized('gradient', ['linear-gradient(111deg, rgb(255, 255, 255) 13.93%, rgb(243, 27, 49) 269.94%)'])
+                .value,
+        ).toEqual({
+            type: 'gradient',
+            layers: [
+                {
+                    kind: 'linear',
+                    angle: 111,
+                    stops: [
+                        { color: '#FFFFFFFF', position: 0.1393 },
+                        { color: '#FBB2BAFF', position: 1 },
+                    ],
+                },
+            ],
+        });
+    });
+
     it('parses the solid color layer of a gradient value', () => {
         expect(normalized('gradient', [{ kind: 'color', background: '#666666FF' }]).value).toEqual(
             normalized('gradient', ['#666666FF']).value,

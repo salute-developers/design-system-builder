@@ -17,6 +17,7 @@ import type {
     PreviewStyleDraft,
     PreviewThemeTokenDraft,
 } from './draft';
+import { normalizeNativeLayer } from '../modules/colorTokens/domain/nativeGradientNormalization';
 import { isTokenName, normalizeWebTokenValue, parseWebColor } from './webTokenValues';
 
 export type AssemblyResult =
@@ -587,7 +588,9 @@ const normalizeGradient = (token: PreviewThemeTokenDraft, raw: JsonValue): Previ
     // Сплошное значение платформы градиентного семейства хранится строкой: оно разбирается как слой `color`.
     const solid = Array.isArray(raw) && raw.length === 1 ? raw[0] : raw;
     const source = typeof solid === 'string' ? [{ kind: 'color', background: solid }] : objectsOf(raw);
-    const layers = source.map((layer) => {
+    const layers = source.map((stored) => {
+        // Хранимые стопы могут выходить за 0–1 (как в Figma); payload превью принимает только 0–1.
+        const layer = normalizeNativeLayer(stored);
         if (layer.kind === 'color') {
             // Сплошной слой протокол превью передаёт линейным градиентом из двух одинаковых стопов.
             const color = colorFrom(layer.background);

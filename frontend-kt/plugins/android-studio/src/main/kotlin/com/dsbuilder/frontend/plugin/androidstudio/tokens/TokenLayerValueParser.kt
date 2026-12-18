@@ -1,5 +1,7 @@
 package com.dsbuilder.frontend.plugin.androidstudio.tokens
 
+import com.dsbuilder.frontend.feature.theme.domain.NativeGradientNormalizer
+import com.dsbuilder.frontend.feature.theme.domain.NativeGradientPlatform
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -9,7 +11,13 @@ import kotlinx.serialization.json.floatOrNull
 internal fun parseGradientValue(platform: TokenPlatform?, value: JsonElement): TokenValuePayload {
     if (!isStructuredPlatform(platform)) return TokenValuePayload.Unsupported
     val array = value as? JsonArray ?: return TokenValuePayload.Unsupported
-    val layers = array.mapNotNull { (it as? JsonObject)?.let(::parseGradientLayer) }
+    // Свотч рисует Skia, которая зажимает стопы в 0..1: хранимые стопы за краем сначала нормализуются.
+    val nativePlatform = when (platform) {
+        TokenPlatform.IOS -> NativeGradientPlatform.IOS
+        else -> NativeGradientPlatform.ANDROID
+    }
+    val normalized = NativeGradientNormalizer.normalize(nativePlatform, array) as JsonArray
+    val layers = normalized.mapNotNull { (it as? JsonObject)?.let(::parseGradientLayer) }
     if (layers.isEmpty()) return TokenValuePayload.Unsupported
     return TokenValuePayload.GradientValue(layers)
 }

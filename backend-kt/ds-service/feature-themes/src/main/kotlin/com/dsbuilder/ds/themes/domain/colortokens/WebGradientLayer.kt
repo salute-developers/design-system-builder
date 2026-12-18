@@ -12,10 +12,12 @@ sealed interface WebGradientLayer {
         override val stops: List<GradientStop>,
     ) : WebGradientLayer
 
-    /** `radial-gradient(<r>% <r>% at <x>% <y>%, …)`. */
+    /** `radial-gradient(<rx>% <ry>% at <x>% <y>%, …)`: круг при равных радиусах, иначе эллипс. */
     data class Radial(
-        /** Радиус в процентах. */
-        val radius: Double,
+        /** Радиус по горизонтали в процентах. */
+        val radiusX: Double,
+        /** Радиус по вертикали в процентах. */
+        val radiusY: Double,
         /** Центр по горизонтали в процентах. */
         val centerX: Double,
         /** Центр по вертикали в процентах. */

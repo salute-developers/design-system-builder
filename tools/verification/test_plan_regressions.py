@@ -48,6 +48,14 @@ class ReviewSelectionTest(unittest.TestCase):
         self.assertTrue(result['jobs']['client'])
         self.assertEqual(result['packages'], ['js/apps/client'])
 
+    def test_native_gradient_vectors_select_kotlin_and_client_consumers(self):
+        path = 'frontend-kt/feature-theme/src/jvmTest/resources/native-gradient-normalization-vectors.json'
+        self.assertTrue((graph.ROOT / path).is_file())
+        result = self.select(path)
+        self.assertTrue(result['jobs']['client'])
+        self.assertIn('js/apps/client', result['packages'])
+        self.assertIn('frontend-kt', result['contours'])
+
     def test_all_oauth_external_inputs_select_jvm_contract_and_transitive_consumers(self):
         paths = ('backend-kt/identity-gateway/keycloak/dsbuilder-realm.json',
                  'backend-kt/identity-gateway/keycloak/studio-plugin-client.json',

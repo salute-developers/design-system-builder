@@ -1639,12 +1639,13 @@ describe('ColorTokensScreen: градиенты', () => {
         ]);
 
         fireEvent.change(type, { target: { value: 'conic' } });
-        commitNumber(picker, 'Начальный угол', '90');
+        // 180°: Android начинает Conic справа (угол CSS 90°), поэтому его стопы сдвигаются и значение расходится с web.
+        commitNumber(picker, 'Начальный угол', '180');
         expect(field('Dark')).toHaveValue('');
         expect(field('Dark')).toHaveAttribute('placeholder', 'Переопределено в платформе');
         expect(
             within(picker).getByText(
-                'На Android начальный угол 90° передаётся сдвигом стопов: в формате angular угла нет',
+                'На Android начальный угол 180° передаётся сдвигом стопов: в формате angular угла нет',
             ),
         ).toBeInTheDocument();
 
@@ -1657,12 +1658,34 @@ describe('ColorTokensScreen: градиенты', () => {
         await waitFor(() =>
             expect(lastUpdate()('accent-0', 'web', 'dark')?.value).toEqual([
                 expect.stringMatching(
-                    /^conic-gradient\(from 90deg at 30% 50%, \[general\.green\.500\] 0%, #[0-9A-F]{8} 80%, #FFFFFF 100%\)$/,
+                    /^conic-gradient\(from 180deg at 30% 50%, \[general\.green\.500\] 0%, #[0-9A-F]{8} 80%, #FFFFFF 100%\)$/,
                 ),
             ]),
         );
         const ios = lastUpdate()('accent-0', 'ios', 'dark')?.value as Array<Record<string, unknown>>;
-        expect(ios[0]).toMatchObject({ kind: 'angular', startAngle: 90, endAngle: 450 });
+        // Угол CSS 180° — 90° SwiftUI: оборот −270…90.
+        expect(ios[0]).toMatchObject({ kind: 'angular', startAngle: -270, endAngle: 90 });
+    });
+
+    it('позиция стопа за 100 % сохраняется как есть, маркер упирается в край полосы', async () => {
+        darkGradient();
+        repository.updateValues.mockResolvedValue({ editRevision: 0, type: 'gradient' });
+        await renderScreen('maintainer', [], [], { palette: PALETTE });
+        const picker = openPicker('Dark');
+        const position = within(picker).getByRole('textbox', { name: 'Позиция стопа 2' });
+        expect(position).toHaveAttribute('title', 'От −1000 до 1000 %');
+
+        commitNumber(picker, 'Позиция стопа 2', '269.94');
+
+        await waitFor(() =>
+            expect(lastUpdate()('accent-0', 'web', 'dark')?.value).toEqual([expect.stringMatching(/ 269\.94%\)$/)]),
+        );
+        expect(within(picker).getByRole('button', { name: 'Gradient stop 2' })).toHaveStyle({ left: '100%' });
+
+        const updates = repository.updateValues.mock.calls.length;
+        commitNumber(picker, 'Позиция стопа 2', '1000.1');
+        expect(within(picker).getByRole('textbox', { name: 'Позиция стопа 2' })).toHaveValue('269.94');
+        expect(repository.updateValues.mock.calls.length).toBe(updates);
     });
 
     it('цвет стопа выбирается в отдельном окне, окно градиента остаётся открытым', async () => {
@@ -1785,8 +1808,8 @@ describe('ColorTokensScreen: градиенты', () => {
         const picker = screen.getByRole('dialog', { name: /^Color picker: .*, Android$/ });
         expect(within(picker).getByRole('group', { name: 'Центр градиента' })).toBeInTheDocument();
         expect(within(picker).queryByRole('slider', { name: 'Начальный угол' })).toBeNull();
-        // Без своего значения поле показывает Web, из которого строится Android; угол Android задаётся выбором цвета.
-        expect(field('Dark, Android')).toHaveValue('Конический · 0°');
+        // Своё значение Android: угла нет, Conic Android начинается справа — угол CSS 90°.
+        expect(field('Dark, Android')).toHaveValue('Конический · 90°');
     });
 
     it('переименовывает токен на месте в заголовке инспектора', async () => {
