@@ -20,6 +20,7 @@ import {
 import {
     formatWebLayer,
     GRADIENT_TYPE_LABELS,
+    NATIVE_CONIC_OFFSET,
     gradientColorAt,
     referenceLabel,
     STOP_POSITION_LIMIT,
@@ -607,8 +608,8 @@ const GradientPicker = ({
     const resolved = (color: string) => resolveColor(color) ?? 'transparent';
     const planeCss = formatWebLayer({
         ...model,
-        // У своего значения Android начального угла Conic нет: превью начинается с 0°.
-        from: platform === 'android' ? 0 : model.from,
+        // У своего значения Android начального угла Conic нет: Android начинает его справа, превью — с 90°.
+        from: platform === 'android' ? NATIVE_CONIC_OFFSET : model.from,
         stops: stops.map((stop) => ({ ...stop, color: resolved(stop.color) })),
     });
     const barCss = `linear-gradient(90deg, ${[...stops]

@@ -81,17 +81,27 @@ internal class TokenValueNormalizer {
         }
     }
 
-    /** Градиент iOS и Android — с нормализованными стопами: генераторы plasma принимают только 0..1. */
+    /**
+     * Градиент iOS и Android — с нормализованными стопами и углами: генераторы plasma принимают только 0..1 и
+     * −360…360. Углы, которые в этот диапазон не сдвигаются, — ошибка: генерация всей темы на них упадёт.
+     */
     private fun normalizeGradient(
         token: Token,
         tokenValue: TokenValue,
     ): TokenValueNormalizationResult {
         val result = normalizeArray(token, tokenValue)
         val native = NATIVE_GRADIENT_PLATFORMS[tokenValue.platform]
-        return if (native != null && result is TokenValueNormalizationResult.Success) {
-            TokenValueNormalizationResult.Success(NativeGradientNormalizer.normalize(native, result.value))
+        if (native == null || result !is TokenValueNormalizationResult.Success) return result
+        val normalized = NativeGradientNormalizer.normalize(native, result.value)
+        val angles = NativeGradientNormalizer.outOfRangeAngles(normalized)
+        return if (angles == null) {
+            TokenValueNormalizationResult.Success(normalized)
         } else {
-            result
+            TokenValueNormalizationResult.Failed(
+                "Error: Gradient angles ${angles.joinToString("…") { it.toString().removeSuffix(".0") }}° of " +
+                    "`${token.name}` on ${tokenValue.platform.directoryName} are outside -360..360 " +
+                    "and cannot be shifted there by whole turns. Change the platform value.",
+            )
         }
     }
 

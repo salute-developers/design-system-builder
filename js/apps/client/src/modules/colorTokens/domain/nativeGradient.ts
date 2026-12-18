@@ -21,8 +21,15 @@ export interface NativeLayer {
 }
 
 /**
- * Стопы Android для Conic с начальным углом [from]: в слое `angular` угла нет, поэтому стопы сдвигаются по кругу
- * на `from / 360`, а на шов в позиции 0 и 1 ставится цвет градиента в точке `1 − from / 360`. Сдвиг по кругу
+ * Отсчёт угла Conic у SwiftUI и Android (`SweepGradient`) — вправо, у CSS — вверх: угол CSS `A` на iOS и Android —
+ * `A − 90`.
+ */
+export const NATIVE_CONIC_OFFSET = 90;
+
+/**
+ * Стопы Android для Conic с начальным углом CSS [from]: в слое `angular` угла нет, а Android начинает градиент справа,
+ * поэтому стопы сдвигаются по кругу на `s = (from − 90) / 360` по модулю 1, а на шов в позиции 0 и 1 ставится цвет
+ * градиента в точке `1 − s`. Сдвиг по кругу
  * определён только для оборота 0–360°, поэтому стопы за пределами 0–100 сначала обрезаются по краям с цветом
  * градиента на границе — для конического градиента это точное преобразование. Крайние цвета продлеваются стопами в
  * 0 и 100, как в CSS: иначе после сдвига на месте шва исходного градиента цвета смешались бы, а не сменились резко.
@@ -32,7 +39,8 @@ export const rotatedConicStops = (
     from: number,
     resolve: StopColorResolver = hexOnly,
 ): GradientStopModel[] => {
-    const shift = (((from % 360) + 360) % 360) / 360;
+    const start = from - NATIVE_CONIC_OFFSET;
+    const shift = (((start % 360) + 360) % 360) / 360;
     const sorted = [...stops].sort((a, b) => a.position - b.position);
     const ordered = clipStops(
         sorted.map((stop) => ({ color: stop.color, position: stop.position / 100 })),
@@ -91,9 +99,10 @@ export const formatNativeLayer = (
             ? { kind: 'radial', ...fields, centerX, centerY, startRadius: 0, endRadius: radius }
             : { kind: 'radial', ...fields, centerX, centerY, radius };
     if (androidConic) return { kind: 'angular', ...fields, centerX, centerY };
-    // Генератор plasma-ios принимает углы только от −360 до 360: начальный угол приводится к (−360, 0], оборот — к
-    // нему + 360 (90 → −270…90, −400 → −40…320).
-    const startAngle = model.from - 360 * Math.ceil(model.from / 360);
+    // Угол CSS `A` на iOS — `A − 90`. Генератор plasma-ios принимает углы только от −360 до 360: начальный угол
+    // приводится к (−360, 0], оборот — к нему + 360 (from 0 → −90…270, 90 → 0…360, 180 → −270…90).
+    const native = model.from - NATIVE_CONIC_OFFSET;
+    const startAngle = native - 360 * Math.ceil(native / 360);
     return { kind: 'angular', ...fields, startAngle, endAngle: startAngle + 360, centerX, centerY };
 };
 
@@ -163,9 +172,10 @@ export const parseNativeLayer = (layer: NativeLayer, platform: NativePlatform): 
         return target ? [[target, PERCENT_FIELDS.has(target) ? Number((value * 100).toFixed(6)) : value]] : [];
     });
     const model: GradientModel = { ...GRADIENT_DEFAULTS, ...Object.fromEntries(values), type: geometry.type, stops };
-    // Radial платформы — круг: вертикальный радиус равен горизонтальному. Начальный угол — в 0–360°: iOS хранит
-    // `from − 360` при from > 0.
-    return { ...model, radiusY: model.radius, from: ((model.from % 360) + 360) % 360 };
+    // Radial платформы — круг: вертикальный радиус равен горизонтальному. Начальный угол iOS `S` — угол CSS `S + 90`,
+    // приведённый к 0–360° (−270 → 180); у Android угла нет, его Conic начинается справа — угол CSS 90°.
+    const from = model.from + Number(geometry.type === 'conic') * NATIVE_CONIC_OFFSET;
+    return { ...model, radiusY: model.radius, from: ((from % 360) + 360) % 360 };
 };
 
 /** Цвет сплошного значения платформы: строка, массив из одной строки или один слой `color`; иначе `null`. */

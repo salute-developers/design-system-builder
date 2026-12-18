@@ -133,13 +133,19 @@ const scaleRadial = (layer: NormalizableLayer, farthest: number): [NormalizableL
 };
 
 const TURN = 360;
+/** Поля углов слоя: `startAngle` и `endAngle` у `angular` iOS, `angle` у `linear`. */
+const ANGLE_FIELDS = ['startAngle', 'endAngle', 'angle'];
+/** Поля углов, которые есть у слоя числом: поле `null` или не число не сдвигается, как в нормализаторе Kotlin. */
+const angleFields = (layer: NormalizableLayer) => ANGLE_FIELDS.filter((field) => typeof layer[field] === 'number');
 
 /**
- * Сдвиг углов `angular` iOS на целые обороты, после которого оба угла в −360…360 (генератор plasma-ios принимает
- * только их); 0 — сдвиг не нужен, у слоя нет углов или дуга длиннее 720° и в диапазон не помещается.
+ * Сдвиг углов слоя на целые обороты, после которого все они в −360…360 (генераторы plasma-ios и plasma-android
+ * принимают только их); 0 — сдвиг не нужен, у слоя нет углов или дуга в диапазон не помещается.
  */
-export const angleShift = ({ startAngle, endAngle }: NormalizableLayer): number => {
-    const [low, high] = [Number(startAngle), Number(endAngle)].sort((a, b) => a - b);
+export const angleShift = (layer: NormalizableLayer): number => {
+    const angles = angleFields(layer).map((field) => layer[field] as number);
+    // У слоя без углов min и max бесконечны, оборотов 0, и сдвиг 0.
+    const [low, high] = [Math.min(...angles), Math.max(...angles)];
     const turns = (overflow: number) => Math.ceil(Math.max(overflow, 0) / TURN) * TURN;
     const shift = turns(-TURN - low) - turns(high - TURN);
     return low + shift >= -TURN && high + shift <= TURN ? shift : 0;
@@ -158,11 +164,10 @@ export const normalizeNativeLayer = <T extends NormalizableLayer>(layer: T): T =
     // У слоя без углов сдвиг 0: сравнения с NaN ложны.
     const shift = angleShift(layer);
     if (!stops || (!oversized && !shift && stops.every(inRange))) return layer;
-    // Углы есть только у `angular` iOS; без сдвига они остаются как записаны.
+    // Без сдвига углы остаются как записаны.
     const angles = Object.fromEntries(
-        ['startAngle', 'endAngle']
+        angleFields(layer)
             .filter(() => shift !== 0)
-            .filter((field) => field in layer)
             .map((field) => [field, round(Number(layer[field]) + shift)]),
     );
     const farthest = stops[stops.length - 1].position;

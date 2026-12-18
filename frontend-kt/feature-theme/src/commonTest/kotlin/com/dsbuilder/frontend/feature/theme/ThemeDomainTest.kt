@@ -137,6 +137,39 @@ class ThemeDomainTest {
     }
 
     @Test
+    fun tokenValueNormalizerFailsOnAngularArcOutsideTurnRange() {
+        val normalizer = TokenValueNormalizer()
+        val gradient = token("gradient-token", "surface.default.conic-gradient", "gradient")
+        val layer = Json.parseToJsonElement(
+            """{"kind":"angular","startAngle":-400,"endAngle":300,"centerX":0.5,"centerY":0.5,""" +
+                """"locations":[0,1],"colors":["#FF0000FF","#0000FFFF"]}""",
+        )
+
+        val shiftable = Json.parseToJsonElement(
+            """{"kind":"linear","angle":450,"locations":[0,1],"colors":["#FF0000FF","#0000FFFF"]}""",
+        )
+
+        val ios = normalizer.normalize(gradient, tokenValue("gradient-token", Platform.IOS, value = listOf(layer)))
+        val android = normalizer.normalize(
+            gradient,
+            tokenValue("gradient-token", Platform.ANDROID, value = listOf(shiftable, layer)),
+        )
+        val linear = normalizer.normalize(
+            gradient,
+            tokenValue("gradient-token", Platform.ANDROID, value = listOf(shiftable)),
+        )
+
+        assertEquals(
+            "Error: Gradient angles -400…300° of `surface.default.conic-gradient` on ios are outside -360..360 and " +
+                "cannot be shifted there by whole turns. Change the platform value.",
+            (ios as TokenValueNormalizationResult.Failed).message,
+        )
+        assertTrue((android as TokenValueNormalizationResult.Failed).message.contains("on android"))
+        val angle = ((linear as TokenValueNormalizationResult.Success).value as JsonArray).single().jsonObject["angle"]
+        assertEquals(90.0, angle?.jsonPrimitive?.content?.toDouble())
+    }
+
+    @Test
     fun themeWritePlanMarksNormalizedGradientInMetaDescription() {
         val beyond = Json.parseToJsonElement(
             """{"kind":"linear","angle":111,"locations":[0.1393,2.6994],"colors":["#FFFFFFFF","#F31B31FF"]}""",

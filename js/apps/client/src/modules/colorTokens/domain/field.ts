@@ -39,7 +39,7 @@ export const colorField = (
     const base = { raw: value, paint, kind: paint?.kind ?? null, platforms: {}, missing: null };
     if (paint?.kind === 'gradient') {
         let missing: string | null = null;
-        // CSS-слои для отображения: слои платформы переводятся в CSS (Conic Android — с 0°), ссылки раскрываются.
+        // CSS-слои для отображения: слои платформы переводятся в CSS (Conic Android — с 90°: Android начинает его справа), ссылки раскрываются.
         const resolved = paint.layers
             .map((layer) => {
                 const native = layer as NativeLayer;

@@ -180,7 +180,8 @@ describe('построение iOS и Android из web', () => {
     });
 
     it('Conic: на iOS оборот в пределах −360…360, на Android — сдвиг стопов с цветом шва', () => {
-        const conic = 'conic-gradient(from 90deg at 25% 75%, #FF0000 0%, #0000FF 100%)';
+        // Отсчёт угла у SwiftUI и Android — вправо: `from 180deg` на iOS — 90° (оборот −270…90), на Android — сдвиг на ¼.
+        const conic = 'conic-gradient(from 180deg at 25% 75%, #FF0000 0%, #0000FF 100%)';
         expect(deriveNative([conic], 'ios')).toEqual([
             {
                 kind: 'angular',
@@ -203,7 +204,7 @@ describe('построение iOS и Android из web', () => {
         ]);
     });
 
-    it('Conic iOS: начальный угол пишется в (−360, 0], читается в 0–360°', () => {
+    it('Conic iOS: угол A пишется как A − 90 в (−360, 0], читается обратно в 0–360°', () => {
         const angles = (from: number) => {
             const [layer] = deriveNative(
                 [`conic-gradient(from ${from}deg at 50% 50%, #FF0000 0%, #0000FF 100%)`],
@@ -211,18 +212,21 @@ describe('построение iOS и Android из web', () => {
             );
             return [(layer as NativeLayer).startAngle, (layer as NativeLayer).endAngle];
         };
-        expect([angles(0), angles(-400), angles(720)]).toEqual([
+        expect([angles(0), angles(90), angles(180), angles(270), angles(-400), angles(720)]).toEqual([
+            [-90, 270],
             [0, 360],
-            [-40, 320],
-            [0, 360],
+            [-270, 90],
+            [-180, 180],
+            [-130, 230],
+            [-90, 270],
         ]);
         const [ios] = deriveNative(
             ['conic-gradient(from -90deg at 50% 50%, #FF0000 0%, #0000FF 100%)'],
             'ios',
         ) as NativeLayer[];
-        expect(ios).toMatchObject({ startAngle: -90, endAngle: 270 });
+        expect(ios).toMatchObject({ startAngle: -180, endAngle: 180 });
         const stored = { ...ios, startAngle: -270, endAngle: 90 };
-        expect(parseNativeLayer(stored, 'ios')?.from).toBe(90);
+        expect(parseNativeLayer(stored, 'ios')?.from).toBe(180);
     });
 
     it('сдвиг стопов Conic: крайние цвета продлеваются до шва', () => {
@@ -231,7 +235,7 @@ describe('построение iOS и Android из web', () => {
             { color: '#0000FF', position: 120 },
         ];
         // После обрезки 20 %…100 %: красный продлевается до 0, поэтому в 25 % резкая смена и сплошной красный до 45 %.
-        expect(rotatedConicStops(right, 90)).toEqual([
+        expect(rotatedConicStops(right, 180)).toEqual([
             { color: '#73008CFF', position: 0 },
             { color: '#3300CCFF', position: 25 },
             { color: '#FF0000', position: 25 },
@@ -243,7 +247,7 @@ describe('построение iOS и Android из web', () => {
             { color: '#0000FF', position: 80 },
         ];
         // После обрезки 0 %…80 %: синий продлевается до 100, поэтому сплошной синий 5 %…25 % и резкая смена в 25 %.
-        expect(rotatedConicStops(left, 90)).toEqual([
+        expect(rotatedConicStops(left, 180)).toEqual([
             { color: '#0D00F2FF', position: 0 },
             { color: '#0000FF', position: 5 },
             { color: '#0000FF', position: 25 },
@@ -258,14 +262,15 @@ describe('построение iOS и Android из web', () => {
             { color: '#FFFFFF', position: 50 },
             { color: '#000000', position: 100 },
         ];
-        expect(rotatedConicStops(stops, 180)).toEqual([
+        expect(rotatedConicStops(stops, 270)).toEqual([
             { color: '#FFFFFF', position: 0 },
             { color: '#FFFFFF', position: 0 },
             { color: '#000000', position: 50 },
             { color: '#000000', position: 50 },
             { color: '#FFFFFF', position: 100 },
         ]);
-        expect(rotatedConicStops(stops, 360)).toEqual(stops);
+        // `from 90deg` — начало справа, как у Android: сдвиг не нужен.
+        expect(rotatedConicStops(stops, 90)).toEqual(stops);
     });
 
     it('стоп за краем: iOS и Android получают ту же позицию, Android Conic — обрезку перед сдвигом', () => {
@@ -275,7 +280,7 @@ describe('построение iOS и Android из web', () => {
                 { kind: 'linear', locations: [0.1393, 2.6994], colors: ['#FFFFFFFF', '#F31B31FF'], angle: 111 },
             ]);
         const conic = parseWebLayer('conic-gradient(from 0deg at 50% 50%, #FFFFFF 0%, #000000 200%)')!;
-        expect(rotatedConicStops(conic.stops, 0)).toEqual([
+        expect(rotatedConicStops(conic.stops, 90)).toEqual([
             { color: '#FFFFFF', position: 0 },
             { color: '#808080FF', position: 100 },
         ]);
@@ -302,7 +307,8 @@ describe('построение iOS и Android из web', () => {
             centerX: 0.5,
             centerY: 0.5,
         });
-        expect(parseNativeLayer(formatNativeLayer(conic, 'android'), 'android')).toMatchObject({ from: 0 });
+        // Android начинает Conic справа: модель его слоя — угол CSS 90°.
+        expect(parseNativeLayer(formatNativeLayer(conic, 'android'), 'android')).toMatchObject({ from: 90 });
         expect(parseNativeLayer(formatNativeLayer(conic, 'ios'), 'ios')).toMatchObject({ from: 30 });
         expect(
             parseNativeLayer(

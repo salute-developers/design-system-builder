@@ -1081,6 +1081,230 @@
           ]
         }
       ]
+    },
+    {
+      "name": "linear-ios-angle-above-360-stops-beyond",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 450,
+          "locations": [
+            0,
+            2
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#800080FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-below-minus-360-stops-within",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": -450,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": -90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-android-angle-above-360-stops-within",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 450,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-360-unchanged",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-minus-360-unchanged",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": -360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": -360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-720-to-360",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 720,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-android-angle-above-360-stops-beyond",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 450,
+          "locations": [
+            -0.5,
+            1.5
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#BF0040FF",
+            "#4000BFFF"
+          ]
+        }
+      ]
     }
   ],
   "stops": [
