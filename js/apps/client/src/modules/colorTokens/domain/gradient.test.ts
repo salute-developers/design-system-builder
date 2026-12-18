@@ -15,12 +15,13 @@ import {
     validateColorValue,
     valueKind,
     withKind,
+    withRadius,
     writePaint,
     type GradientModel,
 } from '.';
 
 const resolve = (value: string) => (value.includes('missing') ? null : '#1A9E32FF');
-const defaults = { angle: 90, from: 0, centerX: 50, centerY: 50, radius: 50 };
+const defaults = { angle: 90, from: 0, centerX: 50, centerY: 50, radius: 50, radiusY: 50 };
 
 describe('web-градиент', () => {
     it('разбирает Linear, Radial и Conic по грамматике ds-service', () => {
@@ -56,14 +57,39 @@ describe('web-градиент', () => {
         ]);
     });
 
+    it('принимает стопы за краем градиентной линии и записывает их как есть', () => {
+        const layer = 'linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)';
+        const model = parseWebLayer(layer);
+        expect(model?.stops.map((stop) => stop.position)).toEqual([13.93, 269.94]);
+        expect(formatWebLayer(model!)).toBe(layer);
+        expect(parseWebLayer('linear-gradient(90deg, #FFFFFF -20%, #000000 100%)')?.stops[0].position).toBe(-20);
+    });
+
+    it('эллипс Radial из Figma: оба радиуса сохраняются, iOS и Android получают круг большего радиуса', () => {
+        const layer = 'radial-gradient(88% 150% at 0% 100%, #00789999 0%, #197D6100 100%)';
+        const model = parseWebLayer(layer)!;
+        expect(model).toMatchObject({ type: 'radial', radius: 88, radiusY: 150, centerX: 0, centerY: 100 });
+        expect(formatWebLayer(model)).toBe(layer);
+        expect(deriveNative([layer], 'ios')).toMatchObject([{ kind: 'radial', startRadius: 0, endRadius: 1.5 }]);
+        expect(deriveNative([layer], 'android')).toMatchObject([{ kind: 'radial', radius: 1.5 }]);
+        // Поле «Радиус» меняет оба радиуса в той же пропорции; при нулевом радиусе пропорции нет.
+        expect(withRadius(model, 44)).toMatchObject({ radius: 44, radiusY: 75 });
+        expect(withRadius({ ...model, radius: 0 }, 30)).toMatchObject({ radius: 30, radiusY: 30 });
+        // Radial платформы — круг: вертикальный радиус равен горизонтальному.
+        const native = { kind: 'radial', locations: [0, 1], colors: ['#000000FF', '#FFFFFFFF'], centerX: 0.5 };
+        expect(parseNativeLayer({ ...native, centerY: 0.5, radius: 0.7 }, 'android')).toMatchObject({
+            radius: 70,
+            radiusY: 70,
+        });
+    });
+
     it('не принимает формы вне грамматики', () => {
         for (const layer of [
             'linear-gradient(90deg, #FFFFFF 0%)',
             'linear-gradient(90deg, #FFFFFF 50%, #000000 10%)',
-            'linear-gradient(90deg, #FFFFFF 0%, #000000 120%)',
+            'linear-gradient(90deg, #FFFFFF 0%, #000000 1000.1%)',
             'linear-gradient(to right, #FFFFFF 0%, #000000 100%)',
             'linear-gradient(90deg, rgba(255, 255, 255, 0.09) 0%, #000000 100%)',
-            'radial-gradient(50% 40% at 50% 50%, #FFFFFF 0%, #000000 100%)',
             'conic-gradient(90deg at 50% 50%, #FFFFFF 0%, #000000 100%)',
             '#FFFFFF',
         ])
@@ -77,7 +103,7 @@ describe('web-градиент', () => {
         ];
         const model = { ...defaults, stops, type: 'linear' } satisfies GradientModel;
         expect(formatWebLayer(model)).toBe('linear-gradient(90deg, [general.green.500] 0%, #04C6C9 100%)');
-        expect(formatWebLayer({ ...model, type: 'radial', radius: 70, centerX: 30, centerY: 40 })).toBe(
+        expect(formatWebLayer({ ...model, type: 'radial', radius: 70, radiusY: 70, centerX: 30, centerY: 40 })).toBe(
             'radial-gradient(70% 70% at 30% 40%, [general.green.500] 0%, #04C6C9 100%)',
         );
         expect(formatWebLayer({ ...model, type: 'conic', from: 45.5 })).toBe(
@@ -190,6 +216,23 @@ describe('построение iOS и Android из web', () => {
             { color: '#FFFFFF', position: 100 },
         ]);
         expect(rotatedConicStops(stops, 360)).toEqual(stops);
+    });
+
+    it('стоп за краем: iOS и Android получают ту же позицию, Android Conic — обрезку перед сдвигом', () => {
+        const linear = 'linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)';
+        for (const platform of ['ios', 'android'] as const)
+            expect(deriveNative([linear], platform)).toEqual([
+                { kind: 'linear', locations: [0.1393, 2.6994], colors: ['#FFFFFFFF', '#F31B31FF'], angle: 111 },
+            ]);
+        const conic = parseWebLayer('conic-gradient(from 0deg at 50% 50%, #FFFFFF 0%, #000000 200%)')!;
+        expect(rotatedConicStops(conic.stops, 0)).toEqual([
+            { color: '#FFFFFF', position: 0 },
+            { color: '#808080FF', position: 100 },
+        ]);
+        expect(parseNativeLayer(formatNativeLayer(parseWebLayer(linear)!, 'ios'), 'ios')?.stops).toEqual([
+            { color: '#FFFFFFFF', position: 13.93 },
+            { color: '#F31B31FF', position: 269.94 },
+        ]);
     });
 
     it('разбирает слой платформы обратно в модель', () => {

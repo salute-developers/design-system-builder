@@ -1274,6 +1274,60 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     }
 
     @Test
+    fun `stops beyond the gradient line are stored and read as written on every platform`() {
+        IsolatedPostgresDatabase.create().use { postgres ->
+            integrationTestApplication {
+                application { partialCatalogModule(configuration(postgres)) }
+                val api = Api(client, postgres)
+                val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"f","projectName":"f"}""")
+                val tenant = api.createTenant(designSystemId, "a")
+                val created = api.call(
+                    "POST",
+                    "/api/design-systems/$designSystemId/tenants/$tenant/color-tokens",
+                    MAINTAINER,
+                    createBody(),
+                )
+                assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+                val base = api.body(created).jsonObject.getValue("value").jsonObject.array("members")
+                    .single { it.text("name") == "text.default.highlight" }.text("tokenId")
+                val revisions = api.revisions(designSystemId, tenant, base)
+                val values = listOf(
+                    item("web", "dark", FIGMA_WEB.toString(), revisions["web:dark"]),
+                    item("ios", "dark", FIGMA_NATIVE, revisions["ios:dark"], overridden = true),
+                    item("android", "dark", FIGMA_NATIVE, revisions["android:dark"], overridden = true),
+                )
+                val update = api.call(
+                    "PUT",
+                    "/api/design-systems/$designSystemId/tenants/$tenant/color-tokens/$base/values",
+                    EDITOR,
+                    """{"editRevision":0,"members":[{"tokenId":"$base","values":[${values.joinToString(",")}]}]}""",
+                )
+                assertEquals(HttpStatusCode.OK, update.status, update.bodyAsText())
+                assertEquals("gradient", api.body(update).jsonObject.text("type"))
+                val stored = api.values(designSystemId, tenant)
+                assertEquals(FIGMA_WEB, value(stored, base, "web", "dark").getValue("value"))
+                listOf("ios", "android").forEach { platform ->
+                    assertEquals(
+                        Json.parseToJsonElement(FIGMA_NATIVE),
+                        value(stored, base, platform, "dark").getValue("value"),
+                        platform,
+                    )
+                }
+
+                // Общая запись значения принимает те же стопы и отвергает позицию за −10…10.
+                val iosLight = value(stored, base, "ios", "light").text("id")
+                val single = "/api/design-systems/$designSystemId/token-values/$iosLight"
+                val patched = api.call("PATCH", single, EDITOR, """{"value":$FIGMA_NATIVE}""")
+                assertEquals(HttpStatusCode.OK, patched.status, patched.bodyAsText())
+                assertEquals(Json.parseToJsonElement(FIGMA_NATIVE), api.read(single).getValue("value"))
+                val tooFar = FIGMA_NATIVE.replace("2.6994", "10.5")
+                val rejected = api.call("PATCH", single, EDITOR, """{"value":$tooFar}""")
+                assertEquals(HttpStatusCode.BadRequest, rejected.status, rejected.bodyAsText())
+            }
+        }
+    }
+
+    @Test
     fun `rename revert keeps the family type derived from values`() {
         IsolatedPostgresDatabase.create().use { postgres ->
             integrationTestApplication {
@@ -2027,5 +2081,11 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
         val MODES = listOf("light", "dark")
         const val STEP = 500
         const val REFERENCE = "[general.green.500]"
+
+        /** Стоп за краем градиентной линии, как его даёт Figma (`surfaceNegativeGradient`). */
+        val FIGMA_WEB: JsonElement =
+            JsonArray(listOf(JsonPrimitive("linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)")))
+        const val FIGMA_NATIVE =
+            """[{"kind":"linear","locations":[0.1393,2.6994],"colors":["#FFFFFFFF","#F31B31FF"],"angle":111}]"""
     }
 }

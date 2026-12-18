@@ -24,7 +24,7 @@ internal class TokenValueNormalizer {
         FONT_FAMILY_TYPE to ::normalizeSingleObject,
         SHAPE_TYPE to ::normalizePlatformScalarOrObject,
         SPACING_TYPE to ::normalizePlatformScalarOrObject,
-        GRADIENT_TYPE to ::normalizeArray,
+        GRADIENT_TYPE to ::normalizeGradient,
         SHADOW_TYPE to ::normalizeArray,
     )
 
@@ -81,6 +81,20 @@ internal class TokenValueNormalizer {
         }
     }
 
+    /** Градиент iOS и Android — с нормализованными стопами: генераторы plasma принимают только 0..1. */
+    private fun normalizeGradient(
+        token: Token,
+        tokenValue: TokenValue,
+    ): TokenValueNormalizationResult {
+        val result = normalizeArray(token, tokenValue)
+        val native = NATIVE_GRADIENT_PLATFORMS[tokenValue.platform]
+        return if (native != null && result is TokenValueNormalizationResult.Success) {
+            TokenValueNormalizationResult.Success(NativeGradientNormalizer.normalize(native, result.value))
+        } else {
+            result
+        }
+    }
+
     private fun normalizeArray(
         token: Token,
         tokenValue: TokenValue,
@@ -100,3 +114,9 @@ internal sealed interface TokenValueNormalizationResult {
         val message: String,
     ) : TokenValueNormalizationResult
 }
+
+/** Платформы, градиент которых нормализуется: web передаётся как есть. */
+internal val NATIVE_GRADIENT_PLATFORMS = mapOf(
+    Platform.IOS to NativeGradientPlatform.IOS,
+    Platform.ANDROID to NativeGradientPlatform.ANDROID,
+)

@@ -1,5 +1,8 @@
 package com.dsbuilder.frontend.plugin.figma.export
 
+import com.dsbuilder.frontend.feature.theme.domain.NativeGradientNormalizer
+import com.dsbuilder.frontend.feature.theme.domain.NormalizedStop
+
 private const val CHANNEL_MAX = 255.0
 private const val PERCENT = 100.0
 private const val HEX_RADIX = 16
@@ -62,7 +65,7 @@ private fun parseStops(parts: List<String>): List<Pair<Double, PlanColor>>? {
     val parsed = parts.map { part ->
         val match = STOP.matchEntire(part.trim()) ?: return null
         val color = parseHex(match.groupValues[1]) ?: return null
-        color to match.groupValues[2].takeIf { it.isNotEmpty() }?.toDouble()?.div(PERCENT)
+        match.groupValues[1] to match.groupValues[2].takeIf { it.isNotEmpty() }?.toDouble()?.div(PERCENT)
     }
     if (parsed.size < 2) return null
     val positions = parsed.map { it.second }.toMutableList()
@@ -76,7 +79,13 @@ private fun parseStops(parts: List<String>): List<Pair<Double, PlanColor>>? {
         for (step in 1 until gap) positions[start + step] = from + (position - from) * step / gap
         start = index
     }
-    return parsed.mapIndexed { index, (color, _) -> positions[index]!!.coerceIn(0.0, 1.0) to color }
+    // Как в CSS, позиция не меньше предыдущей; стопы за 0..1 (как в Figma) обрезаются с цветом градиента на
+    // границе, а не зажимаются — иначе меняется цвет видимой части.
+    val ordered = positions.map { it!! }.runningReduce(::maxOf).zip(parsed) { position, (color, _) ->
+        NormalizedStop(color, position)
+    }
+    // Цвета стопов уже проверены, граничные — смесь проверенных.
+    return NativeGradientNormalizer.clipStops(ordered).map { stop -> stop.position to parseHex(stop.color)!! }
 }
 
 /** Делит аргументы CSS-функции по запятым верхнего уровня. */

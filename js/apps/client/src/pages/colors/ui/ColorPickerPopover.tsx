@@ -22,10 +22,12 @@ import {
     GRADIENT_TYPE_LABELS,
     gradientColorAt,
     referenceLabel,
+    STOP_POSITION_LIMIT,
     stopOpacity,
     withGradientType,
     withKind,
     withModel,
+    withRadius,
     withStopOpacity,
     type ColorFieldValue,
     type GradientModel,
@@ -539,9 +541,9 @@ const CenterPlane = ({
                     className="cp-gradient-radius"
                     style={{
                         left: `${model.centerX - model.radius}%`,
-                        top: `${model.centerY - model.radius}%`,
+                        top: `${model.centerY - model.radiusY}%`,
                         width: `${model.radius * 2}%`,
-                        height: `${model.radius * 2}%`,
+                        height: `${model.radiusY * 2}%`,
                     }}
                 />
             )}
@@ -717,7 +719,7 @@ const GradientPicker = ({
                             min={5}
                             max={150}
                             value={Math.round(model.radius)}
-                            onChange={(event) => setDraft({ ...model, radius: Number(event.target.value) })}
+                            onChange={(event) => setDraft(withRadius(model, Number(event.target.value)))}
                             onPointerUp={() => draft && commitModel(draft)}
                             onKeyUp={() => draft && commitModel(draft)}
                             onBlur={() => draft && commitModel(draft)}
@@ -726,7 +728,7 @@ const GradientPicker = ({
                             label="Радиус"
                             value={model.radius}
                             suffix="%"
-                            onCommit={(next) => commitModel({ ...model, radius: Math.min(150, Math.max(5, next)) })}
+                            onCommit={(next) => commitModel(withRadius(model, Math.min(150, Math.max(5, next))))}
                         />
                     </div>
                 )}
@@ -761,7 +763,11 @@ const GradientPicker = ({
                         type="button"
                         className={`cp-gradient-stop ${activeIndex === index ? 'is-active' : ''}`}
                         style={
-                            { left: `${stop.position}%`, '--stop-color': resolved(stop.color) } as React.CSSProperties
+                            {
+                                // Стоп за краем градиентной линии упирается в край полосы 0–100.
+                                left: `${Math.min(100, Math.max(0, stop.position))}%`,
+                                '--stop-color': resolved(stop.color),
+                            } as React.CSSProperties
                         }
                         aria-label={`Gradient stop ${index + 1}`}
                         aria-pressed={activeIndex === index}
@@ -801,11 +807,14 @@ const GradientPicker = ({
                                 key={`p:${index}:${stop.position}`}
                                 inputMode="decimal"
                                 aria-label={`Позиция стопа ${index + 1}`}
+                                title={`От −${STOP_POSITION_LIMIT} до ${STOP_POSITION_LIMIT} %`}
                                 onFocus={() => setActive(index)}
                                 onBlur={(event) => {
                                     const numeric = parseNumber(event.currentTarget.value);
-                                    if (Number.isFinite(numeric) && numeric !== stop.position)
-                                        setStop(index, { position: Math.min(100, Math.max(0, numeric)) });
+                                    // Позиция за 0–100 (как в Figma) сохраняется как есть; вне ±1000 — прежнее значение.
+                                    if (Math.abs(numeric) <= STOP_POSITION_LIMIT && numeric !== stop.position)
+                                        setStop(index, { position: numeric });
+                                    else event.currentTarget.value = String(Number(stop.position.toFixed(2)));
                                 }}
                                 onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
                             />

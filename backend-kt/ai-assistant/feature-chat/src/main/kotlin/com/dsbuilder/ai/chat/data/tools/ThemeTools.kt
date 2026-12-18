@@ -59,8 +59,13 @@ internal val themeTools = listOf(
             "A solid color is a string: HEX #RGB, #RRGGBB or #RRGGBBAA, or a palette reference " +
             "[type.shade.step] with optional [opacity], e.g. [general.blue.600][0.4]. Web gradient: array of " +
             "layer strings like \"linear-gradient(90deg, #FF0000 0%, [general.blue.600] 100%)\" " +
-            "(also radial-gradient, conic-gradient). iOS/Android gradient: array of layers {kind: " +
-            "linear|radial|angular, colors, locations, ...}; keep the shape returned by token_edit_data_get. " +
+            "(also \"radial-gradient(<rx>% <ry>% at <x>% <y>%, ...)\" whose two radii may differ, and " +
+            "conic-gradient). Stop positions may lie outside 0-100% (-1000..1000%), " +
+            "as Figma exports them, e.g. \"linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)\"; keep " +
+            "them as given. iOS/Android gradient: array of layers {kind: " +
+            "linear|radial|angular, colors, locations, ...} with locations = web position / 100 (may be " +
+            "outside 0..1); native radial is a circle, so an elliptical web radial maps to radius " +
+            "max(rx, ry) / 100; keep the shape returned by token_edit_data_get. " +
             "Returns the family type and the confirmed values with new editRevisions.",
         "tenants:write",
         ChatToolKind.WRITE,

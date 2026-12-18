@@ -10,7 +10,7 @@ data class ImportedTokenValue(
     val platform: String,
     /** Режим либо отсутствие режима. */
     val mode: String?,
-    /** Исходное значение архива. */
+    /** Значение архива; web-цвета `rgb()`/`rgba()` уже переведены в HEX. */
     val value: JsonElement,
     /** Путь файла внутри ZIP. */
     val path: String,

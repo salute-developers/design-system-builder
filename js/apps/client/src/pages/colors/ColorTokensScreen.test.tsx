@@ -1665,6 +1665,27 @@ describe('ColorTokensScreen: градиенты', () => {
         expect(ios[0]).toMatchObject({ kind: 'angular', startAngle: 90, endAngle: 450 });
     });
 
+    it('позиция стопа за 100 % сохраняется как есть, маркер упирается в край полосы', async () => {
+        darkGradient();
+        repository.updateValues.mockResolvedValue({ editRevision: 0, type: 'gradient' });
+        await renderScreen('maintainer', [], [], { palette: PALETTE });
+        const picker = openPicker('Dark');
+        const position = within(picker).getByRole('textbox', { name: 'Позиция стопа 2' });
+        expect(position).toHaveAttribute('title', 'От −1000 до 1000 %');
+
+        commitNumber(picker, 'Позиция стопа 2', '269.94');
+
+        await waitFor(() =>
+            expect(lastUpdate()('accent-0', 'web', 'dark')?.value).toEqual([expect.stringMatching(/ 269\.94%\)$/)]),
+        );
+        expect(within(picker).getByRole('button', { name: 'Gradient stop 2' })).toHaveStyle({ left: '100%' });
+
+        const updates = repository.updateValues.mock.calls.length;
+        commitNumber(picker, 'Позиция стопа 2', '1000.1');
+        expect(within(picker).getByRole('textbox', { name: 'Позиция стопа 2' })).toHaveValue('269.94');
+        expect(repository.updateValues.mock.calls.length).toBe(updates);
+    });
+
     it('цвет стопа выбирается в отдельном окне, окно градиента остаётся открытым', async () => {
         darkGradient();
         repository.updateValues.mockResolvedValue({ editRevision: 0, type: 'gradient' });

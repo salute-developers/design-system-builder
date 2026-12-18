@@ -69,6 +69,16 @@ const fixtures = () => {
             values: { android: [{ kind: 'color', background: '#123456' }] },
         },
         {
+            id: 'gradient.beyond',
+            type: 'gradient',
+            enabled: true,
+            values: {
+                android: [
+                    { kind: 'linear', angle: 111, locations: [0.1393, 2.6994], colors: ['#FFFFFFFF', '#F31B31FF'] },
+                ],
+            },
+        },
+        {
             id: 'shadow.test',
             type: 'shadow',
             enabled: true,
@@ -84,6 +94,16 @@ const fixtures = () => {
             states: [],
             value: `${type}.test`,
         });
+        // Стоп за краем градиентной линии: сборщик нормализует его до 0–1.
+        if (type === 'gradient')
+            resources.invariantProperties.push({
+                id: 'gradientBeyond',
+                name: 'gradientBeyond',
+                type,
+                composeParameters: ['gradientBeyond'],
+                states: [],
+                value: 'gradient.beyond',
+            });
     }
     const httpNested: ComponentPreviewDraft = {
         componentId: 'ButtonGroup', storyId: 'ButtonGroup', rendererPlatform: 'COMPOSE',

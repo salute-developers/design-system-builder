@@ -18,6 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 internal class ThemeArchiveParser(private val files: Map<String, ByteArray>) {
     private val types = setOf("color", "gradient", "fontFamily", "typography", "shadow", "shape", "spacing")
     private val platforms = listOf("web", "android", "ios")
+    private val colorTypes = setOf("color", "gradient")
 
     fun parse(): DsResult<ParsedThemeArchive> {
         val meta = objectFile("meta.json")
@@ -57,7 +58,8 @@ internal class ThemeArchiveParser(private val files: Map<String, ByteArray>) {
             } else {
                 validateValue(path, rawName, type, platform, value)
                 val (mode, normalized) = split(rawName)
-                ImportedTokenValue(normalized, platform, mode, value, path, rawName)
+                val stored = if (platform == "web" && type in colorTypes) WebRgbColor.toHex(value) else value
+                ImportedTokenValue(normalized, platform, mode, stored, path, rawName)
             }
         }
     }

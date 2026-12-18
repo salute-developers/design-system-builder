@@ -104,6 +104,12 @@ describe('значения цветовых токенов в терминах �
         ]);
     });
 
+    it('у эллипса Radial показывает оба радиуса', () => {
+        const circle = 'radial-gradient(88% 88% at 0% 100%, #00789999 0%, #197D6100 100%)';
+        const fields = journalPaintChange(web([circle]), web([circle.replace('88% 88%', '88% 150%')]), ['/value/0']);
+        expect(rows(fields)).toEqual([['Радиус', '88%', '88% · 150%', ['/value/0']]]);
+    });
+
     it('параметр слоя платформы отменяется путями своих полей', () => {
         const fields = journalPaintChange(ios(linear), ios(changed), ['/value/0/angle', '/value/0/colors/1']);
 

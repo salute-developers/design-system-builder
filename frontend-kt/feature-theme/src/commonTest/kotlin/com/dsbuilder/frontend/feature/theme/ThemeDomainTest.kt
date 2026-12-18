@@ -107,6 +107,97 @@ class ThemeDomainTest {
     }
 
     @Test
+    fun tokenValueNormalizerNormalizesNativeGradientStopsAndKeepsWeb() {
+        val normalizer = TokenValueNormalizer()
+        val gradient = token("gradient-token", "surface.default.negative-gradient", "gradient")
+        val layer = Json.parseToJsonElement(
+            """{"kind":"linear","angle":111,"locations":[0.1393,2.6994],"colors":["#FFFFFFFF","#F31B31FF"]}""",
+        )
+        val web = JsonPrimitive("linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)")
+
+        val ios = normalizer.normalize(gradient, tokenValue("gradient-token", Platform.IOS, value = listOf(layer)))
+        val android = normalizer.normalize(
+            gradient,
+            tokenValue("gradient-token", Platform.ANDROID, value = listOf(layer)),
+        )
+        val webValue = normalizer.normalize(gradient, tokenValue("gradient-token", Platform.WEB, value = listOf(web)))
+
+        listOf(ios, android).forEach { result ->
+            val layer = ((result as TokenValueNormalizationResult.Success).value as JsonArray).single().jsonObject
+            assertEquals(
+                listOf(0.1393, 1.0),
+                (layer.getValue("locations") as JsonArray).map { it.jsonPrimitive.content.toDouble() },
+            )
+            assertEquals(
+                listOf("#FFFFFFFF", "#FBB2BAFF"),
+                (layer.getValue("colors") as JsonArray).map { it.jsonPrimitive.content },
+            )
+        }
+        assertEquals(JsonArray(listOf(web)), (webValue as TokenValueNormalizationResult.Success).value)
+    }
+
+    @Test
+    fun themeWritePlanMarksNormalizedGradientInMetaDescription() {
+        val beyond = Json.parseToJsonElement(
+            """{"kind":"linear","angle":111,"locations":[0.1393,2.6994],"colors":["#FFFFFFFF","#F31B31FF"]}""",
+        )
+        val within = Json.parseToJsonElement(
+            """{"kind":"linear","angle":90,"locations":[0,1],"colors":["#FFFFFFFF","#F31B31FF"]}""",
+        )
+        val web = JsonPrimitive("linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)")
+        val result = ThemeWritePlanBuilder().build(
+            tenants = listOf(tenant()),
+            tokens = listOf(
+                token("negative", "surface.default.negative-gradient", "gradient"),
+                token("blank", "surface.default.blank-gradient", "gradient").copy(description = ""),
+                token("plain", "surface.default.plain-gradient", "gradient").copy(description = "Фон."),
+                token("spaces", "surface.default.spaces-gradient", "gradient").copy(description = "   "),
+                token("bang", "surface.default.bang-gradient", "gradient").copy(description = "Фон!  "),
+            ),
+            paletteItems = emptyList(),
+            valuesByTenantId = mapOf(
+                "tenant-a" to listOf(
+                    tokenValue("negative", Platform.IOS, "dark", listOf(beyond), null),
+                    tokenValue("negative", Platform.WEB, "dark", listOf(web), null),
+                    tokenValue("negative", Platform.IOS, "light", listOf(within), null),
+                    tokenValue("blank", Platform.ANDROID, "dark", listOf(beyond), null),
+                    tokenValue("plain", Platform.ANDROID, "dark", listOf(within), null),
+                    tokenValue("plain", Platform.WEB, "light", listOf(web), null),
+                    tokenValue("spaces", Platform.ANDROID, "", listOf(beyond), null),
+                    tokenValue("bang", Platform.IOS, "dark", listOf(within), null),
+                    tokenValue("bang", Platform.ANDROID, "dark", listOf(beyond), null),
+                ),
+            ),
+        ) as ThemeWritePlanBuildResult.Success
+
+        val meta = Json.parseToJsonElement(result.writePlan.files.first { it.relativePath == "meta.json" }.content)
+        val descriptions = (meta.jsonObject.getValue("tokens") as JsonArray).associate {
+            it.jsonObject.getValue("name").jsonPrimitive.content to
+                it.jsonObject.getValue("description").jsonPrimitive.content
+        }
+
+        assertEquals(
+            "Token. Градиент нормализован для iOS и Android",
+            descriptions.getValue("dark.surface.default.negative-gradient"),
+        )
+        assertEquals("Token", descriptions.getValue("light.surface.default.negative-gradient"))
+        assertEquals(
+            "Градиент нормализован для iOS и Android",
+            descriptions.getValue("dark.surface.default.blank-gradient"),
+        )
+        assertEquals("Фон.", descriptions.getValue("dark.surface.default.plain-gradient"))
+        assertEquals("Фон.", descriptions.getValue("light.surface.default.plain-gradient"))
+        assertEquals(
+            "Градиент нормализован для iOS и Android",
+            descriptions.getValue("surface.default.spaces-gradient"),
+        )
+        assertEquals(
+            "Фон! Градиент нормализован для iOS и Android",
+            descriptions.getValue("dark.surface.default.bang-gradient"),
+        )
+    }
+
+    @Test
     fun themeWritePlanWritesPaletteLinkedValuesAsReferences() {
         val result = ThemeWritePlanBuilder().build(
             tenants = listOf(tenant()),

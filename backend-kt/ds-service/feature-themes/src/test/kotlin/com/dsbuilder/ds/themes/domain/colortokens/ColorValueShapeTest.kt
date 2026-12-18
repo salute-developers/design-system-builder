@@ -37,6 +37,18 @@ class ColorValueShapeTest {
     }
 
     @Test
+    fun `native stops beyond the gradient line are kept as written`() {
+        val layer = """[{"kind":"linear","locations":[0.1393,2.6994],"colors":["#FFFFFFFF","#F31B31FF"],"angle":111}]"""
+        assertNull(ColorValueShape.nativeLayerViolation(ThemeTokenPlatform.IOS, json(layer)))
+        assertNull(ColorValueShape.nativeLayerViolation(ThemeTokenPlatform.ANDROID, json(layer)))
+        assertEquals(ColorValueKind.GRADIENT, ColorValueShape.kind(ThemeTokenPlatform.IOS, json(layer)))
+        val web = """["linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)"]"""
+        assertEquals(ColorValueKind.GRADIENT, ColorValueShape.kind(ThemeTokenPlatform.WEB, json(web)))
+        val negative = """[{"kind":"linear","locations":[-10,1],"colors":["#FFF","#000"],"angle":90}]"""
+        assertNull(ColorValueShape.nativeLayerViolation(ThemeTokenPlatform.ANDROID, json(negative)))
+    }
+
+    @Test
     fun `native layers are checked by the format of their platform`() {
         assertNull(ColorValueShape.nativeLayerViolation(ThemeTokenPlatform.IOS, json(IOS_LAYERS)))
         assertNull(ColorValueShape.nativeLayerViolation(ThemeTokenPlatform.ANDROID, json(ANDROID_LAYERS)))
@@ -47,7 +59,7 @@ class ColorValueShapeTest {
             """[{"kind":"linear","locations":[0],"colors":["#FFF"],"angle":90}]""",
             """[{"kind":"linear","locations":[0,1],"colors":["#FFF"],"angle":90}]""",
             """[{"kind":"linear","locations":[1,0],"colors":["#FFF","#000"],"angle":90}]""",
-            """[{"kind":"linear","locations":[0,2],"colors":["#FFF","#000"],"angle":90}]""",
+            """[{"kind":"linear","locations":[0,10.5],"colors":["#FFF","#000"],"angle":90}]""",
             """[{"kind":"linear","locations":[0,1],"colors":["red","#000"],"angle":90}]""",
             """[{"kind":"linear","locations":[0,1],"colors":["#FFF","#000"]}]""",
             """[{"kind":"radial","locations":[0,1],"colors":["#FFF","#000"],"centerX":2,"centerY":0.5,"radius":1}]""",

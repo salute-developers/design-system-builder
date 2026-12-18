@@ -1,6 +1,6 @@
 import {
     GRADIENT_DEFAULTS,
-    gradientColorAt,
+    STOP_POSITION_LIMIT,
     hex8,
     isColorString,
     parseWebLayer,
@@ -9,6 +9,7 @@ import {
     type GradientStopModel,
     type StopColorResolver,
 } from './gradient';
+import { clipStops, fractionColorAt, fractionStopsOf, hexOnly } from './nativeGradientNormalization';
 
 export type NativePlatform = 'ios' | 'android';
 export const NATIVE_PLATFORMS: readonly NativePlatform[] = ['ios', 'android'];
@@ -21,15 +22,21 @@ export interface NativeLayer {
 
 /**
  * Стопы Android для Conic с начальным углом [from]: в слое `angular` угла нет, поэтому стопы сдвигаются по кругу
- * на `from / 360`, а на шов в позиции 0 и 1 ставится цвет градиента в точке `1 − from / 360`.
+ * на `from / 360`, а на шов в позиции 0 и 1 ставится цвет градиента в точке `1 − from / 360`. Сдвиг по кругу
+ * определён только для оборота 0–360°, поэтому стопы за пределами 0–100 сначала обрезаются по краям с цветом
+ * градиента на границе — для конического градиента это точное преобразование.
  */
 export const rotatedConicStops = (
     stops: GradientStopModel[],
     from: number,
-    resolve?: StopColorResolver,
+    resolve: StopColorResolver = hexOnly,
 ): GradientStopModel[] => {
     const shift = (((from % 360) + 360) % 360) / 360;
-    const ordered = [...stops].sort((a, b) => a.position - b.position);
+    const sorted = [...stops].sort((a, b) => a.position - b.position);
+    const ordered = clipStops(
+        sorted.map((stop) => ({ color: stop.color, position: stop.position / 100 })),
+        resolve,
+    ).map((stop) => ({ color: stop.color, position: Number((stop.position * 100).toFixed(6)) }));
     if (shift === 0) return ordered;
     const moved = ordered.map((stop) => {
         const position = stop.position / 100 + shift;
@@ -37,7 +44,11 @@ export const rotatedConicStops = (
     });
     // Перенесённые за шов стопы идут первыми: так порядок не нарушается и резкий переход в точке `from` сохраняется.
     const around = [...moved.filter((stop) => stop.wrapped), ...moved.filter((stop) => !stop.wrapped)];
-    const seam = gradientColorAt(ordered, (1 - shift) * 100, resolve);
+    const seam = fractionColorAt(
+        ordered.map((stop) => ({ color: stop.color, position: stop.position / 100 })),
+        1 - shift,
+        resolve,
+    );
     return [
         { color: seam, position: 0 },
         ...around.map((stop) => ({ color: stop.color, position: Number((stop.position * 100).toFixed(6)) })),
@@ -63,8 +74,9 @@ export const formatNativeLayer = (
         colors: stops.map((stop) => hex8(stop.color)),
     };
     if (model.type === 'linear') return { kind: 'linear', ...fields, angle: model.angle };
-    const [centerX, centerY, radius] = [model.centerX, model.centerY, model.radius].map((value) =>
-        Number((value / 100).toFixed(6)),
+    // В форматах iOS и Android Radial только круговой: эллипс передаётся кругом большего радиуса (приближение).
+    const [centerX, centerY, radius] = [model.centerX, model.centerY, Math.max(model.radius, model.radiusY)].map(
+        (value) => Number((value / 100).toFixed(6)),
     );
     if (model.type === 'radial')
         return platform === 'ios'
@@ -116,22 +128,17 @@ const NATIVE_GEOMETRY: Record<
 /** Поля модели в процентах: в слое платформы они хранятся долями 0–1. */
 const PERCENT_FIELDS = new Set<string>(['centerX', 'centerY', 'radius']);
 
-/** Стопы слоя платформы: `locations` и `colors` одной длины, не меньше двух, позиции 0–1 не убывают. */
-const nativeStops = ({ locations, colors }: NativeLayer): GradientStopModel[] | null => {
-    if (!Array.isArray(locations) || !Array.isArray(colors) || locations.length !== colors.length) return null;
-    const stops = locations.map((location, index) => ({
-        color: colors[index] as string,
-        position: typeof location === 'number' ? Number((location * 100).toFixed(6)) : NaN,
+/**
+ * Стопы слоя платформы: `locations` и `colors` одной длины, не меньше двух, позиции от −10 до 10 (стоп за краем
+ * хранится как есть) не убывают.
+ */
+const nativeStops = (layer: NativeLayer): GradientStopModel[] | null => {
+    const stops = fractionStopsOf(layer)?.map((stop) => ({
+        ...stop,
+        position: Number((stop.position * 100).toFixed(6)),
     }));
-    const ordered = stops.every(
-        (stop, index) =>
-            typeof stop.color === 'string' &&
-            isColorString(stop.color) &&
-            stop.position >= 0 &&
-            stop.position <= 100 &&
-            (index === 0 || stop.position >= stops[index - 1].position),
-    );
-    return ordered && stops.length >= 2 ? stops : null;
+    const valid = stops?.every((stop) => isColorString(stop.color) && Math.abs(stop.position) <= STOP_POSITION_LIMIT);
+    return valid ? stops! : null;
 };
 
 /** Модель слоя платформы или `null`, если слой не градиент или в нём нет полей своего вида. */
@@ -144,7 +151,9 @@ export const parseNativeLayer = (layer: NativeLayer, platform: NativePlatform): 
         const value = layer[field] as number;
         return target ? [[target, PERCENT_FIELDS.has(target) ? Number((value * 100).toFixed(6)) : value]] : [];
     });
-    return { ...GRADIENT_DEFAULTS, ...Object.fromEntries(values), type: geometry.type, stops };
+    const model: GradientModel = { ...GRADIENT_DEFAULTS, ...Object.fromEntries(values), type: geometry.type, stops };
+    // Radial платформы — круг: вертикальный радиус равен горизонтальному.
+    return { ...model, radiusY: model.radius };
 };
 
 /** Цвет сплошного значения платформы: строка, массив из одной строки или один слой `color`; иначе `null`. */

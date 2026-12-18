@@ -1,17 +1,24 @@
 import { formatPaletteReference, parsePaletteReference } from '../../palette';
+import { fractionColorAt, hex8, hexOnly } from './nativeGradientNormalization';
+
+export { hex8 };
 
 export type GradientType = 'linear' | 'radial' | 'conic';
 export type ValueKind = 'color' | 'gradient';
 
-/** Стоп градиента: цвет — HEX (`#RRGGBB` или `#RRGGBBAA`) или ссылка `[type.shade.step][o]`, позиция 0–100. */
+/**
+ * Стоп градиента: цвет — HEX (`#RRGGBB` или `#RRGGBBAA`) или ссылка `[type.shade.step][o]`, позиция в процентах от
+ * −1000 до 1000: за пределами 0–100 стоп стоит за краем градиентной линии, как в Figma, и хранится как есть.
+ */
 export interface GradientStopModel {
     color: string;
     position: number;
 }
 
 /**
- * Модель одного слоя градиента: угол Linear, начальный угол Conic, центр Radial и Conic в процентах, радиус
- * Radial в процентах. Поля другого типа хранят значения по умолчанию, чтобы смена типа их не теряла.
+ * Модель одного слоя градиента: угол Linear, начальный угол Conic, центр Radial и Conic в процентах, радиусы
+ * Radial в процентах (`radius` по горизонтали, `radiusY` по вертикали; равны у круга). Поля другого типа хранят
+ * значения по умолчанию, чтобы смена типа их не теряла.
  */
 export interface GradientModel {
     type: GradientType;
@@ -20,6 +27,7 @@ export interface GradientModel {
     centerX: number;
     centerY: number;
     radius: number;
+    radiusY: number;
     stops: GradientStopModel[];
 }
 
@@ -31,9 +39,9 @@ const FUNCTION = /^\s*(linear|radial|conic)-gradient\((.*)\)\s*$/s;
 const LINEAR = new RegExp(`^(${SIGNED})deg$`);
 const RADIAL = new RegExp(`^(${UNSIGNED})%\\s+(${UNSIGNED})%\\s+at\\s+(${UNSIGNED})%\\s+(${UNSIGNED})%$`);
 const CONIC = new RegExp(`^from\\s+(${SIGNED})deg\\s+at\\s+(${UNSIGNED})%\\s+(${UNSIGNED})%$`);
-const STOP = new RegExp(
-    String.raw`^(#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?|\[[^\]\s]+](?:\[[^\]\s]+])?)\s+(${UNSIGNED})%$`,
-);
+const STOP = new RegExp(String.raw`^(#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?|\[[^\]\s]+](?:\[[^\]\s]+])?)\s+(${SIGNED})%$`);
+/** Допустимые позиции стопа в процентах, как у `ds-service`. */
+export const STOP_POSITION_LIMIT = 1000;
 
 /** Названия типов градиента в интерфейсе. */
 export const GRADIENT_TYPE_LABELS: Record<GradientType, string> = {
@@ -42,8 +50,8 @@ export const GRADIENT_TYPE_LABELS: Record<GradientType, string> = {
     conic: 'Конический',
 };
 
-/** Значения геометрии по умолчанию: Linear 90°, центр 50 % / 50 %, радиус 50 %, начальный угол 0°. */
-export const GRADIENT_DEFAULTS = { angle: 90, from: 0, centerX: 50, centerY: 50, radius: 50 } as const;
+/** Значения геометрии по умолчанию: Linear 90°, центр 50 % / 50 %, радиус 50 % (круг), начальный угол 0°. */
+export const GRADIENT_DEFAULTS = { angle: 90, from: 0, centerX: 50, centerY: 50, radius: 50, radiusY: 50 } as const;
 
 /** Является ли строка цветом: HEX `#RGB`, `#RRGGBB`, `#RRGGBBAA` или ссылкой на ступень палитры. */
 export const isColorString = (value: string) => HEX.test(value.trim()) || parsePaletteReference(value) !== null;
@@ -52,16 +60,16 @@ export const isColorString = (value: string) => HEX.test(value.trim()) || parseP
 export const isGradientFunction = (layer: string) => FUNCTION.test(layer);
 
 /**
- * Заголовок web-слоя по типу: шаблон и поля модели по группам шаблона. У Radial радиус записан дважды и должен
- * совпадать, иначе слой не строится для iOS и Android однозначно.
+ * Заголовок web-слоя по типу: шаблон и поля модели по группам шаблона. Радиусы Radial могут различаться (эллипс, как
+ * в Figma); слой iOS и Android из эллипса строится кругом большего радиуса.
  */
 const WEB_GEOMETRY: Record<GradientType, { pattern: RegExp; fields: (keyof typeof GRADIENT_DEFAULTS)[] }> = {
     linear: { pattern: LINEAR, fields: ['angle'] },
-    radial: { pattern: RADIAL, fields: ['radius', 'radius', 'centerX', 'centerY'] },
+    radial: { pattern: RADIAL, fields: ['radius', 'radiusY', 'centerX', 'centerY'] },
     conic: { pattern: CONIC, fields: ['from', 'centerX', 'centerY'] },
 };
 
-/** Стопы web-слоя: HEX или ссылка с позицией до 100 %, не меньше двух, позиции не убывают; иначе `null`. */
+/** Стопы web-слоя: HEX или ссылка с позицией от −1000 до 1000 %, не меньше двух, позиции не убывают; иначе `null`. */
 const webStops = (parts: string[]): GradientStopModel[] | null => {
     const stops = parts.map((part) => {
         const [, color = '', position = 'NaN'] = STOP.exec(part) ?? [];
@@ -70,16 +78,16 @@ const webStops = (parts: string[]): GradientStopModel[] | null => {
     const ordered = stops.every(
         (stop, index) =>
             (STOP_HEX.test(stop.color) || parsePaletteReference(stop.color) !== null) &&
-            stop.position <= 100 &&
+            Math.abs(stop.position) <= STOP_POSITION_LIMIT &&
             (index === 0 || stop.position >= stops[index - 1].position),
     );
     return ordered && stops.length >= 2 ? stops : null;
 };
 
 /**
- * Разбор web-слоя по грамматике `ds-service`: `linear-gradient(<a>deg, …)`, `radial-gradient(<r>% <r>% at <x>%
+ * Разбор web-слоя по грамматике `ds-service`: `linear-gradient(<a>deg, …)`, `radial-gradient(<rx>% <ry>% at <x>%
  * <y>%, …)` и `conic-gradient(from <a>deg at <x>% <y>%, …)` со стопами `#RRGGBB`, `#RRGGBBAA` или ссылкой и
- * позицией `N%`; стопов не меньше двух, позиции не убывают и лежат от 0 до 100. `null` — слой не градиент.
+ * позицией `N%`; стопов не меньше двух, позиции не убывают и лежат от −1000 до 1000. `null` — слой не градиент.
  */
 export const parseWebLayer = (layer: string): GradientModel | null => {
     const [, type, body = ''] = FUNCTION.exec(layer) ?? [];
@@ -99,22 +107,33 @@ export const parseWebLayer = (layer: string): GradientModel | null => {
     return consistent && model.centerX <= 100 && model.centerY <= 100 ? model : null;
 };
 
-/** CSS-слой модели в грамматике `ds-service`; стопы упорядочены по позиции. */
+/**
+ * Модель с горизонтальным радиусом [radius]: вертикальный меняется в той же пропорции, у круга — остаётся равным.
+ * При нулевом прежнем радиусе пропорции нет, и вертикальный становится равным [radius].
+ */
+export const withRadius = (model: GradientModel, radius: number): GradientModel => ({
+    ...model,
+    radius,
+    radiusY: model.radius ? (model.radiusY * radius) / model.radius : radius,
+});
+
+/** CSS-слой модели в грамматике `ds-service`; стопы упорядочены по позиции, позиции записываются как есть. */
 export const formatWebLayer = (model: GradientModel): string => {
     const stops = [...model.stops]
         .sort((a, b) => a.position - b.position)
-        .map((stop) => `${stop.color} ${Number(Math.min(100, Math.max(0, stop.position)).toFixed(3))}%`)
+        .map((stop) => `${stop.color} ${Number(stop.position.toFixed(3))}%`)
         .join(', ');
-    const [angle, from, centerX, centerY, radius] = [
+    const [angle, from, centerX, centerY, radius, radiusY] = [
         model.angle,
         model.from,
         model.centerX,
         model.centerY,
         model.radius,
+        model.radiusY,
     ].map((value) => Number(value.toFixed(3)));
     return {
         linear: `linear-gradient(${angle}deg, ${stops})`,
-        radial: `radial-gradient(${radius}% ${radius}% at ${centerX}% ${centerY}%, ${stops})`,
+        radial: `radial-gradient(${radius}% ${radiusY}% at ${centerX}% ${centerY}%, ${stops})`,
         conic: `conic-gradient(from ${from}deg at ${centerX}% ${centerY}%, ${stops})`,
     }[model.type];
 };
@@ -152,15 +171,6 @@ export const valueKind = (web: string[]): ValueKind | null => {
 /** Цвет стопа в HEX для вычислений: HEX как есть, ссылка — через [resolve]. */
 export type StopColorResolver = (color: string) => string | null;
 
-/** `#RRGGBBAA` цвета: HEX дополняется альфой, ссылка остаётся ссылкой. */
-export const hex8 = (color: string) => {
-    const long = color.replace(
-        /^#([0-9a-f])([0-9a-f])([0-9a-f])([0-9a-f])?$/i,
-        (_, r: string, g: string, b: string, a = 'F') => `#${r}${r}${g}${g}${b}${b}${a}${a}`,
-    );
-    return /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(long) ? `${long}FF`.slice(0, 9).toUpperCase() : color;
-};
-
 /** Прозрачность цвета стопа 0–1: у ссылки — прозрачность ссылки, у HEX — альфа-канал. */
 export const stopOpacity = (color: string) => {
     const reference = parsePaletteReference(color);
@@ -184,34 +194,18 @@ export const withStopOpacity = (color: string, opacity: number) => {
 
 /**
  * Цвет градиента в позиции [position] (0–100): стоп в этой позиции — как записан (ссылка сохраняется), иначе
- * интерполяция соседних стопов в `#RRGGBBAA`. Без раскрытия ссылки берётся ближайший стоп.
+ * интерполяция соседних стопов в `#RRGGBBAA` с предварительно умноженной прозрачностью, как в CSS. Без раскрытия
+ * ссылки берётся ближайший стоп.
  */
 export const gradientColorAt = (
     stops: GradientStopModel[],
     position: number,
-    resolve: StopColorResolver = (color) => (color.startsWith('#') ? color : null),
+    resolve: StopColorResolver = hexOnly,
 ): string => {
-    const ordered = [...stops].sort((a, b) => a.position - b.position);
-    if (!ordered.length) return '#000000FF';
-    const exact = ordered.find((stop) => Math.abs(stop.position - position) < 1e-9);
-    if (exact) return exact.color;
-    if (position <= ordered[0].position) return ordered[0].color;
-    const last = ordered[ordered.length - 1];
-    if (position >= last.position) return last.color;
-    const index = ordered.findIndex((stop) => stop.position > position);
-    const [left, right] = [ordered[index - 1], ordered[index]];
-    const t = (position - left.position) / (right.position - left.position || 1);
-    // Каналы `#RRGGBBAA` раскрытых цветов соседних стопов; `null`, если цвет не раскрыт в HEX.
-    const [a, b] = [left, right].map((stop) => {
-        const hex = hex8(`#${resolve(stop.color)?.replace('#', '') ?? ''}`);
-        return /^#[0-9A-F]{8}$/.test(hex) ? [1, 3, 5, 7].map((i) => parseInt(hex.slice(i, i + 2), 16)) : null;
-    });
-    if (!a || !b) return t < 0.5 ? left.color : right.color;
-    const mixed = a.map((channel, i) => Math.round(channel + (b[i] - channel) * t));
-    return `#${mixed
-        .map((channel) => channel.toString(16).padStart(2, '0'))
-        .join('')
-        .toUpperCase()}`;
+    const ordered = [...stops]
+        .sort((a, b) => a.position - b.position)
+        .map((stop) => ({ color: stop.color, position: stop.position / 100 }));
+    return fractionColorAt(ordered, position / 100, resolve);
 };
 
 /**

@@ -4,6 +4,8 @@ import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.designsystems.application.ParsedThemeArchive
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -125,6 +127,45 @@ class ZipThemeArchiveReaderTest {
             changes["$it/${it}_spacing.json"] = """{"size":[{"value":4}]}"""
         }
         assertIs<DsResult.Success<*>>(ZipThemeArchiveReader().read(archive(changes)))
+    }
+
+    @Test
+    fun `web rgb colors become HEX while other values stay as written`() = runBlocking<Unit> {
+        val web = """{"dark.paint":[
+          "linear-gradient(111deg, rgb(255, 255, 255) 13.93%, rgba(243,27,49,0.999) 269.94%)",
+          "rgb(0, 125, 128)", "rgba(255, 0, 16, 0.5)", "rgb(256, 0, 0)", "rgb(0 125 128)", "rgba(0, 0, 0, 1)"]}"""
+        val result = ZipThemeArchiveReader().read(archive(mapOf("web/web_gradient.json" to web)))
+        val theme = assertIs<DsResult.Success<*>>(result).value as ParsedThemeArchive
+        assertEquals(
+            listOf(
+                "linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)",
+                "#007D80",
+                "#FF001080",
+                "rgb(256, 0, 0)",
+                "rgb(0 125 128)",
+                "#000000",
+            ),
+            theme.values.first { it.platform == "web" }.value.jsonArray.map { it.jsonPrimitive.content },
+        )
+        val native = theme.values.first { it.platform == "ios" }.value.jsonArray.single().jsonObject
+        assertEquals("#FFFFFF", native["colors"]!!.jsonArray.first().jsonPrimitive.content)
+    }
+
+    @Test
+    fun `web rgb color token becomes HEX`() = runBlocking<Unit> {
+        val color = mapOf(
+            "meta.json" to """{"name":"brand","tokens":[{"name":"dark.paint","type":"color"}]}""",
+            "web/web_color.json" to """{"dark.paint":"rgba(0, 125, 128, 0.2)"}""",
+            "ios/ios_color.json" to """{"dark.paint":"rgb(0, 125, 128)"}""",
+            "android/android_color.json" to "{}",
+            "web/web_gradient.json" to "{}",
+            "ios/ios_gradient.json" to "{}",
+            "android/android_gradient.json" to "{}",
+        )
+        val theme = assertIs<DsResult.Success<*>>(ZipThemeArchiveReader().read(archive(color))).value
+            as ParsedThemeArchive
+        assertEquals("#007D8033", theme.values.single { it.platform == "web" }.value.jsonPrimitive.content)
+        assertEquals("rgb(0, 125, 128)", theme.values.single { it.platform == "ios" }.value.jsonPrimitive.content)
     }
 
     @Test
