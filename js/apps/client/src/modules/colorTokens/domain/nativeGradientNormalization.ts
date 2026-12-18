@@ -5,7 +5,8 @@
  *
  * Хранимые стопы могут лежать за краем градиентной линии, как их даёт Figma, а нативная отрисовка и payload превью
  * принимают только 0–1. `linear` и `angular` обрезаются по краям с цветом исходного градиента на границе, у `radial`
- * радиус растягивается до дальнего стопа (на Android не больше 1). Цвет на границе — смесь соседних стопов в sRGB с
+ * радиус растягивается до дальнего стопа (на Android не больше 1, на iOS — пока конечный радиус не меньше 0). Углы
+ * `angular` iOS вне −360…360 сдвигаются на целые обороты. Цвет на границе — смесь соседних стопов в sRGB с
  * предварительно умноженной прозрачностью, как в CSS.
  */
 
@@ -121,11 +122,27 @@ export const fractionStopsOf = ({ locations, colors }: NormalizableLayer): Fract
 const scaleRadial = (layer: NormalizableLayer, farthest: number): [NormalizableLayer, number] => {
     const { startRadius, endRadius, radius } = layer as Record<string, number>;
     const reach = Math.max(farthest, 1);
+    // Сужающийся радиус iOS (start > end) растёт не дальше нуля: предел делителя — start / (start − end).
+    const shrink = startRadius / (startRadius - endRadius);
+    const iosDivisor = Math.min(reach, ...[shrink].filter((limit) => limit > 0));
     if (typeof endRadius === 'number')
-        return [{ endRadius: round(startRadius + reach * (endRadius - startRadius)) }, reach];
+        return [{ endRadius: round(startRadius + iosDivisor * (endRadius - startRadius)) }, iosDivisor];
     // Делитель позиций — min(max(farthest, 1), 1 / radius): радиус растёт до дальнего стопа, но не больше 1.
-    const divisor = Math.min(reach, 1 / radius);
+    const divisor = Math.min(reach, ...[1 / radius].filter((limit) => limit > 0));
     return Number.isFinite(radius) ? [{ radius: round(radius * divisor) }, divisor] : [{}, 1];
+};
+
+const TURN = 360;
+
+/**
+ * Сдвиг углов `angular` iOS на целые обороты, после которого оба угла в −360…360 (генератор plasma-ios принимает
+ * только их); 0 — сдвиг не нужен, у слоя нет углов или дуга длиннее 720° и в диапазон не помещается.
+ */
+export const angleShift = ({ startAngle, endAngle }: NormalizableLayer): number => {
+    const [low, high] = [Number(startAngle), Number(endAngle)].sort((a, b) => a - b);
+    const turns = (overflow: number) => Math.ceil(Math.max(overflow, 0) / TURN) * TURN;
+    const shift = turns(-TURN - low) - turns(high - TURN);
+    return low + shift >= -TURN && high + shift <= TURN ? shift : 0;
 };
 
 /**
@@ -138,7 +155,16 @@ export const normalizeNativeLayer = <T extends NormalizableLayer>(layer: T): T =
     // Радиус Android больше 1 генератор plasma-android не принимает: он приводится тем же растяжением. Поле
     // `radius` есть только у `radial` Android.
     const oversized = Number((layer as Record<string, unknown>).radius) > 1;
-    if (!stops || (!oversized && stops.every(inRange))) return layer;
+    // У слоя без углов сдвиг 0: сравнения с NaN ложны.
+    const shift = angleShift(layer);
+    if (!stops || (!oversized && !shift && stops.every(inRange))) return layer;
+    // Углы есть только у `angular` iOS; без сдвига они остаются как записаны.
+    const angles = Object.fromEntries(
+        ['startAngle', 'endAngle']
+            .filter(() => shift !== 0)
+            .filter((field) => field in layer)
+            .map((field) => [field, round(Number(layer[field]) + shift)]),
+    );
     const farthest = stops[stops.length - 1].position;
     // Растяжение до max(farthest, 1): у слоя без дальнего стопа и большого радиуса делитель 1.
     const [radius, divisor] = layer.kind === 'radial' ? scaleRadial(layer, farthest) : [{}, 1];
@@ -146,6 +172,7 @@ export const normalizeNativeLayer = <T extends NormalizableLayer>(layer: T): T =
     return {
         ...layer,
         ...radius,
+        ...angles,
         colors: clipped.map((stop) => stop.color),
         locations: clipped.map((stop) => round(stop.position)),
     };

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -31,8 +32,9 @@ data class NormalizedStop(
  * Приводит стопы градиента к 0..1 без изменения видимой части по правилам CSS. Хранимые значения могут содержать
  * позиции за краем, как их даёт Figma, а генераторы plasma-ios и plasma-android и превью принимают только 0..1.
  * `linear` и `angular` обрезаются по краям с цветом исходного градиента на границе; у `radial` радиус растягивается до
- * дальнего стопа (на Android не больше 1; радиус Android больше 1 приводится к 1). Цвет на границе — смесь соседних стопов в sRGB с предварительно умноженной
- * прозрачностью, как в CSS.
+ * дальнего стопа (на Android не больше 1, на iOS — пока конечный радиус не меньше 0; радиус Android больше 1
+ * приводится к 1). Углы `angular` iOS вне −360…360 сдвигаются на целые обороты. Цвет на границе — смесь соседних стопов
+ * в sRGB с предварительно умноженной прозрачностью, как в CSS.
  */
 object NativeGradientNormalizer {
     private const val KIND = "kind"
@@ -41,6 +43,9 @@ object NativeGradientNormalizer {
     private const val START_RADIUS = "startRadius"
     private const val END_RADIUS = "endRadius"
     private const val RADIUS = "radius"
+    private const val START_ANGLE = "startAngle"
+    private const val END_ANGLE = "endAngle"
+    private const val TURN = 360.0
     private const val PRECISION = 1_000_000.0
     private const val HALF = 0.5
     private const val CHANNEL_MAX = 255.0
@@ -76,7 +81,8 @@ object NativeGradientNormalizer {
     private fun normalizeLayer(platform: NativeGradientPlatform, layer: JsonElement): JsonElement {
         val obj = layer as? JsonObject
         val stops = obj?.takeIf { (it[KIND] as? JsonPrimitive)?.content in GRADIENT_KINDS }?.let(::stopsOf)
-        val inRange = stops.orEmpty().all { it.position in 0.0..1.0 } && !oversizedRadius(platform, obj)
+        val inRange = stops.orEmpty().all { it.position in 0.0..1.0 } && !oversizedRadius(platform, obj) &&
+            angleShift(obj) == 0.0
         // Стопы есть только у объекта: при `stops != null` и `obj` не `null`.
         return if (stops == null || inRange) layer else rewrite(platform, obj!!, stops)
     }
@@ -88,8 +94,24 @@ object NativeGradientNormalizer {
     private fun oversizedRadius(platform: NativeGradientPlatform, layer: JsonObject?): Boolean =
         platform == NativeGradientPlatform.ANDROID && (layer?.number(RADIUS) ?: 0.0) > 1.0
 
+    /**
+     * Сдвиг углов `angular` iOS на целые обороты, после которого оба угла в −360…360 (генератор plasma-ios принимает
+     * только их); 0 — сдвиг не нужен, у слоя нет углов или дуга длиннее 720° и в диапазон не помещается.
+     */
+    private fun angleShift(layer: JsonObject?): Double {
+        val angles = listOfNotNull(layer?.number(START_ANGLE), layer?.number(END_ANGLE)).takeIf { it.size == 2 }
+        val (low, high) = angles.orEmpty().sorted().ifEmpty { listOf(0.0, 0.0) }
+        val turns = { overflow: Double -> ceil(overflow.coerceAtLeast(0.0) / TURN) * TURN }
+        val shift = turns(-TURN - low) - turns(high - TURN)
+        return shift.takeIf { low + it >= -TURN && high + it <= TURN } ?: 0.0
+    }
+
     private fun rewrite(platform: NativeGradientPlatform, layer: JsonObject, stops: List<NormalizedStop>): JsonObject {
         val fields = layer.toMutableMap()
+        val shift = angleShift(layer)
+        listOf(START_ANGLE, END_ANGLE).filter { shift != 0.0 }.forEach { angle ->
+            fields[angle] = JsonPrimitive(round(layer.number(angle)!! + shift))
+        }
         val divisor = radialDivisor(platform, fields, stops.last().position)
         val clipped = clipStops(stops.map { it.copy(position = it.position / divisor) })
         fields[COLORS] = JsonArray(clipped.map { JsonPrimitive(it.color) })
@@ -99,7 +121,8 @@ object NativeGradientNormalizer {
 
     /**
      * Делитель позиций `radial` (у других видов — 1) и растянутый радиус в [fields]. iOS: конечный радиус растёт до
-     * дальнего стопа [farthest], `endRadius' = s + m · (e − s)`. Android: генератор plasma-android принимает радиус
+     * дальнего стопа [farthest], `endRadius' = s + d · (e − s)` с `d = m`, а у сужающегося (`s > e`) — не дальше
+     * нуля: `d = min(m, s / (s − e))`, стопы за ним обрезаются. Android: генератор plasma-android принимает радиус
      * только от 0 до 1, поэтому радиус растёт не больше чем до 1, а стопы за ним обрезаются: делитель —
      * `min(max(m, 1), 1 / radius)`. Слой без своих полей радиуса не растягивается.
      */
@@ -112,7 +135,9 @@ object NativeGradientNormalizer {
         val start = fields.number(START_RADIUS) ?: 0.0
         val field = if (platform == NativeGradientPlatform.IOS) END_RADIUS else RADIUS
         val radius = fields.number(field)?.takeIf { fields[KIND] == JsonPrimitive("radial") } ?: return 1.0
-        val divisor = if (platform == NativeGradientPlatform.IOS) reach else min(reach, 1.0 / radius)
+        // Предел делителя: у iOS — точка, где сужающийся радиус доходит до 0, у Android — радиус 1.
+        val limit = if (platform == NativeGradientPlatform.IOS) start / (start - radius) else 1.0 / radius
+        val divisor = min(reach, limit.takeIf { it > 0.0 } ?: Double.POSITIVE_INFINITY)
         fields[field] = JsonPrimitive(round(start + divisor * (radius - start)))
         return divisor
     }

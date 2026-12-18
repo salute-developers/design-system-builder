@@ -1662,7 +1662,7 @@ describe('ColorTokensScreen: градиенты', () => {
             ]),
         );
         const ios = lastUpdate()('accent-0', 'ios', 'dark')?.value as Array<Record<string, unknown>>;
-        expect(ios[0]).toMatchObject({ kind: 'angular', startAngle: 90, endAngle: 450 });
+        expect(ios[0]).toMatchObject({ kind: 'angular', startAngle: -270, endAngle: 90 });
     });
 
     it('позиция стопа за 100 % сохраняется как есть, маркер упирается в край полосы', async () => {

@@ -18,6 +18,7 @@ import {
     withRadius,
     writePaint,
     type GradientModel,
+    type NativeLayer,
 } from '.';
 
 const resolve = (value: string) => (value.includes('missing') ? null : '#1A9E32FF');
@@ -178,15 +179,15 @@ describe('построение iOS и Android из web', () => {
         expect(deriveNative([linear, '#FFFFFF'], 'android')[1]).toEqual({ kind: 'color', background: '#FFFFFFFF' });
     });
 
-    it('Conic: на iOS угол как есть, на Android — сдвиг стопов с цветом шва', () => {
+    it('Conic: на iOS оборот в пределах −360…360, на Android — сдвиг стопов с цветом шва', () => {
         const conic = 'conic-gradient(from 90deg at 25% 75%, #FF0000 0%, #0000FF 100%)';
         expect(deriveNative([conic], 'ios')).toEqual([
             {
                 kind: 'angular',
                 locations: [0, 1],
                 colors: ['#FF0000FF', '#0000FFFF'],
-                startAngle: 90,
-                endAngle: 450,
+                startAngle: -270,
+                endAngle: 90,
                 centerX: 0.25,
                 centerY: 0.75,
             },
@@ -199,6 +200,55 @@ describe('построение iOS и Android из web', () => {
                 centerX: 0.25,
                 centerY: 0.75,
             },
+        ]);
+    });
+
+    it('Conic iOS: начальный угол пишется в (−360, 0], читается в 0–360°', () => {
+        const angles = (from: number) => {
+            const [layer] = deriveNative(
+                [`conic-gradient(from ${from}deg at 50% 50%, #FF0000 0%, #0000FF 100%)`],
+                'ios',
+            );
+            return [(layer as NativeLayer).startAngle, (layer as NativeLayer).endAngle];
+        };
+        expect([angles(0), angles(-400), angles(720)]).toEqual([
+            [0, 360],
+            [-40, 320],
+            [0, 360],
+        ]);
+        const [ios] = deriveNative(
+            ['conic-gradient(from -90deg at 50% 50%, #FF0000 0%, #0000FF 100%)'],
+            'ios',
+        ) as NativeLayer[];
+        expect(ios).toMatchObject({ startAngle: -90, endAngle: 270 });
+        const stored = { ...ios, startAngle: -270, endAngle: 90 };
+        expect(parseNativeLayer(stored, 'ios')?.from).toBe(90);
+    });
+
+    it('сдвиг стопов Conic: крайние цвета продлеваются до шва', () => {
+        const right = [
+            { color: '#FF0000', position: 20 },
+            { color: '#0000FF', position: 120 },
+        ];
+        // После обрезки 20 %…100 %: красный продлевается до 0, поэтому в 25 % резкая смена и сплошной красный до 45 %.
+        expect(rotatedConicStops(right, 90)).toEqual([
+            { color: '#73008CFF', position: 0 },
+            { color: '#3300CCFF', position: 25 },
+            { color: '#FF0000', position: 25 },
+            { color: '#FF0000', position: 45 },
+            { color: '#73008CFF', position: 100 },
+        ]);
+        const left = [
+            { color: '#FF0000', position: -20 },
+            { color: '#0000FF', position: 80 },
+        ];
+        // После обрезки 0 %…80 %: синий продлевается до 100, поэтому сплошной синий 5 %…25 % и резкая смена в 25 %.
+        expect(rotatedConicStops(left, 90)).toEqual([
+            { color: '#0D00F2FF', position: 0 },
+            { color: '#0000FF', position: 5 },
+            { color: '#0000FF', position: 25 },
+            { color: '#CC0033FF', position: 25 },
+            { color: '#0D00F2FF', position: 100 },
         ]);
     });
 

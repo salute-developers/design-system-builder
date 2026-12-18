@@ -24,7 +24,8 @@ export interface NativeLayer {
  * Стопы Android для Conic с начальным углом [from]: в слое `angular` угла нет, поэтому стопы сдвигаются по кругу
  * на `from / 360`, а на шов в позиции 0 и 1 ставится цвет градиента в точке `1 − from / 360`. Сдвиг по кругу
  * определён только для оборота 0–360°, поэтому стопы за пределами 0–100 сначала обрезаются по краям с цветом
- * градиента на границе — для конического градиента это точное преобразование.
+ * градиента на границе — для конического градиента это точное преобразование. Крайние цвета продлеваются стопами в
+ * 0 и 100, как в CSS: иначе после сдвига на месте шва исходного градиента цвета смешались бы, а не сменились резко.
  */
 export const rotatedConicStops = (
     stops: GradientStopModel[],
@@ -38,7 +39,14 @@ export const rotatedConicStops = (
         resolve,
     ).map((stop) => ({ color: stop.color, position: Number((stop.position * 100).toFixed(6)) }));
     if (shift === 0) return ordered;
-    const moved = ordered.map((stop) => {
+    const [first, last] = [ordered[0], ordered[ordered.length - 1]];
+    // Стоп в 0 нужен, только если первый стоп правее 0, стоп в 100 — если последний левее 100.
+    const padded = [
+        ...[{ color: first.color, position: 0 }].filter(() => first.position > 0),
+        ...ordered,
+        ...[{ color: last.color, position: 100 }].filter(() => last.position < 100),
+    ];
+    const moved = padded.map((stop) => {
         const position = stop.position / 100 + shift;
         return { color: stop.color, position: position >= 1 ? position - 1 : position, wrapped: position >= 1 };
     });
@@ -83,7 +91,10 @@ export const formatNativeLayer = (
             ? { kind: 'radial', ...fields, centerX, centerY, startRadius: 0, endRadius: radius }
             : { kind: 'radial', ...fields, centerX, centerY, radius };
     if (androidConic) return { kind: 'angular', ...fields, centerX, centerY };
-    return { kind: 'angular', ...fields, startAngle: model.from, endAngle: model.from + 360, centerX, centerY };
+    // Генератор plasma-ios принимает углы только от −360 до 360: начальный угол приводится к (−360, 0], оборот — к
+    // нему + 360 (90 → −270…90, −400 → −40…320).
+    const startAngle = model.from - 360 * Math.ceil(model.from / 360);
+    return { kind: 'angular', ...fields, startAngle, endAngle: startAngle + 360, centerX, centerY };
 };
 
 /**
@@ -152,8 +163,9 @@ export const parseNativeLayer = (layer: NativeLayer, platform: NativePlatform): 
         return target ? [[target, PERCENT_FIELDS.has(target) ? Number((value * 100).toFixed(6)) : value]] : [];
     });
     const model: GradientModel = { ...GRADIENT_DEFAULTS, ...Object.fromEntries(values), type: geometry.type, stops };
-    // Radial платформы — круг: вертикальный радиус равен горизонтальному.
-    return { ...model, radiusY: model.radius };
+    // Radial платформы — круг: вертикальный радиус равен горизонтальному. Начальный угол — в 0–360°: iOS хранит
+    // `from − 360` при from > 0.
+    return { ...model, radiusY: model.radius, from: ((model.from % 360) + 360) % 360 };
 };
 
 /** Цвет сплошного значения платформы: строка, массив из одной строки или один слой `color`; иначе `null`. */
