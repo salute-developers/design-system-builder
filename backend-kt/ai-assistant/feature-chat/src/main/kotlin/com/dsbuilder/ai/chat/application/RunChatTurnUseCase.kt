@@ -10,7 +10,6 @@ import com.dsbuilder.ai.chat.domain.LlmResponse
 import com.dsbuilder.ai.chat.domain.ToolCall
 import com.dsbuilder.ai.chat.domain.ToolResult
 import com.dsbuilder.ai.chat.domain.ToolSpec
-import com.dsbuilder.ai.chat.domain.documentationPlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +110,7 @@ class RunChatTurnUseCase internal constructor(
         private val tools = mutableListOf<String>()
         private val missingPublications = mutableSetOf<String>()
         private var answerOnly = false
+        private val focusedRead = FocusedRead.from(command.context?.component)
 
         suspend fun execute() {
             val halt = command.confirmed?.let { confirmed ->
@@ -145,6 +145,8 @@ class RunChatTurnUseCase internal constructor(
         /** Один шаг модели; false — ход завершается. */
         private suspend fun step(): Boolean {
             val stop = stopReason()
+            // Последнее обращение к модели оставляем для ответа в пределах общего лимита.
+            answerOnly = answerOnly || steps == limits.maxSteps - 1
             val specs = if (answerOnly) emptyList() else toolbox.specs(access)
             val reserved = systemPrompt().length + specs.sumOf { specChars(it) }
             val fitted = if (stop == null) budget.fit(history, reserved) else null
@@ -163,9 +165,7 @@ class RunChatTurnUseCase internal constructor(
                         // Пустой ответ не попадает ни в поток, ни в историю: пользователь видит понятную ошибку.
                         error(ERROR_EMPTY_REPLY, "Ассистент не дал ответа. Попробуйте переформулировать просьбу.")
                     } else {
-                        val reply = guardedReply(response.text)
-                        history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
-                        emit(ChatEvent.Message(reply))
+                        reply(response.text)
                     }
                     false
                 }
@@ -271,12 +271,10 @@ class RunChatTurnUseCase internal constructor(
 
         /** Выполняет вызовы одного ответа модели; false — ход завершается. */
         private suspend fun runCalls(calls: List<ToolCall>): Boolean {
-            // Провайдер повторил вызов, даже когда последний запрос уже не предлагал инструментов.
+            // Не исполняем незапрошенные вызовы, даже если провайдер проигнорировал пустой каталог.
             if (answerOnly) {
-                val reply = "В документации этой дизайн-системы не удалось найти подтверждённый пример " +
-                    "для запрошенной платформы."
-                history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
-                emit(ChatEvent.Message(reply))
+                if (steps == limits.maxSteps) return true
+                error(ERROR_UNAVAILABLE, "Модель запросила инструмент вместо итогового ответа.")
                 return false
             }
             val batch = CallBatch()
@@ -284,7 +282,8 @@ class RunChatTurnUseCase internal constructor(
                 if (!runCall(call, batch)) break
             }
             // После одних только повторов оставляем модели шаг для ответа по всем прочитанным источникам.
-            answerOnly = batch.executed.isNotEmpty() && batch.executed.all { it.second.code == CODE_NO_PUBLICATION }
+            answerOnly = answerOnly ||
+                (batch.executed.isNotEmpty() && batch.executed.all { it.second.code == CODE_NO_PUBLICATION })
             val shown = batch.executed.map { it.first } + listOfNotNull(batch.pending)
             if (shown.isNotEmpty()) {
                 history = history + ChatMessage(ChatRole.ASSISTANT, toolCalls = shown) +
@@ -294,9 +293,10 @@ class RunChatTurnUseCase internal constructor(
             return batch.finish == null && batch.pending == null
         }
 
-        private fun ToolCall.publicationKey(): String? {
-            if (name != "documentation_search") return null
-            return (arguments["platform"] as? JsonPrimitive)?.content?.let(::documentationPlatform)
+        private fun reply(text: String) {
+            val reply = guardedReply(text)
+            history = history + ChatMessage(ChatRole.ASSISTANT, text = reply)
+            emit(ChatEvent.Message(reply))
         }
 
         /** Обрабатывает один вызов ответа модели; false — остальные вызовы ответа не выполняются. */
@@ -380,12 +380,16 @@ class RunChatTurnUseCase internal constructor(
             emit(ChatEvent.ToolStarted(call.id, call.name, toolbox.visibleArguments(prepared.arguments)))
             val result = executeTool(prepared, toolContext(prepared, if (write) newKey() else null, null))
             if (result.code == "NOT_FOUND") {
-                prepared.publicationKey()?.let { missingPublications += it }
+                prepared.publicationKey()?.let {
+                    missingPublications += it
+                    answerOnly = prepared.arguments["singlePlatform"] == JsonPrimitive(true)
+                }
             }
             if (write && !result.isError) writes++
             emitFinished(result)
             batch.executed += prepared to result
-            return true
+            answerOnly = answerOnly || focusedRead?.hasRequestedTokens(prepared, result) == true
+            return !answerOnly
         }
 
         /** Ставит вызов на подтверждение; false — черновик не прочитан, и вызов получил ошибку. */
@@ -452,14 +456,15 @@ class RunChatTurnUseCase internal constructor(
             else -> null
         }
 
-        private fun systemPrompt(): String = SystemPrompt.build(command.scope, interrupted, command.context)
+        private fun systemPrompt(): String =
+            SystemPrompt.build(command.scope, interrupted, command.context, answerOnly)
 
         /**
          * Ответ модели или отказ, если ответ дословно раскрывает промпт хода. Исходный текст не уходит ни в поток, ни в
          * историю, ни в журнал.
          */
         private fun guardedReply(text: String): String {
-            val promptText = PromptLeakGuard.protectedText(command.scope, interrupted, command.context)
+            val promptText = PromptLeakGuard.protectedText(command.scope, interrupted, command.context, answerOnly)
             val matches = PromptLeakGuard.matches(text, promptText)
             if (!PromptLeakGuard.isLeak(matches)) return text
             promptLeak = true

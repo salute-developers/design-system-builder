@@ -24,8 +24,12 @@ internal object PromptLeakGuard {
     private val UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
     /** Защищаемый текст хода: промпт с контекстом без имён, ключи и идентификаторы остаются. */
-    fun protectedText(scope: ChatScope, interrupted: Boolean, context: ScreenContext?): String =
-        SystemPrompt.build(scope, interrupted, context?.withoutNames())
+    fun protectedText(
+        scope: ChatScope,
+        interrupted: Boolean,
+        context: ScreenContext?,
+        answerOnly: Boolean = false,
+    ): String = SystemPrompt.build(scope, interrupted, context?.withoutNames(), answerOnly)
 
     /** Число различных последовательностей ответа, которые есть в защищаемом тексте. */
     fun matches(reply: String, promptText: String): Int {

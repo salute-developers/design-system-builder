@@ -197,6 +197,22 @@ class CatalogAgentToolboxTest {
     }
 
     @Test
+    fun completionHintsAreOptionalBooleanArgumentsInTheChatCatalog() {
+        val box = CatalogAgentToolbox(ChatToolCatalog.tools, RecordingExecutor(ChatToolCatalog.names), 5.seconds)
+        val fields = mapOf("component_config_get" to "previewTokensOnly", "documentation_search" to "singlePlatform")
+        for ((name, hint) in fields) {
+            val schema = ChatToolCatalog.tools.single { it.name == name }.inputSchema
+            val required = schema.getValue("required") as JsonArray
+            val args = required.associate { (it as JsonPrimitive).content to JsonPrimitive("text") }
+            fun withHint(value: JsonPrimitive) = ToolCall("id", name, JsonObject(args + (hint to value)))
+            assertTrue(JsonPrimitive(hint) !in required)
+            assertNotNull(box.prepare(ToolCall("id", name, JsonObject(args))))
+            assertEquals(withHint(JsonPrimitive(true)), box.prepare(withHint(JsonPrimitive(true))))
+            assertNull(box.prepare(withHint(JsonPrimitive("true"))))
+        }
+    }
+
+    @Test
     fun chatCatalogIsWellFormed() {
         val tools = ChatToolCatalog.tools
         assertEquals(25, tools.size)
