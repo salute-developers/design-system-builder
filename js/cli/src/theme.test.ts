@@ -531,11 +531,17 @@ describe('breakpoints', () => {
 
 describe('градиентный токен из выгрузки theme fetch', () => {
     const output = () => join(root, 'theme');
-    const gradientToken = (name: string) => ({ ...colorToken(name), type: 'gradient', displayName: 'surfaceAccentGradient' });
+    const gradientToken = (name: string, displayName = 'surfaceAccentGradient') => ({
+        ...colorToken(name),
+        type: 'gradient',
+        displayName,
+    });
     /** Значения web после раскрытия ссылок ds-service: стоп ссылки уже HEX, сплошной член — массив из строки. */
     const WEB_GRADIENT = {
         'dark.surface.default.accent-gradient': ['linear-gradient(45deg, #1A9E32FF 0%, #04C6C9FF 99.688%)'],
         'light.surface.default.accent-gradient': ['#1A9E32FF'],
+        // Стоп за краем градиентной линии, как его даёт Figma: web получает строку без преобразований.
+        'dark.surface.default.negative-gradient': ['linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)'],
     };
     /** Сплошное значение iOS градиентного семейства приходит слоем color. */
     const IOS_GRADIENT = {
@@ -571,6 +577,7 @@ describe('градиентный токен из выгрузки theme fetch', 
                 colorToken('light.text.default.primary'),
                 gradientToken('dark.surface.default.accent-gradient'),
                 gradientToken('light.surface.default.accent-gradient'),
+                gradientToken('dark.surface.default.negative-gradient', 'surfaceNegativeGradient'),
             ],
         });
         await writeJson(join(directory, 'web', 'web_gradient.json'), WEB_GRADIENT);
@@ -584,5 +591,9 @@ describe('градиентный токен из выгрузки theme fetch', 
         const light = await readFile(join(output(), 'css', 'brand_night__light.css'), 'utf8');
         assert.match(dark, /--surface-accent-gradient: linear-gradient\(45deg, #1A9E32FF 0%, #04C6C9FF 99\.688%\);/);
         assert.match(light, /--surface-accent-gradient: #1A9E32FF;/);
+        assert.match(
+            dark,
+            /--surface-negative-gradient: linear-gradient\(111deg, #FFFFFF 13\.93%, #F31B31 269\.94%\);/,
+        );
     });
 });

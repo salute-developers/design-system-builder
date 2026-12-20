@@ -21,6 +21,7 @@ object ColorValueShape {
     private const val COLOR_KIND = "color"
     private const val BACKGROUND = "background"
     private const val MIN_STOPS = 2
+    private const val MAX_LOCATION = 10.0
 
     private val COMMON_FIELDS = listOf("locations", "colors")
     private val IOS_FIELDS = mapOf(
@@ -67,8 +68,9 @@ object ColorValueShape {
 
     /**
      * Причина отказа для массива слоёв iOS или Android [value] или `null`, если у каждого слоя есть `kind` и все поля
-     * своего вида, `colors` и `locations` одной длины не меньше двух, `locations` не убывают от 0 до 1, центр от 0
-     * до 1, радиусы не меньше 0, а цвета — HEX или ссылки.
+     * своего вида, `colors` и `locations` одной длины не меньше двух, `locations` не убывают и лежат от −10 до 10 (стоп
+     * за краем хранится как есть, генерация нормализует его), центр от 0 до 1, радиусы не меньше 0, а цвета — HEX
+     * или ссылки.
      */
     fun nativeLayerViolation(platform: ThemeTokenPlatform, value: JsonElement?): String? {
         val fields = if (platform == ThemeTokenPlatform.IOS) IOS_FIELDS else ANDROID_FIELDS
@@ -126,8 +128,8 @@ object ColorValueShape {
         return when {
             locations.size < MIN_STOPS || locations.size != colors.size ->
                 "colors и locations одной длины не меньше двух"
-            locations.any { it !in 0.0..1.0 } || locations.zipWithNext().any { (a, b) -> a > b } ->
-                "locations не убывают и лежат от 0 до 1"
+            locations.any { it !in -MAX_LOCATION..MAX_LOCATION } || locations.zipWithNext().any { (a, b) -> a > b } ->
+                "locations не убывают и лежат от −10 до 10"
             colors.any { !isColorString(it) } -> "colors — HEX или ссылки на ступени палитры"
             else -> null
         }

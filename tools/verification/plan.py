@@ -198,6 +198,9 @@ def select(paths, snapshot, root=ROOT, full=False, validate=True):
             broad.add('backend-kt'); packages.add('js/apps/client')
         if path == 'frontend-kt/plugins/android-studio/src/test/resources/preview/assembler-golden.json':
             packages.add('js/apps/client')
+        # nativeGradientNormalization.test.ts reads the shared vectors of NativeGradientNormalizerTest.
+        if path == 'frontend-kt/feature-theme/src/jvmTest/resources/native-gradient-normalization-vectors.json':
+            packages.add('js/apps/client')
         # OAuthConfigurationTest reads these files outside its Gradle module.
         if path.startswith(('backend-kt/identity-gateway/keycloak/',
                             'backend-kt/identity-gateway/gateway/')) or path == 'backend-kt/docker-compose.local.yml':

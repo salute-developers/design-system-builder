@@ -1,5 +1,7 @@
 package com.dsbuilder.frontend.plugin.androidstudio.preview
 
+import com.dsbuilder.frontend.feature.theme.domain.NativeGradientNormalizer
+import com.dsbuilder.frontend.feature.theme.domain.NativeGradientPlatform
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -179,7 +181,8 @@ internal class PreviewTokenResolver(private val draft: JsonObject) {
         val source = if (solid is JsonPrimitive && solid.isString) {
             JsonArray(listOf(jsonObject("kind" to string("color"), "background" to solid)))
         } else {
-            raw
+            // Хранимые стопы могут выходить за 0..1 (как в Figma); payload превью принимает только 0..1.
+            NativeGradientNormalizer.normalize(NativeGradientPlatform.ANDROID, raw)
         }
         val layers = (source as? JsonArray)?.map { value ->
             val layer = value as? JsonObject ?: failAssembly(

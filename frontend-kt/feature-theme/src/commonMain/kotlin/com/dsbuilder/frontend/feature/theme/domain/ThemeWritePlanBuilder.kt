@@ -63,7 +63,9 @@ internal class ThemeWritePlanBuilder(
             files += ThemeGeneratedFile(
                 tenantDirectory = tenantDirectory.directoryName,
                 relativePath = "meta.json",
-                content = json.encodeToString(tenant.toMeta(tokens, knownValues)),
+                content = json.encodeToString(
+                    tenant.toMeta(tokens, knownValues).withNormalizationNotes(knownValues, tokensById),
+                ),
             )
             grouped.entries.sortedBy { it.key.directoryName }.forEach { (platform, byType) ->
                 byType.entries.sortedBy { it.key }.forEach { (type, valuesByName) ->

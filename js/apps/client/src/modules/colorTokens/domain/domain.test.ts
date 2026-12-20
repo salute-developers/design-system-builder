@@ -231,7 +231,13 @@ describe('состояния токена', () => {
     });
 
     it('формула есть у состояний групп text, surface, outline, data и syntax', () => {
-        expect(['text', 'surface', 'outline', 'data', 'syntax'].map(hasStateFormula)).toEqual([true, true, true, true, true]);
+        expect(['text', 'surface', 'outline', 'data', 'syntax'].map(hasStateFormula)).toEqual([
+            true,
+            true,
+            true,
+            true,
+            true,
+        ]);
         expect(hasStateFormula('background')).toBe(false);
         expect(hasStateFormula('brand')).toBe(false);
     });

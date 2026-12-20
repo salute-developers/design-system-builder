@@ -16836,10 +16836,11 @@ components:
             Цвет или градиент. Цвет — HEX (#RGB, #RRGGBB, #RRGGBBAA) или ссылка [type.shade.step][o] строкой либо
             массивом из одной строки; у ios и android также [{ "kind": "color", "background": <цвет> }], такое
             значение сохраняется строкой. С paletteId — null, [] или [<прозрачность 0–1>]. Web-градиент — массив
-            строк-слоёв, хотя бы один слой — linear-gradient(<a>deg, …), radial-gradient(<r>% <r>% at <x>% <y>%, …)
-            или conic-gradient(from <a>deg at <x>% <y>%, …), остальные — цвет; стопы — #RRGGBB, #RRGGBBAA или ссылка
-            с позицией N%, не меньше двух, позиции не убывают от 0 до 100. Градиент ios и android — массив слоёв
-            NativeColorLayer формата своей платформы, хотя бы один слой не color.
+            строк-слоёв, хотя бы один слой — linear-gradient(<a>deg, …), radial-gradient(<rx>% <ry>% at <x>% <y>%, …)
+            (радиусы могут различаться — эллипс) или conic-gradient(from <a>deg at <x>% <y>%, …), остальные — цвет; стопы — #RRGGBB, #RRGGBBAA или ссылка
+            с позицией N%, не меньше двух, позиции не убывают от −1000 до 1000 и хранятся как есть (стоп за краем,
+            как в Figma). Градиент ios и android — массив слоёв NativeColorLayer формата своей платформы, хотя бы
+            один слой не color.
           oneOf:
             - type: string
             - type: array
@@ -16876,7 +16877,7 @@ components:
         centerX, centerY, startRadius, endRadius }, angular { locations, colors, startAngle, endAngle, centerX,
         centerY }, color { background }. android: linear { locations, colors, angle }, radial { locations, colors,
         centerX, centerY, radius }, angular { locations, colors, centerX, centerY }, color { background }. colors и
-        locations одной длины не меньше двух, locations не убывают от 0 до 1, центр от 0 до 1, радиусы не меньше 0,
+        locations одной длины не меньше двух, locations не убывают от −10 до 10 и хранятся как есть, центр от 0 до 1, радиусы не меньше 0,
         цвета — HEX или ссылки на ступени палитры темы.
       properties:
         kind:

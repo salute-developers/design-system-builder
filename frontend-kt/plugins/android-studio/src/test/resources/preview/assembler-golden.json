@@ -1208,6 +1208,16 @@
           "value": "gradient.test"
         },
         {
+          "id": "gradientBeyond",
+          "name": "gradientBeyond",
+          "type": "gradient",
+          "composeParameters": [
+            "gradientBeyond"
+          ],
+          "states": [],
+          "value": "gradient.beyond"
+        },
+        {
           "id": "shadow",
           "name": "shadow",
           "type": "shadow",
@@ -1321,6 +1331,27 @@
               {
                 "kind": "color",
                 "background": "#123456"
+              }
+            ]
+          }
+        },
+        {
+          "id": "gradient.beyond",
+          "type": "gradient",
+          "enabled": true,
+          "values": {
+            "android": [
+              {
+                "kind": "linear",
+                "angle": 111,
+                "locations": [
+                  0.1393,
+                  2.6994
+                ],
+                "colors": [
+                  "#FFFFFFFF",
+                  "#F31B31FF"
+                ]
               }
             ]
           }
@@ -1443,6 +1474,25 @@
             }
           ]
         },
+        "gradient.beyond": {
+          "type": "gradient",
+          "layers": [
+            {
+              "kind": "linear",
+              "angle": 111,
+              "stops": [
+                {
+                  "color": "#FFFFFFFF",
+                  "position": 0.1393
+                },
+                {
+                  "color": "#FBB2BAFF",
+                  "position": 1
+                }
+              ]
+            }
+          ]
+        },
         "shadow.test": {
           "type": "shadow",
           "layers": [
@@ -1531,6 +1581,12 @@
             "base": {
               "type": "tokenRef",
               "tokenId": "gradient.test"
+            }
+          },
+          "gradientBeyond": {
+            "base": {
+              "type": "tokenRef",
+              "tokenId": "gradient.beyond"
             }
           },
           "shadow": {

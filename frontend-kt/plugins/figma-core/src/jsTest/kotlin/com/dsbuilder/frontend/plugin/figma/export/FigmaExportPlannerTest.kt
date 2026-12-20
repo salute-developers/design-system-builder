@@ -259,6 +259,12 @@ class FigmaExportPlannerTest {
         val spread = parsePaint("linear-gradient(#000000 0%, #111111, #222222, #333333 90%)") as PlanPaint.Linear
         assertEquals(180.0, spread.angle)
         assertEquals(listOf(0.0, 0.3, 0.6, 0.9), spread.stops.map { kotlin.math.round(it.first * 10) / 10 })
+        val beyond = parsePaint("linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 269.94%)") as PlanPaint.Linear
+        assertEquals(listOf(0.1393, 1.0), beyond.stops.map { it.first })
+        // Цвет исходного градиента в точке 100 %, а не цвет стопа 269.94 %.
+        assertEquals(parseHex("#FBB2BAFF"), beyond.stops.last().second)
+        val below = parsePaint("linear-gradient(90deg, #000000 -50%, #FFFFFF 40%)") as PlanPaint.Linear
+        assertEquals(listOf(0.0, 0.4), below.stops.map { it.first })
         assertNull(parsePaint("radial-gradient(#000, #fff)"))
         assertNull(parsePaint("[general.gray.900]"))
     }

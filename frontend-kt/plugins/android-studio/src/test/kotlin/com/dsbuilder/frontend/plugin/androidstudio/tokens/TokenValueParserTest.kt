@@ -69,7 +69,41 @@ class TokenValueParserTest {
     }
 
     @Test
+    fun normalizesGradientStopsBeyondRangeForSwatch() {
+        val payload = parseTokenValuePayload(
+            TokenType.GRADIENT,
+            TokenPlatform.IOS,
+            json("""[{"kind":"linear","locations":[0.1393,2.6994],"colors":["#FFFFFFFF","#F31B31FF"],"angle":111}]"""),
+        )
+
+        val gradient = assertIs<TokenValuePayload.GradientValue>(payload)
+        assertEquals(
+            listOf(GradientLayer.Linear(listOf("#FFFFFFFF", "#FBB2BAFF"), listOf(0.1393f, 1f), 111f)),
+            gradient.layers,
+        )
+    }
+
+    @Test
     fun parsesAndroidRadialGradientRadiusDirectly() {
+        val payload = parseTokenValuePayload(
+            TokenType.GRADIENT,
+            TokenPlatform.ANDROID,
+            json(
+                """[{"kind":"radial","locations":[0,1],"colors":["#FFF","#000"],"centerX":0.5,"centerY":0.5,
+                    "radius":0.8}]""",
+            ),
+        )
+
+        val gradient = assertIs<TokenValuePayload.GradientValue>(payload)
+        assertEquals(
+            GradientLayer.Radial(listOf("#FFF", "#000"), listOf(0f, 1f), radius = 0.8f, centerX = 0.5f, centerY = 0.5f),
+            gradient.layers.single(),
+        )
+    }
+
+    @Test
+    fun normalizesAndroidRadialRadiusAboveOneForSwatch() {
+        // Генератор plasma-android принимает радиус только до 1: свотч показывает то же, что сгенерированный код.
         val payload = parseTokenValuePayload(
             TokenType.GRADIENT,
             TokenPlatform.ANDROID,
@@ -81,7 +115,13 @@ class TokenValueParserTest {
 
         val gradient = assertIs<TokenValuePayload.GradientValue>(payload)
         assertEquals(
-            GradientLayer.Radial(listOf("#FFF", "#000"), listOf(0f, 1f), radius = 10f, centerX = 0.5f, centerY = 0.5f),
+            GradientLayer.Radial(
+                listOf("#FFF", "#E6E6E6FF"),
+                listOf(0f, 1f),
+                radius = 1f,
+                centerX = 0.5f,
+                centerY = 0.5f,
+            ),
             gradient.layers.single(),
         )
     }

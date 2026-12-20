@@ -1,0 +1,1381 @@
+{
+  "layers": [
+    {
+      "name": "linear-beyond-100-surfaceNegativeGradient",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 111,
+          "locations": [
+            0.1393,
+            2.6994
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#F31B31FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 111,
+          "locations": [
+            0.1393,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#FBB2BAFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-below-0",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            -0.5,
+            0.4
+          ],
+          "colors": [
+            "#000000FF",
+            "#FFFFFFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            0.4
+          ],
+          "colors": [
+            "#8E8E8EFF",
+            "#FFFFFFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-all-above-1",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 0,
+          "locations": [
+            1.5,
+            2
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 0,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#FF0000FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-all-below-0",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 0,
+          "locations": [
+            -2,
+            -1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 0,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#0000FFFF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-hard-edge",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 45,
+          "locations": [
+            0,
+            0.5,
+            0.5,
+            3
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#FF0000FF",
+            "#00FF00FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 45,
+          "locations": [
+            0,
+            0.5,
+            0.5,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#FF0000FF",
+            "#00FF00FF",
+            "#00CC33FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-stop-at-1-kept",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 45,
+          "locations": [
+            0,
+            1,
+            2
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#00FF00FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 45,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#00FF00FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-translucent-premultiplied",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            2
+          ],
+          "colors": [
+            "#FF000000",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF000000",
+            "#0000FF80"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-unresolved-reference",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0.2,
+            3
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "[general.red.500]"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0.2,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#FFFFFFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "angular-ios",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "angular",
+          "startAngle": 0,
+          "endAngle": 360,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            -0.25,
+            1.25
+          ],
+          "colors": [
+            "#000000FF",
+            "#FFFFFFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "angular",
+          "startAngle": 0,
+          "endAngle": 360,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#2B2B2BFF",
+            "#D5D5D5FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-ios-start-0",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 0,
+          "endRadius": 0.5,
+          "locations": [
+            0,
+            2
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 0,
+          "endRadius": 1,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-ios-start-nonzero",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 0.1,
+          "endRadius": 0.5,
+          "locations": [
+            0.5,
+            1.5
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 0.1,
+          "endRadius": 0.7,
+          "locations": [
+            0.333333,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-android-within-1",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 0.4,
+          "locations": [
+            0,
+            2
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 0.8,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-android-capped",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 0.5,
+          "locations": [
+            0,
+            4
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 1,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#808080FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-negative",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 0,
+          "endRadius": 0.5,
+          "locations": [
+            -1,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 0,
+          "endRadius": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#808080FF",
+            "#000000FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "color-layer-and-in-range",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "color",
+          "background": "#FFFFFF"
+        },
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "color",
+          "background": "#FFFFFF"
+        },
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-duplicate-stops-at-1",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1,
+            1,
+            2
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#00FF00FF",
+            "#0000FFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#00FF00FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-duplicate-stops-at-0",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            -1,
+            0,
+            0,
+            0.5
+          ],
+          "colors": [
+            "#000000FF",
+            "#FF0000FF",
+            "#00FF00FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            0,
+            0.5
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#00FF00FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-android-radius-above-1-negative-only",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 1.5,
+          "locations": [
+            -0.5,
+            1
+          ],
+          "colors": [
+            "#000000FF",
+            "#FFFFFFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 1,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#555555FF",
+            "#C6C6C6FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-android-zero-radius",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 0,
+          "locations": [
+            0,
+            2
+          ],
+          "colors": [
+            "#000000FF",
+            "#FFFFFFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 0,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#000000FF",
+            "#FFFFFFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "single-stop-unchanged",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            2
+          ],
+          "colors": [
+            "#FFFFFFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            2
+          ],
+          "colors": [
+            "#FFFFFFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-android-radius-above-1-stops-within",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 1.5,
+          "locations": [
+            0,
+            0.5,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#FF0000FF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 1,
+          "locations": [
+            0,
+            0.75,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#FF0000FF",
+            "#AA0000FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-android-radius-1-unchanged",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 1,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "radius": 1,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-without-radius-clipped-only",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            2
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#000000FF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FFFFFFFF",
+            "#808080FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-ios-shrinking-capped-at-zero",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 1,
+          "endRadius": 0.25,
+          "locations": [
+            0,
+            2
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 1,
+          "endRadius": 0,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#5500AAFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radial-ios-shrinking-within-limit",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 1,
+          "endRadius": 0.5,
+          "locations": [
+            0,
+            1.5
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "radial",
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "startRadius": 1,
+          "endRadius": 0.25,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "angular-ios-angles-above-360-stops-within",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "angular",
+          "startAngle": 90,
+          "endAngle": 450,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "angular",
+          "startAngle": -270,
+          "endAngle": 90,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "angular-ios-angles-above-360-stops-beyond",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "angular",
+          "startAngle": 90,
+          "endAngle": 450,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0.2,
+            1.2
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "angular",
+          "startAngle": -270,
+          "endAngle": 90,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0.2,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#3300CCFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "angular-ios-angles-below-minus-360",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "angular",
+          "startAngle": -450,
+          "endAngle": -90,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "angular",
+          "startAngle": -90,
+          "endAngle": 270,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "angular-ios-arc-too-long-unchanged",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "angular",
+          "startAngle": -400,
+          "endAngle": 400,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "angular",
+          "startAngle": -400,
+          "endAngle": 400,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "angular-ios-angles-within-unchanged",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "angular",
+          "startAngle": -270,
+          "endAngle": 90,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "angular",
+          "startAngle": -270,
+          "endAngle": 90,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-above-360-stops-beyond",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 450,
+          "locations": [
+            0,
+            2
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#800080FF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-below-minus-360-stops-within",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": -450,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": -90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-android-angle-above-360-stops-within",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 450,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-360-unchanged",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-minus-360-unchanged",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": -360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": -360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-ios-angle-720-to-360",
+      "platform": "ios",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 720,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 360,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "linear-android-angle-above-360-stops-beyond",
+      "platform": "android",
+      "input": [
+        {
+          "kind": "linear",
+          "angle": 450,
+          "locations": [
+            -0.5,
+            1.5
+          ],
+          "colors": [
+            "#FF0000FF",
+            "#0000FFFF"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "kind": "linear",
+          "angle": 90,
+          "locations": [
+            0,
+            1
+          ],
+          "colors": [
+            "#BF0040FF",
+            "#4000BFFF"
+          ]
+        }
+      ]
+    }
+  ],
+  "stops": [
+    {
+      "name": "web-surfaceNegativeGradient",
+      "input": [
+        {
+          "color": "#FFFFFF",
+          "position": 0.1393
+        },
+        {
+          "color": "#F31B31",
+          "position": 2.6994
+        }
+      ],
+      "expected": [
+        {
+          "color": "#FFFFFF",
+          "position": 0.1393
+        },
+        {
+          "color": "#FBB2BAFF",
+          "position": 1
+        }
+      ]
+    },
+    {
+      "name": "in-range-unchanged",
+      "input": [
+        {
+          "color": "#FFFFFF",
+          "position": 0
+        },
+        {
+          "color": "#000000",
+          "position": 1
+        }
+      ],
+      "expected": [
+        {
+          "color": "#FFFFFF",
+          "position": 0
+        },
+        {
+          "color": "#000000",
+          "position": 1
+        }
+      ]
+    },
+    {
+      "name": "both-sides",
+      "input": [
+        {
+          "color": "#000000",
+          "position": -1
+        },
+        {
+          "color": "#FFFFFF",
+          "position": 2
+        }
+      ],
+      "expected": [
+        {
+          "color": "#555555FF",
+          "position": 0
+        },
+        {
+          "color": "#AAAAAAFF",
+          "position": 1
+        }
+      ]
+    }
+  ]
+}

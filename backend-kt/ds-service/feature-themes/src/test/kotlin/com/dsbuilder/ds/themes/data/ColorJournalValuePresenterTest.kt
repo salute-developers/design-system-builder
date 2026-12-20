@@ -32,6 +32,22 @@ class ColorJournalValuePresenterTest {
     }
 
     @Test
+    fun `stop position beyond the gradient line is shown as written`() {
+        val nativeBefore = """[{"kind":"linear","angle":111,"colors":["#FFFFFF","#F31B31"],"locations":[0.1393,1]}]"""
+        val nativeAfter = nativeBefore.replace("0.1393,1]", "0.1393,2.6994]")
+        val native = requireNotNull(
+            presenter.present("gradient", state("ios", nativeBefore), state("ios", nativeAfter)),
+        )
+            .fields!!.single()
+        val webBefore = """["linear-gradient(111deg, #FFFFFF 13.93%, #F31B31 100%)"]"""
+        val webAfter = webBefore.replace("100%", "269.94%")
+        val web = requireNotNull(presenter.present("gradient", state("web", webBefore), state("web", webAfter)))
+            .fields!!.single()
+        assertEquals(JsonPrimitive("269.94%"), native.after)
+        assertEquals(JsonPrimitive("269.94%"), web.after)
+    }
+
+    @Test
     fun `radial center combines both coordinates into one visible field`() {
         val before = """[{"kind":"radial","centerX":0.5,"centerY":0.5,"startRadius":0,"endRadius":0.3,
             "colors":["#FF0000","#0000FF"],"locations":[0,1]}]"""
@@ -41,6 +57,17 @@ class ColorJournalValuePresenterTest {
         assertEquals("Центр", field.label)
         assertEquals(JsonPrimitive("60% · 70%"), field.after)
         assertEquals(setOf("/value/0/centerX", "/value/0/centerY"), field.revertPaths)
+    }
+
+    @Test
+    fun `elliptical radial shows both radii`() {
+        val before = """["radial-gradient(88% 88% at 0% 100%, #00789999 0%, #197D6100 100%)"]"""
+        val after = before.replace("88% 88%", "88% 150%")
+        val field = requireNotNull(presenter.present("gradient", state("web", before), state("web", after)))
+            .fields!!.single()
+        assertEquals("Радиус", field.label)
+        assertEquals(JsonPrimitive("88%"), field.before)
+        assertEquals(JsonPrimitive("88% · 150%"), field.after)
     }
 
     @Test

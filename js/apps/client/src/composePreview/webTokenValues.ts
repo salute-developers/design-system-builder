@@ -1,3 +1,4 @@
+import { clipStops } from '../modules/colorTokens/domain/nativeGradientNormalization';
 import type { JsonValue, PreviewAsset, PreviewGradientLayer, PreviewShadowLayer, PreviewThemeValue } from './types';
 
 /**
@@ -153,18 +154,27 @@ const normalizeGradientLayer = (layer: string): PreviewGradientLayer | string =>
     const placed = stops.map((stop, index) => ({
         color: stop.color,
         position: Number.isFinite(stop.position)
-            ? round(Math.max(0, Math.min(1, stop.position)))
+            ? stop.position
             : stops.length > 1
-              ? round(index / (stops.length - 1))
+              ? index / (stops.length - 1)
               : Number.NaN,
     }));
     if (placed.length < 2 || placed.some((stop) => !stop.color || !Number.isFinite(stop.position))) {
         return `unsupported gradient layer "${layer}"`;
     }
+    // Стопы за 0–1 (как в Figma) обрезаются с цветом градиента на границе, а не зажимаются: payload принимает
+    // только 0–1, а видимая часть линейного градиента так остаётся точной.
+    // Как в CSS, позиция стопа не меньше предыдущей.
+    let previous = Number.NEGATIVE_INFINITY;
+    const ordered = placed.map((stop) => {
+        previous = Math.max(previous, stop.position);
+        return { color: stop.color!, position: previous };
+    });
+    const clipped = clipStops(ordered);
     return {
         kind: 'linear',
         angle: angle ?? 180,
-        stops: placed.map((stop) => ({ color: stop.color!, position: stop.position })),
+        stops: clipped.map((stop) => ({ color: stop.color, position: round(stop.position) })),
     };
 };
 

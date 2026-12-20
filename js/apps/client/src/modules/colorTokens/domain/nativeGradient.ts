@@ -1,6 +1,6 @@
 import {
     GRADIENT_DEFAULTS,
-    gradientColorAt,
+    STOP_POSITION_LIMIT,
     hex8,
     isColorString,
     parseWebLayer,
@@ -9,6 +9,7 @@ import {
     type GradientStopModel,
     type StopColorResolver,
 } from './gradient';
+import { clipStops, fractionColorAt, fractionStopsOf, hexOnly } from './nativeGradientNormalization';
 
 export type NativePlatform = 'ios' | 'android';
 export const NATIVE_PLATFORMS: readonly NativePlatform[] = ['ios', 'android'];
@@ -20,24 +21,50 @@ export interface NativeLayer {
 }
 
 /**
- * Стопы Android для Conic с начальным углом [from]: в слое `angular` угла нет, поэтому стопы сдвигаются по кругу
- * на `from / 360`, а на шов в позиции 0 и 1 ставится цвет градиента в точке `1 − from / 360`.
+ * Отсчёт угла Conic у SwiftUI и Android (`SweepGradient`) — вправо, у CSS — вверх: угол CSS `A` на iOS и Android —
+ * `A − 90`.
+ */
+export const NATIVE_CONIC_OFFSET = 90;
+
+/**
+ * Стопы Android для Conic с начальным углом CSS [from]: в слое `angular` угла нет, а Android начинает градиент справа,
+ * поэтому стопы сдвигаются по кругу на `s = (from − 90) / 360` по модулю 1, а на шов в позиции 0 и 1 ставится цвет
+ * градиента в точке `1 − s`. Сдвиг по кругу
+ * определён только для оборота 0–360°, поэтому стопы за пределами 0–100 сначала обрезаются по краям с цветом
+ * градиента на границе — для конического градиента это точное преобразование. Крайние цвета продлеваются стопами в
+ * 0 и 100, как в CSS: иначе после сдвига на месте шва исходного градиента цвета смешались бы, а не сменились резко.
  */
 export const rotatedConicStops = (
     stops: GradientStopModel[],
     from: number,
-    resolve?: StopColorResolver,
+    resolve: StopColorResolver = hexOnly,
 ): GradientStopModel[] => {
-    const shift = (((from % 360) + 360) % 360) / 360;
-    const ordered = [...stops].sort((a, b) => a.position - b.position);
+    const start = from - NATIVE_CONIC_OFFSET;
+    const shift = (((start % 360) + 360) % 360) / 360;
+    const sorted = [...stops].sort((a, b) => a.position - b.position);
+    const ordered = clipStops(
+        sorted.map((stop) => ({ color: stop.color, position: stop.position / 100 })),
+        resolve,
+    ).map((stop) => ({ color: stop.color, position: Number((stop.position * 100).toFixed(6)) }));
     if (shift === 0) return ordered;
-    const moved = ordered.map((stop) => {
+    const [first, last] = [ordered[0], ordered[ordered.length - 1]];
+    // Стоп в 0 нужен, только если первый стоп правее 0, стоп в 100 — если последний левее 100.
+    const padded = [
+        ...[{ color: first.color, position: 0 }].filter(() => first.position > 0),
+        ...ordered,
+        ...[{ color: last.color, position: 100 }].filter(() => last.position < 100),
+    ];
+    const moved = padded.map((stop) => {
         const position = stop.position / 100 + shift;
         return { color: stop.color, position: position >= 1 ? position - 1 : position, wrapped: position >= 1 };
     });
     // Перенесённые за шов стопы идут первыми: так порядок не нарушается и резкий переход в точке `from` сохраняется.
     const around = [...moved.filter((stop) => stop.wrapped), ...moved.filter((stop) => !stop.wrapped)];
-    const seam = gradientColorAt(ordered, (1 - shift) * 100, resolve);
+    const seam = fractionColorAt(
+        ordered.map((stop) => ({ color: stop.color, position: stop.position / 100 })),
+        1 - shift,
+        resolve,
+    );
     return [
         { color: seam, position: 0 },
         ...around.map((stop) => ({ color: stop.color, position: Number((stop.position * 100).toFixed(6)) })),
@@ -63,15 +90,20 @@ export const formatNativeLayer = (
         colors: stops.map((stop) => hex8(stop.color)),
     };
     if (model.type === 'linear') return { kind: 'linear', ...fields, angle: model.angle };
-    const [centerX, centerY, radius] = [model.centerX, model.centerY, model.radius].map((value) =>
-        Number((value / 100).toFixed(6)),
+    // В форматах iOS и Android Radial только круговой: эллипс передаётся кругом большего радиуса (приближение).
+    const [centerX, centerY, radius] = [model.centerX, model.centerY, Math.max(model.radius, model.radiusY)].map(
+        (value) => Number((value / 100).toFixed(6)),
     );
     if (model.type === 'radial')
         return platform === 'ios'
             ? { kind: 'radial', ...fields, centerX, centerY, startRadius: 0, endRadius: radius }
             : { kind: 'radial', ...fields, centerX, centerY, radius };
     if (androidConic) return { kind: 'angular', ...fields, centerX, centerY };
-    return { kind: 'angular', ...fields, startAngle: model.from, endAngle: model.from + 360, centerX, centerY };
+    // Угол CSS `A` на iOS — `A − 90`. Генератор plasma-ios принимает углы только от −360 до 360: начальный угол
+    // приводится к (−360, 0], оборот — к нему + 360 (from 0 → −90…270, 90 → 0…360, 180 → −270…90).
+    const native = model.from - NATIVE_CONIC_OFFSET;
+    const startAngle = native - 360 * Math.ceil(native / 360);
+    return { kind: 'angular', ...fields, startAngle, endAngle: startAngle + 360, centerX, centerY };
 };
 
 /**
@@ -116,22 +148,17 @@ const NATIVE_GEOMETRY: Record<
 /** Поля модели в процентах: в слое платформы они хранятся долями 0–1. */
 const PERCENT_FIELDS = new Set<string>(['centerX', 'centerY', 'radius']);
 
-/** Стопы слоя платформы: `locations` и `colors` одной длины, не меньше двух, позиции 0–1 не убывают. */
-const nativeStops = ({ locations, colors }: NativeLayer): GradientStopModel[] | null => {
-    if (!Array.isArray(locations) || !Array.isArray(colors) || locations.length !== colors.length) return null;
-    const stops = locations.map((location, index) => ({
-        color: colors[index] as string,
-        position: typeof location === 'number' ? Number((location * 100).toFixed(6)) : NaN,
+/**
+ * Стопы слоя платформы: `locations` и `colors` одной длины, не меньше двух, позиции от −10 до 10 (стоп за краем
+ * хранится как есть) не убывают.
+ */
+const nativeStops = (layer: NativeLayer): GradientStopModel[] | null => {
+    const stops = fractionStopsOf(layer)?.map((stop) => ({
+        ...stop,
+        position: Number((stop.position * 100).toFixed(6)),
     }));
-    const ordered = stops.every(
-        (stop, index) =>
-            typeof stop.color === 'string' &&
-            isColorString(stop.color) &&
-            stop.position >= 0 &&
-            stop.position <= 100 &&
-            (index === 0 || stop.position >= stops[index - 1].position),
-    );
-    return ordered && stops.length >= 2 ? stops : null;
+    const valid = stops?.every((stop) => isColorString(stop.color) && Math.abs(stop.position) <= STOP_POSITION_LIMIT);
+    return valid ? stops! : null;
 };
 
 /** Модель слоя платформы или `null`, если слой не градиент или в нём нет полей своего вида. */
@@ -144,7 +171,11 @@ export const parseNativeLayer = (layer: NativeLayer, platform: NativePlatform): 
         const value = layer[field] as number;
         return target ? [[target, PERCENT_FIELDS.has(target) ? Number((value * 100).toFixed(6)) : value]] : [];
     });
-    return { ...GRADIENT_DEFAULTS, ...Object.fromEntries(values), type: geometry.type, stops };
+    const model: GradientModel = { ...GRADIENT_DEFAULTS, ...Object.fromEntries(values), type: geometry.type, stops };
+    // Radial платформы — круг: вертикальный радиус равен горизонтальному. Начальный угол iOS `S` — угол CSS `S + 90`,
+    // приведённый к 0–360° (−270 → 180); у Android угла нет, его Conic начинается справа — угол CSS 90°.
+    const from = model.from + Number(geometry.type === 'conic') * NATIVE_CONIC_OFFSET;
+    return { ...model, radiusY: model.radius, from: ((from % 360) + 360) % 360 };
 };
 
 /** Цвет сплошного значения платформы: строка, массив из одной строки или один слой `color`; иначе `null`. */
