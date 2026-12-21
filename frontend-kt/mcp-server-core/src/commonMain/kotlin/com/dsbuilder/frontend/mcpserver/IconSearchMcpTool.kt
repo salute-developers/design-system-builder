@@ -16,7 +16,7 @@ internal val iconSearchTool = McpToolDefinition(
             required = true,
         ),
         "projectId" to McpToolInputDefinition(
-            description = "Project ID instead of designSystem or local context.",
+            description = "Explicit project ID. Like designSystem, skips workspace .env.",
         ),
         "designSystem" to McpToolInputDefinition(
             description = "dsbuilder://projects/{id}/design-systems/{id} link.",

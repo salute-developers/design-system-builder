@@ -50,7 +50,8 @@ An explicit `designSystem` link does not read the local project's `.env`.
 
 Call `icons_search` with `{"projectId":"my-project","query":"close","style":"outline","size":24}`.
 The public catalog supports name, legacy key and alias substrings without login. A `designSystem` link or local
-configuration can supply the project instead. Filter by exact `category` and set `limit` (1–50, default 20).
+configuration can supply the project instead. Explicit IDs and links skip the workspace `.env`.
+Set `DSBUILDER_API_URL` in the MCP process environment to select a server. Filter by exact `category` and set `limit` (1–50, default 20).
 Use `items[].variants[].value` for component properties and `svgUrl` for preview. Refine the query if `total`
 exceeds the returned count.
 

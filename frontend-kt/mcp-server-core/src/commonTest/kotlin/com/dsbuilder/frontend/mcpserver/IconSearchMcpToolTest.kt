@@ -10,7 +10,9 @@ import com.dsbuilder.frontend.core.network.AuthenticatedHttpResult
 import com.dsbuilder.frontend.feature.components.componentsApplicationModule
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.test.Test
@@ -85,6 +87,7 @@ class IconSearchMcpToolTest {
     @Test
     fun rejectsInvalidArgumentsBeforeHttp() = runTest {
         val invalid = listOf(
+            """{"query":"x","projectId":"."}""", """{"query":"x","projectId":".."}""",
             "{}", """{"query":" "}""", """{"query":true}""", """{"query":"x","size":"24"}""",
             """{"query":"x","limit":51}""", """{"query":"x","limit":0}""", """{"query":"x","size":12}""",
             """{"query":"x","style":"other"}""", """{"query":"x","projectId":"p","designSystem":"d"}""",
@@ -122,6 +125,40 @@ class IconSearchMcpToolTest {
             val result = call("""{"projectId":"p","query":"x"}""")
             assertContains(result.body, "BACKEND_UNAVAILABLE")
             assertFalse(base in result.body)
+        }
+    }
+
+    private fun catalog(entries: String, loadedAt: String = "2026-01-01T00:00:00Z") =
+        AuthenticatedHttpResult.Success(
+            """{"source":{"package":"icons","version":"1","loadedAt":"$loadedAt",
+                "loadId":"abcdef123456"},"assetsBaseUrl":"https://assets/","icons":[$entries]}""",
+        )
+
+    @Test
+    fun keepsUsableVariantsAndNewStylesWhenOtherEntriesAreIncompatible() = runTest {
+        response = catalog(
+            """null,{"name":42},
+                {"name":"../Close","legacyKey":"close","style":"fill","category":null,"aliases":[],"sizes":[24]},
+                {"name":"CloseXL","legacyKey":"close","style":"fill","category":null,"aliases":[],"sizes":[48]},
+                {"name":"CloseSoft","legacyKey":"close.soft","style":"soft","category":null,"aliases":[],
+                 "sizes":[48,24,24]}""",
+        )
+        val result = call("""{"projectId":"p","query":"close","limit":1}""")
+        assertFalse(result.isError, result.body)
+        val body = Json.parseToJsonElement(result.body).jsonObject
+        assertEquals("1", body["total"].toString())
+        val item = body.getValue("items").jsonArray.single().jsonObject
+        assertEquals("soft", item.getValue("style").jsonPrimitive.content)
+        assertContains(item.getValue("variants").jsonArray.single().toString(), "close.soft.24")
+    }
+
+    @Test
+    fun rejectsEntirelyUnreadableCatalogAndInvalidTimestamp() = runTest {
+        for (invalid in listOf(catalog("null,{}"), catalog("", loadedAt = "invalid"))) {
+            response = invalid
+            val result = call("""{"projectId":"p","query":"x"}""")
+            assertTrue(result.isError)
+            assertContains(result.body, "BACKEND_UNAVAILABLE")
         }
     }
 

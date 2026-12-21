@@ -305,7 +305,8 @@ Read-only tools:
 
 Поиск в публичном каталоге работает без входа. Пример аргументов `icons_search` для проекта из локальной конфигурации
 `{"query":"закрыть","style":"outline","size":24}`. Вне проекта передайте также `projectId` или ссылку `designSystem`.
-Поиск учитывает имя, ключ и синонимы. Можно уточнить категорию через `category` и число результатов через `limit`
+При явном проекте или ссылке MCP не читает локальный `.env`. Для выбора стенда задайте `DSBUILDER_API_URL`
+в окружении процесса MCP. Поиск учитывает имя, ключ и синонимы. Можно уточнить категорию через `category` и число результатов через `limit`
 (1–50, по умолчанию 20). В `items[].variants[]` поле `value` подходит для свойства компонента, а `svgUrl` ведёт к SVG.
 
 `documentation_*` and `code_binding_*` read published documentation artifacts. Token and component tools read the

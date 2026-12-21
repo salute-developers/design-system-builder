@@ -66,6 +66,7 @@ public class SearchIconsUseCase internal constructor(
     }
 
     private suspend fun search(url: String, project: String, query: IconSearchQuery): ComponentReadResult {
+        // Локальный ID не проходит проверку аргументов MCP. Здесь ошибка относится к контексту.
         if (project in setOf(".", "..")) {
             return ComponentReadResult.Failed(ComponentReadErrorCode.INVALID_CONTEXT, "Invalid project ID.")
         }

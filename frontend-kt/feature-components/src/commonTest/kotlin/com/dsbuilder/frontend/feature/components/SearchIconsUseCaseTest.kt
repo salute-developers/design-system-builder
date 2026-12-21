@@ -68,6 +68,17 @@ class SearchIconsUseCaseTest {
     }
 
     @Test
+    fun explicitProjectDoesNotReadWorkspaceEnvironment() = runTest {
+        val resolver = ContextResolver(listOf(ContextSource { error("Unexpected workspace access") }))
+        val search = SearchIconsUseCase(resolver, { ProjectApiUrl("https://api.test") }) { _, project ->
+            assertEquals("explicit", project)
+            CatalogRead.Loaded(catalog)
+        }
+        val result = search.execute(IconSearchQuery("close", projectId = "explicit"), RuntimeRequest())
+        assertIs<ComponentReadResult.Success>(result)
+    }
+
+    @Test
     fun filtersMustAllMatch() {
         assertEquals("Cancel", catalog.search("close", 24, "none", "Action").single().name)
         assertEquals(emptyList(), catalog.search("close", 36, "none", null))

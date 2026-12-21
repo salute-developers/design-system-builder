@@ -15,6 +15,10 @@ import io.ktor.http.Url
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 
 internal class HttpIconCatalogReader(private val clients: AuthenticatedHttpClientFactory) : IconCatalogReader {
     private val json = Json { ignoreUnknownKeys = true }
@@ -30,19 +34,35 @@ internal class HttpIconCatalogReader(private val clients: AuthenticatedHttpClien
         }
     }
 
+    @OptIn(ExperimentalTime::class)
     private fun decode(body: String): CatalogRead = try {
         val dto = json.decodeFromString<CatalogDto>(body)
         if (dto.source == null) {
             require(dto.icons.isEmpty())
             require(dto.assetsBaseUrl == null)
         } else {
+            Instant.parse(dto.source.loadedAt)
             validateAssetsUrl(requireNotNull(dto.assetsBaseUrl))
         }
-        CatalogRead.Loaded(IconCatalog(dto.assetsBaseUrl, dto.icons.map { it.toIcon() }))
+        val icons = dto.icons.mapNotNull(::decodeEntry)
+        if (dto.icons.isNotEmpty()) require(icons.isNotEmpty())
+        CatalogRead.Loaded(
+            IconCatalog(
+                assetsBaseUrl = dto.assetsBaseUrl,
+                icons = icons,
+            ),
+        )
     } catch (_: IllegalArgumentException) {
         CatalogRead.Failed(
             ComponentReadResult.Failed(ComponentReadErrorCode.BACKEND_UNAVAILABLE, "Invalid icon catalog."),
         )
+    }
+
+    private fun decodeEntry(entry: JsonElement): CatalogIcon? = try {
+        json.decodeFromJsonElement<CatalogEntryDto>(entry).toIcon()
+    } catch (_: IllegalArgumentException) {
+        // Несовместимая запись не должна скрывать остальные иконки каталога.
+        null
     }
 
     private fun validateAssetsUrl(base: String) {
@@ -59,7 +79,7 @@ internal class HttpIconCatalogReader(private val clients: AuthenticatedHttpClien
 private data class CatalogDto(
     val source: CatalogSourceDto?,
     val assetsBaseUrl: String?,
-    val icons: List<CatalogEntryDto>,
+    val icons: List<JsonElement>,
 )
 
 @Serializable
@@ -82,9 +102,16 @@ private data class CatalogEntryDto(
     fun toIcon(): CatalogIcon {
         require(IconManifestRules.NAME.matches(name))
         require(legacyKey.isNotBlank())
-        require(sizes.isNotEmpty())
-        require(IconManifestRules.SIZES.containsAll(sizes))
-        require(style in setOf("outline", "outline-bold", "fill", "none"))
-        return CatalogIcon(name, legacyKey, style, category, aliases, sizes)
+        require(style.isNotBlank())
+        val supportedSizes = IconManifestRules.SIZES.filter { it in sizes }
+        require(supportedSizes.isNotEmpty())
+        return CatalogIcon(
+            name = name,
+            legacyKey = legacyKey,
+            style = style,
+            category = category,
+            aliases = aliases,
+            sizes = supportedSizes,
+        )
     }
 }
