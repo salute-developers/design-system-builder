@@ -13,3 +13,8 @@
 
 - [x] 3.1 Выполнить `tools/verify fast --change add-mcp-icon-search` и независимую проверку изменений.
 - [x] 3.2 Проверить обе точки запуска через `:cli:jvmIntegrationTest --tests "*McpCliLauncherContractTest*"` и `:mcp-node:npmPackMcpNodeSmoke`.
+
+## 4. Правки по ревью
+
+- [x] 4.1 Обновить `.verification/module-graph.json` через `tools/verification/refresh-graph` после изменения проверки npm-пакета.
+- [x] 4.2 Проверить план CodeQL, обработку несовместимых записей и выбор окружения при явном проекте.

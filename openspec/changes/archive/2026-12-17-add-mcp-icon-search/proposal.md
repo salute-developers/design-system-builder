@@ -16,3 +16,5 @@
 ## Влияние
 
 В `frontend-kt` меняются `:feature-components`, `:mcp-server-core`, проверки запуска CLI и Node.js и документация. Используется публичный GET `/api/projects/{projectId}/design-systems/catalog/icons`. Контракты `backend-kt`, приложение `js`, хранение, конфигурация и зависимости остаются прежними.
+
+Изменение проверки npm-пакета в `frontend-kt/mcp-node/build.gradle.kts` требует обновить защищённый снимок `.verification/module-graph.json` командой `tools/verification/refresh-graph`. Состав модулей и зависимостей сохраняется.
