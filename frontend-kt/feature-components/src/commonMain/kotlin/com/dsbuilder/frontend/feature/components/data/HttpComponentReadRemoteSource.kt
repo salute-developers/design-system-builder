@@ -124,7 +124,7 @@ internal fun encodePart(value: String): String = buildString {
     }
 }
 
-private fun AuthenticatedHttpResult.Failure.toReadError(credential: BackendCredential): ComponentReadResult.Failed {
+internal fun AuthenticatedHttpResult.Failure.toReadError(credential: BackendCredential): ComponentReadResult.Failed {
     val code = when (statusCode) {
         401 -> if (credential is BackendCredential.PersonalAccessToken) {
             ComponentReadErrorCode.PAT_INVALID

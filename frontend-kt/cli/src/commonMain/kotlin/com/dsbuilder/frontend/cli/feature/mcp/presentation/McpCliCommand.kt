@@ -4,6 +4,7 @@ import com.dsbuilder.frontend.cli.CliAnalyticsSession
 import com.dsbuilder.frontend.core.application.ClientRuntime
 import com.dsbuilder.frontend.feature.components.application.ComponentReadUseCases
 import com.dsbuilder.frontend.feature.components.application.EditComponentUseCase
+import com.dsbuilder.frontend.feature.components.application.SearchIconsUseCase
 import com.dsbuilder.frontend.feature.docs.application.DocsReadUseCases
 import com.dsbuilder.frontend.feature.ds.application.DiscoverDesignSystemVersionsUseCase
 import com.dsbuilder.frontend.feature.ds.application.ListDesignSystemsUseCase
@@ -46,6 +47,7 @@ internal class McpServeCliCommand(
     private val docsReadUseCases: DocsReadUseCases,
     private val designDocumentUseCases: com.dsbuilder.frontend.feature.docs.application.DesignDocumentUseCases,
     private val componentReadUseCases: ComponentReadUseCases,
+    private val searchIconsUseCase: SearchIconsUseCase,
     private val modelReadUseCase: ReadDesignSystemModelUseCase,
     private val listProjectsUseCase: ListProjectsUseCase,
     private val listDesignSystemsUseCase: ListDesignSystemsUseCase,
@@ -73,6 +75,7 @@ internal class McpServeCliCommand(
             docsReadUseCases = docsReadUseCases,
             designDocumentUseCases = designDocumentUseCases,
             componentReadUseCases = componentReadUseCases,
+            searchIconsUseCase = searchIconsUseCase,
             modelReadUseCase = modelReadUseCase,
             listProjectsUseCase = listProjectsUseCase,
             listDesignSystemsUseCase = listDesignSystemsUseCase,
