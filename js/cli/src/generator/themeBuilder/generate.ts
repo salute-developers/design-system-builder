@@ -19,7 +19,7 @@ import {
 import { getMetaGrouped, fallbackCreateColorTokensWrapper } from './utils/index.ts';
 
 /** Переменные одной темы: CSS для файлов темы и JS для файла токенов. */
-const createThemeVariables = (themeName: string, { meta, variations }: ThemeSource) => {
+const createThemeVariables = (themeName: string, { meta, variations }: ThemeSource, breakpoints: Breakpoint[]) => {
     const isJS = true;
     const metaGrouped = getMetaGrouped(meta);
 
@@ -43,12 +43,15 @@ const createThemeVariables = (themeName: string, { meta, variations }: ThemeSour
         variations.typography,
         variations.fontFamily,
         metaGrouped.typography,
+        false,
+        breakpoints,
     );
     const typographyJSVariables = createTypographyTokens(
         variations.typography,
         variations.fontFamily,
         metaGrouped.typography,
         true,
+        breakpoints,
     );
 
     const viewContainerVariables = createViewContainerTokens(metaGrouped.color, metaGrouped.gradient);
@@ -91,7 +94,7 @@ const createThemeVariables = (themeName: string, { meta, variations }: ThemeSour
  * поэтому у нескольких тем в одном каталоге индекс накапливает экспорты в порядке генерации.
  */
 const writeThemeFiles = (themeDir: string, themeName: string, themeSource: ThemeSource, breakpoints: Breakpoint[]) => {
-    const { css, tokens } = createThemeVariables(themeName, themeSource);
+    const { css, tokens } = createThemeVariables(themeName, themeSource, breakpoints);
     const { name } = themeSource.meta;
 
     generateThemes(themeDir, name, css, breakpoints);

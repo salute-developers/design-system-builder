@@ -1,5 +1,5 @@
 import { typographyVariableBase } from '../../../web-mapping/index.ts';
-import { TokenType } from '../types/index.ts';
+import { Breakpoint, breakpointTag, TokenType, webBreakpoints } from '../types/index.ts';
 import { kebabToCamel } from '../utils/index.ts';
 
 const fontMap: Record<string, string> = {
@@ -55,7 +55,7 @@ const geBaseFonts = (fonts: Record<string, string>) =>
             .map((group) => `  --plasma-typo-${group}-font-family: '${fonts[group]}', sans-serif;`),
     ].join('\n');
 
-const getTypographyBase = (typography: any, fontFamily: any, tokens: TokenType[], size: 'screen-s') => {
+const getTypographyBase = (typography: any, fontFamily: any, tokens: TokenType[], size: string) => {
     const fonts = tokens
         .filter((token) => token.tags[0] === size)
         .reduce((acc: Record<string, string>, token) => {
@@ -78,7 +78,7 @@ const getTypographyBase = (typography: any, fontFamily: any, tokens: TokenType[]
     return geBaseFonts(fonts);
 };
 
-const getTypographyRoot = (typography: any, tokens: TokenType[], size: 'screen-s') =>
+const getTypographyRoot = (typography: any, tokens: TokenType[], size: string) =>
     tokens
         .filter((token) => token.tags[0] === size)
         .map((token) => {
@@ -121,12 +121,7 @@ const getCSSVariable = (tokenName: string, value: any) => {
   --plasma-typo-${tokenName}-line-height: ${value.lineHeight};`;
 };
 
-const getResponsiveTypography = (
-    typography: any,
-    tokens: TokenType[],
-    size: 'screen-s' | 'screen-m' | 'screen-l',
-    isJS = false,
-) =>
+const getResponsiveTypography = (typography: any, tokens: TokenType[], size: string, isJS = false) =>
     tokens
         .filter((token) => token.tags[0] === size)
         .map((token) => {
@@ -142,42 +137,41 @@ const getResponsiveTypography = (
         })
         .join('\n');
 
-export const createTypographyTokens = (typography: any, fontFamily: any, tokens?: Array<TokenType>, isJS = false) => {
+/**
+ * Типографика темы: основа для `:root` и набор переменных на каждый экран из [breakpoints] по первому тегу токена
+ * (`screenS` — тег `screen-s`). Ключ в `screens` есть у каждого экрана, без стилей — пустая строка. Основа и
+ * JS-ссылки строятся по первому экрану.
+ */
+export const createTypographyTokens = (
+    typography: any,
+    fontFamily: any,
+    tokens?: Array<TokenType>,
+    isJS = false,
+    breakpoints: Breakpoint[] = webBreakpoints,
+) => {
+    const emptyScreens = () => Object.fromEntries(breakpoints.map(({ name }) => [name, '']));
+
     if (!tokens?.length) {
         return {
-            dark: {
-                root: '',
-                screenS: '',
-                screenM: '',
-                screenL: '',
-            },
-            light: {
-                root: '',
-                screenS: '',
-                screenM: '',
-                screenL: '',
-            },
+            dark: { root: '', screens: emptyScreens() },
+            light: { root: '', screens: emptyScreens() },
         };
     }
 
     assertUniqueVariables(tokens);
 
-    const rootTypography = `${getTypographyBase(typography, fontFamily, tokens, 'screen-s')}\n${getTypographyRoot(
+    const baseTag = breakpointTag(breakpoints[0].name);
+    const rootTypography = `${getTypographyBase(typography, fontFamily, tokens, baseTag)}\n${getTypographyRoot(
         typography,
         tokens,
-        'screen-s',
+        baseTag,
     )}`;
 
-    const screenSTypography = getResponsiveTypography(typography, tokens, 'screen-s', isJS);
-    const screenMTypography = getResponsiveTypography(typography, tokens, 'screen-m', isJS);
-    const screenLTypography = getResponsiveTypography(typography, tokens, 'screen-l', isJS);
+    const screens = Object.fromEntries(
+        breakpoints.map(({ name }) => [name, getResponsiveTypography(typography, tokens, breakpointTag(name), isJS)]),
+    );
 
-    const data = {
-        root: rootTypography,
-        screenS: screenSTypography,
-        screenM: screenMTypography,
-        screenL: screenLTypography,
-    };
+    const data = { root: rootTypography, screens };
 
     return {
         dark: data,

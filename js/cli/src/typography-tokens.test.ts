@@ -45,8 +45,8 @@ describe('createTypographyTokens', () => {
             /--plasma-typo-caption-promo-title-medium-font-family: var\(--plasma-typo-caption-font-family\);/,
         );
         assert.match(light.root, /--plasma-typo-body-m-font-family: var\(--plasma-typo-body-font-family\);/);
-        assert.match(light.screenS, /--plasma-typo-h1-bold-font-size: 1rem;/);
-        assert.match(light.screenS, /--plasma-typo-caption-promo-title-medium-font-size: 1rem;/);
+        assert.match(light.screens.screenS, /--plasma-typo-h1-bold-font-size: 1rem;/);
+        assert.match(light.screens.screenS, /--plasma-typo-caption-promo-title-medium-font-size: 1rem;/);
     });
 
     it('называет переменные своей группы `constructor` её именем, а не свойством Object.prototype', () => {
@@ -58,9 +58,40 @@ describe('createTypographyTokens', () => {
         const js = createTypographyTokens(typography, fontFamily, names.map(token), true).light;
 
         assert.match(css.root, /--plasma-typo-constructor-font-family: 'SB Sans Constructor', sans-serif;/);
-        assert.match(css.screenS, /--plasma-typo-constructor-m-font-size: 1rem;/);
-        assert.match(js.screenS, /export const constructorM = \{/);
-        assert.doesNotMatch(js.screenS, /native code/);
+        assert.match(css.screens.screenS, /--plasma-typo-constructor-m-font-size: 1rem;/);
+        assert.match(js.screens.screenS, /export const constructorM = \{/);
+        assert.doesNotMatch(js.screens.screenS, /native code/);
+    });
+
+    it('собирает набор на каждый экран по тегу и основу от первого экрана', () => {
+        const names = ['tablet.body.m.normal', 'wide2.body.m.normal'];
+        const typography = Object.fromEntries(names.map((name) => [name, value('body')]));
+        const breakpoints = [
+            { name: 'tablet', to: 959 },
+            { name: 'wide2', from: 960 },
+            { name: 'empty', from: 2000 },
+        ];
+
+        const css = createTypographyTokens(
+            typography,
+            { body: { name: 'SB Sans Text' } },
+            names.map(token),
+            false,
+            breakpoints,
+        ).light;
+
+        assert.deepEqual(Object.keys(css.screens), ['tablet', 'wide2', 'empty']);
+        assert.match(css.screens.tablet, /--plasma-typo-body-m-font-size: 1rem;/);
+        assert.match(css.screens.wide2, /--plasma-typo-body-m-font-size: 1rem;/);
+        assert.equal(css.screens.empty, '');
+        assert.match(css.root, /--plasma-typo-body-m-font-family: var\(--plasma-typo-body-font-family\);/);
+    });
+
+    it('даёт пустой набор каждому экрану темы без типографики, в том числе `constructor`', () => {
+        const { light } = createTypographyTokens({}, {}, [], false, [{ name: 'constructor' }]);
+
+        assert.equal(Object.hasOwn(light.screens, 'constructor'), true);
+        assert.equal(light.screens.constructor, '');
     });
 
     it('прерывает генерацию, если два стиля дают одну переменную', () => {

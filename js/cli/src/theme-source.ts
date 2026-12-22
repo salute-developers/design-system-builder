@@ -22,8 +22,8 @@ export interface ThemeSetSource {
     themes: ThemeSource[];
     /** Имя темы (из её meta.json), из которой берутся запасные значения токенов. */
     defaultThemeName: string;
-    /** Экраны адаптивной типографики в порядке вывода. */
-    breakpoints: Breakpoint[];
+    /** Экраны адаптивной типографики в порядке вывода; `undefined` — в config их нет, генератор берёт `webBreakpoints`. */
+    breakpoints?: Breakpoint[];
 }
 
 /** Имя темы становится идентификатором в коде: `export { <имя>__dark }`. */
