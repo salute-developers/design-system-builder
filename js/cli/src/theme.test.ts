@@ -62,7 +62,10 @@ describe('resolveLocalThemes', () => {
     it('находит все темы по каталогам в порядке имён и не требует config.json', async () => {
         const { themes, defaultTheme, palette } = await resolveLocalThemes(sdds);
 
-        assert.deepEqual(themes.map((theme) => theme.tenant), ['brand_light', 'brand_night']);
+        assert.deepEqual(
+            themes.map((theme) => theme.tenant),
+            ['brand_light', 'brand_night'],
+        );
         assert.equal(defaultTheme.tenant, 'brand_light');
         assert.equal(palette, join(sdds, 'tenants', 'palette.json'));
     });
@@ -75,7 +78,10 @@ describe('resolveLocalThemes', () => {
 
         const { themes } = await resolveLocalThemes(sdds, { tenant: 'Brand Moved' });
 
-        assert.deepEqual(themes.map((theme) => theme.directory), [join(root, 'elsewhere')]);
+        assert.deepEqual(
+            themes.map((theme) => theme.directory),
+            [join(root, 'elsewhere')],
+        );
     });
 
     it('с --tenant берёт каталог, когда имени нет в config.json', async () => {
@@ -83,7 +89,10 @@ describe('resolveLocalThemes', () => {
 
         const { themes } = await resolveLocalThemes(sdds, { tenant: 'brand_night' });
 
-        assert.deepEqual(themes.map((theme) => theme.directory), [themeDirectory('brand_night')]);
+        assert.deepEqual(
+            themes.map((theme) => theme.directory),
+            [themeDirectory('brand_night')],
+        );
     });
 
     it('читает палитру из palettePath в config.json', async () => {
@@ -95,10 +104,10 @@ describe('resolveLocalThemes', () => {
     it('пропускает скрытые каталоги и отклоняет пустое имя темы', async () => {
         await writeTheme(themeDirectory('.cache'), 'cache', '#111111FF');
 
-        assert.deepEqual((await resolveLocalThemes(sdds)).themes.map((theme) => theme.tenant), [
-            'brand_light',
-            'brand_night',
-        ]);
+        assert.deepEqual(
+            (await resolveLocalThemes(sdds)).themes.map((theme) => theme.tenant),
+            ['brand_light', 'brand_night'],
+        );
         await assert.rejects(resolveLocalThemes(sdds, { tenant: '' }), /--tenant requires a theme name/);
     });
 
@@ -155,10 +164,14 @@ describe('readThemeSetSource', () => {
 
         const { themes } = await readThemes();
 
-        assert.deepEqual(themes.map(({ meta }) => meta.name), ['brand_light', 'brand_night', 'brand_dashed']);
-        assert.deepEqual(warn.mock.calls.map((call) => call.arguments[0]), [
-            'Theme "dashed": name "brand-dashed" in meta.json is used as "brand_dashed".',
-        ]);
+        assert.deepEqual(
+            themes.map(({ meta }) => meta.name),
+            ['brand_light', 'brand_night', 'brand_dashed'],
+        );
+        assert.deepEqual(
+            warn.mock.calls.map((call) => call.arguments[0]),
+            ['Theme "dashed": name "brand-dashed" in meta.json is used as "brand_dashed".'],
+        );
     });
 
     it('отклоняет имя, которое не приводится к идентификатору', async () => {
@@ -228,9 +241,9 @@ describe('toThemeIdentifier', () => {
             'dark--v2': 'dark_v2',
             '-x-': 'x',
             'Тёмная тема': 'Temnaya_tema',
-            'Щука': 'Shchuka',
-            'объём': 'obem',
-            'ЖЁЛТЫЙ': 'ZhELTYY',
+            Щука: 'Shchuka',
+            объём: 'obem',
+            ЖЁЛТЫЙ: 'ZhELTYY',
         };
         for (const [name, identifier] of Object.entries(cases)) {
             assert.equal(toThemeIdentifier(name), identifier, name);
@@ -267,7 +280,12 @@ describe('generateThemes', () => {
             'index.ts',
         ]);
         const exported = [...(await read('themes/index.ts')).matchAll(/export \{ (\w+) \}/g)].map(([, name]) => name);
-        assert.deepEqual(exported, ['brand_light__dark', 'brand_light__light', 'brand_night__dark', 'brand_night__light']);
+        assert.deepEqual(exported, [
+            'brand_light__dark',
+            'brand_light__light',
+            'brand_night__dark',
+            'brand_night__light',
+        ]);
 
         // Ссылка на палитру раскрыта вместе с прозрачностью.
         assert.match(await read('css/brand_night__dark.css'), /#00000080/i);
@@ -328,7 +346,10 @@ describe('generateThemes', () => {
             'light.text.default.primary': '#080808FF',
         });
 
-        await assert.rejects(readThemes().then((source) => generateThemes(source, output())), /missing from the local palette/);
+        await assert.rejects(
+            readThemes().then((source) => generateThemes(source, output())),
+            /missing from the local palette/,
+        );
         assert.equal(await read('themes/index.ts'), before);
     });
 });
@@ -347,13 +368,20 @@ describe('breakpoints', () => {
         enabled: true,
     });
 
-    /** Тема с типографикой: размер шрифта у каждого экрана свой, чтобы различать блоки. */
-    beforeEach(async () => {
+    /**
+     * Тема с типографикой: размер шрифта у каждого экрана свой, чтобы различать блоки. [styles] — стили экрана
+     * по тегу, без него у каждого экрана один стиль `body.m.normal`.
+     */
+    const writeTypography = async (fontSizes: Record<string, string>, styles: Record<string, string[]> = {}) => {
         const directory = themeDirectory('brand_night');
-        const fontSizes: Record<string, string> = { 'screen-s': '14px', 'screen-m': '16px', 'screen-l': '18px' };
-        const tokens = Object.keys(fontSizes).map((screen) => typographyToken(screen, 'm'));
+        const tokens = Object.keys(fontSizes).flatMap((screen) =>
+            (styles[screen] ?? ['m']).map((size) => typographyToken(screen, size)),
+        );
         const meta = JSON.parse(await readFile(join(directory, 'meta.json'), 'utf8'));
-        await writeJson(join(directory, 'meta.json'), { ...meta, tokens: [...meta.tokens, ...tokens] });
+        await writeJson(join(directory, 'meta.json'), {
+            ...meta,
+            tokens: [...meta.tokens.filter((token: { type: string }) => token.type !== 'typography'), ...tokens],
+        });
         await writeJson(
             join(directory, 'web', 'web_typography.json'),
             Object.fromEntries(
@@ -371,13 +399,26 @@ describe('breakpoints', () => {
             ),
         );
         await writeJson(join(directory, 'web', 'web_fontFamily.json'), { body: { name: 'SB Sans Text' } });
-    });
+    };
+
+    beforeEach(() => writeTypography({ 'screen-s': '14px', 'screen-m': '16px', 'screen-l': '18px' }));
+
+    /** Убирает значение стиля из web_typography.json, оставляя токен в meta.json. */
+    const removeTypographyValue = async (tokenName: string) => {
+        const path = join(themeDirectory('brand_night'), 'web', 'web_typography.json');
+        const values = JSON.parse(await readFile(path, 'utf8'));
+        delete values[tokenName];
+        await writeJson(path, values);
+    };
 
     const writeBreakpoints = (breakpoints: unknown) => writeJson(join(sdds, 'config.json'), { breakpoints });
 
     /** Медиазапросы файла и размер шрифта под каждым из них. */
     const mediaBlocks = (content: string) =>
-        [...content.matchAll(/(@media[^{]*)\{[^@]*?font-size: (\d+px)/g)].map(([, query, size]) => [query.trim(), size]);
+        [...content.matchAll(/(@media[^{]*)\{[^@]*?font-size: (\d+px)/g)].map(([, query, size]) => [
+            query.trim(),
+            size,
+        ]);
 
     const generate = () => readThemes({ tenant: 'brand_night' }).then((source) => generateThemes(source, output()));
 
@@ -491,23 +532,225 @@ describe('breakpoints', () => {
         assert.doesNotMatch(content, /^\s*\{/m);
     });
 
+    it('принимает свои имена и больше трёх экранов', async () => {
+        await writeTypography({ mobile: '12px', tablet: '14px', desktop: '16px', wide2: '18px' });
+        await writeBreakpoints([
+            { name: 'mobile', to: 599 },
+            { name: 'tablet', from: 600, to: 1023 },
+            { name: 'desktop', from: 1024, to: 1439 },
+            { name: 'wide2', from: 1440 },
+        ]);
+
+        await generate();
+
+        for (const file of themeFiles) {
+            assert.deepEqual(mediaBlocks(await read(file)), [
+                ['@media (max-width: 599px)', '12px'],
+                ['@media (min-width: 600px) and (max-width: 1023px)', '14px'],
+                ['@media (min-width: 1024px) and (max-width: 1439px)', '16px'],
+                ['@media (min-width: 1440px)', '18px'],
+            ]);
+        }
+        assert.match(await read('css/brand_night__dark.css'), /--plasma-typo-body-m-font-family/);
+        assert.match(await read('tokens/index.ts'), /export const bodyM = \{/);
+    });
+
+    it('сопоставляет экран со стилями по тегу в kebab-case', async () => {
+        await writeTypography({ 'screen-s': '14px', 'screen-xl': '20px' });
+        await writeBreakpoints([
+            { name: 'screenS', to: 1279 },
+            { name: 'screenXl', from: 1280 },
+        ]);
+
+        await generate();
+
+        assert.deepEqual(mediaBlocks(await read('css/brand_night.module.css')), [
+            ['@media (max-width: 1279px)', '14px'],
+            ['@media (min-width: 1280px)', '20px'],
+        ]);
+    });
+
+    it('не сравнивает границы двух экранов', async () => {
+        await writeBreakpoints([
+            { name: 'screenS', to: 959 },
+            { name: 'screenL', from: 0 },
+        ]);
+
+        await generate();
+
+        assert.deepEqual(mediaBlocks(await read('css/brand_night.module.css')), [
+            ['@media (max-width: 959px)', '14px'],
+            ['@media (min-width: 0px)', '18px'],
+        ]);
+    });
+
+    it('без breakpoints не проверяет наличие стилей экранов', async () => {
+        await writeTypography({ 'screen-s': '14px' });
+
+        await generate();
+
+        assert.deepEqual(mediaBlocks(await read('css/brand_night.module.css')), [
+            ['@media (max-width: 559px)', '14px'],
+        ]);
+    });
+
+    it('без breakpoints не проверяет web-значения стилей', async () => {
+        await removeTypographyValue('screen-l.body.m.normal');
+
+        await generate();
+
+        assert.deepEqual(mediaBlocks(await read('css/brand_night.module.css')), [
+            ['@media (max-width: 559px)', '14px'],
+            ['@media (min-width: 560px) and (max-width: 959px)', '16px'],
+        ]);
+    });
+
+    it('считает "breakpoints": null отсутствием ключа', async () => {
+        await writeBreakpoints(null);
+
+        await generate();
+
+        for (const file of themeFiles) {
+            assert.deepEqual(mediaBlocks(await read(file)), [
+                ['@media (max-width: 559px)', '14px'],
+                ['@media (min-width: 560px) and (max-width: 959px)', '16px'],
+                ['@media (min-width: 960px)', '18px'],
+            ]);
+        }
+    });
+
+    it('не проверяет стили у темы без типографики', async () => {
+        await writeTypography({});
+        await writeBreakpoints([
+            { name: 'mobile', to: 599 },
+            { name: 'desktop', from: 600 },
+        ]);
+
+        await generate();
+
+        assert.doesNotMatch(await read('css/brand_night.module.css'), /font-size/);
+    });
+
+    const missingStyles: [string, () => Promise<void>, unknown, RegExp][] = [
+        [
+            'экран без стилей',
+            () => Promise.resolve(),
+            [
+                { name: 'screenS', to: 959 },
+                { name: 'tablet', from: 960 },
+            ],
+            /Breakpoint "tablet" has no typography styles with tag "tablet" in theme "brand_night"/,
+        ],
+        [
+            'стиль есть не у первого экрана',
+            () => writeTypography({ 'screen-s': '14px', 'screen-l': '18px' }, { 'screen-l': ['m', 'l'] }),
+            [
+                { name: 'screenS', to: 959 },
+                { name: 'screenL', from: 960 },
+            ],
+            /Typography style "body\.l\.normal" of breakpoint "screenL" is missing in the first breakpoint "screenS" of theme "brand_night"/,
+        ],
+        [
+            'стиль есть только у первого экрана',
+            () => writeTypography({ 'screen-s': '14px', 'screen-l': '18px' }, { 'screen-s': ['m', 'l'] }),
+            [
+                { name: 'screenS', to: 959 },
+                { name: 'screenL', from: 960 },
+            ],
+            /Typography style "body\.l\.normal" of the first breakpoint "screenS" is missing in breakpoint "screenL" of theme "brand_night"/,
+        ],
+        [
+            'стиль без web-значения',
+            () => removeTypographyValue('screen-l.body.m.normal'),
+            [
+                { name: 'screenS', to: 959 },
+                { name: 'screenL', from: 960 },
+            ],
+            /Typography token "screen-l\.body\.m\.normal" of theme "brand_night" has no web value/,
+        ],
+    ];
+
+    for (const [title, prepare, breakpoints, error] of missingStyles) {
+        it(`отклоняет данные темы: ${title}`, async () => {
+            await generate();
+            const before = await read('css/brand_night.module.css');
+            await prepare();
+            await writeBreakpoints(breakpoints);
+
+            await assert.rejects(generate(), error);
+            assert.equal(await read('css/brand_night.module.css'), before);
+        });
+    }
+
     const invalid: [string, unknown, RegExp][] = [
         ['не массив', { screenS: { to: 959 } }, /non-empty array/],
         ['пустой массив', [], /non-empty array/],
         ['элемент не объект', ['screenS'], /breakpoints\[0\] must be an object/],
-        ['неизвестный экран', [{ name: 'screenXL', from: 1 }], /breakpoints\[0\]\.name must be one of/],
-        ['дробная граница', [{ name: 'screenS', to: 9.5 }, { name: 'screenL', from: 10 }], /non-negative integers/],
+        ...['Mobile', 'screen-s', 'screen_s', '2xl', 'desktop2x', 'экран', ''].map(
+            (name): [string, unknown, RegExp] => [
+                `имя не по шаблону ${JSON.stringify(name)}`,
+                [{ name }],
+                /breakpoints\[0\]\.name must be a camelCase name/,
+            ],
+        ),
+        ['имя не строка', [{ name: 1 }], /breakpoints\[0\]\.name must be a camelCase name/],
         [
-            'нарушен порядок экранов',
-            [{ name: 'screenM', to: 959 }, { name: 'screenS', from: 960 }],
-            /breakpoints\[1\] "screenS" must follow "screenM"/,
+            'дробная граница',
+            [
+                { name: 'screenS', to: 9.5 },
+                { name: 'screenL', from: 10 },
+            ],
+            /non-negative integers/,
         ],
-        ['повтор экрана', [{ name: 'screenS', to: 959 }, { name: 'screenS', from: 960 }], /must follow/],
-        ['у первого нет конца', [{ name: 'screenS', from: 959 }, { name: 'screenL', from: 960 }], /first screen/],
-        ['у последнего нет начала', [{ name: 'screenS', to: 959 }, { name: 'screenL', to: 960 }], /last screen/],
+        [
+            'верхняя граница не растёт',
+            [
+                { name: 'wide', to: 959 },
+                { name: 'narrow', from: 0, to: 700 },
+                { name: 'huge', from: 1281 },
+            ],
+            /breakpoints\[1\] "narrow" must end wider than "wide"/,
+        ],
+        [
+            'нижняя граница не растёт',
+            [
+                { name: 'mobile', to: 599 },
+                { name: 'tablet', from: 600, to: 1023 },
+                { name: 'desktop', from: 600 },
+            ],
+            /breakpoints\[2\] "desktop" must start wider than "tablet"/,
+        ],
+        [
+            'повтор экрана',
+            [
+                { name: 'screenS', to: 959 },
+                { name: 'screenS', from: 960 },
+            ],
+            /"screenS" repeats breakpoints\[0\]/,
+        ],
+        [
+            'у первого нет конца',
+            [
+                { name: 'screenS', from: 959 },
+                { name: 'screenL', from: 960 },
+            ],
+            /first screen/,
+        ],
+        [
+            'у последнего нет начала',
+            [
+                { name: 'screenS', to: 959 },
+                { name: 'screenL', to: 960 },
+            ],
+            /last screen/,
+        ],
         [
             'у промежуточного нет границы',
-            [{ name: 'screenS', to: 959 }, { name: 'screenM', from: 960 }, { name: 'screenL', from: 1281 }],
+            [
+                { name: 'screenS', to: 959 },
+                { name: 'screenM', from: 960 },
+                { name: 'screenL', from: 1281 },
+            ],
             /"screenM" must have both "from" and "to"/,
         ],
         ['единственный экран с границей', [{ name: 'screenS', to: 959 }], /only screen/],
@@ -520,7 +763,10 @@ describe('breakpoints', () => {
             await writeBreakpoints(breakpoints);
 
             await assert.rejects(generate(), (thrown: Error) => {
-                assert.match(thrown.message, new RegExp(`Invalid breakpoints in ${join(sdds, 'config.json')}`.replace(/[/.]/g, '\\$&')));
+                assert.ok(
+                    thrown.message.includes(`Invalid breakpoints in ${join(sdds, 'config.json')}`),
+                    thrown.message,
+                );
                 assert.match(thrown.message, error);
                 return true;
             });
@@ -554,7 +800,10 @@ describe('градиентный токен из выгрузки theme fetch', 
     it('toGeneratorThemeSource не меняет вариации градиента, в том числе слой color', () => {
         const variations = {
             color: { 'dark.text.default.primary': '#000000FF' },
-            gradient: { ...WEB_GRADIENT, 'dark.surface.on-dark.accent-gradient': IOS_GRADIENT['light.surface.default.accent-gradient'] },
+            gradient: {
+                ...WEB_GRADIENT,
+                'dark.surface.on-dark.accent-gradient': IOS_GRADIENT['light.surface.default.accent-gradient'],
+            },
         };
         const source = { meta: { name: 'brand', version: 'latest', tokens: [] }, variations } as never;
 

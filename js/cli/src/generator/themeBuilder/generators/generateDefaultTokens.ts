@@ -13,7 +13,7 @@ export const generateDefaultTokens = (srcDir: string, themeContent: ThemeContent
         themeContent.shadowTokens,
         themeContent.shapeTokens,
         themeContent.spacingTokens,
-        themeContent.typographyTokens.screenS,
+        Object.values(themeContent.typographyTokens.screens)[0] ?? '',
     ].join('\n');
 
     writeGeneratedToFS(themesDir, [generateCommonFile('index', 'ts', content)]);

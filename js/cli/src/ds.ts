@@ -60,7 +60,9 @@ Usage: npm run generate:ds -- [options]
 
 Typography media queries follow "breakpoints" in .sdds/config.json when it is set: screens from narrow to wide,
 e.g. [{"name":"screenS","to":959},{"name":"screenM","from":960,"to":1280},{"name":"screenL","from":1281}]
-("from" is min-width, "to" is max-width); only the listed screens are generated.
+("from" is min-width, "to" is max-width); only the listed screens are generated. Any number of screens;
+a name is camelCase of Latin letters with optional trailing digits (mobile, screenXl, desktop2) and takes
+the typography styles tagged with its kebab-case form (screen-s, screen-xl, desktop2).
 Combines generate:theme and generate:components: every theme from .sdds/tenants, the components from
 the components directory and the bundled web-adapter.json, web token mappings from ${COMPONENTS_PACKAGE}.
 The palette (src/palette) comes from <sdds>/palette/colors.json (dsbuilder palette fetch); without the file
