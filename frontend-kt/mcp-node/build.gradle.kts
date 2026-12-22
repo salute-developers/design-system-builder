@@ -197,6 +197,9 @@ tasks.register("npmPackMcpNodeSmoke") {
             writer.appendLine(
                 """{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"design_system_get_context","arguments":{}}}""",
             )
+            writer.appendLine(
+                """{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"icons_search","arguments":{"query":"close","size":12}}}""",
+            )
             writer.flush()
 
             val initializeResponse = reader.readLine() ?: error("Missing initialize response from dsbuilder-mcp serve.")
@@ -204,6 +207,8 @@ tasks.register("npmPackMcpNodeSmoke") {
             val unknownToolResponse = reader.readLine() ?: error("Missing unknown tool response from dsbuilder-mcp serve.")
             val explicitContextResponse = reader.readLine() ?: error("Missing explicit context response.")
             val missingContextResponse = reader.readLine() ?: error("Missing context error response.")
+            val iconError = reader.readLine() ?: error("Missing icon search response.")
+            check(iconError.contains("INVALID_ARGUMENT")) { "Invalid icon size was accepted: $iconError" }
             check(initializeResponse.contains(""""id":1""")) {
                 "Initialize response did not contain id 1: $initializeResponse"
             }
@@ -227,12 +232,12 @@ tasks.register("npmPackMcpNodeSmoke") {
             }
             val modelToolNames = Regex(""""name":"([a-z_]+)"""")
                 .findAll(toolsResponse).map { it.groupValues[1] }.toList()
-            check(modelToolNames.size == 64 && modelToolNames.toSet().size == 64) {
-                "Expected exactly 64 distinct tools: $modelToolNames"
+            check(modelToolNames.size == 65 && modelToolNames.toSet().size == 65) {
+                "Expected exactly 65 distinct tools: $modelToolNames"
             }
             listOf(
                 "design_system_versions_list", "design_system_version_get", "design_system_changes_list",
-                "projects_list", "design_systems_list",
+                "projects_list", "design_systems_list", "icons_search",
                 "tenants_list", "token_groups_list", "palette_get",
                 "design_document_get", "design_document_create", "design_document_update",
                 "documentation_publications_list", "component_configurations_list", "component_tokens_get",
@@ -247,8 +252,8 @@ tasks.register("npmPackMcpNodeSmoke") {
             check("state_create" !in modelToolNames && "variation_create" !in modelToolNames) {
                 "Global catalog mutations must not be registered"
             }
-            check(Regex(""""readOnlyHint":false""").findAll(toolsResponse).count() == 30) {
-                "Mutation annotations must identify exactly 30 write tools"
+            check(Regex(""""readOnlyHint":false""").findAll(toolsResponse).count() == 32) {
+                "Mutation annotations must identify exactly 32 write tools"
             }
             val schemaResponseFile = smokeDir.resolve("tools-response.json")
             schemaResponseFile.writeText(toolsResponse)
@@ -258,7 +263,7 @@ tasks.register("npmPackMcpNodeSmoke") {
                 const response = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
                 const editors = response.result.tools.filter(t => t.annotations.readOnlyHint === false ||
                     t.name === 'token_edit_data_get' || t.name === 'component_editor_get');
-                if (editors.length !== 32 || editors.some(t => t.inputSchema.additionalProperties !== false)) {
+                if (editors.length !== 34 || editors.some(t => t.inputSchema.additionalProperties !== false)) {
                     throw Error('Editor tools must publish closed object roots');
                 }
                 """.trimIndent(),

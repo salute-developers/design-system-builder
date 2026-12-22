@@ -49,7 +49,7 @@ class McpCliLauncherContractTest {
             assertTrue(contextResponse.contains("AUTH_REQUIRED"), contextResponse)
             val registry = Json.parseToJsonElement(toolsListResponse).jsonObject
                 .getValue("result").jsonObject.getValue("tools").jsonArray
-            assertEquals(64, registry.size)
+            assertEquals(65, registry.size)
             val names = registry.map { it.jsonObject.getValue("name").jsonPrimitive.content }.toSet()
             assertTrue("component_configurations_list" in names)
             assertTrue("component_tokens_get" in names)
@@ -59,6 +59,7 @@ class McpCliLauncherContractTest {
             fun required(tool: String): List<String> = byName.getValue(tool).jsonObject
                 .getValue("inputSchema").jsonObject.getValue("required").jsonArray
                 .map { it.jsonPrimitive.content }
+            assertEquals(listOf("query"), required("icons_search"))
             assertEquals(listOf("appearanceId"), required("component_config_get"))
             assertEquals(listOf("componentId"), required("component_configurations_list"))
             assertEquals(listOf("bindingId"), required("code_binding_get"))

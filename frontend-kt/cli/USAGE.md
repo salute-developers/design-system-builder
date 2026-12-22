@@ -301,12 +301,19 @@ Read-only tools:
 - `tokens_list`, `token_get`, `token_values_get`
 - `components_list`, `component_get`, `component_styles_get`, `component_variations_get`
 - `component_properties_get`, `component_dependencies_get`, `component_configurations_list`, `component_config_get`, `component_tokens_get`
+- `icons_search`
+
+Поиск в публичном каталоге работает без входа. Пример аргументов `icons_search` для проекта из локальной конфигурации
+`{"query":"закрыть","style":"outline","size":24}`. Вне проекта передайте также `projectId` или ссылку `designSystem`.
+При явном проекте или ссылке MCP не читает локальный `.env`. Для выбора стенда задайте `DSBUILDER_API_URL`
+в окружении процесса MCP. Поиск учитывает имя, ключ и синонимы. Можно уточнить категорию через `category` и число результатов через `limit`
+(1–50, по умолчанию 20). В `items[].variants[]` поле `value` подходит для свойства компонента, а `svgUrl` ведёт к SVG.
 
 `documentation_*` and `code_binding_*` read published documentation artifacts. Token and component tools read the
 authoritative DS Builder model API through `/api/projects/{projectId}/design-systems/{designSystemId}/...`; they do not reconstruct model state from
 published documentation.
 
-Оба launcher предоставляют 27 read-only tools. `component_config_get` теперь принимает `appearanceId` и
+`component_config_get` теперь принимает `appearanceId` и
 необязательные `selectedValueIds` вместо прежнего `componentId`; ID конфигурации возвращает
 `component_configurations_list`. Для страниц `documentation_search` передавайте фактический `publicationId`
 из первого ответа вместе с исходными фильтрами. Если публикация уже недоступна, начните новый поиск.

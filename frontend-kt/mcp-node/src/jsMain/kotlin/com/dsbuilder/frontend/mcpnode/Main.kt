@@ -1,6 +1,7 @@
 package com.dsbuilder.frontend.mcpnode
 
 import com.dsbuilder.frontend.feature.components.application.ComponentReadUseCases
+import com.dsbuilder.frontend.feature.components.application.SearchIconsUseCase
 import com.dsbuilder.frontend.feature.docs.application.DocsReadUseCases
 import com.dsbuilder.frontend.feature.ds.application.ReadDesignSystemModelUseCase
 import com.dsbuilder.frontend.feature.status.application.CheckProjectStatusUseCase
@@ -76,6 +77,7 @@ private fun serve(args: List<String>) {
         readTokenEditDataUseCase = koin.get(),
         editComponentUseCase = koin.get(),
         componentReadUseCases = koin.get<ComponentReadUseCases>(),
+        searchIconsUseCase = koin.get<SearchIconsUseCase>(),
     )
     MainScope().launch {
         try {

@@ -27,8 +27,8 @@ internal val appReadTools = appViews.keys + setOf(
     "component_get", "component_properties_get", "component_styles_get", "component_tokens_get",
     "component_variations_get", "components_list", "design_system_get_context", "design_system_versions_list",
     "design_systems_list", "documentation_fetch", "documentation_get_navigation", "documentation_get_page",
-    "documentation_publications_list", "documentation_search", "projects_list", "tenants_list", "token_get",
-    "token_groups_list",
+    "documentation_publications_list", "documentation_search", "icons_search", "projects_list", "tenants_list",
+    "token_get", "token_groups_list",
 )
 
 private val formatInput = McpToolInputDefinition(
