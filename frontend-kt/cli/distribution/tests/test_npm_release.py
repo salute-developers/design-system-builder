@@ -44,6 +44,8 @@ class Registry(BaseHTTPRequestHandler):
             # Полный документ пакета: его CDN registry кэширует, тест может отдать устаревшую копию.
             document = self.server.stale.get(name, package)
             return self.respond(200, document) if document else self.respond(404, {})
+        if rest[0] == 'latest' and name in self.server.latest_override:
+            return self.respond(200, self.server.latest_override[name])
         # Документы версии и latest не кэшируются; hidden_reads имитирует задержку репликации.
         if self.server.hidden_reads.get(name, 0) > 0:
             if rest[0] != 'latest':
@@ -94,6 +96,7 @@ class NpmReleaseTest(unittest.TestCase):
         self.server.stale = {}
         self.server.hidden_reads = {}
         self.server.reads = []
+        self.server.latest_override = {}
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.stop)
@@ -218,6 +221,14 @@ class NpmReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Refusing to lower'):
             self.publish(self.archive('generator', '0.2.0'), 'generator')
         self.assertEqual([name], self.server.writes)
+
+    def test_incomplete_latest_response_stops_before_writing(self):
+        name = npm_release.PACKAGES['generator']
+        for document in ({}, {'name': name}, {'version': 'next'}):
+            self.server.latest_override[name] = document
+            with self.subTest(document=document), self.assertRaisesRegex(ValueError, 'Unexpected latest'):
+                self.publish(self.archive('generator', '0.2.0'), 'generator')
+        self.assertEqual([], self.server.writes)
 
     def test_other_write_error_is_checked_once(self):
         self.server.fail_package = npm_release.PACKAGES['cli']

@@ -23,7 +23,7 @@ jobs:
       group: rerun-cli-release-${{ github.event.workflow_run.id }}
       cancel-in-progress: false
     steps:
-      # Только правило решения из ветки по умолчанию; код перезапускаемого запуска не скачивается.
+      # Только скрипт перезапуска из ветки по умолчанию; код перезапускаемого запуска не скачивается.
       - uses: actions/checkout@v4
         with:
           sparse-checkout: frontend-kt/cli/distribution/release_rerun.py
@@ -34,27 +34,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
-        shell: bash
-        run: |
-          run_field() { gh api "repos/$REPO/actions/runs/$RUN_ID" --jq "$1"; }
-          for _ in 1 2; do
-            attempt=$(run_field .run_attempt)
-            decision=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" \
-              | jq -s '{jobs: map(.jobs[])}' \
-              | python3 frontend-kt/cli/distribution/release_rerun.py)
-            echo "Attempt $attempt: $decision"
-            if [[ "$decision" != rerun:* ]]; then exit 0; fi
-            if (( attempt >= 6 )); then
-              echo 'Attempt limit reached, rerun manually: gh run rerun --failed'
-              exit 0
-            fi
-            gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
-            echo "Started attempt $((attempt + 1)), waiting for it to finish"
-            until [[ "$(run_field '"\(.run_attempt) \(.status)"')" == "$((attempt + 1)) completed" ]]; do
-              sleep 60
-            done
-            conclusion=$(run_field .conclusion)
-            echo "Attempt $((attempt + 1)) finished: $conclusion"
-            if [[ "$conclusion" != failure ]]; then exit 0; fi
-          done
-          echo 'Two automatic reruns used, rerun manually if needed: gh run rerun --failed'
+        run: python3 frontend-kt/cli/distribution/release_rerun.py watch --repo "$REPO" --run-id "$RUN_ID"

@@ -41,9 +41,79 @@ class ReleaseRerunTest(unittest.TestCase):
 
     def test_command_line_reads_stdin(self):
         jobs = (FIXTURES / 'run-50079224183-attempt-1.json').read_text()
-        result = subprocess.run([sys.executable, str(DIST / 'release_rerun.py')], input=jobs, text=True,
+        result = subprocess.run([sys.executable, str(DIST / 'release_rerun.py'), 'decide'], input=jobs, text=True,
                                 capture_output=True, check=True)
         self.assertEqual('rerun: Release Native tests / macosArm64\n', result.stdout)
+
+
+STARVED = {'jobs': [{'name': 'smoke (macos-15)', 'conclusion': 'cancelled', 'runner_name': '', 'steps': []},
+                    {'name': 'publish', 'conclusion': 'skipped', 'runner_name': None, 'steps': []}]}
+REAL = {'jobs': [{'name': 'publish', 'conclusion': 'failure', 'runner_name': 'GitHub Actions 1', 'steps': [{}]}]}
+
+
+class FakeGitHub:
+    """Отдаёт состояния запуска по очереди; задачи попытки берутся из словаря по номеру."""
+
+    def __init__(self, runs, jobs):
+        self.runs = list(runs)
+        self.jobs = jobs
+        self.calls = []
+
+    def __call__(self, method, path):
+        self.calls.append((method, path))
+        if method == 'POST':
+            return {}
+        if '/attempts/' in path:
+            return self.jobs[int(path.split('/attempts/')[1].split('/')[0])]
+        return self.runs.pop(0) if len(self.runs) > 1 else self.runs[0]
+
+    def reruns(self):
+        return [path for method, path in self.calls if method == 'POST']
+
+
+def run(attempt, status='completed', conclusion='failure'):
+    return {'run_attempt': attempt, 'status': status, 'conclusion': conclusion}
+
+
+class ReleaseRerunWatchTest(unittest.TestCase):
+    def watch(self, api):
+        sleeps = []
+        release_rerun.watch(api, 7, sleep=sleeps.append, log=lambda message: None)
+        return sleeps
+
+    def test_reruns_twice_while_runners_are_missing(self):
+        api = FakeGitHub([run(1), run(1), run(1, 'completed'), run(2, 'in_progress'), run(2),
+                          run(2), run(2), run(3)], {1: STARVED, 2: STARVED, 3: STARVED})
+        sleeps = self.watch(api)
+        self.assertEqual(['runs/7/rerun-failed-jobs'] * 2, api.reruns())
+        self.assertEqual([60, 60, 60, 60], sleeps)
+
+    def test_stops_when_rerun_succeeds(self):
+        api = FakeGitHub([run(1), run(1), run(2, 'completed', 'success')], {1: STARVED})
+        self.watch(api)
+        self.assertEqual(1, len(api.reruns()))
+
+    def test_manual_attempt_seen_right_after_rerun_stops_waiting(self):
+        # Ручная попытка №3 видна при первом же опросе после запуска №2.
+        api = FakeGitHub([run(1), run(1), run(3, 'in_progress')], {1: STARVED})
+        sleeps = self.watch(api)
+        self.assertEqual(1, len(api.reruns()))
+        self.assertEqual([60], sleeps)
+
+    def test_attempt_changed_before_rerun_is_left_alone(self):
+        for changed in (run(2, 'in_progress', None), run(1, 'completed', 'success')):
+            with self.subTest(changed=changed):
+                api = FakeGitHub([run(1), changed], {1: STARVED})
+                self.watch(api)
+                self.assertEqual([], api.reruns())
+
+    def test_real_failure_and_attempt_limit_are_not_rerun(self):
+        api = FakeGitHub([run(1)], {1: REAL})
+        self.watch(api)
+        self.assertEqual([], api.reruns())
+        api = FakeGitHub([run(6)], {6: STARVED})
+        self.watch(api)
+        self.assertEqual([], api.reruns())
 
 
 if __name__ == '__main__':
