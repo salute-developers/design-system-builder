@@ -21,6 +21,10 @@ PACKAGES = {
     'cli': '@sddsjs/design-system-builder-cli',
 }
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
+# Окно подтверждения записи: 1+2+4+8 с, затем каждые 15 с, всего 600 с.
+CONFIRMATION_DELAYS = (1, 2, 4, 8) + (15,) * 39
+# Registry уже принял эту версию раньше: исход неоднозначен, как и таймаут.
+PUBLISH_CONFLICT = re.compile(r'\bE409\b|EPUBLISHCONFLICT|cannot publish over', re.IGNORECASE)
 
 
 def archive_info(archive, kind, tag):
@@ -55,28 +59,41 @@ def validate_registry(registry):
         raise ValueError('Expected an HTTPS registry or a loopback test registry')
 
 
-def metadata(registry, name):
+def registry_document(registry, path):
+    """Читает документ registry; None только для 404, прочие ответы — ошибка."""
     validate_registry(registry)
     try:
-        with urlopen(registry.rstrip('/') + '/' + quote(name, safe='@'), timeout=30) as response:
+        with urlopen(registry.rstrip('/') + '/' + path, timeout=30) as response:
             return json.load(response)
     except HTTPError as error:
         status = error.code
         error.close()
         if status == 404:
-            return {'versions': {}, 'dist-tags': {}}
+            return None
         raise RuntimeError(f'Cannot read npm metadata: HTTP {status}') from None
+
+
+# Полный документ пакета CDN registry кэширует до 5 минут, поэтому читаются
+# только документы версии и тега latest: они отдаются без кэша.
+def version_published(registry, name, version, integrity):
+    existing = registry_document(registry, quote(name, safe='@') + '/' + quote(version))
+    if existing is None:
+        return False
+    if existing.get('dist', {}).get('integrity') != integrity:
+        raise ValueError(f'Already published with different content: {name}@{version}')
+    return True
+
+
+def latest_version(registry, name):
+    document = registry_document(registry, quote(name, safe='@') + '/latest')
+    return document.get('version') if document else None
 
 
 def publication_state(archive, kind, tag, registry):
     name, version, integrity = archive_info(archive, kind, tag)
-    current = metadata(registry, name)
-    existing = current.get('versions', {}).get(version)
-    if existing is not None:
-        if existing.get('dist', {}).get('integrity') != integrity:
-            raise ValueError(f'Already published with different content: {name}@{version}')
+    if version_published(registry, name, version, integrity):
         return name, version, integrity, True
-    latest = current.get('dist-tags', {}).get('latest')
+    latest = latest_version(registry, name)
     if latest:
         if not VERSION.fullmatch(latest):
             raise ValueError(f'Unexpected latest version for {name}')
@@ -117,19 +134,22 @@ def publish(archive, kind, tag, registry):
                 diagnostic = (result.stderr or result.stdout or '').strip()
                 diagnostic = diagnostic.replace(os.environ['NODE_AUTH_TOKEN'], '[redacted]')
                 print(diagnostic[-4000:], file=sys.stderr)
+                if PUBLISH_CONFLICT.search(diagnostic):
+                    exit_code = 'conflict'
         except subprocess.TimeoutExpired:
             # npm can time out after the registry has already accepted the archive.
             exit_code = 'timeout'
-    # A lost response can follow a successful write. Verify the exact immutable archive.
+    # A lost response can follow a successful write. Verify the exact immutable archive;
+    # latest is checked only before the write, since it may already point at this version.
     confirmed = False
-    delays = (0, 1, 2, 4, 8, 15, 30) if exit_code in (0, 'timeout') else (0,)
-    for delay in delays:
+    delays = (0, *CONFIRMATION_DELAYS) if exit_code in (0, 'timeout', 'conflict') else (0,)
+    for attempt, delay in enumerate(delays):
         if delay:
             time.sleep(delay)
         try:
-            confirmed = publication_state(archive, kind, tag, registry)[3]
+            confirmed = version_published(registry, name, version, integrity)
         except (OSError, RuntimeError):
-            if delay == delays[-1]:
+            if attempt == len(delays) - 1:
                 raise
             continue
         if confirmed:

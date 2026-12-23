@@ -338,12 +338,13 @@ jobs:
           export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/anonymous.npmrc"
           unset NODE_AUTH_TOKEN NPM_TOKEN
           generator_version=$(python3 release-tools/npm_release.py version --kind generator --archive npm-artifacts/dsbuilder-web-generator.tgz --tag "$CLI_RELEASE_TAG")
-          for attempt in 1 2 3 4 5 6; do
-            if npm install --global --prefix "$prefix" --ignore-scripts --no-audit --no-fund "@sddsjs/design-system-builder-generator@$generator_version" "@sddsjs/design-system-builder-cli@${CLI_RELEASE_TAG#cli-v}"; then
-              break
-            fi
-            if [ "$attempt" = 6 ]; then exit 1; fi
-            sleep "$((2 ** attempt))"
+          # npm install читает документ пакета, который CDN registry кэширует до 5 минут.
+          deadline=$((SECONDS + 360))
+          delay=2
+          until npm install --global --prefix "$prefix" --ignore-scripts --no-audit --no-fund "@sddsjs/design-system-builder-generator@$generator_version" "@sddsjs/design-system-builder-cli@${CLI_RELEASE_TAG#cli-v}"; do
+            if (( SECONDS + delay > deadline )); then exit 1; fi
+            sleep "$delay"
+            delay=$((delay * 2 > 30 ? 30 : delay * 2))
           done
           "$prefix/bin/dsbuilder" --version
           "$prefix/bin/dsbuilder" --help
