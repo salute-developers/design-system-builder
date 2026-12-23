@@ -86,7 +86,13 @@ def version_published(registry, name, version, integrity):
 
 def latest_version(registry, name):
     document = registry_document(registry, quote(name, safe='@') + '/latest')
-    return document.get('version') if document else None
+    if document is None:
+        return None
+    latest = document.get('version') if isinstance(document, dict) else None
+    # Only 404 means there is no package yet; an incomplete 200 must not disable the check.
+    if not isinstance(latest, str) or not VERSION.fullmatch(latest):
+        raise ValueError(f'Unexpected latest version for {name}')
+    return latest
 
 
 def publication_state(archive, kind, tag, registry):
@@ -95,8 +101,6 @@ def publication_state(archive, kind, tag, registry):
         return name, version, integrity, True
     latest = latest_version(registry, name)
     if latest:
-        if not VERSION.fullmatch(latest):
-            raise ValueError(f'Unexpected latest version for {name}')
         if tuple(map(int, version.split('.'))) <= tuple(map(int, latest.split('.'))):
             raise ValueError(f'Refusing to lower npm latest: {name}@{version}')
     return name, version, integrity, False

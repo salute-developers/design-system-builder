@@ -29,5 +29,5 @@
 - `frontend-kt/cli/distribution/npm_release.py` и его тесты `frontend-kt/cli/distribution/tests/test_npm_release.py` (запускаются задачей `:cli:distributionTests`).
 - `.github/workflows/publish-cli-release.yml`: окно повторов шага `Verify public installations`. Шаг `preflight` тоже вызывает `publication_state` и получает новое чтение.
 - `.github/workflows/`: новый workflow автоматического перезапуска по событию `workflow_run` с правом `actions: write`.
-- `workflow_run` срабатывает только для workflow из ветки по умолчанию (`master`). Автоматический перезапуск заработает после релизного влития dev в master, а исправление npm — для любого тега на коммите, где оно уже есть: инструменты выпуска берутся из выбранного тега.
+- `workflow_run` срабатывает только для workflow из ветки по умолчанию, здесь это `dev`. Автоматический перезапуск заработает сразу после влития, а исправление npm — для любого тега на коммите, где оно уже есть: инструменты выпуска берутся из выбранного тега.
 - backend-kt, js и модульный граф Gradle не затрагиваются. Версии npm-пакетов не меняются.
