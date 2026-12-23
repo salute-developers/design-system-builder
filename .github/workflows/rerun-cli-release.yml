@@ -1,0 +1,37 @@
+name: Rerun CLI release without runners
+
+# GitHub иногда не выдаёт hosted-раннер macOS arm64: задача отменяется без единого шага.
+# Перезапускаем только такие задачи; настоящие ошибки остаются ручными.
+on:
+  workflow_run:
+    workflows: ['Publish CLI release']
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    # Попытки, перезапущенные этим workflow, обрабатывает его же цикл ниже.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.triggering_actor.login != 'github-actions[bot]'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    concurrency:
+      group: rerun-cli-release-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    steps:
+      # Только скрипт перезапуска из ветки по умолчанию; код перезапускаемого запуска не скачивается.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: frontend-kt/cli/distribution/release_rerun.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Rerun jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 frontend-kt/cli/distribution/release_rerun.py watch --repo "$REPO" --run-id "$RUN_ID"

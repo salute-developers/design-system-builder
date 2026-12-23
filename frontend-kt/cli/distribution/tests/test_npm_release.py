@@ -32,11 +32,28 @@ class Registry(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        name = unquote(self.path).lstrip('/')
-        if '/-/' in name:
-            archive = self.server.archives.get(name)
+        path = unquote(self.path).lstrip('/')
+        if '/-/' in path:
+            archive = self.server.archives.get(path)
             return self.respond(200, archive, 'application/octet-stream') if archive else self.respond(404, {})
-        return self.respond(200, self.server.packages[name]) if name in self.server.packages else self.respond(404, {})
+        parts = path.split('/')
+        name, rest = '/'.join(parts[:2]), parts[2:]
+        self.server.reads.append(rest[0] if rest else 'package')
+        package = self.server.packages.get(name)
+        if not rest:
+            # Полный документ пакета: его CDN registry кэширует, тест может отдать устаревшую копию.
+            document = self.server.stale.get(name, package)
+            return self.respond(200, document) if document else self.respond(404, {})
+        if rest[0] == 'latest' and name in self.server.latest_override:
+            return self.respond(200, self.server.latest_override[name])
+        # Документы версии и latest не кэшируются; hidden_reads имитирует задержку репликации.
+        if self.server.hidden_reads.get(name, 0) > 0:
+            if rest[0] != 'latest':
+                self.server.hidden_reads[name] -= 1
+            return self.respond(404, {'error': 'version not found'})
+        version = package and (package['dist-tags'].get('latest') if rest[0] == 'latest' else rest[0])
+        document = package and package['versions'].get(version)
+        return self.respond(200, document) if document else self.respond(404, {'error': 'version not found'})
 
     def do_PUT(self):
         if self.headers.get('Authorization') != 'Bearer test-only':
@@ -45,14 +62,22 @@ class Registry(BaseHTTPRequestHandler):
         name = package['name']
         if name == self.server.fail_package:
             return self.respond(403, {'error': 'test failure'})
+        if name == self.server.conflict_package:
+            if self.server.conflict_stores:
+                self.store(package)
+            return self.respond(409, {'error': f'Cannot publish over previously staged version "{next(iter(package["versions"]))}".'})
         self.server.writes.append(name)
+        self.store(package)
+        self.respond(201, {'ok': True, 'id': name, 'rev': '1'})
+
+    def store(self, package):
+        name = package['name']
         for version in package['versions'].values():
             url = version['dist']['tarball']
             key = unquote(url.split(self.server.registry + '/', 1)[1])
             attachment = next(iter(package['_attachments'].values()))
             self.server.archives[key] = base64.b64decode(attachment['data'])
         self.server.packages[name] = package
-        self.respond(201, {'ok': True, 'id': name, 'rev': '1'})
 
 
 class NpmReleaseTest(unittest.TestCase):
@@ -66,6 +91,12 @@ class NpmReleaseTest(unittest.TestCase):
         self.server.archives = {}
         self.server.writes = []
         self.server.fail_package = None
+        self.server.conflict_package = None
+        self.server.conflict_stores = True
+        self.server.stale = {}
+        self.server.hidden_reads = {}
+        self.server.reads = []
+        self.server.latest_override = {}
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.stop)
@@ -129,32 +160,81 @@ class NpmReleaseTest(unittest.TestCase):
             self.publish(archive, 'cli')
         self.assertEqual([npm_release.PACKAGES['cli']], self.server.writes)
 
-    def test_success_waits_for_cached_metadata_to_refresh(self):
+    def test_stale_package_document_does_not_delay_confirmation_or_retry(self):
         archive = self.archive('cli', '1.2.3')
-        metadata = npm_release.metadata
-        stale = {'versions': {}, 'dist-tags': {}}
-        reads = 0
+        name = npm_release.PACKAGES['cli']
+        self.server.stale[name] = {'name': name, 'versions': {}, 'dist-tags': {}}
+        with patch.object(npm_release, 'time') as clock:
+            self.publish(archive, 'cli')
+            self.publish(archive, 'cli')
+        clock.sleep.assert_not_called()
+        self.assertEqual([name], self.server.writes)
 
-        def cached(registry, name):
-            nonlocal reads
-            reads += 1
-            return stale if reads < 4 else metadata(registry, name)
-
+    def test_success_waits_for_version_to_become_visible(self):
+        archive = self.archive('cli', '1.2.3')
+        name = npm_release.PACKAGES['cli']
+        # Первое чтение — проверка до записи, затем ещё два «невидимых» чтения после записи.
+        self.server.hidden_reads[name] = 3
         # Replace only the publisher's reference: patching time.sleep globally
         # also intercepts subprocess timeout polling on Linux.
-        with patch.object(npm_release, 'metadata', side_effect=cached), patch.object(npm_release, 'time') as clock:
+        with patch.object(npm_release, 'time') as clock:
             self.publish(archive, 'cli')
-        self.assertEqual(4, reads)
         self.assertEqual([1, 2], [call.args[0] for call in clock.sleep.call_args_list])
-        self.assertEqual([npm_release.PACKAGES['cli']], self.server.writes)
+        self.assertEqual([name], self.server.writes)
+        self.assertEqual(1, self.server.reads.count('latest'))
 
-    def test_success_with_permanently_stale_metadata_fails_after_bounded_retries(self):
+    def test_success_with_permanently_invisible_version_fails_after_ten_minutes(self):
         archive = self.archive('cli', '1.2.3')
-        with patch.object(npm_release, 'metadata', return_value={'versions': {}}), \
-                patch.object(npm_release, 'time') as clock, self.assertRaisesRegex(RuntimeError, 'not confirmed'):
+        self.server.hidden_reads[npm_release.PACKAGES['cli']] = 10 ** 6
+        with patch.object(npm_release, 'time') as clock, self.assertRaisesRegex(RuntimeError, 'not confirmed'):
             self.publish(archive, 'cli')
-        self.assertEqual(6, clock.sleep.call_count)
-        self.assertEqual([npm_release.PACKAGES['cli']], self.server.writes)
+        delays = [call.args[0] for call in clock.sleep.call_args_list]
+        self.assertEqual(list(npm_release.CONFIRMATION_DELAYS), delays)
+        self.assertEqual(600, sum(delays))
+
+    def test_conflict_for_previously_staged_version_waits_for_same_content(self):
+        archive = self.archive('cli', '1.2.3')
+        name = npm_release.PACKAGES['cli']
+        self.server.conflict_package = name
+        self.server.hidden_reads[name] = 3
+        with patch.object(npm_release, 'time') as clock:
+            self.publish(archive, 'cli')
+        self.assertEqual([1, 2], [call.args[0] for call in clock.sleep.call_args_list])
+        self.assertEqual(1, self.server.reads.count('latest'))
+
+    def test_conflict_with_different_staged_content_fails(self):
+        name = npm_release.PACKAGES['cli']
+        self.publish(self.archive('cli', '1.2.3', 'staged'), 'cli')
+        # Устаревший кэш полного документа: npm не видит версию и отправляет запись в registry.
+        self.server.stale[name] = {'name': name, 'versions': {}, 'dist-tags': {}}
+        self.server.conflict_package = name
+        self.server.conflict_stores = False
+        self.server.hidden_reads[name] = 3
+        with patch.object(npm_release, 'time'), self.assertRaisesRegex(ValueError, 'different content'):
+            self.publish(self.archive('cli', '1.2.3'), 'cli')
+        self.assertEqual([name], self.server.writes)
+
+    def test_latest_is_read_without_cache_before_writing(self):
+        name = npm_release.PACKAGES['generator']
+        self.publish(self.archive('generator', '0.3.0'), 'generator')
+        self.server.stale[name] = {'name': name, 'versions': {}, 'dist-tags': {'latest': '0.1.0'}}
+        with self.assertRaisesRegex(ValueError, 'Refusing to lower'):
+            self.publish(self.archive('generator', '0.2.0'), 'generator')
+        self.assertEqual([name], self.server.writes)
+
+    def test_incomplete_latest_response_stops_before_writing(self):
+        name = npm_release.PACKAGES['generator']
+        for document in ({}, {'name': name}, {'version': 'next'}):
+            self.server.latest_override[name] = document
+            with self.subTest(document=document), self.assertRaisesRegex(ValueError, 'Unexpected latest'):
+                self.publish(self.archive('generator', '0.2.0'), 'generator')
+        self.assertEqual([], self.server.writes)
+
+    def test_other_write_error_is_checked_once(self):
+        self.server.fail_package = npm_release.PACKAGES['cli']
+        with patch.object(npm_release, 'time') as clock, self.assertRaisesRegex(RuntimeError, 'not confirmed'):
+            self.publish(self.archive('cli', '1.2.3'), 'cli')
+        clock.sleep.assert_not_called()
 
     def test_partial_failure_can_resume_without_republishing_generator(self):
         generator = self.archive('generator', '0.2.0')
