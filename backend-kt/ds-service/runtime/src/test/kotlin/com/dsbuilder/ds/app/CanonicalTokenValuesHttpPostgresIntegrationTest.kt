@@ -25,7 +25,7 @@ class CanonicalTokenValuesHttpPostgresIntegrationTest {
     @Test
     fun `import shapes are stored with creation baselines and read consistently on all routes`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = JournalHttpFixture(client, "canonical-project")
                 val system = api.call(

@@ -396,7 +396,7 @@ class ColorTokenCreationJournalPostgresIntegrationTest {
         test: suspend (JournalHttpFixture, JsonObject, IsolatedPostgresDatabase) -> Unit,
     ) {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(

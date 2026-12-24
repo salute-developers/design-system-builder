@@ -21,7 +21,7 @@ class JournalActionContractPostgresIntegrationTest {
     @Test
     fun `page contracts stay bound to the selected publication and reject public reads`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(

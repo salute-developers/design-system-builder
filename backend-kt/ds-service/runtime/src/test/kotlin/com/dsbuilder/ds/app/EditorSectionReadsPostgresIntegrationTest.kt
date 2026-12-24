@@ -57,7 +57,7 @@ class EditorSectionReadsPostgresIntegrationTest {
                     }
                 }
             }
-            integrationTestApplication {
+            integrationTestApplication(database) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
