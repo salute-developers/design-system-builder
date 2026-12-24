@@ -23,9 +23,9 @@ test(
                 { timeout: sectionReadyTimeoutMs },
             );
             const [response] = await Promise.all([observed, page.goto(systemURL, { waitUntil: 'commit' })]);
-            expect(response.status(), 'Данные каталога тем загружены').toBe(200);
+            expect(response.status(), 'Данные ДС загружены').toBe(200);
             expect(await response.json()).toMatchObject({ id: createdSystem.id, name: createdSystem.name });
-            await expect(systems.emptyThemes).toBeVisible();
+            await expect(systems.firstThemeName).toBeVisible();
             await systemSettings.openLink.click();
             await expect(systemSettings.nameInput).toHaveValue(createdSystem.name);
         });
@@ -75,9 +75,9 @@ test(
             await expect(systems.card(createdSystem.name)).toHaveCount(0);
             expect((await systemsApi.list()).map((system) => system.id).sort()).toEqual(originalIds);
             await systems.card(renamedName).click();
-            await expect(page).toHaveURL(systemURL);
+            await expect(page).toHaveURL(systemURL + '/themes/new');
             await expect(systems.systemTitle(renamedName)).toBeVisible();
-            await expect(systems.emptyThemes).toBeVisible();
+            await expect(systems.firstThemeName).toBeVisible();
         });
     },
 );

@@ -65,6 +65,7 @@ const atCreateDesignSystem = (path = '/projects/project-1/design-systems/new') =
                 <Route path="/projects/:projectId" element={<ProjectPage />}>
                     <Route path="design-systems/new" element={<CreateDesignSystemDialog />} />
                 </Route>
+                <Route path="/projects/:projectId/design-systems/:designSystemId/themes/new" element={<CreateThemePage />} />
                 <Route path="/projects/:projectId/design-systems/:designSystemId" element={<DesignSystemPage />} />
                 <Route
                     path="/projects/:projectId/design-systems/:designSystemId/settings"
@@ -227,11 +228,11 @@ describe('project workflow', () => {
             'DesignSystemPage',
             'DesignSystemSettingsPage',
         ]);
-        expect(Object.keys(themePages).sort()).toEqual(['CreateThemePage', 'ThemeCard']);
+        expect(Object.keys(themePages).sort()).toEqual(['CreateThemePage']);
         expect(builderShellSource).not.toMatch(/export const \w+(?:Page|Screen)\s*=/);
         expect(projectPagesSource).toContain("export { ProjectsPage } from './ProjectsCatalog'");
         expect(designSystemPagesSource).toContain("export { DesignSystemPage } from './DesignSystemOverview'");
-        expect(themePagesSource).toContain("export { ThemeCard } from './ThemeCard'");
+        expect(themePagesSource).toContain("export { CreateThemePage } from './CreateThemePage'");
         expect(projectsCatalogSource).toMatch(/export const ProjectsPage\s*=/);
         expect(designSystemOverviewSource).toMatch(/export const DesignSystemPage\s*=/);
         for (const pageSource of [projectPagesSource, designSystemPagesSource, themePagesSource]) {
@@ -409,9 +410,9 @@ describe('project workflow', () => {
     });
 
     it('keeps the selected project identity in the rail on a Design System route', async () => {
-        vi.spyOn(projectsApi, 'get').mockResolvedValue({ ...project('owner'), name: 'Platform' });
+        vi.spyOn(projectsApi, 'get').mockResolvedValue({ ...project('viewer'), name: 'Platform' });
         vi.spyOn(projectsApi, 'list').mockResolvedValue([
-            { ...project('owner'), name: 'Platform' },
+            { ...project('viewer'), name: 'Platform' },
             { ...project('viewer'), id: 'project-2', name: 'Platform' },
         ]);
         vi.spyOn(designSystemsApi, 'get').mockResolvedValue({
@@ -424,7 +425,11 @@ describe('project workflow', () => {
         vi.spyOn(designSystemsApi, 'tenants').mockResolvedValue([]);
         const view = at('/projects/project-1/design-systems/ds-1', <DesignSystemPage />);
         expect(await screen.findByText('Тем пока нет')).toBeInTheDocument();
-        expect(screen.getByRole('heading', { name: 'Темы' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Документация' })).toHaveAttribute(
+            'href',
+            '/projects/project-1/design-systems/ds-1/documentation/design.md',
+        );
+        expect(screen.getByRole('heading', { name: 'System' })).toBeInTheDocument();
         expect(await screen.findAllByRole('link', { name: 'Platform' })).toHaveLength(2);
         expect(
             view.container.querySelector('.rail-entity-item[href="/projects/project-1"] .builder-entity-initials'),
@@ -442,13 +447,13 @@ describe('project workflow', () => {
         vi.spyOn(designSystemsApi, 'get').mockImplementation(() => new Promise(() => {}));
         vi.spyOn(designSystemsApi, 'tenants').mockImplementation(() => new Promise(() => {}));
         const view = at('/projects/project-1/design-systems/ds-1', <DesignSystemPage />);
-        expect(await screen.findByText('Загружаем темы…')).toBeInTheDocument();
-        expect(screen.getByRole('heading', { name: 'Темы' })).toBeInTheDocument();
-        expect(view.container.querySelector('.catalog-loading-grid.is-theme')).toBeInTheDocument();
+        expect(await screen.findByText('Открываем дизайн-систему…')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Дизайн-система' })).toBeInTheDocument();
+        expect(view.container.querySelector('.catalog-loading-grid')).not.toBeInTheDocument();
         expect(await screen.findByRole('link', { name: 'Platform' })).toHaveClass('is-active');
     });
 
-    it('keeps cached parent composition and does not flash a loading grid during nested navigation', async () => {
+    it('waits for themes before choosing the destination', async () => {
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
         vi.spyOn(projectsApi, 'list').mockResolvedValue([project('owner')]);
         vi.spyOn(designSystemsApi, 'list').mockResolvedValue([
@@ -464,9 +469,9 @@ describe('project workflow', () => {
             </MemoryRouter>,
         );
         fireEvent.click(await screen.findByRole('link', { name: /System/ }));
-        expect(await screen.findByRole('heading', { name: 'Темы' })).toBeInTheDocument();
-        expect(view.container.querySelector('.catalog-loading-grid')).not.toBeInTheDocument();
-        expect(screen.getByTestId('themes-catalog-preserved')).toHaveAttribute('aria-busy', 'true');
+        expect(await screen.findByRole('heading', { name: 'Дизайн-система' })).toBeInTheDocument();
+        expect(view.container.querySelector('.catalog-grid')).not.toBeInTheDocument();
+        expect(screen.queryByText('Тем пока нет')).not.toBeInTheDocument();
     });
 
     it('keeps the project composition without a full-page skeleton when entering from projects', async () => {
@@ -511,8 +516,8 @@ describe('project workflow', () => {
     });
 
     it('never carries one design system across a designSystemId route change', async () => {
-        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
-        vi.spyOn(projectsApi, 'list').mockResolvedValue([project('owner')]);
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('viewer'));
+        vi.spyOn(projectsApi, 'list').mockResolvedValue([project('viewer')]);
         vi.spyOn(designSystemsApi, 'get').mockImplementation(async (_projectId, id) => ({
             id,
             projectId: 'project-1',
@@ -529,10 +534,10 @@ describe('project workflow', () => {
                 </Routes>
             </MemoryRouter>,
         );
-        expect(await screen.findByText('System One')).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'System One' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('link', { name: 'Switch system' }));
         expect(screen.queryByText('System One')).not.toBeInTheDocument();
-        expect(await screen.findByText('System Two')).toBeInTheDocument();
+        expect(await screen.findByRole('heading', { name: 'System Two' })).toBeInTheDocument();
     });
 
     it('clears cached catalog data on logout and exposes a failed reauthorization request', async () => {
@@ -1273,7 +1278,7 @@ describe('design system and Theme workflow', () => {
         expect(screen.getByRole('button', { name: 'Создать' })).toBeDisabled();
     });
 
-    it('opens themes immediately after creation without a full-page skeleton flash', async () => {
+    it('opens the first theme form immediately after creation without a full-page skeleton flash', async () => {
         vi.spyOn(authService, 'getUserKey').mockReturnValue('owner-1');
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
         vi.spyOn(projectsApi, 'list').mockResolvedValue([project('owner')]);
@@ -1291,8 +1296,17 @@ describe('design system and Theme workflow', () => {
         fireEvent.change(await screen.findByPlaceholderText('Название дизайн-системы'), {
             target: { value: 'New System' },
         });
+        for (const label of ['Compose', 'Web']) {
+            const checkbox = screen.getByRole('checkbox', { name: label });
+            expect(checkbox).toBeChecked();
+            fireEvent.click(checkbox);
+        }
         fireEvent.click(screen.getByRole('button', { name: 'Создать' }));
-        expect(await screen.findAllByText('Создать тему')).not.toHaveLength(0);
+        expect(await screen.findByPlaceholderText('Например, Light Theme')).toBeInTheDocument();
+        expect(designSystemsApi.startCreation).toHaveBeenCalledWith(
+            'project-1', expect.objectContaining({ seedPlatforms: [] }), expect.any(String), expect.any(AbortSignal),
+        );
+        expect(screen.getByRole('link', { name: 'Отмена' })).toHaveAttribute('href', '/projects/project-1');
         expect(screen.queryByText('Выберите Core для нужных платформ')).not.toBeInTheDocument();
         expect(view.container.querySelector('.catalog-loading-grid')).not.toBeInTheDocument();
         expect(screen.getByText('DS Builder').parentElement).toHaveTextContent('DS Builder/Проекты/Platform/New System');
@@ -1328,7 +1342,7 @@ describe('design system and Theme workflow', () => {
         expect(request).not.toHaveBeenCalled();
     });
 
-    it('renders dynamic and legacy fallback theme covers', async () => {
+    it('opens the first theme in API order without showing theme cards', async () => {
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('viewer'));
         vi.spyOn(designSystemsApi, 'get').mockResolvedValue({
             id: 'ds-1',
@@ -1367,9 +1381,16 @@ describe('design system and Theme workflow', () => {
                 },
             },
         ]);
-        at('/projects/project-1/design-systems/ds-1', <DesignSystemPage />);
-        expect(await screen.findByText('Dynamic')).toBeInTheDocument();
-        expect(screen.getByRole('heading', { name: 'Legacy' })).toBeInTheDocument();
+        render(
+            <MemoryRouter initialEntries={['/projects/project-1/design-systems/ds-1']}>
+                <Routes>
+                    <Route path="/projects/:projectId/design-systems/:designSystemId" element={<DesignSystemPage />} />
+                    <Route path="/projects/project-1/design-systems/ds-1/themes/theme-1/colors" element={<p>Editor</p>} />
+                </Routes>
+            </MemoryRouter>,
+        );
+        expect(await screen.findByText('Editor')).toBeInTheDocument();
+        expect(screen.queryByText('Legacy')).not.toBeInTheDocument();
         expect(screen.queryByText('Удалить')).not.toBeInTheDocument();
     });
 
@@ -1566,43 +1587,12 @@ describe('design system and Theme workflow', () => {
         expect(screen.getByRole('menu')).toHaveTextContent('НастройкиПереименоватьУдалить');
     });
 
-    it('shows real Theme names without a display-name heuristic and keeps the context menu', async () => {
-        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
-        vi.spyOn(designSystemsApi, 'tenants').mockResolvedValue([
-            {
-                id: 'base',
-                designSystemId: 'ds-1',
-                name: 'base_default',
-                editRevision: 0,
-                colorConfig: {},
-                preview: {
-                    accentLight: '#108e26',
-                    onAccentLight: '#fff',
-                    surfaceLight: '#fff',
-                    accentDark: '#1a9e32',
-                    surfaceDark: '#101010',
-                },
-            },
-            {
-                id: 'theme-1',
-                designSystemId: 'ds-1',
-                name: 'Brand Theme',
-                editRevision: 0,
-                colorConfig: { profile: 'sber' },
-                preview: {
-                    accentLight: '#108e26',
-                    onAccentLight: '#fff',
-                    surfaceLight: '#fff',
-                    accentDark: '#1a9e32',
-                    surfaceDark: '#101010',
-                },
-            },
-        ]);
-        at('/projects/project-1/design-systems/ds-1', <DesignSystemPage />);
-        expect(await screen.findByRole('heading', { name: 'Brand Theme' })).toBeInTheDocument();
-        expect(screen.getByRole('heading', { name: 'base_default' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Действия: Brand Theme' }));
-        expect(screen.getByRole('menu')).toHaveTextContent('ПереименоватьДублироватьУдалить');
+    it('opens the first theme form on re-entry into an empty system', async () => {
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('editor'));
+        vi.spyOn(designSystemsApi, 'tenants').mockResolvedValue([]);
+        atCreateDesignSystem('/projects/project-1/design-systems/ds-1');
+        expect(await screen.findByPlaceholderText('Например, Light Theme')).toBeInTheDocument();
+        expect(screen.queryByText('Тем пока нет')).not.toBeInTheDocument();
     });
 
     it('hides a technical design system by stable API identity, regardless of its display name', async () => {

@@ -1,6 +1,6 @@
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { authService, type ProjectDto } from '../../api';
-import { any, choose, Visible } from '../../components/rendering';
+import { all, any, choose, Visible } from '../../components/rendering';
 import { can } from '../../features/projectPermissions';
 import { useCreateDesignSystem } from './useCreateDesignSystem';
 import { ImportDesignSystemForm } from './ImportDesignSystemForm';
@@ -21,7 +21,7 @@ const ProjectCreateDialog = ({ project }: ProjectOutletContext) => {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const denied = any(project.status !== 'active', !can(project.effectiveRole, 'designSystems:write'));
-    const importing = can(project.effectiveRole, 'designSystems:import') && searchParams.get('mode') === 'import';
+    const importing = all(can(project.effectiveRole, 'designSystems:import'), searchParams.get('mode') === 'import');
     const content = () => {
         if (denied)
             return (
@@ -46,7 +46,10 @@ const ProjectCreateDialog = ({ project }: ProjectOutletContext) => {
                 <ImportDesignSystemForm
                     projectId={projectId}
                     projectName={project.name}
-                    onImported={(result) => navigate(`/projects/${projectId}/design-systems/${result.designSystemId}`)}
+                    onImported={(result) => navigate(
+                        `/projects/${projectId}/design-systems/${result.designSystemId}/themes/${result.tenantId}/overview`,
+                        { replace: true },
+                    )}
                 />
             );
         return <CreateForm project={project} />;
@@ -54,7 +57,7 @@ const ProjectCreateDialog = ({ project }: ProjectOutletContext) => {
     return (
         <div className="catalog-dialog-scrim">
             <section
-                className={`create-design-system-dialog ${choose(importing && !denied, '', 'is-import')}`}
+                className={`create-design-system-dialog ${choose(all(importing, !denied), '', 'is-import')}`}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="create-design-system-title"
@@ -65,11 +68,16 @@ const ProjectCreateDialog = ({ project }: ProjectOutletContext) => {
     );
 };
 
+const platformOptions = [
+    { id: 'compose', label: 'Compose' },
+    { id: 'web', label: 'Web' },
+] as const;
+
 const CreateForm = ({ project }: ProjectOutletContext) => {
     const projectId = project.id;
     const navigate = useNavigate();
     const form = useCreateDesignSystem(projectId, project.name, (id) => {
-        navigate(`/projects/${projectId}/design-systems/${id}`);
+        navigate(`/projects/${projectId}/design-systems/${id}/themes/new`, { replace: true });
     });
     const { name, setName, locked, error, submit } = form;
     return (
@@ -91,6 +99,19 @@ const CreateForm = ({ project }: ProjectOutletContext) => {
                     readOnly={locked}
                 />
             </label>
+            <fieldset className="seed-platforms" disabled={locked}>
+                <legend>Стартовые компоненты</legend>
+                {platformOptions.map(({ id, label }) => (
+                    <label key={id}>
+                        <input
+                            type="checkbox"
+                            checked={form.seedPlatforms.includes(id)}
+                            onChange={() => form.togglePlatform(id)}
+                        />
+                        {label}
+                    </label>
+                ))}
+            </fieldset>
             <p id="create-design-system-status" role="status" className="create-design-system-status">
                 {form.status}
             </p>

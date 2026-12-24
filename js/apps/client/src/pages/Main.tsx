@@ -313,7 +313,7 @@ export const Main = () => {
                                     : []),
                                 {
                                     label: designSystem?.getName() ?? 'Дизайн-система',
-                                    to: `/projects/${projectId}/design-systems/${designSystemId}`,
+                                    to: `/projects/${projectId}/design-systems/${designSystemId}${themeEditorSearch}`,
                                 },
                                 {
                                     label: theme?.getName() ?? 'Тема',

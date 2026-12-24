@@ -40,6 +40,39 @@ import kotlin.test.assertTrue
 @org.junit.experimental.categories.Category(com.dsbuilder.testing.IntegrationTest::class)
 class ComposeBaselineHttpPostgresIntegrationTest {
     @Test
+    fun `empty and compose-only selections do not require Web Core`() = withService(seedWeb = false) { db ->
+        val path = "/api/design-systems"
+        val body = """{"name":"empty","projectName":"project","seedPlatforms":[]}"""
+        val accepted = api("POST", path, body, "empty", asynchronous = true)
+        val result = awaitOperation(java.net.URI(path).resolve(requireNotNull(accepted.headers["Location"])).path)
+        assertEquals("succeeded", result.getValue("state").jsonPrimitive.content, result.toString())
+        val id = result.getValue("system").jsonObject.getValue("id").jsonPrimitive.content
+        assertEquals("0", query(db, "SELECT count(*) FROM design_system_version_core_releases"))
+        assertEquals(HttpStatusCode.Created, api("POST", "$path/$id/tenants", """{"name":"first"}""").status)
+        val compose = body.replace("[]", """["compose"]""")
+        assertEquals(HttpStatusCode.Conflict, api("POST", path, compose, "empty", asynchronous = true).status)
+        registerCore()
+        val created = api("POST", path, compose.replace("empty", "compose"))
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        assertEquals("2", query(db, "SELECT count(*) FROM design_system_version_core_releases"))
+    }
+
+    @Test
+    fun `queued web selection skips missing Compose Core and rejects invalid platforms`() = withService { db ->
+        val path = "/api/design-systems"
+        val body = """{"name":"only-web","projectName":"project","seedPlatforms":["web"]}"""
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            api("POST", path, body.replace("web", "unknown"), asynchronous = true).status,
+        )
+        assertEquals("0", query(db, "SELECT count(*) FROM design_system_creation_operations"))
+        val accepted = api("POST", path, body, asynchronous = true)
+        val result = awaitOperation(java.net.URI(path).resolve(requireNotNull(accepted.headers["Location"])).path)
+        assertEquals("succeeded", result.getValue("state").jsonPrimitive.content, result.toString())
+        assertEquals("2", query(db, "SELECT count(*) FROM design_system_version_core_releases"))
+    }
+
+    @Test
     fun `ZIP import retries both platforms and commits one design system and theme`() = withService(
         seed = TEXT_COLOR_SEED,
     ) { db ->
@@ -438,6 +471,36 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                 assertEquals("2", query(db, "SELECT count(*) FROM design_systems"))
             }
         }
+    }
+
+    @Test
+    fun `worker resumes Web only after lease expiry without Compose Core`() = withService { db ->
+        val id = UUID.randomUUID()
+        val command = com.dsbuilder.ds.designsystems.application.CreateDesignSystem("resumed-web", "project", null)
+        val platforms = com.dsbuilder.ds.core.application.SeedPlatforms(compose = false)
+        val hash = com.dsbuilder.ds.core.application.RequestHash.canonical(command to platforms)
+        query(
+            db,
+            """INSERT INTO design_system_creation_operations
+                (id, project_id, actor_id, is_admin, request_key, request_hash, name, project_name, channel,
+                 state, owner, lease_until, seed_compose, seed_web)
+                VALUES ('$id', 'project', 'admin', true, '$id', '$hash', 'resumed-web', 'project', 'stable',
+                    'running', gen_random_uuid(), now() - interval '1 minute', false, true) RETURNING id""",
+        )
+        val state = awaitOperation("/api/design-systems/creation-operations/$id")
+        assertEquals("succeeded", state.getValue("state").jsonPrimitive.content, state.toString())
+        assertEquals(
+            "web,web",
+            query(db, "SELECT string_agg(platform::text, ',') FROM design_system_version_core_releases"),
+        )
+        assertEquals(
+            "web",
+            query(
+                db,
+                """SELECT string_agg(DISTINCT c.platform::text, ',') FROM styles s
+                   JOIN variations v ON s.variation_id=v.id JOIN components c ON v.component_id=c.id""",
+            ),
+        )
     }
 
     @Test

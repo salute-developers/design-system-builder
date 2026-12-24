@@ -34,7 +34,9 @@ it('после потери ответа восстанавливает исхо
     const identity = vi.spyOn(authService, 'getUserKey').mockReturnValue('user');
     const create = vi.spyOn(designSystemsApi, 'startCreation').mockRejectedValue(new ApiError(null));
     const first = form();
+    act(() => first.result.current.togglePlatform('compose'));
     await act(() => first.result.current.submit(event));
+    expect(create.mock.calls[0][1].seedPlatforms).toEqual(['web']);
     expect(first.result.current.locked).toBe(true);
     first.unmount();
     identity.mockReturnValue('other');
@@ -43,6 +45,7 @@ it('после потери ответа восстанавливает исхо
     other.unmount();
     identity.mockReturnValue('user');
     const original = renderHook(() => useCreateDesignSystem('project', 'Renamed', vi.fn()));
+    expect(original.result.current.seedPlatforms).toEqual(['web']);
     expect(original.result.current.name).toBe('Новая ДС');
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(create.mock.calls[1].slice(0, 3)).toEqual(create.mock.calls[0].slice(0, 3));

@@ -5,6 +5,7 @@ export interface CreateAttempt extends CreateDesignSystemInput {
 }
 
 export interface CreateDraft {
+    seedPlatforms?: CreateDesignSystemInput['seedPlatforms'];
     name: string;
     attempt?: CreateAttempt;
     coreLabel?: string;

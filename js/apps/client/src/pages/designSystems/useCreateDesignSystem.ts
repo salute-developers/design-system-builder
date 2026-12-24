@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { authService, designSystemsApi } from '../../api';
+import type { SeedPlatform } from '../../modules/designSystems/domain/designSystem';
 import { createDesignSystem } from '../../modules/designSystems/application/createDesignSystem';
 import { abortableDelay } from '../../api/abortableDelay';
 import { invalidateQueryCache, setQueryCache } from '../../shared/data/useLoad';
@@ -29,6 +30,7 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
                 .join(' '),
         };
     });
+    const seedPlatforms: SeedPlatform[] = draft.attempt?.seedPlatforms ?? draft.seedPlatforms ?? ['compose', 'web'];
     const operation = useRef<AbortController>();
     const controls = formControls[feedback.phase];
 
@@ -83,6 +85,7 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
             attempt = {
                 name: draft.name.trim(),
                 projectName,
+                seedPlatforms,
                 key: crypto.randomUUID(),
             };
             const snapshot = { name: draft.name, attempt, asynchronous: true };
@@ -115,7 +118,7 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
                 setFeedback({ phase: 'unconfirmed', error: reason });
                 return;
             }
-            save({ name: draft.name });
+            save({ name: draft.name, seedPlatforms });
             setFeedback({ phase: 'editing', error: reason });
         }
     }
@@ -134,7 +137,15 @@ export function useCreateDesignSystem(projectId: string, projectName: string, on
     }
     return {
         name: draft.name,
-        setName: (name: string) => save({ name }),
+        setName: (name: string) => save({ name, seedPlatforms }),
+        seedPlatforms,
+        togglePlatform: (platform: SeedPlatform) => {
+            if (!controls.canEdit) return;
+            const selected = seedPlatforms.includes(platform)
+                ? seedPlatforms.filter((item) => item !== platform)
+                : [...seedPlatforms, platform];
+            save({ name: draft.name, seedPlatforms: selected });
+        },
         error: feedback.error,
         locked: !controls.canEdit,
         submit,

@@ -64,7 +64,7 @@ class ProcessCreationUseCase(
                         row.command,
                         row.key,
                         composeReleaseId = candidates.first,
-                        webSelection = WebSeedSelection(candidates.second, row.webChannel),
+                        webSelection = WebSeedSelection(candidates.second, row.webChannel, row.platforms),
                         requestedRelease = null,
                         creationLease = owner,
                         channel = row.channel,
@@ -88,22 +88,30 @@ class ProcessCreationUseCase(
         row: CreationOperation,
         owner: UUID,
         context: DsRequestContext,
-    ): DsResult<Pair<UUID, UUID>?> = tx.required(context) {
+    ): DsResult<Pair<UUID?, UUID?>?> = tx.required(context) {
         if (!queue.lock(row.id, owner)) return@required DsResult.Success(null)
-        val compose = row.candidate ?: run {
-            val page = catalog.page(row.after, row.channel).valueOr { return@required it }
-            val id = page.releases.firstOrNull()?.id ?: return@required noCompatibleComposeCore(
-                row.channel, row.body.orEmpty(), mapOf("channel" to row.channel),
-            )
-            queue.selectCandidate(row.id, owner, id)
-            id
+        val compose = if (!row.platforms.compose) {
+            null
+        } else {
+            row.candidate ?: run {
+                val page = catalog.page(row.after, row.channel).valueOr { return@required it }
+                val id = page.releases.firstOrNull()?.id ?: return@required noCompatibleComposeCore(
+                    row.channel, row.body.orEmpty(), mapOf("channel" to row.channel),
+                )
+                queue.selectCandidate(row.id, owner, id)
+                id
+            }
         }
-        val web = row.webCandidate ?: run {
-            val page = catalog.webPage(row.webAfter, row.webChannel).valueOr { return@required it }
-            val id = page.releases.firstOrNull()?.id
-                ?: return@required noCompatibleWebCore(page.channel, row.body.orEmpty())
-            queue.selectCandidate(row.id, owner, id, web = true)
-            id
+        val web = if (!row.platforms.web) {
+            null
+        } else {
+            row.webCandidate ?: run {
+                val page = catalog.webPage(row.webAfter, row.webChannel).valueOr { return@required it }
+                val id = page.releases.firstOrNull()?.id
+                    ?: return@required noCompatibleWebCore(page.channel, row.body.orEmpty())
+                queue.selectCandidate(row.id, owner, id, web = true)
+                id
+            }
         }
         DsResult.Success(compose to web)
     }

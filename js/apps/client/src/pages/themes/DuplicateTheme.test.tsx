@@ -7,7 +7,7 @@ import { themesApi } from '../../modules/themes/data/themesApi';
 import type { ThemeTenant } from '../../modules/themes/domain/theme';
 import { resetQueryCache } from '../../shared/data/useLoad';
 import { CreateThemePage } from './CreateThemePage';
-import { ThemeCard } from './ThemeCard';
+import { DuplicateThemeDialog } from './DuplicateThemeDialog';
 
 const theme = (
     id: string,
@@ -69,16 +69,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('дублирование темы', () => {
-    it('меню карточки открывает окно копии и после создания открывает копию', async () => {
+    it('окно копирования после создания открывает копию', async () => {
         const duplicate = vi.spyOn(themesApi, 'duplicate').mockResolvedValue(theme('copy-1', 'Malachite копия'));
         renderAt(
             '/projects/project-1/design-systems/ds-1',
-            <ThemeCard projectId="project-1" theme={theme('theme-1', 'Malachite')} role="editor" />,
+            <DuplicateThemeDialog projectId="project-1" theme={theme('theme-1', 'Malachite')} onClose={vi.fn()} />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Действия: Malachite' }));
-        expect(screen.getByRole('menu')).toHaveTextContent('ПереименоватьДублировать');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Дублировать' }));
         const dialog = screen.getByRole('dialog', { name: 'Дублировать тему Malachite' });
         const name = within(dialog).getByLabelText('Название копии');
         expect(name).toHaveValue('Malachite копия');
@@ -95,10 +92,8 @@ describe('дублирование темы', () => {
         vi.spyOn(themesApi, 'duplicate').mockRejectedValue(new ApiError(409, 'TENANT_NAME_CONFLICT'));
         renderAt(
             '/projects/project-1/design-systems/ds-1',
-            <ThemeCard projectId="project-1" theme={theme('theme-1', 'Malachite')} role="editor" />,
+            <DuplicateThemeDialog projectId="project-1" theme={theme('theme-1', 'Malachite')} onClose={vi.fn()} />,
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Действия: Malachite' }));
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Дублировать' }));
         fireEvent.click(screen.getByRole('button', { name: 'Дублировать' }));
 
         expect(await screen.findByRole('alert')).toHaveTextContent('Theme с таким названием уже существует.');
@@ -109,10 +104,8 @@ describe('дублирование темы', () => {
         const duplicate = vi.spyOn(themesApi, 'duplicate');
         renderAt(
             '/projects/project-1/design-systems/ds-1',
-            <ThemeCard projectId="project-1" theme={theme('theme-1', 'M'.repeat(76))} role="editor" />,
+            <DuplicateThemeDialog projectId="project-1" theme={theme('theme-1', 'M'.repeat(76))} onClose={vi.fn()} />,
         );
-        fireEvent.click(screen.getByRole('button', { name: /Действия:/ }));
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Дублировать' }));
         fireEvent.click(screen.getByRole('button', { name: 'Дублировать' }));
 
         expect(await screen.findByRole('alert')).toHaveTextContent('Название Theme должно быть не длиннее 80 символов.');
@@ -124,9 +117,13 @@ describe('дублирование темы', () => {
             .spyOn(themesApi, 'list')
             .mockRejectedValueOnce(new Error('network'))
             .mockResolvedValue([theme('theme-1', 'Malachite')]);
-        const view = renderAt('/projects/project-1/design-systems/ds-1/themes/new', <CreateThemePage />);
+        const view = renderAt('/projects/project-1/design-systems/ds-1/themes/new?from=theme-1', <CreateThemePage />);
 
         expect(await screen.findByText(/Не удалось загрузить темы дизайн-системы/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Отмена' })).toHaveAttribute(
+            'href',
+            '/projects/project-1/design-systems/ds-1',
+        );
         expect(screen.queryByText('Стартовая палитра')).not.toBeInTheDocument();
         fireEvent.change(screen.getByPlaceholderText('Например, Light Theme'), { target: { value: 'New' } });
         expect(view.container.querySelector('.create-theme-footer button')).toBeDisabled();

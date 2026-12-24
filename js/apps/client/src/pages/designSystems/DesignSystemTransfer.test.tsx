@@ -38,7 +38,7 @@ const renderAt = (path: string) =>
                 <Route path="/projects/:projectId" element={<ProjectPage />}>
                     <Route path="design-systems/new" element={<CreateDesignSystemDialog />} />
                 </Route>
-                <Route path="/projects/:projectId/design-systems/:designSystemId" element={<p>Обзор системы</p>} />
+                <Route path="/projects/project-1/design-systems/ds-new/themes/t-1/overview" element={<p>Импортированная тема</p>} />
                 <Route
                     path="/projects/:projectId/design-systems/:designSystemId/settings"
                     element={<DesignSystemSettingsPage />}
@@ -81,7 +81,7 @@ describe('design system import and export', () => {
         else expect(link).not.toBeInTheDocument();
     });
 
-    it('uploads the original ZIP and opens the returned system', async () => {
+    it('uploads the original ZIP and opens the imported theme', async () => {
         vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
         const imported = vi.spyOn(designSystemsData, 'importArchive').mockResolvedValue({
             designSystemId: 'ds-new',
@@ -94,7 +94,7 @@ describe('design system import and export', () => {
         expect(await screen.findByRole('link', { name: 'Отмена' })).toHaveAttribute('href', '/projects/project-1');
         await upload('opaque ZIP bytes');
         fireEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
-        expect(await screen.findByText('Обзор системы')).toBeInTheDocument();
+        expect(await screen.findByText('Импортированная тема')).toBeInTheDocument();
         expect(imported).toHaveBeenCalledExactlyOnceWith(
             'project-1',
             expect.any(File),

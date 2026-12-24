@@ -47,6 +47,7 @@ export const LoadErrorState = ({
 );
 
 export const State = ({
+    children,
     text,
     retry,
     title = 'Проекты',
@@ -56,6 +57,7 @@ export const State = ({
     kind = 'project',
     embedded = false,
 }: {
+    children?: ReactNode;
     text: string;
     retry?: () => void;
     title?: string;
@@ -79,6 +81,7 @@ export const State = ({
                         failed,
                         <div className="catalog-state">
                             <p>{text}</p>
+                            {children}
                         </div>,
                         <LoadErrorState text={text} retry={retry} kind={kind} />,
                     ),

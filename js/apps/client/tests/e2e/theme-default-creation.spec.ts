@@ -1,5 +1,4 @@
 import { test, expect } from '../fixtures/role-themes.ts';
-import { sectionReadyTimeoutMs } from '../config/timeouts.ts';
 
 test.use({ memberRole: 'editor' });
 
@@ -10,13 +9,8 @@ test(
         expect(await themesApi.list(), 'Первая тема создаётся в пустой ДС').toEqual([]);
         const systemURL = systems.systemURL(createdSystem.id);
         await test.step('Editor открывает форму с Malachite по умолчанию', async () => {
-            await pageReadiness.run('Каталог исходных тем и форма создания', async () => {
-                await page.goto(systemURL, { waitUntil: 'commit' });
-                await pageReadiness.waitFor('Пустой каталог тем готов', systems.emptyThemes, {
-                    timeout: sectionReadyTimeoutMs,
-                });
-                await createTheme.openFromCatalog();
-            });
+            await createTheme.open(systemURL);
+            await expect(page).toHaveURL(systemURL + '/themes/new');
             await expect(page.getByRole('button', { name: 'Malachite', exact: true })).toHaveClass(/\bselected\b/u);
             await expect(
                 page

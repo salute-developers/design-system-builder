@@ -1,5 +1,6 @@
 package com.dsbuilder.ds.designsystems.application
 
+import com.dsbuilder.ds.core.application.SeedPlatforms
 import java.util.UUID
 
 /** Операция принадлежит инициатору и проекту; ключ однозначно задаёт тело команды. */
@@ -38,4 +39,6 @@ data class CreationOperation(
     val webCandidate: UUID?,
     /** Последний несовместимый Web-релиз. */
     val webAfter: UUID?,
+    /** Выбор пользователя на момент отправки команды. */
+    val platforms: SeedPlatforms,
 )
