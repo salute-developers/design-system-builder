@@ -48,15 +48,20 @@ export const CreateThemePage = () => {
     // Первая тема создаётся из профиля, следующие — только копией: тема из профиля не получила бы токенов, добавленных
     // в дизайн-систему после первой темы.
     const [chosenSource, setSource] = useState<string>();
+    const from = searchParams.get('from');
     const source =
-        themes.data?.find((theme) => theme.id === (chosenSource ?? searchParams.get('from'))) ?? themes.data?.[0];
+        themes.data?.find((theme) => theme.id === (chosenSource ?? from)) ?? themes.data?.[0];
     const copying = Boolean(source);
     const root = `/projects/${projectId}/design-systems/${designSystemId}`;
     // Без списка тем неизвестно, копировать или брать профиль: создание ждёт загрузки или успешного повтора. Ошибка
     // повторной загрузки тоже блокирует создание: сохранённый список мог устареть.
-    const themesPending = any(!themes.data, themes.error);
-    const returnToSystem = any(copying, all(themesPending, searchParams.get('from')));
-    const back = returnToSystem ? root : `/projects/${projectId}`;
+    const themesPending = any(!themes.data, themes.error, themes.cachePending);
+    // Выбор другой темы для копирования не меняет точку возврата.
+    const returnToOrigin = all(
+        /^[a-zA-Z0-9_-]+$/.test(from ?? ''),
+        any(themesPending, themes.data?.some(({ id }) => id === from)),
+    );
+    const back = returnToOrigin ? `${root}/themes/${from}/colors` : choose(copying, `/projects/${projectId}`, root);
     // Исходная тема из адреса может оказаться ниже видимой части списка.
     useEffect(() => {
         if (!copying) return;
@@ -125,7 +130,7 @@ export const CreateThemePage = () => {
         );
     const submit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (customPaletteError) return;
+        if (any(customPaletteError, themesPending)) return;
         const rawName = String(new FormData(event.currentTarget).get('name'));
         setBusy(true);
         try {
@@ -133,7 +138,7 @@ export const CreateThemePage = () => {
                 const normalized = normalizeThemeName(rawName);
                 if (!normalized) throw new Error('Введите название Theme.');
                 const copy = await themesApi.duplicate(projectId, designSystemId, source.id, normalized);
-                navigate(`/projects/${projectId}/design-systems/${designSystemId}/themes/${copy.id}/overview`);
+                navigate(`${root}/themes/${copy.id}/colors`);
                 return;
             }
             const theme = await createTheme(designSystemsApi, {
@@ -143,7 +148,7 @@ export const CreateThemePage = () => {
                 profile,
                 palette,
             });
-            navigate(`/projects/${projectId}/design-systems/${designSystemId}/themes/${theme.id}/overview`);
+            navigate(`${root}/themes/${theme.id}/colors`);
         } catch (caught) {
             setError(getCreateThemeError(caught));
             setBusy(false);
@@ -174,7 +179,7 @@ export const CreateThemePage = () => {
                 <section className="create-theme-panel">
                     <header>
                         Создать Theme
-                        <Visible when={!copying}>
+                        <Visible when={all(!themesPending, !copying)}>
                             <span className="first-theme-links">
                                 <Link to={`${root}/documentation/design.md`}>Документация</Link>
                                 <Visible when={can(project.data.effectiveRole, 'designSystems:write')}>

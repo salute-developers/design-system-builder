@@ -47,7 +47,7 @@ const ProjectCreateDialog = ({ project }: ProjectOutletContext) => {
                     projectId={projectId}
                     projectName={project.name}
                     onImported={(result) => navigate(
-                        `/projects/${projectId}/design-systems/${result.designSystemId}/themes/${result.tenantId}/overview`,
+                        `/projects/${projectId}/design-systems/${result.designSystemId}/themes/${result.tenantId}/colors`,
                         { replace: true },
                     )}
                 />

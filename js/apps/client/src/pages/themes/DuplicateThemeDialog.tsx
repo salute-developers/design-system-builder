@@ -45,7 +45,7 @@ export const DuplicateThemeDialog = ({
         try {
             const copy = await themesApi.duplicate(projectId, theme.designSystemId, theme.id, normalized);
             if (onCreated) onCreated(copy);
-            else navigate(`/projects/${projectId}/design-systems/${copy.designSystemId}/themes/${copy.id}/overview`);
+            else navigate(`/projects/${projectId}/design-systems/${copy.designSystemId}/themes/${copy.id}/colors`);
         } catch (failure) {
             setError(getCreateThemeError(failure));
             setBusy(false);

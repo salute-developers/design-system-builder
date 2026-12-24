@@ -38,7 +38,7 @@ const renderAt = (path: string) =>
                 <Route path="/projects/:projectId" element={<ProjectPage />}>
                     <Route path="design-systems/new" element={<CreateDesignSystemDialog />} />
                 </Route>
-                <Route path="/projects/project-1/design-systems/ds-new/themes/t-1/overview" element={<p>Импортированная тема</p>} />
+                <Route path="/projects/project-1/design-systems/ds-new/themes/t-1/colors" element={<p>Импортированная тема</p>} />
                 <Route
                     path="/projects/:projectId/design-systems/:designSystemId/settings"
                     element={<DesignSystemSettingsPage />}

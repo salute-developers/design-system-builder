@@ -49,6 +49,8 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         val id = result.getValue("system").jsonObject.getValue("id").jsonPrimitive.content
         assertEquals("0", query(db, "SELECT count(*) FROM design_system_version_core_releases"))
         assertEquals(HttpStatusCode.Created, api("POST", "$path/$id/tenants", """{"name":"first"}""").status)
+        checkPublicationWithoutCore("$path/$id")
+        assertEquals("0", query(db, "SELECT count(*) FROM design_system_version_core_releases"))
         val compose = body.replace("[]", """["compose"]""")
         assertEquals(HttpStatusCode.Conflict, api("POST", path, compose, "empty", asynchronous = true).status)
         registerCore()
@@ -974,6 +976,32 @@ class ComposeBaselineHttpPostgresIntegrationTest {
     )
 
     private fun json(raw: String): JsonObject = Json.parseToJsonElement(raw).jsonObject
+    private suspend fun io.ktor.server.testing.ApplicationTestBuilder.checkPublicationWithoutCore(root: String) {
+        val draft = json(api("GET", root).bodyAsText())
+        val draftId = draft.getValue("draftId")
+        val revision = draft.getValue("draftRevision")
+        val published = api(
+            "POST",
+            "$root/versions",
+            """{"draftId":$draftId,"draftRevision":$revision,"version":"1.0.0"}""",
+        )
+        assertEquals(HttpStatusCode.Created, published.status, published.bodyAsText())
+        for (version in listOf("1.0.0", "draft")) {
+            val themes = api("GET", "$root/tenants?version=$version")
+            assertEquals(HttpStatusCode.OK, themes.status, themes.bodyAsText())
+            val theme = Json.parseToJsonElement(themes.bodyAsText()).jsonArray.single().jsonObject
+            assertEquals("first", theme.getValue("name").jsonPrimitive.content)
+            for (platform in listOf("compose", "web")) {
+                val preview = api("GET", "$root/preview/$platform?version=$version")
+                assertEquals(HttpStatusCode.Conflict, preview.status, preview.bodyAsText())
+                assertEquals(
+                    "CORE_SELECTION_REQUIRED",
+                    json(preview.bodyAsText()).getValue("code").jsonPrimitive.content,
+                )
+            }
+        }
+    }
+
     private suspend fun io.ktor.server.testing.ApplicationTestBuilder.api(
         method: String,
         path: String,
