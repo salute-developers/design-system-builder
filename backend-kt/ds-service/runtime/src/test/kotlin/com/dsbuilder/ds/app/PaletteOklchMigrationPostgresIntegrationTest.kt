@@ -26,7 +26,7 @@ class PaletteOklchMigrationPostgresIntegrationTest {
                 }
                 val hexBefore = paletteSnapshot(connection)
 
-                assertEquals(1, flyway(postgres).migrate().migrationsExecuted)
+                assertEquals(1, flyway(postgres, "55").migrate().migrationsExecuted)
 
                 assertEquals(hexBefore, paletteSnapshot(connection), "HEX-палитра не меняется")
                 assertEquals("306", scalar(connection, "SELECT count(*) FROM palette_oklch"))
@@ -73,7 +73,7 @@ class PaletteOklchMigrationPostgresIntegrationTest {
             "updated_at, ',' ORDER BY id), '') FROM palette",
     )
 
-    private fun flyway(postgres: PostgreSQLContainer<Nothing>, target: String = "latest") = Flyway.configure()
+    private fun flyway(postgres: PostgreSQLContainer<Nothing>, target: String) = Flyway.configure()
         .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
         .locations("classpath:dsbuilder/ds/db/migration").target(target).load()
 
