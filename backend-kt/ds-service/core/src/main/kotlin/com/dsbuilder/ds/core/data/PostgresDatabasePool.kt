@@ -2,6 +2,7 @@ package com.dsbuilder.ds.core.data
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import org.jetbrains.exposed.v1.core.DatabaseConfig
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.sql.Connection
@@ -16,6 +17,9 @@ class PostgresDatabasePool private constructor(
     val database: Database,
 ) : AutoCloseable {
     private val ownedDatabases = mutableListOf(database)
+    private val statistics = JournalStatisticsRefresher(database).also {
+        JournalStatisticsRefresh.register(database, it)
+    }
 
     /** Number of connections currently borrowed from the pool. */
     val activeConnections: Int
@@ -44,6 +48,8 @@ class PostgresDatabasePool private constructor(
     @Synchronized
     override fun close() {
         try {
+            JournalStatisticsRefresh.unregister(database)
+            statistics.close()
             dataSource.close()
         } finally {
             ownedDatabases.forEach(TransactionManager::closeAndUnregister)
@@ -90,7 +96,10 @@ class PostgresDatabasePool private constructor(
                 addDataSourceProperty("reWriteBatchedInserts", "true")
             }
             val dataSource = HikariDataSource(configuration)
-            return PostgresDatabasePool(dataSource, Database.connect(dataSource))
+            // Exposed по умолчанию повторяет транзакцию на любую SQLException, включая нехватку пула и отмену
+            // по statement_timeout; повтор конфликтов сериализации делает ExposedTransactionRunner сам.
+            val database = Database.connect(dataSource, databaseConfig = DatabaseConfig { defaultMaxAttempts = 1 })
+            return PostgresDatabasePool(dataSource, database)
         }
     }
 }

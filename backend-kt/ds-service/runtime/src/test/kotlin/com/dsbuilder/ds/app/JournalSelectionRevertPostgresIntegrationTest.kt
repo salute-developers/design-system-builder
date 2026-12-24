@@ -79,7 +79,7 @@ class JournalSelectionRevertPostgresIntegrationTest {
     @Test
     fun `created token is reverted together with a component property that references it`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
@@ -278,7 +278,7 @@ class JournalSelectionRevertPostgresIntegrationTest {
 
     private fun withJournal(block: suspend (JournalHttpFixture) -> Unit) {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(

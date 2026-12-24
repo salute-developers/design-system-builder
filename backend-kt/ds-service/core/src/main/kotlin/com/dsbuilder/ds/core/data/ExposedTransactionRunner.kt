@@ -335,10 +335,17 @@ class ExposedTransactionRunner(
     }
 }
 
+/**
+ * Повторяемые отказы записывающей транзакции. Нарушение уникальности тоже повторяется: при одновременной вставке
+ * одного адреса SERIALIZABLE-транзакции PostgreSQL сообщает о конфликте как `23505`, а не `40001`, и повтор видит
+ * уже созданную строку. Настоящий дубль после [SERIALIZABLE_ATTEMPTS] попыток отображается как прежде.
+ */
 private fun Throwable.isRetryableTransactionFailure(): Boolean = generateSequence(this) { it.cause }
     .filterIsInstance<SQLException>()
-    .any { it.sqlState == SERIALIZATION_FAILURE || it.sqlState == DEADLOCK_DETECTED }
+    .any { it.sqlState in RETRYABLE_SQL_STATES }
 
 private const val SERIALIZATION_FAILURE = "40001"
+private const val UNIQUE_VIOLATION = "23505"
+private val RETRYABLE_SQL_STATES = setOf(SERIALIZATION_FAILURE, DEADLOCK_DETECTED, UNIQUE_VIOLATION)
 private const val DEADLOCK_DETECTED = "40P01"
 private const val SERIALIZABLE_ATTEMPTS = 3

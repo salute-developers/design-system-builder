@@ -1,5 +1,6 @@
 package com.dsbuilder.ds.themes.data
 
+import com.dsbuilder.ds.core.data.JournalStatisticsRefresh
 import com.dsbuilder.ds.core.data.SubjectMutationPaths
 import com.dsbuilder.ds.themes.application.TenantTokenValueInitializer
 import com.dsbuilder.ds.themes.domain.ColorConfiguration
@@ -31,8 +32,11 @@ import java.util.UUID
 
 /** Записывает эталонные значения токенов из канонического ресурса ds-service. */
 internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitializer {
-    override suspend fun initialize(tenant: Tenant, values: List<TenantTokenValueInput>): Boolean =
-        initialize(tenant.id, tenant.designSystemId, tenant.colorConfiguration, values)
+    override suspend fun initialize(tenant: Tenant, values: List<TenantTokenValueInput>): Boolean {
+        // Новая тема добавляет значения всех токенов: после фиксации пересобрать статистику журнала.
+        JournalStatisticsRefresh.afterCommit()
+        return initialize(tenant.id, tenant.designSystemId, tenant.colorConfiguration, values)
+    }
 
     @Suppress("ReturnCount")
     private fun initialize(

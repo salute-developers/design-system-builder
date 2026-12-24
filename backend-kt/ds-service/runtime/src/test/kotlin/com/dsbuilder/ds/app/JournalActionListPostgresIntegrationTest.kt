@@ -20,7 +20,7 @@ class JournalActionListPostgresIntegrationTest {
     @Test
     fun `later color edits in a new theme remain visible and source reset removes the whole new token`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
@@ -122,7 +122,7 @@ class JournalActionListPostgresIntegrationTest {
     @Test
     fun `created typography style can be reverted as one group without component references`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
@@ -193,7 +193,7 @@ class JournalActionListPostgresIntegrationTest {
     @Test
     fun `source reset cancels unloaded actions preserves other sources and rejects a stale confirmation`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
@@ -277,7 +277,7 @@ class JournalActionListPostgresIntegrationTest {
     @Test
     fun `batch can only be reverted as a group and draft reset includes unloaded actions`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
@@ -384,7 +384,7 @@ class JournalActionListPostgresIntegrationTest {
     @Test
     fun `later edits transfer a member and unrelated edits preserve the group fingerprint`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
@@ -458,7 +458,7 @@ class JournalActionListPostgresIntegrationTest {
     @Test
     fun `action pages preserve totals and legacy list stays an array`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(

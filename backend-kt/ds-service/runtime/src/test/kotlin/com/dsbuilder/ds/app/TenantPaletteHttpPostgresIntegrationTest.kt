@@ -40,7 +40,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     @Test
     fun `theme palette is a template copy edited through the palette API`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
 
@@ -215,7 +215,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     @Test
     fun `palette_id references and themes created outside ds-service`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val designSystem = """{"name":"beta","projectName":"beta"}"""
@@ -286,7 +286,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     @Test
     fun `reads do not initialize missing palette and shared design systems are read-only`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val designSystem = """{"name":"gamma","projectName":"gamma"}"""
@@ -352,7 +352,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     @Test
     fun `palette seed batches preserve every canonical color and roll back a late failure`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
@@ -398,7 +398,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
                 "source-colors-replace",
                 "source-palette-replace",
             )) {
-                integrationTestApplication {
+                integrationTestApplication(postgres) {
                     application { partialCatalogModule(configuration(postgres)) }
                     val api = PaletteApi(client)
                     val journal = JournalHttpFixture(client, OWNER.projectId)
@@ -569,7 +569,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     @Test
     fun `a second manual step edit invalidates its former rebuild group fingerprint`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val journal = JournalHttpFixture(client, OWNER.projectId)
@@ -630,7 +630,7 @@ class TenantPaletteHttpPostgresIntegrationTest {
     @Test
     fun `reverting custom group deletion restores bindings without replacing the neutral ramp`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = PaletteApi(client)
                 val journal = JournalHttpFixture(client, OWNER.projectId)

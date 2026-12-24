@@ -33,7 +33,7 @@ class ColorTokenHttpPostgresIntegrationTest {
     @Test
     fun `color token is created, edited and deleted as one family`() {
         IsolatedPostgresDatabase.create(16).use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 startApplication()
                 ComponentSeedFixture.seed(postgres.jdbcUrl, postgres.username, postgres.password)

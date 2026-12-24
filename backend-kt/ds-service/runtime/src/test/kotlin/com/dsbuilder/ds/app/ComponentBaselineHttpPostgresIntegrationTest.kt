@@ -27,7 +27,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
     fun `initial component configurations are baseline and later edits can be reverted`() {
         IsolatedPostgresDatabase.create().use { database ->
             ComponentSeedFixture.seed(database.jdbcUrl, database.username, database.password)
-            integrationTestApplication {
+            integrationTestApplication(database) {
                 application { partialCatalogModule(configuration(database)) }
                 val key = UUID.randomUUID().toString()
                 val body = """{"name":"baseline","projectName":"baseline"}"""
@@ -97,7 +97,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
     @Test
     fun `late global metadata does not seed existing systems when a theme is created`() {
         IsolatedPostgresDatabase.create().use { database ->
-            integrationTestApplication {
+            integrationTestApplication(database) {
                 application { partialCatalogModule(configuration(database)) }
                 val created = api(
                     client,
@@ -157,7 +157,7 @@ class ComponentBaselineHttpPostgresIntegrationTest {
                 FOR EACH ROW EXECUTE FUNCTION fail_initial_configuration();
                 """.trimIndent(),
             )
-            integrationTestApplication {
+            integrationTestApplication(database) {
                 application { partialCatalogModule(configuration(database)) }
                 val key = UUID.randomUUID().toString()
                 val body = """{"name":"retry baseline","projectName":"retry-baseline"}"""

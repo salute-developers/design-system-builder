@@ -21,6 +21,7 @@ import com.dsbuilder.ds.core.application.ModelReadQuery
 import com.dsbuilder.ds.core.application.valueOr
 import com.dsbuilder.ds.core.data.BatchJdbc
 import com.dsbuilder.ds.core.data.DraftRevertBatch
+import com.dsbuilder.ds.core.data.JOURNAL_READ_STATEMENT_TIMEOUT
 import com.dsbuilder.ds.core.data.checkDraftRevertConstraints
 import com.dsbuilder.ds.core.data.discardRevertedEntityEditTracking
 import com.dsbuilder.ds.core.data.literalValueBatchParticipants
@@ -29,6 +30,7 @@ import com.dsbuilder.ds.core.data.lockDraftSubject
 import com.dsbuilder.ds.core.data.modelReadJournalPage
 import com.dsbuilder.ds.core.data.populatedDraftHandlers
 import com.dsbuilder.ds.core.data.resolvedDraftRevision
+import com.dsbuilder.ds.core.data.withJournalReadTimeout
 import com.dsbuilder.ds.core.domain.JournalValuePresentation
 import com.dsbuilder.ds.core.domain.ProjectId
 import com.dsbuilder.ds.designsystems.application.DraftAddressTarget
@@ -86,6 +88,7 @@ class ExposedDraftChangeRepository(
     private val journalProjections: List<JournalCandidateProjection> = emptyList(),
     private val valuePresenters: List<JournalValuePresenter> = emptyList(),
     private val revertDependents: List<DraftChangeRevertDependents> = emptyList(),
+    private val journalReadTimeout: String = JOURNAL_READ_STATEMENT_TIMEOUT,
 ) : DraftChangeRepository {
     private val selectionDependents = revertDependents + ForeignKeyRevertDependents(handlers)
 
@@ -97,7 +100,7 @@ class ExposedDraftChangeRepository(
         versionId: DesignSystemVersionId?,
         read: ModelReadQuery,
         source: String?,
-    ): DsResult<JournalActionPage> {
+    ): DsResult<JournalActionPage> = withJournalReadTimeout(journalReadTimeout) {
         val size = com.dsbuilder.ds.designsystems.application.journalPageSize(read, source)
             ?: return DsResult.Failure(DsFailure.InvalidRequest("INVALID_QUERY"))
         val target = boundary(projectId, systemAdmin, designSystemId, versionId)
@@ -146,7 +149,7 @@ class ExposedDraftChangeRepository(
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
         actionIds: List<String>,
-    ): Map<String, JournalPreview> {
+    ): Map<String, JournalPreview> = withJournalReadTimeout(journalReadTimeout) {
         val addresses = actionIds.mapNotNull { id ->
             JournalSubjectAddress.parse(id)?.let { id to it }
         }.toMap()
@@ -517,7 +520,7 @@ class ExposedDraftChangeRepository(
         snapshot: String,
         limit: Int,
         cursor: String?,
-    ): DsResult<JournalActionDetails> {
+    ): DsResult<JournalActionDetails> = withJournalReadTimeout(journalReadTimeout) {
         val target = boundary(projectId, systemAdmin, designSystemId, versionId)
             ?: return DsResult.Failure(DsFailure.NotFound)
         val revision = if (versionId == null) resolvedDraftRevision(target.id) else null
@@ -581,7 +584,7 @@ class ExposedDraftChangeRepository(
         systemAdmin: Boolean,
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
-    ): JournalActionSnapshot? {
+    ): JournalActionSnapshot? = withJournalReadTimeout(journalReadTimeout) {
         val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
         return actionSnapshot(designSystemId, versionId, target)
     }
@@ -632,7 +635,7 @@ class ExposedDraftChangeRepository(
         systemAdmin: Boolean,
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
-    ): JournalActionPage? {
+    ): JournalActionPage? = withJournalReadTimeout(journalReadTimeout) {
         val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
         return foldedSummary(designSystemId, versionId, target, null)
             ?: actionSnapshot(designSystemId, versionId, target).let {
@@ -762,7 +765,7 @@ class ExposedDraftChangeRepository(
         tenantId: UUID,
         tokenIds: Set<UUID>,
         cursor: String?,
-    ): DsResult<DraftTokenTargetPage> {
+    ): DsResult<DraftTokenTargetPage> = withJournalReadTimeout(journalReadTimeout) {
         val target = boundary(projectId, systemAdmin, designSystemId, null)
             ?: return DsResult.Failure(DsFailure.NotFound)
         if (target.id != draftId) return DsResult.Failure(DsFailure.Conflict("DRAFT_CHANGED"))
@@ -815,7 +818,7 @@ class ExposedDraftChangeRepository(
         systemAdmin: Boolean,
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
-    ): Int? {
+    ): Int? = withJournalReadTimeout(journalReadTimeout) {
         val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
         return compactReader(designSystemId, target).summary { handler, difference ->
             change(handler, difference, designSystemId, target, null)
@@ -828,7 +831,7 @@ class ExposedDraftChangeRepository(
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
         tenantId: UUID,
-    ): Set<UUID>? {
+    ): Set<UUID>? = withJournalReadTimeout(journalReadTimeout) {
         val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
         return compactReader(designSystemId, target).tokenIds(tenantId)
     }
@@ -879,7 +882,7 @@ class ExposedDraftChangeRepository(
         designSystemId: DesignSystemId,
         versionId: DesignSystemVersionId?,
         read: ModelReadQuery,
-    ): DraftJournalRead? {
+    ): DraftJournalRead? = withJournalReadTimeout(journalReadTimeout) {
         val target = boundary(projectId, systemAdmin, designSystemId, versionId) ?: return null
         val changes = changes(designSystemId, target)
         return DraftJournalRead(

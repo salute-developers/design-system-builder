@@ -39,7 +39,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
     @Test
     fun `journal keeps the original iOS size through repeated edits in a new and a published theme`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"journal","projectName":"journal"}""")
@@ -70,7 +70,7 @@ class TypographyStyleHttpPostgresIntegrationTest {
     @Test
     fun `typography style is read in px and edited per screen and per style`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val db = Db(postgres)

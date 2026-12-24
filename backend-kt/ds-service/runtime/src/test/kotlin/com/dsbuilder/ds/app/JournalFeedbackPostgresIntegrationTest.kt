@@ -15,7 +15,7 @@ class JournalFeedbackPostgresIntegrationTest {
     @Test
     fun `size creation absorbs edits while theme keeps its original position`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(

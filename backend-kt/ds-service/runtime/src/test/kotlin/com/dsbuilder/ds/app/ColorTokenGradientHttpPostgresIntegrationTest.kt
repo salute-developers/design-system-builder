@@ -54,7 +54,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `color batch preserves individual revision warnings and rejects invalid values atomically`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
@@ -127,7 +127,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `concurrent batches create one missing address and keep both edit revisions`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"missing","projectName":"missing"}""")
@@ -212,7 +212,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `color batch with an inaccessible draft returns not found and rolls back the transaction`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val system = api.create(
@@ -262,7 +262,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `addressed revert serializes with writes creation rename delete and publication`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 for (operation in listOf("write", "create", "rename", "delete", "publish")) {
@@ -392,7 +392,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `literal dependency validation rejects a hidden tenant before reference shortcut`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val system = api.create(
@@ -440,7 +440,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `literal batch preserves stale errors rollback and replay`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"batch","projectName":"batch"}""")
@@ -788,7 +788,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Suppress("LongMethod")
     fun `state is added with values of each theme, journaled, reverted and deleted`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"states","projectName":"states"}""")
@@ -937,7 +937,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `detached flag round-trips, survives other routes, is copied and restored by revert`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val system = api.create("/api/design-systems", OWNER, """{"name":"detach","projectName":"detach"}""")
@@ -1070,7 +1070,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Suppress("LongMethod")
     fun `gradient in one mode of one theme derives the family type`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"g","projectName":"g"}""")
@@ -1276,7 +1276,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `stops beyond the gradient line are stored and read as written on every platform`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"f","projectName":"f"}""")
@@ -1330,7 +1330,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `rename revert keeps the family type derived from values`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"r","projectName":"r"}""")
@@ -1372,7 +1372,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Suppress("LongMethod")
     fun `batch revert resets every entry of a token atomically in one request`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"b","projectName":"b"}""")
@@ -1447,7 +1447,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `definition revert of one member keeps one family type matching values`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"m","projectName":"m"}""")
@@ -1493,7 +1493,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Suppress("LongMethod")
     fun `removing the theme with the only gradient resets the family type`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"d","projectName":"d"}""")
@@ -1554,7 +1554,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `new theme gets initial values of a non-seed gradient token`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"n","projectName":"n"}""")
@@ -1594,7 +1594,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Suppress("LongMethod")
     fun `general token-values routes apply the value kind rule and the published form`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"v","projectName":"v"}""")
@@ -1689,7 +1689,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Suppress("LongMethod")
     fun `general token-values routes initialize the template copy of a theme created outside ds-service`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"t","projectName":"t"}""")
@@ -1760,7 +1760,7 @@ class ColorTokenGradientHttpPostgresIntegrationTest {
     @Test
     fun `repeated token-value create replays the stored response and fingerprints the original body`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client, postgres)
                 val designSystemId = api.create("/api/design-systems", OWNER, """{"name":"r","projectName":"r"}""")

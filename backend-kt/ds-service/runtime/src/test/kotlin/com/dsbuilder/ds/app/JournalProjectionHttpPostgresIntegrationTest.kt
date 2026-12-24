@@ -43,7 +43,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { postgres ->
             val db = Database.connect(postgres.jdbcUrl, user = postgres.username, password = postgres.password)
             lateinit var legacy: ExposedDraftChangeRepository
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
@@ -186,7 +186,7 @@ class JournalProjectionHttpPostgresIntegrationTest {
                     exec("ANALYZE")
                 }
             }
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
