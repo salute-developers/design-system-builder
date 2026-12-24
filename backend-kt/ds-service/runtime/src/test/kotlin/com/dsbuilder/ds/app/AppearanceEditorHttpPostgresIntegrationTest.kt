@@ -1727,7 +1727,7 @@ class AppearanceEditorHttpPostgresIntegrationTest {
 
     private fun withService(body: suspend AppearanceEditorHttpPostgresIntegrationTest.() -> Unit) {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 service = Service(postgres, this)
                 kotlinx.coroutines.runBlocking { body() }

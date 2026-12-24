@@ -18,7 +18,7 @@ class JournalActionParameterPostgresIntegrationTest {
     @Test
     fun `native stop reorder is one standalone action with successful full revert`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(
@@ -102,7 +102,7 @@ class JournalActionParameterPostgresIntegrationTest {
     @Test
     fun `standalone and batch typography edits agree with their counters and details`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(

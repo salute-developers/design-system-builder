@@ -26,7 +26,7 @@ class PaletteOklchMigrationPostgresIntegrationTest {
                 }
                 val hexBefore = paletteSnapshot(connection)
 
-                assertEquals(1, flyway(postgres).migrate().migrationsExecuted)
+                assertEquals(1, flyway(postgres, "55").migrate().migrationsExecuted)
 
                 assertEquals(hexBefore, paletteSnapshot(connection), "HEX-палитра не меняется")
                 assertEquals("306", scalar(connection, "SELECT count(*) FROM palette_oklch"))

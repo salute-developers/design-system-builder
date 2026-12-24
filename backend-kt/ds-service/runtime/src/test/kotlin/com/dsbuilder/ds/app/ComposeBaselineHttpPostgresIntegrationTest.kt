@@ -775,7 +775,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         IsolatedPostgresDatabase.create().use { db ->
             val core = """"core":{"libraryId":"uikit-compose","platform":"compose"}"""
             for (resource in listOf("{$core}", """{$core,"components":[]}""", """{$core,"components":[{}]}""")) {
-                integrationTestApplication {
+                integrationTestApplication(db) {
                     application {
                         module(configuration(db), dependencyOverrides = seedOverrides(resource))
                     }
@@ -803,7 +803,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
             lateinit var tenant: String
             lateinit var beforeValues: String
             lateinit var beforeStyles: String
-            integrationTestApplication {
+            integrationTestApplication(db) {
                 application { partialCatalogModule(configuration(db)) }
                 val created = api("POST", "/api/design-systems", """{"name":"existing","projectName":"existing"}""")
                 assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
@@ -814,7 +814,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                 beforeValues = api("GET", "/api/design-systems/$system/tenants/$tenant/token-values").bodyAsText()
                 beforeStyles = query(db, "SELECT count(*) FROM appearances WHERE design_system_id='$system'")
             }
-            integrationTestApplication {
+            integrationTestApplication(db) {
                 application { module(configuration(db)) }
                 registerCore()
                 val theme = api("POST", "/api/design-systems/$system/tenants", """{"name":"second-theme"}""")
@@ -964,7 +964,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
         block: suspend io.ktor.server.testing.ApplicationTestBuilder.(IsolatedPostgresDatabase) -> Unit,
     ) {
         IsolatedPostgresDatabase.create().use { db ->
-            integrationTestApplication {
+            integrationTestApplication(db) {
                 application {
                     module(
                         configuration(db),
