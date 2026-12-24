@@ -3,7 +3,7 @@ import { ApiError } from '../../shared/data/apiRequest';
 const problems: Record<string, [string, string]> = {
     WEB_SEED_CORE_UNAVAILABLE: [
         'В канале проекта отсутствует Web Core plasma-new-hope.',
-        'Попросите администратора зарегистрировать Web Core в этом канале.',
+        'Попросите администратора зарегистрировать релиз.',
     ],
     WEB_SEED_NO_COMPATIBLE_CORE: [
         'В канале нет Web Core, совместимого со стартовыми стилями.',
@@ -35,7 +35,7 @@ const problems: Record<string, [string, string]> = {
     ],
     COMPOSE_SEED_CORE_UNAVAILABLE: [
         'В канале проекта отсутствует UIKit Compose.',
-        'Повторите создание после регистрации релиза в этом канале.',
+        'Попросите администратора зарегистрировать релиз.',
     ],
     INVALID_COMPOSE_RELEASE: [
         'Идентификатор выбранного релиза Compose Core некорректен.',
@@ -75,7 +75,11 @@ export function creationFeedback(failure: unknown) {
     };
     const known = problems[failure.code ?? ''];
     if (known) {
-        const reason = failure.publicMessage ?? known[0];
+        const message = failure.publicMessage ?? known[0];
+        const platform = /^(COMPOSE|WEB)_SEED_/.exec(failure.code ?? '')?.[1];
+        const reason = platform && !new RegExp(`\\b${platform}\\b`, 'i').test(message)
+            ? `${platform === 'WEB' ? 'Web' : 'Compose'} — ${message}`
+            : message;
         const text = reason.endsWith('.') ? reason : reason + '.';
         return { recovery: 'edit', text: text.endsWith(known[1]) ? text : text + ' ' + known[1] };
     }

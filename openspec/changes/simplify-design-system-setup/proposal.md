@@ -18,6 +18,7 @@
 ### Modified Capabilities
 
 - `web-design-system-workflow` — форма создания, вход в ДС и переход после импорта.
+- `tenant-aware-theme-editor` — выбор темы через переключатель редактора.
 - `theme-lifecycle` — доступ к действиям с темой без карточек каталога.
 - `icon-catalog-ui` — обозначение раздела в редакторе.
 - `design-system-creation` — выбор платформ в API и восстановление операции.

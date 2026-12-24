@@ -40,7 +40,7 @@ const project = {
 const designSystem = {
     id: 'ds-1',
     projectId: project.id,
-    name: 'Existing Design System',
+    name: 'System'.repeat(20),
     tenantCount: 1,
     themePreviews: [],
 };
@@ -151,6 +151,16 @@ const server = createServer(async (req, res) => {
                             existingTenantRoute: isEditor,
                             noThemeCatalog: !document.querySelector('.catalog-card'),
                         };
+                        const path = document.querySelector('.builder-hierarchy-path');
+                        const label = path?.querySelector('.hierarchy-label');
+                        const trigger = path?.querySelector('.theme-switcher-trigger');
+                        if (path && label && trigger) {
+                            path.style.maxWidth = '400px';
+                            const rect = trigger.getBoundingClientRect();
+                            checks.longSystemName = label.scrollWidth > label.clientWidth && rect.width > 0 &&
+                                rect.right <= path.getBoundingClientRect().right;
+                            path.style.removeProperty('max-width');
+                        }
                         // Раздел «Цвета» не использует Workspace: меню — дерево токенов, содержимое — корень экрана,
                         // который начинается от рейла и включает дерево.
                         const colorsScreen = document.querySelector('[data-testid="color-tokens-screen"]');
@@ -301,6 +311,7 @@ for (const [route, width, height] of cases) {
     const required = [
         'existingTenantRoute',
         'noThemeCatalog',
+        ...(realStackMode ? [] : ['longSystemName']),
         'railPresent',
         'railRect',
         'railLogoRect',

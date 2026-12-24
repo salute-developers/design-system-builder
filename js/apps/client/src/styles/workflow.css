@@ -1507,6 +1507,7 @@ button:disabled {
     overflow: hidden;
 }
 .builder-hierarchy-path .hierarchy-product,
+.builder-hierarchy-path .hierarchy-label,
 .builder-hierarchy-path a,
 .builder-hierarchy-path .hierarchy-current {
     height: 16px;
@@ -4748,6 +4749,7 @@ button:disabled {
     outline: 0;
 }
 .builder-hierarchy-path .hierarchy-product,
+.builder-hierarchy-path .hierarchy-label,
 .builder-hierarchy-path a,
 .builder-hierarchy-path .hierarchy-current,
 .builder-hierarchy-path .hierarchy-separator {

@@ -230,11 +230,7 @@ export const Main = () => {
         if (isHome) {
             return;
         }
-        if (editorContext) {
-            navigate(`/projects/${editorContext.projectId}/design-systems/${editorContext.designSystemId}`, {
-                replace: true,
-            });
-        } else if (designSystemProjectId) {
+        if (designSystemProjectId) {
             navigate(`/${designSystemProjectId}`, {
                 replace: true,
             });
@@ -313,7 +309,6 @@ export const Main = () => {
                                     : []),
                                 {
                                     label: designSystem?.getName() ?? 'Дизайн-система',
-                                    to: `/projects/${projectId}/design-systems/${designSystemId}${themeEditorSearch}`,
                                 },
                                 {
                                     label: theme?.getName() ?? 'Тема',

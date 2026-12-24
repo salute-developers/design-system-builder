@@ -167,11 +167,7 @@ export const CreateThemePage = () => {
             projectId={projectId}
             breadcrumbSegments={[
                 { label: project.data.name, to: `/projects/${projectId}` },
-                {
-                    label: system.data.name,
-                    to: root,
-                    render: choose(returnToSystem, <span>{system.data.name}</span>, undefined),
-                },
+                { label: system.data.name },
             ]}
         >
             <form className="create-theme-workspace" onSubmit={submit} noValidate>

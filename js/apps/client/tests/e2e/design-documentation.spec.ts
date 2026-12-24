@@ -143,7 +143,7 @@ test('design-documentation: две сессии, чистое слияние, р
         });
         await page
             .locator('.builder-hierarchy-path')
-            .getByRole('link', { name: createdSystem.name, exact: true })
+            .getByRole('link', { name: /^Проект /u })
             .click();
         await expect(editor(page)).toContainText('Unsaved navigation guard');
         await editor(page).fill(finalSource.content);
@@ -167,15 +167,16 @@ test('design-documentation: Назад и Вперёд с несохранённ
     const api = systemsApi.url('/' + encodeURIComponent(createdSystem.id) + '/documents/design');
     const original = await (await authenticatedRequest(setupSession, api, 'GET', [200])).json();
 
-    // Все три записи относятся к одной загрузке приложения: обзор → документ → обзор.
+    // Все три записи относятся к одной загрузке приложения: форма темы → документ → проект.
+    const project = overview.slice(0, overview.lastIndexOf('/design-systems/'));
     await page.goto(overview);
     await page.getByRole('link', { name: 'Документация', exact: true }).click();
     await expect(page).toHaveURL(documentation);
     await page
         .locator('.builder-hierarchy-path')
-        .getByRole('link', { name: createdSystem.name, exact: true })
+        .getByRole('link', { name: /^Проект /u })
         .click();
-    await expect(page).toHaveURL(overview + '/themes/new');
+    await expect(page).toHaveURL(project);
     await page.goBack();
     await expect(page).toHaveURL(documentation);
     await openEditor(page);
@@ -210,7 +211,7 @@ test('design-documentation: Назад и Вперёд с несохранённ
 
     await editor(page).fill(draft);
     await tryHistory('forward', true);
-    await expect(page).toHaveURL(overview + '/themes/new');
+    await expect(page).toHaveURL(project);
     const after = await (await authenticatedRequest(setupSession, api, 'GET', [200])).json();
     expect(after).toMatchObject({ content: original.content, editToken: original.editToken });
 });

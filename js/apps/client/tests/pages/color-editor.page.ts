@@ -69,7 +69,7 @@ export class ColorEditorPage {
     async switchTheme(systemName: string, themeName: string): Promise<void> {
         await this.readiness.run('Переход в тему ' + themeName, async () => {
             const colorsSection = new URL(this.page.url()).pathname.endsWith('/colors');
-            await this.breadcrumb.getByRole('link', { name: systemName, exact: true }).waitFor();
+            await this.breadcrumb.getByText(systemName, { exact: true }).waitFor();
             await this.breadcrumb.getByRole('button', { name: /^Тема .+\. Переключить тему$/u }).click();
             await this.page
                 .getByRole('listbox', { name: 'Темы', exact: true })

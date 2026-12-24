@@ -22,7 +22,7 @@ test(
         });
         await test.step('Открыть ДС, тему и цветовой токен через UI', async () => {
             await systems.card(createdSystem.name).click();
-            await systems.card(initialTheme.name).click();
+            await expect(page.getByRole('button', { name: `Тема ${initialTheme.name}. Переключить тему` })).toBeVisible();
             await page
                 .getByRole('complementary', { name: 'DS Builder navigation', exact: true })
                 .getByRole('button', { name: 'Цветовые токены', exact: true })

@@ -184,7 +184,7 @@ export default function DocumentationPage() {
                             label: project.data?.name ?? system.data?.projectName ?? 'Проект',
                             to: `/projects/${projectId}`,
                         },
-                        { label: system.data?.name ?? 'Дизайн-система', to: dsRoot },
+                        { label: system.data?.name ?? 'Дизайн-система' },
                     ]}
                     action={
                         <EditorToolbar
