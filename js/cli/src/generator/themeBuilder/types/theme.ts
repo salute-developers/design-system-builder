@@ -41,9 +41,8 @@ export interface TokensContent {
     shadowTokens: string;
     typographyTokens: {
         root: string;
-        screenS: string;
-        screenM: string;
-        screenL: string;
+        /** Переменные экранов по имени экрана, в порядке брейкпоинтов. */
+        screens: Record<string, string>;
     };
     viewContainerTokens?: string;
 }

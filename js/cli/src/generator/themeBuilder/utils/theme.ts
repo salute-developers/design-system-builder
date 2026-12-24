@@ -33,8 +33,10 @@ export const getTypographyBreakpoints = (
     breakpoints: Breakpoint[],
     selector?: string,
 ) =>
-    breakpoints.map((breakpoint) =>
-        breakpoint.from === undefined && breakpoint.to === undefined
-            ? getSelector(typography[breakpoint.name], selector)
-            : getBreakpointSelector(typography[breakpoint.name], breakpoint, selector),
-    );
+    breakpoints.map((breakpoint) => {
+        // Имя экрана вроде `constructor` не должно читать свойство Object.prototype.
+        const content = Object.hasOwn(typography.screens, breakpoint.name) ? typography.screens[breakpoint.name] : '';
+        return breakpoint.from === undefined && breakpoint.to === undefined
+            ? getSelector(content, selector)
+            : getBreakpointSelector(content, breakpoint, selector);
+    });

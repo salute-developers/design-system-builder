@@ -2,6 +2,7 @@ package com.dsbuilder.frontend.mcpserver
 
 import com.dsbuilder.frontend.feature.components.application.ComponentReadUseCases
 import com.dsbuilder.frontend.feature.components.application.EditComponentUseCase
+import com.dsbuilder.frontend.feature.components.application.SearchIconsUseCase
 import com.dsbuilder.frontend.feature.docs.application.DocsReadUseCases
 import com.dsbuilder.frontend.feature.ds.application.DiscoverDesignSystemVersionsUseCase
 import com.dsbuilder.frontend.feature.ds.application.ListDesignSystemsUseCase
@@ -182,6 +183,7 @@ public class DsBuilderMcpServerCore(
     private val readTokenEditDataUseCase: ReadTokenEditDataUseCase? = null,
     private val editComponentUseCase: EditComponentUseCase? = null,
     private val designDocumentUseCases: com.dsbuilder.frontend.feature.docs.application.DesignDocumentUseCases? = null,
+    searchIconsUseCase: SearchIconsUseCase? = null,
 ) {
     private val toolOutcomes = mapOf(false to "success", true to "failure")
     private val readContext = McpReadToolContext(config, json)
@@ -211,6 +213,7 @@ public class DsBuilderMcpServerCore(
         config.apiUrlOverride,
     )
     private val nonModelHandlers: Map<String, suspend (JsonObject) -> McpToolResult> = mapOf(
+        iconSearchTool.name to IconSearchMcpTool(searchIconsUseCase, readContext)::search,
         "projects_list" to discovery::projects,
         "design_systems_list" to discovery::systems,
         "project_get_status" to ::projectGetStatus,

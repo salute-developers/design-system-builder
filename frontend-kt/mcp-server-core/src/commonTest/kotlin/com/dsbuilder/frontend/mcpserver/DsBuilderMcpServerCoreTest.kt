@@ -348,11 +348,12 @@ class DsBuilderMcpServerCoreTest {
 
         val tools = server.tools()
 
-        assertEquals(64, tools.size)
+        assertEquals(65, tools.size)
         assertEquals(
             setOf(
                 "design_system_get_context",
                 "project_get_status",
+                "icons_search",
                 "projects_list",
                 "design_systems_list",
                 "design_system_versions_list",
@@ -643,7 +644,7 @@ class DsBuilderMcpServerCoreTest {
                 CredentialResult.Failed(AuthErrorCode.AUTH_REQUIRED, "Authentication required")
         }
         val core = server(modelReadUseCase = modelReader(provider = provider) { _, _, _ -> error("No backend call") })
-        assertEquals(64, core.tools().size)
+        assertEquals(65, core.tools().size)
         assertErrorCode("AUTH_REQUIRED", core.callTool("design_system_get_context"))
     }
 

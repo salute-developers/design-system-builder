@@ -17,7 +17,7 @@ export const generateTokens = (srcDir: string, themeName: string, themeContent: 
         themeContent.shadowTokens,
         themeContent.shapeTokens,
         themeContent.spacingTokens,
-        themeContent.typographyTokens.screenS,
+        Object.values(themeContent.typographyTokens.screens)[0] ?? '',
         themeContent.viewContainerTokens,
     ].join('\n');
 

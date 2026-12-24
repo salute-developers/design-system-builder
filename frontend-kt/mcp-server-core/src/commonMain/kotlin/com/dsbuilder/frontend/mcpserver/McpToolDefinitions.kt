@@ -27,7 +27,7 @@ internal fun readOnlyMcpToolDefinitions(): List<McpToolDefinition> = (
             )
             ),
     )
-} + discoveryMcpTools()
+} + discoveryMcpTools() + iconSearchTool
 
 private fun tool(name: String, description: String, vararg inputs: String): McpToolDefinition =
     McpToolDefinition(

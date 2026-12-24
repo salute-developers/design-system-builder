@@ -46,6 +46,14 @@ An explicit `designSystem` link does not read the local project's `.env`.
 - `tokens_list`, `token_get`, `token_values_get`
 - `components_list`, `component_get`, `component_styles_get`, `component_variations_get`
 - `component_properties_get`, `component_dependencies_get`, `component_configurations_list`, `component_config_get`, `component_tokens_get`
+- `icons_search`
+
+Call `icons_search` with `{"projectId":"my-project","query":"close","style":"outline","size":24}`.
+The public catalog supports name, legacy key and alias substrings without login. A `designSystem` link or local
+configuration can supply the project instead. Explicit IDs and links skip the workspace `.env`.
+Set `DSBUILDER_API_URL` in the MCP process environment to select a server. Filter by exact `category` and set `limit` (1–50, default 20).
+Use `items[].variants[].value` for component properties and `svgUrl` for preview. Refine the query if `total`
+exceeds the returned count.
 
 Documentation and code-binding tools read published documentation artifacts. Token and component tools read the
 authoritative DS Builder model API through `/api/projects/{projectId}/design-systems/{designSystemId}/...`.
@@ -128,7 +136,7 @@ combining them with a URI is rejected. Existing URI/workspace calls continue to 
 
 ## Model and documentation reads
 
-Both launchers expose the same 64 tools, including 32 reads and 32 mutations. Discovery (`initialize`, `tools/list`) works without credentials;
+Both launchers expose the same tools. Discovery (`initialize`, `tools/list`) works without credentials;
 Public model reads, including `design_system_get_context`, work without credentials when a direct URI or complete `projectId`/`designSystemId` pair selects the system. Public access never exposes project or system discovery catalogs. `draft` and mutations require project access. Invalid credentials never fall back to anonymous access.
 
 Versioned reads use an exact `major.minor.patch` or `draft`. An explicit `version` overrides the URI version;

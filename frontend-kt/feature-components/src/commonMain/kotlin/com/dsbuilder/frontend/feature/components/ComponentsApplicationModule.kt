@@ -27,6 +27,7 @@ import com.dsbuilder.frontend.feature.components.application.PreviewPluginRemote
 import com.dsbuilder.frontend.feature.components.application.PublishIconCatalogUseCase
 import com.dsbuilder.frontend.feature.components.application.PublishPreviewPluginUseCase
 import com.dsbuilder.frontend.feature.components.application.PushComponentsUseCase
+import com.dsbuilder.frontend.feature.components.application.SearchIconsUseCase
 import com.dsbuilder.frontend.feature.components.application.WebAdapterFileSource
 import com.dsbuilder.frontend.feature.components.application.WebAdapterFileWriter
 import com.dsbuilder.frontend.feature.components.data.DefaultComponentPackageLoader
@@ -35,6 +36,7 @@ import com.dsbuilder.frontend.feature.components.data.HttpApiMetaRemoteSource
 import com.dsbuilder.frontend.feature.components.data.HttpComponentConfigRemoteSource
 import com.dsbuilder.frontend.feature.components.data.HttpComponentEditRemoteSource
 import com.dsbuilder.frontend.feature.components.data.HttpComponentReadRemoteSource
+import com.dsbuilder.frontend.feature.components.data.HttpIconCatalogReader
 import com.dsbuilder.frontend.feature.components.data.HttpIconCatalogRemoteSource
 import com.dsbuilder.frontend.feature.components.data.HttpPreviewPluginRemoteSource
 import com.dsbuilder.frontend.feature.components.data.HttpWebAdapterFileSource
@@ -67,6 +69,7 @@ public fun componentsApplicationModule(): Module = module {
     }
     single<ComponentReadRemoteSource> { HttpComponentReadRemoteSource(get(), get()) }
     single { ComponentReadUseCases(RuntimeRequestResolver(get(), get(), get()), get()) }
+    single { SearchIconsUseCase(get(), get(), HttpIconCatalogReader(get())) }
     single {
         PushComponentsUseCase(
             projectContextReader = get<ProjectContextReader>(),

@@ -4,6 +4,7 @@ import com.dsbuilder.frontend.cli.feature.mcp.presentation.McpCliCommand
 import com.dsbuilder.frontend.cli.feature.mcp.presentation.McpServeCliCommand
 import com.dsbuilder.frontend.core.application.ClientRuntime
 import com.dsbuilder.frontend.feature.components.application.ComponentReadUseCases
+import com.dsbuilder.frontend.feature.components.application.SearchIconsUseCase
 import com.dsbuilder.frontend.feature.docs.application.DocsReadUseCases
 import com.dsbuilder.frontend.feature.ds.application.ReadDesignSystemModelUseCase
 import com.dsbuilder.frontend.feature.status.application.CheckProjectStatusUseCase
@@ -21,6 +22,7 @@ public fun mcpCliPresentationModule(): Module = module {
             docsReadUseCases = get<DocsReadUseCases>(),
             designDocumentUseCases = get(),
             componentReadUseCases = get<ComponentReadUseCases>(),
+            searchIconsUseCase = get<SearchIconsUseCase>(),
             modelReadUseCase = get<ReadDesignSystemModelUseCase>(),
             listProjectsUseCase = get(),
             listDesignSystemsUseCase = get(),
