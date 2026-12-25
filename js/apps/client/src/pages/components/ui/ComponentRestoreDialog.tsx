@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { Modal } from '../../../components/Overlay/Overlay';
+import { Checkbox } from '../../../components/Checkbox';
 import { TyGlyph } from '../../../components/TyGlyph';
 import { PLATFORM_FILTERS, componentGroupLabel, type ComponentPlatformFilter } from '../componentTree';
 
@@ -134,8 +135,7 @@ export const ComponentRestoreDialog = ({
                         return (
                             <section key={kind} className="component-restore-group" aria-label={label}>
                                 <label className="component-restore-group-heading">
-                                    <input
-                                        type="checkbox"
+                                    <Checkbox
                                         aria-label={`Выбрать все ${selectLabel}`}
                                         checked={allChecked}
                                         ref={(input) => {
@@ -152,8 +152,7 @@ export const ComponentRestoreDialog = ({
                                         key={component.name}
                                         className={`component-restore-item ${checked.has(component.name) ? 'is-selected' : ''}`}
                                     >
-                                        <input
-                                            type="checkbox"
+                                        <Checkbox
                                             checked={checked.has(component.name)}
                                             onChange={(event) => toggle(component.name, event.target.checked)}
                                         />

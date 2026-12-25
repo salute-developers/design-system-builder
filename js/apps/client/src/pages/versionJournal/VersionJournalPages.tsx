@@ -3,18 +3,21 @@ import { CompatibilityHint } from '../../features/coreCompatibility/PropertyWarn
 import { compatibilityStatus, validationLabel } from '../../features/coreCompatibility/model';
 import { useCoreCompatibility } from '../../hooks/useCoreCompatibility';
 import type { DraftRefreshOptions } from '../../api/editorContracts';
-import { FormEvent, lazy, Suspense, useEffect, useMemo, useState, useId } from 'react';
+import { FormEvent, lazy, Suspense, useEffect, useMemo, useRef, useState, useId } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ArrowBackOutline } from '@salutejs/sdds-icons/16';
 
 import type { DesignSystem } from '../../controllers';
 import type { DesignSystemVersionDto, DraftChangeDto, EditorContextKey } from '../../api/editorContracts';
+import type { JournalRevertSelectionDto } from '../../api/journalActionContracts';
 import { versionJournalRepository as repository } from '../../api/versionJournalRepository';
 import { nextPatchVersion } from '../../api/versionNumbers';
 import { useVersionList } from '../../features/versionJournal/useVersionList';
-import { useJournalRevert } from '../../features/versionJournal/useJournalRevert';
+import { useJournalRevert, type JournalSelectionConfirmation } from '../../features/versionJournal/useJournalRevert';
+import { MAX_JOURNAL_SELECTION, useJournalSelection } from '../../features/versionJournal/useJournalSelection';
 import { useJournalDetails } from '../../features/versionJournal/useJournalDetails';
 import { ConfirmDeleteDialog } from '../../components/tokenWorkspace';
+import { Checkbox } from '../../components/Checkbox';
 import { VirtualJournalRows } from '../../features/versionJournal/VirtualJournalRows';
 import type { AutosaveStatus } from '../../api/tokenAutosaveQueue';
 import { hasPersistedComponentMutation, waitForDraftAutosaveIdle } from '../../api/draftAutosaveActivity';
@@ -49,6 +52,7 @@ import {
     PlatformTabs,
     PlatformTab,
     RelatedChanges,
+    RelatedRevertList,
     ColorChangeTree,
     FilterButton,
     Form,
@@ -68,6 +72,7 @@ import {
     ReleaseNotes,
     ReleaseSection,
     SecondaryButton,
+    SelectionBar,
     LoadMoreButton,
     Sidebar,
     SidebarBody,
@@ -392,7 +397,10 @@ const JournalDetails = ({
     onClose,
     revertState,
     presentation,
+    selectionAction,
 }: {
+    /** Отмена отмеченных строк: заменяет отмену открытой строки, пока выбор не пуст. */
+    selectionAction?: { label: string; onRevert: () => void; disabled: boolean };
     action?: JournalActionViewModel;
     context?: EditorContextKey;
     onReload: () => Promise<void>;
@@ -605,14 +613,14 @@ const JournalDetails = ({
                 {!allowSourceNavigation && (
                     <Status>Чтобы открыть эту версию в редакторе, выберите её в верхней панели.</Status>
                 )}
-                {action.canRevert && (
+                {(selectionAction || action.canRevert) && (
                     <SecondaryButton
                         type="button"
-                        disabled={revertDisabled}
-                        onClick={() => void revert(action)}
+                        disabled={selectionAction?.disabled ?? revertDisabled}
+                        onClick={() => (selectionAction ? selectionAction.onRevert() : void revert(action))}
                     >
                         <ArrowBackOutline aria-hidden="true" focusable="false" />
-                        {reverting ? 'Отменяем…' : journalRevertLabel(action)}
+                        {reverting ? 'Отменяем…' : (selectionAction?.label ?? journalRevertLabel(action))}
                     </SecondaryButton>
                 )}
                 {onClose && (
@@ -622,6 +630,79 @@ const JournalDetails = ({
                 )}
             </InspectorFooter>
         </Inspector>
+    );
+};
+
+/** Состав отмены выбора: состояние расчёта, связанные изменения и разделы общих пакетов. */
+const SelectionRevertSummary = ({
+    confirmation,
+    related,
+    filter,
+    actorLabels,
+    onRetry,
+}: {
+    confirmation: JournalSelectionConfirmation;
+    related: JournalActionViewModel[];
+    filter: JournalSource | 'all';
+    actorLabels: Record<string, string>;
+    onRetry: () => void;
+}) => {
+    const { plan, planError } = confirmation;
+    if (planError)
+        return (
+            <Status role="alert">
+                <p>{planError}</p>
+                <SecondaryButton type="button" onClick={onRetry}>
+                    Повторить расчёт
+                </SecondaryButton>
+            </Status>
+        );
+    if (!plan) return <Status role="status">Проверяем изменения, которые затронет отмена…</Status>;
+    const otherSources = plan.affectedSources.filter((source) => filter !== 'all' && source !== filter);
+    return (
+        <>
+            <p>
+                Будет отменено: {changeCount(plan.selectedCount)} из выбора и все связанные с ним. Пакеты отменяются
+                целиком, на всех платформах и во всех темах.
+            </p>
+            {plan.blockedReason && (
+                <p role="alert">
+                    Выбранные изменения нельзя отменить из-за зависимых данных. Снимите часть выбора или отмените
+                    раздел целиком.
+                </p>
+            )}
+            {related.length > 0 ? (
+                <>
+                    <strong>Будет отменено вместе с выбранным: {changeCount(related.length)}</strong>
+                    <RelatedRevertList aria-label="Связанные изменения">
+                        {related.map((action) => (
+                            <li key={action.key}>
+                                <span>{action.title}</span>
+                                <small>
+                                    {[
+                                        sourceLabels[action.source as JournalSource],
+                                        action.platformLabel,
+                                        action.serverAction?.item.actorId
+                                            ? (actorLabels[action.serverAction.item.actorId] ??
+                                              action.serverAction.item.actorId)
+                                            : undefined,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                </small>
+                            </li>
+                        ))}
+                    </RelatedRevertList>
+                </>
+            ) : (
+                <p>Связанных изменений нет.</p>
+            )}
+            {otherSources.length > 0 && (
+                <p role="alert">
+                    Отмена также затронет разделы: {otherSources.map((source) => sourceLabels[source]).join(', ')}.
+                </p>
+            )}
+        </>
     );
 };
 
@@ -656,6 +737,47 @@ export const DesignSystemChangesPage = () => {
         : [];
     const [selectedKey, setSelectedKey] = useState<string>();
     const selected = filtered.find(({ key }) => key === selectedKey) ?? filtered[0];
+    const draftContext = journal.actionPage?.context;
+    const editable = Boolean(
+        editorContext &&
+            !editorContext.versionId &&
+            designSystem?.getParameters()?.readOnly === false &&
+            draftContext?.draftId &&
+            Number.isSafeInteger(draftContext.draftRevision),
+    );
+    const filterTotal = filter === 'all' ? total : (sourceCounts?.[filter] ?? 0);
+    const selection = useJournalSelection(filter, journal.actionPage?.snapshot);
+    const selectedCount = selection.count(filterTotal);
+    const allSelected = selection.allState(filterTotal);
+    // Выбор по фильтру опирается на сводку загруженного фильтра; во время команды флажки заблокированы.
+    const selectionLocked =
+        !editable || journal.loading || (filter !== 'all' && journal.source !== filter) || Boolean(revertState.reverting);
+    const latestDraft = useRef(draftContext);
+    latestDraft.current = draftContext;
+    const selectionConfirmation =
+        revertState.confirmation?.kind === 'selection' ? revertState.confirmation : undefined;
+    // Пока выбор не пуст, кнопка подробностей отменяет его: одна отмеченная строка сохраняет свою подпись.
+    const selectionAction = useMemo(() => {
+        if (selectedCount === 0) return undefined;
+        const checked = selectedCount === 1 ? filtered.find(({ key }) => selection.isSelected(key)) : undefined;
+        return {
+            label: checked ? journalRevertLabel(checked) : 'Отменить выбранные',
+            disabled: selectionLocked || revertState.refreshFailed,
+            onRevert: () => requestSelectionRevert(selection.selection(filterTotal)!),
+        };
+    }, [selectedCount, filtered, selection, selectionLocked, revertState.refreshFailed, filterTotal]);
+    const relatedRows = useMemo(
+        () => (selectionConfirmation?.plan ? journal.presentActions(selectionConfirmation.plan.related) : []),
+        [selectionConfirmation?.plan, journal.presentActions],
+    );
+    const requestSelectionRevert = (chosen: JournalRevertSelectionDto) => {
+        revertState.requestSelectionRevert(chosen, () => {
+            const current = latestDraft.current;
+            return current?.draftId && Number.isSafeInteger(current.draftRevision)
+                ? { draftId: current.draftId, draftRevision: current.draftRevision! }
+                : undefined;
+        });
+    };
     useEffect(() => {
         setFilter('all');
         setSelectedKey(undefined);
@@ -710,8 +832,25 @@ export const DesignSystemChangesPage = () => {
             </Sidebar>
             <Center aria-label="Список изменений">
                 <CenterHeader>
-                    <strong>{filter === 'all' ? 'Все изменения' : sourceLabels[filter]}</strong>
-                    <span>{changeCount(filter === 'all' ? total : (sourceCounts?.[filter] ?? 0))}</span>
+                    <SelectionBar>
+                        {editable && (
+                            <label>
+                                <Checkbox
+                                    aria-label="Выбрать всё"
+                                    checked={allSelected === 'all'}
+                                    ref={(input) => {
+                                        if (input) input.indeterminate = allSelected === 'some';
+                                    }}
+                                    disabled={selectionLocked}
+                                    onChange={() => selection.toggleAll(filterTotal)}
+                                />
+                            </label>
+                        )}
+                        <strong>{filter === 'all' ? 'Все изменения' : sourceLabels[filter]}</strong>
+                        <span>{changeCount(filterTotal)}</span>
+                    </SelectionBar>
+                    <SelectionBar>
+                        <span aria-live="polite">{selectedCount > 0 && `Выбрано: ${changeCount(selectedCount)}`}</span>
                     {editorContext &&
                         !editorContext.versionId &&
                         designSystem?.getParameters()?.readOnly === false &&
@@ -746,9 +885,16 @@ export const DesignSystemChangesPage = () => {
                                 {filter === 'all' ? 'Отменить весь черновик' : 'Отменить изменения раздела'}
                             </SecondaryButton>
                         )}
+                    </SelectionBar>
                 </CenterHeader>
                 <CenterBody>
                     {journal.loading && <Status role="status">Загрузка журнала…</Status>}
+                    {selection.limitReached && (
+                        <Status role="alert">
+                            Можно отметить или исключить не больше {MAX_JOURNAL_SELECTION} изменений. Используйте
+                            «Выбрать всё» или отмену раздела.
+                        </Status>
+                    )}
                     {journal.error && (
                         <Status role="alert">
                             {journal.error}
@@ -788,7 +934,19 @@ export const DesignSystemChangesPage = () => {
                             <ChangeGroup key={source}>
                                 <VirtualJournalRows items={actions}>
                                     {(action) => (
-                                        <ChangeRow key={action.key} $selected={selected?.key === action.key}>
+                                        <ChangeRow
+                                            key={action.key}
+                                            $selected={selected?.key === action.key}
+                                            $selectable={editable}
+                                        >
+                                            {editable && (
+                                                <Checkbox
+                                                    aria-label={`Выбрать: ${[action.title, action.revertPaths && action.changedFields[0]?.label, sourceLabels[action.source], action.platformLabel].filter(Boolean).join(' · ')}`}
+                                                    checked={selection.isSelected(action.key)}
+                                                    disabled={selectionLocked || selection.blocked(action.key)}
+                                                    onChange={() => selection.toggle(action.key)}
+                                                />
+                                            )}
                                             <ItemButton
                                                 type="button"
                                                 $selected={selected?.key === action.key}
@@ -849,12 +1007,15 @@ export const DesignSystemChangesPage = () => {
                 onReload={journal.reloadChecked}
                 snapshotState={{ stale: journal.stale, onStale: journal.notifyChanged, version: journal.changeVersion }}
                 revertState={revertState}
+                selectionAction={selectionAction}
             />
             {revertState.confirmation && (
                 <ConfirmDeleteDialog
                     titleId="journal-revert-title"
                     title={
-                        revertState.confirmation.kind === 'group'
+                        revertState.confirmation.kind === 'selection'
+                            ? 'Отменить выбранные изменения?'
+                            : revertState.confirmation.kind === 'group'
                             ? 'Отменить всю группу?'
                             : revertState.confirmation.kind === 'source'
                               ? `Отменить изменения раздела «${sourceLabels[revertState.confirmation.source]}»?`
@@ -864,11 +1025,21 @@ export const DesignSystemChangesPage = () => {
                     confirmLabel="Отменить изменения"
                     cancelLabel="Вернуться"
                     busy={Boolean(revertState.reverting)}
+                    // Отмену выбора подтверждает только готовый расчёт без blockedReason.
+                    confirmDisabled={Boolean(selectionConfirmation) && selectionConfirmation?.plan?.blockedReason !== null}
                     error={null}
                     onCancel={revertState.cancelConfirmation}
                     onConfirm={() => void revertState.confirm()}
                 >
-                    {revertState.confirmation.kind === 'group' ? (
+                    {selectionConfirmation ? (
+                        <SelectionRevertSummary
+                            confirmation={selectionConfirmation}
+                            related={relatedRows}
+                            filter={filter}
+                            actorLabels={journal.actorLabels}
+                            onRetry={() => requestSelectionRevert(selectionConfirmation.selection)}
+                        />
+                    ) : revertState.confirmation.kind === 'group' ? (
                         <p>
                             Будет отменён весь актуальный состав группы на всех платформах, включая изменения вне
                             текущего фильтра и незагруженные строки.

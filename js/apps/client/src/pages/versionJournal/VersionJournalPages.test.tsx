@@ -22,6 +22,8 @@ const operations = vi.hoisted(() => ({
     waitForDraftAutosaveIdle: vi.fn(),
     reloadEditor: vi.fn(),
     refreshChanges: vi.fn(),
+    planSelectionRevert: vi.fn(),
+    revertSelection: vi.fn(),
 }));
 
 vi.mock('../../api/versionJournalRepository', () => ({ versionJournalRepository: operations }));
@@ -979,6 +981,75 @@ describe('пакетные действия и страницы', () => {
         });
         expect(row).toBeVisible();
         expect(screen.getByLabelText('Подробности изменения')).toHaveTextContent('18');
+    });
+
+    const selectionPage = (): JournalActionPageDto => {
+        const page = groupPage();
+        page.items.push({
+            actionId: 's_token_token-1_', grouped: false, entityType: 'token', entityId: token.id, path: null,
+            sources: ['typography'], actorId: 'user-1', changedAt: change.changedAt, operation: 'updated',
+            subject: { display_name: 'Новое название' },
+        });
+        page.summary = { total: 2, sources: { ...page.summary!.sources, typography: 2 } };
+        return page;
+    };
+
+    it('отменяет отмеченные строки вместе со связанными изменениями из расчёта', async () => {
+        const page = selectionPage();
+        operations.listActions.mockResolvedValue(page);
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        operations.planSelectionRevert.mockResolvedValue({
+            draftRevision: 7, fingerprint: 'print', selectedCount: 1, related: [page.items[0]],
+            affectedSources: ['typography', 'palette'], blockedReason: null,
+        });
+        operations.revertSelection.mockResolvedValue({});
+        renderPage('changes');
+        const boxes = await screen.findAllByRole('checkbox', { name: /^Выбрать: / });
+        expect(boxes).toHaveLength(2);
+        expect(screen.queryByRole('button', { name: 'Отменить выбранные' })).not.toBeInTheDocument();
+        fireEvent.click(boxes[1]);
+        expect(screen.getByText('Выбрано: 1 изменение')).toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: 'Выбрать всё' })).toBePartiallyChecked();
+        expect(screen.getByRole('button', { name: 'Отменить весь черновик' })).toBeInTheDocument();
+        // Одна отмеченная строка: кнопка подробностей сохраняет подпись строки, но отменяет через расчёт.
+        expect(screen.queryByRole('button', { name: 'Отменить группу' })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Отменить изменение' }));
+        const dialog = await screen.findByRole('dialog');
+        const related = await within(dialog).findByRole('list', { name: 'Связанные изменения' });
+        expect(within(related).getAllByRole('listitem')).toHaveLength(1);
+        expect(dialog).toHaveTextContent('Будет отменено вместе с выбранным');
+        expect(dialog).toHaveTextContent('Анна');
+        expect(operations.planSelectionRevert).toHaveBeenCalledExactlyOnceWith(
+            context, 'draft-1', 7, { mode: 'ids', actionIds: ['s_token_token-1_'] },
+        );
+        expect(operations.revertSelection).not.toHaveBeenCalled();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Отменить изменения' }));
+        await waitFor(() => expect(operations.revertSelection).toHaveBeenCalledExactlyOnceWith(
+            context, 'draft-1', 7, { mode: 'ids', actionIds: ['s_token_token-1_'] }, 'print',
+        ));
+    });
+
+    it('«Выбрать всё» передаёт фильтр целиком и блокирует неотменяемый выбор', async () => {
+        operations.listActions.mockResolvedValue(selectionPage());
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        operations.planSelectionRevert.mockResolvedValue({
+            draftRevision: 7, fingerprint: 'print', selectedCount: 2, related: [], affectedSources: ['typography'],
+            blockedReason: 'REVERT_DEPENDENCY_CONFLICT',
+        });
+        renderPage('changes');
+        const all = await screen.findByRole('checkbox', { name: 'Выбрать всё' });
+        await waitFor(() => expect(all).toBeEnabled());
+        fireEvent.click(all);
+        expect(screen.getByText('Выбрано: 2 изменения')).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: 'Отменить выбранные' })).toHaveLength(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Отменить выбранные' }));
+        const dialog = await screen.findByRole('dialog');
+        await within(dialog).findByText(/нельзя отменить из-за зависимых данных/);
+        expect(within(dialog).getByRole('button', { name: 'Отменить изменения' })).toBeDisabled();
+        expect(operations.planSelectionRevert).toHaveBeenCalledWith(
+            context, 'draft-1', 7, { mode: 'filter', source: null, excludedActionIds: [] },
+        );
+        expect(operations.revertSelection).not.toHaveBeenCalled();
     });
 
     it('предупреждает о другом разделе общего пакета до единой отмены выбранного источника', async () => {
