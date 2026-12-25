@@ -73,6 +73,27 @@ interface DraftChangeRepository {
         source: String,
     ): DsResult<Unit> = error("Journal source revert is not implemented")
 
+    /** Рассчитывает состав отмены выбора на подтверждённой редакции черновика без изменения данных. */
+    suspend fun planSelection(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+    ): DsResult<JournalRevertSelectionPlan> = error("Journal selection plan is not implemented")
+
+    /** Атомарно отменяет выбор вместе со связанными действиями, если состав совпал с отпечатком расчёта. */
+    suspend fun revertSelection(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+        fingerprint: String,
+    ): DsResult<Unit> = error("Journal selection revert is not implemented")
+
     /** Читает участников одного действия по индексу предметных адресов. */
     suspend fun actionDetails(
         projectId: ProjectId,

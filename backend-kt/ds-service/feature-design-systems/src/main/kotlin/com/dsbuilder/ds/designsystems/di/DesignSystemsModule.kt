@@ -86,7 +86,7 @@ val designSystemsModule = module {
     single<DesignSystemAggregateRepository> { ExposedDesignSystemAggregateRepository() }
     single<VersionBoundaryRepository> { ExposedVersionBoundaryRepository() }
     single<DraftChangeRepository> {
-        ExposedDraftChangeRepository(getAll(), getAll(), getAll(), getAll(), getAll(), getAll())
+        ExposedDraftChangeRepository(getAll(), getAll(), getAll(), getAll(), getAll(), getAll(), getAll())
     }
     factory {
         com.dsbuilder.ds.designsystems.application.ListComposeSeedOptionsUseCase(
