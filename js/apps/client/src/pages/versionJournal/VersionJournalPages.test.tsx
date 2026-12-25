@@ -998,8 +998,11 @@ describe('пакетные действия и страницы', () => {
         const page = selectionPage();
         operations.listActions.mockResolvedValue(page);
         operations.actionDetails.mockResolvedValue(groupDetails());
+        // Автор вне проекта и изменение без автора подписаны так же, как в подробностях.
+        const departed = { ...page.items[1], actionId: 's_token_departed_', entityId: 'departed', actorId: 'gone' };
+        const migrated = { ...page.items[1], actionId: 's_token_migrated_', entityId: 'migrated', actorId: null };
         operations.planSelectionRevert.mockResolvedValue({
-            draftRevision: 7, fingerprint: 'print', selectedCount: 1, related: [page.items[0]],
+            draftRevision: 7, fingerprint: 'print', selectedCount: 1, related: [page.items[0], departed, migrated],
             affectedSources: ['typography', 'palette'], blockedReason: null,
         });
         operations.revertSelection.mockResolvedValue({});
@@ -1016,9 +1019,13 @@ describe('пакетные действия и страницы', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Отменить изменение' }));
         const dialog = await screen.findByRole('dialog');
         const related = await within(dialog).findByRole('list', { name: 'Связанные изменения' });
-        expect(within(related).getAllByRole('listitem')).toHaveLength(1);
+        const rows = within(related).getAllByRole('listitem');
+        expect(rows).toHaveLength(3);
         expect(dialog).toHaveTextContent('Будет отменено вместе с выбранным');
-        expect(dialog).toHaveTextContent('Анна');
+        expect(rows[0]).toHaveTextContent('Анна');
+        expect(rows[1]).toHaveTextContent('Участник проекта');
+        expect(rows[1]).not.toHaveTextContent('gone');
+        expect(rows[2]).toHaveTextContent('Системное изменение');
         expect(operations.planSelectionRevert).toHaveBeenCalledExactlyOnceWith(
             context, 'draft-1', 7, { mode: 'ids', actionIds: ['s_token_token-1_'] },
         );
@@ -1027,6 +1034,25 @@ describe('пакетные действия и страницы', () => {
         await waitFor(() => expect(operations.revertSelection).toHaveBeenCalledExactlyOnceWith(
             context, 'draft-1', 7, { mode: 'ids', actionIds: ['s_token_token-1_'] }, 'print',
         ));
+    });
+
+    it('устаревший снимок снимает выбор и блокирует флажки до обновления журнала', async () => {
+        operations.listActions.mockResolvedValue({ ...selectionPage(), nextCursor: 'list-next' });
+        operations.actionDetails.mockResolvedValue(groupDetails());
+        renderPage('changes');
+        const boxes = await screen.findAllByRole('checkbox', { name: /^Выбрать: / });
+        fireEvent.click(boxes[1]);
+        expect(screen.getByText('Выбрано: 1 изменение')).toBeInTheDocument();
+        operations.listActions.mockRejectedValueOnce(new AxiosError('stale', undefined, undefined, undefined, {
+            status: 409, data: { code: 'JOURNAL_SNAPSHOT_STALE' },
+        } as AxiosResponse));
+        fireEvent.click(screen.getByRole('button', { name: 'Загрузить ещё' }));
+        await waitFor(() => expect(screen.queryByText(/^Выбрано:/)).not.toBeInTheDocument());
+        for (const box of screen.getAllByRole('checkbox')) {
+            expect(box).not.toBeChecked();
+            expect(box).toBeDisabled();
+        }
+        expect(operations.planSelectionRevert).not.toHaveBeenCalled();
     });
 
     it('«Выбрать всё» передаёт фильтр целиком и блокирует неотменяемый выбор', async () => {

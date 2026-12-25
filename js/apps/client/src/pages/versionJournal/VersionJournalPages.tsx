@@ -638,13 +638,11 @@ const SelectionRevertSummary = ({
     confirmation,
     related,
     filter,
-    actorLabels,
     onRetry,
 }: {
     confirmation: JournalSelectionConfirmation;
     related: JournalActionViewModel[];
     filter: JournalSource | 'all';
-    actorLabels: Record<string, string>;
     onRetry: () => void;
 }) => {
     const { plan, planError } = confirmation;
@@ -682,10 +680,7 @@ const SelectionRevertSummary = ({
                                     {[
                                         sourceLabels[action.source as JournalSource],
                                         action.platformLabel,
-                                        action.serverAction?.item.actorId
-                                            ? (actorLabels[action.serverAction.item.actorId] ??
-                                              action.serverAction.item.actorId)
-                                            : undefined,
+                                        action.actorLabel,
                                     ]
                                         .filter(Boolean)
                                         .join(' · ')}
@@ -746,12 +741,17 @@ export const DesignSystemChangesPage = () => {
             Number.isSafeInteger(draftContext.draftRevision),
     );
     const filterTotal = filter === 'all' ? total : (sourceCounts?.[filter] ?? 0);
-    const selection = useJournalSelection(filter, journal.actionPage?.snapshot);
+    // Устаревший снимок сбрасывает выбор: расчёт по прежней редакции показал бы не тот состав.
+    const selection = useJournalSelection(filter, `${journal.actionPage?.snapshot}/${journal.stale}`);
     const selectedCount = selection.count(filterTotal);
     const allSelected = selection.allState(filterTotal);
     // Выбор по фильтру опирается на сводку загруженного фильтра; во время команды флажки заблокированы.
     const selectionLocked =
-        !editable || journal.loading || (filter !== 'all' && journal.source !== filter) || Boolean(revertState.reverting);
+        !editable ||
+        journal.loading ||
+        journal.stale ||
+        (filter !== 'all' && journal.source !== filter) ||
+        Boolean(revertState.reverting);
     const latestDraft = useRef(draftContext);
     latestDraft.current = draftContext;
     const selectionConfirmation =
@@ -851,12 +851,7 @@ export const DesignSystemChangesPage = () => {
                     </SelectionBar>
                     <SelectionBar>
                         <span aria-live="polite">{selectedCount > 0 && `Выбрано: ${changeCount(selectedCount)}`}</span>
-                    {editorContext &&
-                        !editorContext.versionId &&
-                        designSystem?.getParameters()?.readOnly === false &&
-                        journal.actionPage?.context.draftId &&
-                        Number.isSafeInteger(journal.actionPage.context.draftRevision) &&
-                        (filter === 'all' ? total > 0 : (sourceCounts?.[filter] ?? 0) > 0) && (
+                    {editable && filterTotal > 0 && (
                             <SecondaryButton
                                 type="button"
                                 disabled={
@@ -1026,7 +1021,7 @@ export const DesignSystemChangesPage = () => {
                     cancelLabel="Вернуться"
                     busy={Boolean(revertState.reverting)}
                     // Отмену выбора подтверждает только готовый расчёт без blockedReason.
-                    confirmDisabled={Boolean(selectionConfirmation) && selectionConfirmation?.plan?.blockedReason !== null}
+                    confirmDisabled={!!selectionConfirmation && selectionConfirmation.plan?.blockedReason !== null}
                     error={null}
                     onCancel={revertState.cancelConfirmation}
                     onConfirm={() => void revertState.confirm()}
@@ -1036,7 +1031,6 @@ export const DesignSystemChangesPage = () => {
                             confirmation={selectionConfirmation}
                             related={relatedRows}
                             filter={filter}
-                            actorLabels={journal.actorLabels}
                             onRetry={() => requestSelectionRevert(selectionConfirmation.selection)}
                         />
                     ) : revertState.confirmation.kind === 'group' ? (

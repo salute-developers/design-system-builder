@@ -80,13 +80,10 @@ export const useJournalSelection = (filter: 'all' | JournalSource, snapshot: str
         [count, filter, state],
     );
 
-    /** Флажок недоступен: явный выбор достиг предела и строка не отмечена. */
-    const blocked = useCallback(
-        (key: string) => state.mode === 'ids' && state.keys.size >= MAX_JOURNAL_SELECTION && !state.keys.has(key),
-        [state],
-    );
-
     // Явный выбор на пределе: остальные флажки недоступны, предел объясняет общее сообщение.
     const atLimit = state.mode === 'ids' && state.keys.size >= MAX_JOURNAL_SELECTION;
+
+    /** Флажок недоступен: явный выбор достиг предела и строка не отмечена. */
+    const blocked = useCallback((key: string) => atLimit && !isSelected(key), [atLimit, isSelected]);
     return { isSelected, toggle, toggleAll, count, allState, clear, selection, blocked, limitReached: limitReached || atLimit };
 };
