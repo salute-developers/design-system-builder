@@ -6,7 +6,10 @@ import com.dsbuilder.ds.core.data.ExposedTransactionRunner
 import com.dsbuilder.ds.core.data.JournalStatisticsRefresh
 import com.dsbuilder.ds.core.data.PostgresDatabasePool
 import com.dsbuilder.ds.core.data.PostgresTransactionFailureMapper
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -42,6 +45,39 @@ class JournalStatisticsRefreshPostgresIntegrationTest {
                     Thread.sleep(POLL_MS)
                 }
                 assertTrue(analyzeCount(postgres) > 0L, "после фиксации token_value_revisions проанализирована")
+            }
+        }
+    }
+
+    @Test
+    fun `design system created over HTTP refreshes statistics before journal read`() {
+        IsolatedPostgresDatabase.create().use { postgres ->
+            // Без пересбора статистики в тестовой обвязке: проверяется подключение фонового пересбора к созданию ДС.
+            integrationTestApplication {
+                application {
+                    partialCatalogModule(
+                        DsServiceConfiguration(
+                            0, postgres.jdbcUrl, postgres.username, postgres.password, 4, 5_000,
+                            null, false, false, null,
+                        ),
+                    )
+                }
+                val api = JournalHttpFixture(client)
+                api.get("/api/design-systems")
+                Thread.sleep(QUIET_PERIOD_MS)
+                val before = analyzeCount(postgres)
+                val system = api.call(
+                    "POST",
+                    "/api/design-systems",
+                    """{"name":"Statistics","projectName":"statistics"}""",
+                ).jsonObject.getValue("id").jsonPrimitive.content
+                val deadline = System.currentTimeMillis() + WAIT_MS
+                while (analyzeCount(postgres) == before && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(POLL_MS)
+                }
+                assertTrue(analyzeCount(postgres) > before, "создание ДС пересобрало статистику token_value_revisions")
+                val summary = api.request("GET", "/api/design-systems/$system/changes/summary")
+                assertEquals(HttpStatusCode.OK, summary.status)
             }
         }
     }

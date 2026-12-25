@@ -811,7 +811,9 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                 val theme = api("POST", "/api/design-systems/$system/tenants", """{"name":"existing-theme"}""")
                 assertEquals(HttpStatusCode.Created, theme.status, theme.bodyAsText())
                 tenant = json(theme.bodyAsText()).getValue("id").jsonPrimitive.content
-                beforeValues = api("GET", "/api/design-systems/$system/tenants/$tenant/token-values").bodyAsText()
+                beforeValues = valuesById(
+                    api("GET", "/api/design-systems/$system/tenants/$tenant/token-values").bodyAsText(),
+                )
                 beforeStyles = query(db, "SELECT count(*) FROM appearances WHERE design_system_id='$system'")
             }
             integrationTestApplication(db) {
@@ -821,7 +823,7 @@ class ComposeBaselineHttpPostgresIntegrationTest {
                 assertEquals(HttpStatusCode.Created, theme.status, theme.bodyAsText())
                 assertEquals(
                     beforeValues,
-                    api("GET", "/api/design-systems/$system/tenants/$tenant/token-values").bodyAsText(),
+                    valuesById(api("GET", "/api/design-systems/$system/tenants/$tenant/token-values").bodyAsText()),
                 )
                 assertEquals(
                     beforeStyles,
@@ -911,6 +913,14 @@ class ComposeBaselineHttpPostgresIntegrationTest {
     )
 
     private fun json(raw: String): JsonObject = Json.parseToJsonElement(raw).jsonObject
+
+    // Порядок значений темы в ответе не задан и меняется вместе с планом запроса после пересбора статистики.
+    private fun valuesById(raw: String): String =
+        JsonArray(
+            Json.parseToJsonElement(raw).jsonArray.sortedBy { it.jsonObject.getValue("id").jsonPrimitive.content },
+        )
+            .toString()
+
     private suspend fun io.ktor.server.testing.ApplicationTestBuilder.api(
         method: String,
         path: String,
