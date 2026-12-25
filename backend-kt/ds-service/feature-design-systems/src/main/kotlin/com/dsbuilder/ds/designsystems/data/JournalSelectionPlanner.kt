@@ -84,7 +84,9 @@ internal class JournalSelectionPlanner(
         if (selected.isEmpty()) {
             return JournalSelectionPlanResult.Failed(DsFailure.InvalidRequest("invalid_revert_selection"))
         }
-        var pending: Set<JournalAddress> = grow { selected.forEach(::add) }
+        // Предел проверяется до раскрытия пакетов: чтение их состава идёт под блокировкой дизайн-системы.
+        if (selected.size > MAX_ACTIONS) return TOO_LARGE
+        var pending: Set<JournalAddress> = grow { add(selected) }
         repeat(MAX_ROUNDS + 1) {
             if (chosen.size > MAX_ACTIONS || participants.size > MAX_PARTICIPANTS) return TOO_LARGE
             val asked = pending
@@ -131,16 +133,19 @@ internal class JournalSelectionPlanner(
         return participants.filter { (address, paths) -> address !in before || before[address] != paths }.keys
     }
 
-    /** Добавляет действие снимка в состав: пакет целиком, самостоятельное действие своими путями. */
-    private fun add(action: JournalAction) {
-        if (!chosen.add(action.actionId)) return
-        val members = if (action.grouped) {
-            subjects.groupMembers(listOf(UUID.fromString(action.actionId.removePrefix("g_"))))
-        } else {
-            addPaths(action.entityType to action.entityId, action.revertPaths?.takeIf { it.isNotEmpty() })
-            listOfNotNull(action.relatedSubject?.let { it.entityType to it.entityId })
+    /**
+     * Добавляет действия снимка в состав: пакеты целиком одним чтением их участников, самостоятельные действия —
+     * своими путями.
+     */
+    private fun add(actions: Collection<JournalAction>) {
+        val (groups, singles) = actions.filter { chosen.add(it.actionId) }.partition { it.grouped }
+        if (groups.isNotEmpty()) {
+            subjects.groupMembers(groups.map { UUID.fromString(it.actionId.removePrefix("g_")) }).forEach(::full)
         }
-        members.forEach(::full)
+        singles.forEach { action ->
+            addPaths(action.entityType to action.entityId, action.revertPaths?.takeIf { it.isNotEmpty() })
+            action.relatedSubject?.let { full(it.entityType to it.entityId) }
+        }
     }
 
     /** Пути добавляются к частичному участнику; `null` или уже полный участник отменяются целиком. */
@@ -158,16 +163,13 @@ internal class JournalSelectionPlanner(
         val candidates = addresses.filterNot { it in participants && participants[it] == null }.distinct()
         if (candidates.isEmpty()) return
         val visible = subjects.visible(candidates)
-        subjects.groups(candidates + visible).values.mapNotNull { byId["g_$it"] }.forEach(::add)
-        visible.flatMap { standalone[it].orEmpty() }.forEach(::addFull)
+        add(subjects.groups(candidates + visible).values.mapNotNull { byId["g_$it"] })
+        // Затронутый адрес отменяется целиком, поэтому его параметрические действия входят в состав все.
+        val touched = visible.flatMap { standalone[it].orEmpty() }
+        add(touched)
+        touched.forEach { full(it.entityType to it.entityId) }
         // Адрес, не вошедший в состав ни через одно действие, отменяется скрытым участником.
         if (keepHidden) candidates.filterNot { it in participants }.forEach(::full)
-    }
-
-    /** Затронутый адрес отменяется целиком, поэтому его параметрические действия входят в состав все. */
-    private fun addFull(action: JournalAction) {
-        add(action)
-        full(action.entityType to action.entityId)
     }
 
     private fun full(address: JournalAddress) {

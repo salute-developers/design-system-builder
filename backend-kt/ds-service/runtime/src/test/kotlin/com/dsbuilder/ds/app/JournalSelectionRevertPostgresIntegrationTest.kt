@@ -162,6 +162,32 @@ class JournalSelectionRevertPostgresIntegrationTest {
     }
 
     @Test
+    fun `created theme with one selected parameter shows the other parameter of its value`() = withJournal { api ->
+        val fixture = api.seed(0).getValue("new").jsonObject
+        val root = "/api/design-systems/${fixture.string("system")}"
+        val tenant = fixture.string("tenant")
+        val value = api.get("$root/tenants/$tenant/token-values?types=typography").jsonArray
+            .first { it.jsonObject["platform"]?.jsonPrimitive?.content == "web" }.jsonObject
+        api.call(
+            "PATCH",
+            "$root/token-values/${value.string("id")}",
+            JsonObject(mapOf("value" to editTypography(value.getValue("value")))).toString(),
+        )
+        val all = actions(api, root, null)
+        val creation = all.first { it.jsonObject.string("entityType") == "tenant" }.jsonObject.string("actionId")
+        val parameters = all.map { it.jsonObject }.filter { it.string("entityId") == value.string("id") }
+        assertEquals(2, parameters.size, all.toString())
+
+        val selection = ids(creation, parameters.first().string("actionId"))
+        val plan = preview(api, root, selection)
+        val related = plan.getValue("related").jsonArray.map { it.jsonObject.string("actionId") }
+        // Отмена темы удаляет значение целиком, поэтому второй параметр виден до подтверждения.
+        assertTrue(parameters.last().string("actionId") in related, plan.toString())
+        commit(api, root, selection, plan)
+        assertTrue(actions(api, root, null).isEmpty())
+    }
+
+    @Test
     fun `select all by source keeps excluded and other sources`() = withJournal { api ->
         val fixture = api.seed(0).getValue("new").jsonObject
         val root = "/api/design-systems/${fixture.string("system")}"

@@ -42,7 +42,8 @@ internal class ForeignKeyRevertDependents(handlers: List<DraftChangeHandler>) : 
             }
             edges.restoring[type].orEmpty().forEach { found += restoring(jdbc, own, it, ids, draftId) }
         }
-        return changed(jdbc, found - entities.toSet(), draftId)
+        // Переданных участников не вычитаем: частичный участник, удаляемый целиком, должен войти в состав полностью.
+        return changed(jdbc, found, draftId)
     }
 
     /** Участники без редакций вне черновика: их отмена удаляет устойчивую строку. */

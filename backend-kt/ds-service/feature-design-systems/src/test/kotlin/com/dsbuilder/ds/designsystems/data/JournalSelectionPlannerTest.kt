@@ -195,6 +195,24 @@ class JournalSelectionPlannerTest {
     }
 
     @Test
+    fun `packages are read in one batch and an oversized selection is refused before reading them`() = runBlocking {
+        val members = List(3) { "token-value" to UUID.randomUUID() }
+        val packages = members.map(::grouped)
+        val groups = packages.zip(members).associate { (group, member) -> group.groupId() to listOf(member) }
+        val subjects = FakeSubjects(groups = groups)
+        val planned = plan(packages, subjects, JournalRevertSelection.Filter(null, emptyList()))
+        assertEquals(members.toSet(), planned.participants.keys)
+        assertEquals(1, subjects.memberReads.size)
+
+        val many = List(2_001) { grouped("token-value" to UUID.randomUUID()) }
+        val refused = FakeSubjects()
+        val result = JournalSelectionPlanner(many, refused.port(), emptyList(), owner, draft)
+            .plan(JournalRevertSelection.Filter(null, emptyList()))
+        assertEquals("REVERT_SELECTION_TOO_LARGE", assertIs<DsFailure.Unprocessable>(failed(result)).code)
+        assertEquals(emptyList(), refused.memberReads)
+    }
+
+    @Test
     fun `fingerprint follows the composition and the blocked reason`() = runBlocking {
         val a = standalone("token")
         val b = standalone("token")
@@ -258,9 +276,13 @@ private class FakeSubjects(
     private val hidden: Set<JournalAddress> = emptySet(),
 ) {
     val probes = mutableListOf<Map<JournalAddress, Set<String>?>>()
+    val memberReads = mutableListOf<Collection<UUID>>()
 
     fun port() = JournalSelectionSubjects(
-        groupMembers = { ids -> ids.flatMap { groups[it].orEmpty() } },
+        groupMembers = { ids ->
+            memberReads += ids
+            ids.flatMap { groups[it].orEmpty() }
+        },
         groups = { addresses ->
             groups.flatMap { (group, members) -> members.map { it to group } }.toMap().filterKeys { it in addresses }
         },
