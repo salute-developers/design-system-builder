@@ -15,7 +15,7 @@ class JournalActionDeletedSourcesPostgresIntegrationTest {
     @Test
     fun `deleted token types agree in summary filters and continuation`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(

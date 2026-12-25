@@ -39,7 +39,7 @@ class TenantInitialValuesHttpPostgresIntegrationTest {
     @Test
     fun `theme is created with passed values over the profile values`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.createDesignSystem()
@@ -83,7 +83,7 @@ class TenantInitialValuesHttpPostgresIntegrationTest {
     @Test
     fun `invalid passed values roll the theme creation back`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application { partialCatalogModule(configuration(postgres)) }
                 val api = Api(client)
                 val designSystemId = api.createDesignSystem()

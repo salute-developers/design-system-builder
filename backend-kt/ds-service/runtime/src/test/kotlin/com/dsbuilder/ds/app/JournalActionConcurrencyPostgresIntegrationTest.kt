@@ -23,7 +23,7 @@ class JournalActionConcurrencyPostgresIntegrationTest {
     @Test
     fun `reset serializes with both a value write and publication`() {
         IsolatedPostgresDatabase.create().use { postgres ->
-            integrationTestApplication {
+            integrationTestApplication(postgres) {
                 application {
                     partialCatalogModule(
                         DsServiceConfiguration(

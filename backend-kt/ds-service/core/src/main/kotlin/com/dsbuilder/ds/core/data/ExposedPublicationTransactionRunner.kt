@@ -42,6 +42,7 @@ class ExposedPublicationTransactionRunner(
         databaseConfig = DatabaseConfig {
             explicitDialect = PostgreSQLDialect()
             defaultIsolationLevel = Connection.TRANSACTION_SERIALIZABLE
+            defaultMaxAttempts = 1
         },
     ).also(pool::ownDatabase)
     private val transactions = ExposedTransactionRunner(database, failureMapper)
