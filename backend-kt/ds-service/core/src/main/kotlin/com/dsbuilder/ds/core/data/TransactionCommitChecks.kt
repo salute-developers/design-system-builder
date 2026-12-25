@@ -13,7 +13,12 @@ import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 object TransactionCommitChecks {
     private val checks = Key<MutableList<() -> DsFailure?>>()
 
-    /** Регистрирует проверку [check] в текущей транзакции; без транзакции ничего не делает. */
+    /**
+     * Регистрирует проверку [check] в текущей транзакции; без транзакции ничего не делает. Пробная отмена журнала
+     * может выполнить и снять проверки несколько раз за транзакцию, а [run] останавливается на первом отказе, поэтому
+     * модуль, который хранит своё состояние в данных транзакции, должен сбрасывать его до или независимо от вызова
+     * своей проверки и регистрировать проверку заново после её снятия.
+     */
     fun register(check: () -> DsFailure?) {
         val transaction = TransactionManager.currentOrNull() ?: return
         val registered = transaction.getUserData(checks) ?: mutableListOf<() -> DsFailure?>().also {
@@ -22,8 +27,16 @@ object TransactionCommitChecks {
         registered += check
     }
 
-    /** Первый отказ зарегистрированных проверок текущей транзакции; проверки снимаются. */
-    internal fun run(): DsFailure? {
+    /** Снимает проверки текущей транзакции без выполнения: их точка сохранения уже откачена. */
+    fun clear() {
+        TransactionManager.currentOrNull()?.removeUserData(checks)
+    }
+
+    /**
+     * Первый отказ зарегистрированных проверок текущей транзакции; проверки снимаются. Кроме фиксации транзакции,
+     * вызывается пробной отменой журнала до отката её точки сохранения.
+     */
+    fun run(): DsFailure? {
         val transaction = TransactionManager.currentOrNull() ?: return null
         val registered = transaction.getUserData(checks) ?: return null
         transaction.removeUserData(checks)

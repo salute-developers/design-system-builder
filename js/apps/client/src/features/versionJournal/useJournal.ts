@@ -250,10 +250,9 @@ export const useJournal = (
     const currentStatus = status?.key === contextKey ? status : undefined;
     const loading = Boolean(context && !hasSnapshot && (!currentStatus || currentStatus.pending));
     const error = currentStatus?.error;
-    const actions = useMemo(() => {
-        if (!context || !data.actionPage) return [];
-        const page = data.actionPage;
-        return page.items.map((item) => {
+    const presentItem = useCallback(
+        (item: JournalActionDto, page: JournalActionPageDto) => {
+            if (!context) throw new Error('Контекст журнала недоступен');
             const changes = actionChanges(item, page);
             const action = presentJournal({
                 ...data,
@@ -287,8 +286,19 @@ export const useJournal = (
                     : action.platformLabel,
                 serverAction: { item, snapshot: page.snapshot, context: page.context },
             };
-        });
-    }, [components, context, data, readOnly]);
+        },
+        [components, context, data, readOnly],
+    );
+    const actions = useMemo(
+        () => (context && data.actionPage ? data.actionPage.items.map((item) => presentItem(item, data.actionPage!)) : []),
+        [context, data.actionPage, presentItem],
+    );
+    /** Строки журнала для действий вне загруженных страниц, например связанных действий расчёта отмены. */
+    const presentActions = useCallback(
+        (items: JournalActionDto[]) =>
+            context && data.actionPage ? items.map((item) => presentItem(item, { ...data.actionPage!, items })) : [],
+        [context, data.actionPage, presentItem],
+    );
     const loadMore = useCallback(async () => {
         const previous = confirmed.current;
         if (
@@ -341,6 +351,7 @@ export const useJournal = (
     return {
         ...data,
         actions,
+        presentActions,
         loading,
         error,
         reload,

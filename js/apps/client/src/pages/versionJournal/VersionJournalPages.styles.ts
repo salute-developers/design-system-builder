@@ -352,10 +352,12 @@ export const ItemButton = styled.button<{ $selected?: boolean }>`
     }
 `;
 
-export const ChangeRow = styled.article<{ $selected?: boolean }>`
+export const ChangeRow = styled.article<{ $selected?: boolean; $selectable?: boolean }>`
     display: grid;
     min-width: 0;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: ${({ $selectable }) => ($selectable ? 'auto minmax(0, 1fr) auto' : 'minmax(0, 1fr) auto')};
+    /* Флажки строк стоят в одной колонке с «Выбрать всё» заголовка списка. */
+    padding-left: ${({ $selectable }) => ($selectable ? '16px' : '0')};
     align-items: center;
     gap: 8px;
     padding-right: 12px;
@@ -869,4 +871,39 @@ export const RelatedChanges = styled.details`
 /** Отделяет продолжение журнала от последней строки и нижнего края области прокрутки. */
 export const LoadMoreButton = styled(SecondaryButton)`
     margin: 16px 12px 24px;
+`;
+
+/** «Выбрать всё», количество выбранных и отмена выбранного в заголовке списка. */
+export const SelectionBar = styled.div`
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+
+    /* Подпись «Все изменения» начинается там же, где заголовки строк: зазор строки 8px плюс отступ кнопки 12px. */
+    label {
+        display: flex;
+        margin-right: 8px;
+        align-items: center;
+        cursor: pointer;
+    }
+`;
+
+/** Список связанных изменений в подтверждении отмены выбора. */
+export const RelatedRevertList = styled.ul`
+    max-height: 280px;
+    margin: 8px 0 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+
+    li {
+        display: grid;
+        padding: 6px 0;
+        gap: 2px;
+        border-bottom: 1px solid ${outline};
+    }
+    small {
+        color: ${mutedText};
+    }
 `;

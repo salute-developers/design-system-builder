@@ -18,6 +18,8 @@ import com.dsbuilder.ds.core.domain.ProjectId
 import com.dsbuilder.ds.designsystems.application.DraftChangeBatchRevertResult
 import com.dsbuilder.ds.designsystems.application.DraftChangeRepository
 import com.dsbuilder.ds.designsystems.application.DraftChangeRevertTarget
+import com.dsbuilder.ds.designsystems.application.JournalRevertSelection
+import com.dsbuilder.ds.designsystems.application.JournalRevertSelectionPlan
 import com.dsbuilder.ds.designsystems.application.MAX_REVERT_BATCH_SIZE
 import com.dsbuilder.ds.designsystems.application.RevertDraftChangesUseCase
 import com.dsbuilder.ds.designsystems.domain.DesignSystemId
@@ -121,6 +123,68 @@ class RevertDraftChangesUseCaseTest {
     }
 
     @Test
+    fun `selection plan runs in a rolled back transaction without idempotency records`() = runBlocking {
+        val journal = FakeJournal()
+        val requests = MemoryIdempotentRequests()
+        val result = useCase(journal, requests).planSelection(owner(), designSystemId, first, 3, ids("a", "b"))
+
+        assertEquals(3L, assertIs<DsResult.Success<JournalRevertSelectionPlan>>(result).value.draftRevision)
+        assertEquals<List<JournalRevertSelection>>(listOf(ids("a", "b")), journal.selections)
+        assertEquals(1, journal.rollbacks)
+        assertTrue(journal.commits.isEmpty())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `selection requests are validated before the journal is read`() = runBlocking {
+        val journal = FakeJournal()
+        val useCase = useCase(journal)
+        suspend fun code(selection: JournalRevertSelection, context: DsRequestContext = owner(), revision: Long = 1) =
+            when (
+                val error = assertIs<DsResult.Failure>(
+                    useCase.planSelection(context, designSystemId, first, revision, selection),
+                ).error
+            ) {
+                is DsFailure.InvalidRequest -> error.code
+                else -> error.toString()
+            }
+
+        assertEquals("invalid_revert_selection", code(JournalRevertSelection.Ids(emptyList())))
+        assertEquals("invalid_revert_selection", code(ids("a", "a")))
+        assertEquals("invalid_revert_selection", code(JournalRevertSelection.Ids(List(201) { "a$it" })))
+        assertEquals("invalid_revert_selection", code(JournalRevertSelection.Filter(null, List(201) { "a$it" })))
+        assertEquals("invalid_source", code(JournalRevertSelection.Filter("nowhere", emptyList())))
+        assertEquals("Forbidden", code(ids("a"), context("viewer")))
+        assertEquals(
+            "historical_version_read_only",
+            code(ids("a"), owner().copy(versionId = UUID.randomUUID())),
+        )
+        assertTrue(journal.selections.isEmpty())
+    }
+
+    @Test
+    fun `selection revert commits once per key and normalized payload`() = runBlocking {
+        val journal = FakeJournal()
+        val useCase = useCase(journal, MemoryIdempotentRequests())
+        assertIs<DsResult.Success<Unit>>(
+            useCase.executeSelection(owner(), designSystemId, first, 2, ids("b", "a"), "print", "k"),
+        )
+        assertFailsWith<IdempotentReplayException> {
+            useCase.executeSelection(owner(), designSystemId, first, 2, ids("a", "b"), "print", "k")
+        }
+        val other = useCase.executeSelection(owner(), designSystemId, first, 2, ids("a"), "print", "k")
+        assertEquals(
+            "IDEMPOTENCY_KEY_REUSED",
+            assertIs<DsFailure.Conflict>(assertIs<DsResult.Failure>(other).error).code,
+        )
+        // Исполнена одна команда; отказ повторяемости откатывается.
+        assertEquals(listOf(true, false), journal.commits)
+        assertEquals(1, journal.selections.size)
+    }
+
+    private fun ids(vararg actionIds: String) = JournalRevertSelection.Ids(actionIds.toList())
+
+    @Test
     fun `invalid batches are rejected before the transaction`() = runBlocking {
         val journal = FakeJournal()
         val useCase = useCase(journal)
@@ -171,11 +235,35 @@ private class FakeJournal(
 ) : DraftChangeRepository, TransactionRunner {
     val batches = mutableListOf<List<UUID>>()
     val commits = mutableListOf<Boolean>()
+    val selections = mutableListOf<JournalRevertSelection>()
+    var rollbacks = 0
 
     override suspend fun <T> rollback(
         context: DsRequestContext,
         block: suspend () -> DsResult<T>,
-    ): DsResult<T> = required(context, block)
+    ): DsResult<T> = block().also { rollbacks++ }
+
+    override suspend fun planSelection(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+    ): DsResult<JournalRevertSelectionPlan> {
+        selections += selection
+        return DsResult.Success(JournalRevertSelectionPlan(revision, "print", 1, emptyList(), emptySet(), null))
+    }
+
+    override suspend fun revertSelection(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+        fingerprint: String,
+    ): DsResult<Unit> = DsResult.Success(Unit).also { selections += selection }
 
     override suspend fun <T> required(block: suspend () -> DsResult<T>): DsResult<T> =
         block().also { commits += it is DsResult.Success }
@@ -256,6 +344,8 @@ private class FakeJournal(
 /** Хранилище повторяемых запросов в памяти. */
 private class MemoryIdempotentRequests : IdempotentRequestRepository {
     private val saved = mutableMapOf<Pair<String, String>, Pair<String, IdempotentResponse>>()
+
+    fun isEmpty(): Boolean = saved.isEmpty()
 
     override suspend fun lookup(
         projectId: ProjectId,

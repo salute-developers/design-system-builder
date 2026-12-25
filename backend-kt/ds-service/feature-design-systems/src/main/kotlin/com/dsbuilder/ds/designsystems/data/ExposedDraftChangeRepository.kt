@@ -4,6 +4,7 @@ import com.dsbuilder.ds.core.application.DraftChangeCandidate
 import com.dsbuilder.ds.core.application.DraftChangeDependencyValidator
 import com.dsbuilder.ds.core.application.DraftChangeHandler
 import com.dsbuilder.ds.core.application.DraftChangePolicy
+import com.dsbuilder.ds.core.application.DraftChangeRevertDependents
 import com.dsbuilder.ds.core.application.DraftSubjectChange
 import com.dsbuilder.ds.core.application.DraftValueBatchOutcome
 import com.dsbuilder.ds.core.application.DraftValueBatchRequest
@@ -41,6 +42,8 @@ import com.dsbuilder.ds.designsystems.application.JournalActionCursor
 import com.dsbuilder.ds.designsystems.application.JournalActionDetails
 import com.dsbuilder.ds.designsystems.application.JournalActionPage
 import com.dsbuilder.ds.designsystems.application.JournalActionSnapshot
+import com.dsbuilder.ds.designsystems.application.JournalRevertSelection
+import com.dsbuilder.ds.designsystems.application.JournalRevertSelectionPlan
 import com.dsbuilder.ds.designsystems.application.countFor
 import com.dsbuilder.ds.designsystems.application.counts
 import com.dsbuilder.ds.designsystems.application.page
@@ -82,7 +85,10 @@ class ExposedDraftChangeRepository(
     private val valueBatches: List<DraftValueBatchReverter> = emptyList(),
     private val journalProjections: List<JournalCandidateProjection> = emptyList(),
     private val valuePresenters: List<JournalValuePresenter> = emptyList(),
+    private val revertDependents: List<DraftChangeRevertDependents> = emptyList(),
 ) : DraftChangeRepository {
+    private val selectionDependents = revertDependents + ForeignKeyRevertDependents(handlers)
+
     @Suppress("ReturnCount") // Граница и курсор проверяются до выбора общего или индексного пути.
     override suspend fun actionPage(
         projectId: ProjectId,
@@ -284,18 +290,155 @@ class ExposedDraftChangeRepository(
         )
     }
 
+    override suspend fun planSelection(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+    ): DsResult<JournalRevertSelectionPlan> {
+        val planned = planSelected(projectId, systemAdmin, designSystemId, draftId, revision, selection)
+            .valueOr { return it }.first
+        return DsResult.Success(
+            JournalRevertSelectionPlan(
+                revision,
+                planned.fingerprint(revision),
+                planned.selected.size,
+                planned.related,
+                (planned.selected + planned.related).flatMapTo(sortedSetOf()) { it.sources },
+                planned.blocked?.let(::failureCode),
+            ),
+        )
+    }
+
+    @Suppress("ReturnCount") // Расчёт, отпечаток и неотменяемость проверяются до первой мутации.
+    override suspend fun revertSelection(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+        fingerprint: String,
+    ): DsResult<Unit> {
+        val (planned, target) = planSelected(projectId, systemAdmin, designSystemId, draftId, revision, selection)
+            .valueOr { return it }
+        if (planned.fingerprint(revision) != fingerprint) {
+            return DsResult.Failure(DsFailure.Conflict("REVERT_SELECTION_STALE"))
+        }
+        planned.blocked?.let { return DsResult.Failure(it) }
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        val members = planned.participants.keys
+        return JournalRevertGuard(target.id, UUID.randomUUID(), members).execute(
+            { revertSelected(projectId, systemAdmin, designSystemId, target, planned.participants) },
+            { addresses -> addressedChanges(target, designSystemId, previous, addresses).isNotEmpty() },
+        )
+    }
+
+    /** Состав выбора под блокировкой на подтверждённой редакции черновика. */
+    @Suppress("ReturnCount") // Граница и редакция проверяются до первой пробы.
+    private suspend fun planSelected(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        draftId: UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+    ): DsResult<Pair<JournalSelectionPlanResult.Planned, BoundaryRow>> {
+        val target = lockedBoundary(projectId, systemAdmin, designSystemId)
+            ?: return DsResult.Failure(DsFailure.NotFound)
+        if (target.id != draftId || resolvedDraftRevision(draftId) != revision) {
+            return DsResult.Failure(DsFailure.Conflict("DRAFT_CHANGED"))
+        }
+        val snapshot = actionSnapshot(designSystemId, null, target)
+        val previous = previousSequence(designSystemId, target.sequenceNumber)
+        val subjects = selectionSubjects(projectId, systemAdmin, designSystemId, target, previous)
+        return when (
+            val result = JournalSelectionPlanner(
+                snapshot.actions,
+                subjects,
+                selectionDependents,
+                designSystemId.value,
+                target.id,
+            ).plan(selection)
+        ) {
+            is JournalSelectionPlanResult.Failed -> DsResult.Failure(result.failure)
+            is JournalSelectionPlanResult.Planned -> DsResult.Success(result to target)
+        }
+    }
+
+    private suspend fun revertSelected(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        target: BoundaryRow,
+        participants: Map<Pair<String, UUID>, Set<String>?>,
+    ): DsResult<Unit> = revertJournalSubjects(
+        projectId,
+        systemAdmin,
+        designSystemId,
+        target,
+        participants.keys.toList(),
+        participants.mapNotNull { (address, paths) -> paths?.let { address to it } }.toMap(),
+    )
+
+    /** Порт планировщика выбора к текущему черновику. */
+    private fun selectionSubjects(
+        projectId: ProjectId,
+        systemAdmin: Boolean,
+        designSystemId: DesignSystemId,
+        target: BoundaryRow,
+        previous: Long,
+    ): JournalSelectionSubjects {
+        val jdbc = BatchJdbc()
+        return JournalSelectionSubjects(
+            groupMembers = { groupIds ->
+                jdbc.read(
+                    "SELECT entity_type, entity_id FROM entity_edit_states " +
+                        "WHERE design_system_version_id=? AND journal_action_id=ANY(?) ORDER BY entity_type, entity_id",
+                    target.id,
+                    jdbc.uuids(groupIds.toList()),
+                ) { it.getString(1) to it.getObject(2, UUID::class.java) }
+            },
+            groups = { addresses ->
+                val wanted = addresses.toSet()
+                jdbc.read(
+                    "SELECT entity_type, entity_id, journal_action_id FROM entity_edit_states " +
+                        "WHERE design_system_version_id=? AND journal_action_id IS NOT NULL AND entity_id=ANY(?)",
+                    target.id,
+                    jdbc.uuids(wanted.map { it.second }.distinct()),
+                ) { (it.getString(1) to it.getObject(2, UUID::class.java)) to it.getObject(3, UUID::class.java) }
+                    .filter { it.first in wanted }
+                    .toMap()
+            },
+            visible = { addresses ->
+                addressedChanges(target, designSystemId, previous, addresses.toList())
+                    .mapTo(linkedSetOf()) { it.entityType to it.entityId }
+            },
+            probe = { participants ->
+                JournalRevertGuard(target.id, UUID.randomUUID(), participants.keys).probe {
+                    revertSelected(projectId, systemAdmin, designSystemId, target, participants)
+                }
+            },
+        )
+    }
+
     private suspend fun revertJournalSubjects(
         projectId: ProjectId,
         systemAdmin: Boolean,
         designSystemId: DesignSystemId,
         target: BoundaryRow,
         members: List<Pair<String, UUID>>,
+        paths: Map<Pair<String, UUID>, Set<String>> = emptyMap(),
     ): DsResult<Unit> {
         val byType = handlers.associateBy { it.entityType }
         val subjects = members.mapNotNull { (type, id) -> byType[type]?.let { TrackedSubject(it, id) } }
         val previous = previousSequence(designSystemId, target.sequenceNumber)
+        // Пакетный путь значений восстанавливает запись целиком: частичные участники идут по путям.
+        val whole = members.filterNot { it in paths }
         val result = inBatchSavepoint {
-            val bulk = revertJournalValues(projectId, systemAdmin, designSystemId, target.id, members).valueOr {
+            val bulk = revertJournalValues(projectId, systemAdmin, designSystemId, target.id, whole).valueOr {
                 return@inBatchSavepoint DraftChangeBatchRevertResult.Failed(
                     null,
                     DraftChangeRevertResult.DependencyConflict,
@@ -322,7 +465,7 @@ class ExposedDraftChangeRepository(
             val tracked = remaining.associateBy { it.handler.entityType to it.entityId }
             val ordered = journalRevertOrder(plan)
                 .map { tracked.getValue(it) }
-            revertInOrder(projectId, systemAdmin, designSystemId, target, previous, ordered, createdTokenIds)
+            revertInOrder(projectId, systemAdmin, designSystemId, target, previous, ordered, createdTokenIds, paths)
         }
         return when (result) {
             DraftChangeBatchRevertResult.Reverted -> DsResult.Success(Unit)
@@ -844,6 +987,7 @@ class ExposedDraftChangeRepository(
         previous: Long,
         subjects: List<TrackedSubject>,
         createdTokenIds: Set<String> = emptySet(),
+        paths: Map<Pair<String, UUID>, Set<String>> = emptyMap(),
     ): DraftChangeBatchRevertResult {
         val reverted = mutableListOf<Pair<Int, TrackedSubject>>()
         subjects.forEachIndexed { index, subject ->
@@ -861,7 +1005,8 @@ class ExposedDraftChangeRepository(
             val change = currentChange(
                 target, designSystemId, previous, subject, createdTokenIds,
             ) ?: return@forEachIndexed
-            val result = applyRevert(subject.handler, target.id, change, emptySet())
+            val subjectPaths = paths[subject.handler.entityType to subject.entityId].orEmpty()
+            val result = applyRevert(subject.handler, target.id, change, subjectPaths)
             if (result != DraftChangeRevertResult.Reverted) return DraftChangeBatchRevertResult.Failed(index, result)
             reverted += index to subject
         }

@@ -87,6 +87,89 @@ class RevertDraftChangesUseCase(
             }
     }
 
+    /**
+     * Рассчитывает состав отмены выбора в транзакции, которая всегда откатывается: пробные отмены не меняют данные
+     * и не создают записей повторяемости. Опубликованная версия отклоняется явно, потому что пробный прогон
+     * транзакций, в отличие от записи, версию запроса не проверяет.
+     */
+    @Suppress("ReturnCount") // Выбор, право и граница версии проверяются до транзакции расчёта.
+    suspend fun planSelection(
+        context: DsRequestContext,
+        designSystemId: DesignSystemId,
+        draftId: java.util.UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+    ): DsResult<JournalRevertSelectionPlan> {
+        validSelection(selection)?.let { return DsResult.Failure(it) }
+        policy.require(context, "design-systems:write").valueOr { return it }
+        if ((context.versionId ?: context.version) != null) {
+            return DsResult.Failure(DsFailure.InvalidRequest("historical_version_read_only"))
+        }
+        return transactions.rollback(context) {
+            repository.planSelection(
+                context.projectId,
+                context.globalAdmin,
+                designSystemId,
+                draftId,
+                revision,
+                selection,
+            )
+        }
+    }
+
+    /** Атомарно отменяет выбор вместе со связанными действиями подтверждённого расчёта. */
+    suspend fun executeSelection(
+        context: DsRequestContext,
+        designSystemId: DesignSystemId,
+        draftId: java.util.UUID,
+        revision: Long,
+        selection: JournalRevertSelection,
+        fingerprint: String,
+        key: String,
+    ): DsResult<Unit> {
+        validSelection(selection)?.let { return DsResult.Failure(it) }
+        return journalCommand(
+            context,
+            key,
+            "revert-journal-selection",
+            // Нормализованный выбор: порядок отметок не меняет команду.
+            listOf(
+                designSystemId.value,
+                draftId,
+                revision,
+                selection is JournalRevertSelection.Filter,
+                selection.source(),
+                selection.actionIds().sorted(),
+                fingerprint,
+            ),
+        ) {
+            repository.revertSelection(
+                context.projectId,
+                context.globalAdmin,
+                designSystemId,
+                draftId,
+                revision,
+                selection,
+                fingerprint,
+            )
+        }
+    }
+
+    /**
+     * Пределы выбора, пустой явный выбор и закрытый набор разделов — до чтения черновика. Пустой выбор по фильтру,
+     * неизвестные идентификаторы и устаревшая редакция отклоняются расчётом по снимку.
+     */
+    private fun validSelection(selection: JournalRevertSelection): DsFailure? {
+        val ids = selection.actionIds()
+        return when {
+            ids.size > MAX_REVERT_SELECTION_IDS || ids.toSet().size != ids.size ||
+                selection is JournalRevertSelection.Ids && ids.isEmpty() ->
+                DsFailure.InvalidRequest("invalid_revert_selection")
+            selection.source() !in JOURNAL_SOURCES + null -> DsFailure.InvalidRequest("invalid_source")
+            else -> null
+        }
+    }
+
     private suspend fun journalCommand(
         context: DsRequestContext,
         key: String,
