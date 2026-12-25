@@ -3,7 +3,7 @@
 - [x] 1.1 Сверить, что номер `V57` свободен в `origin/dev`, и добавить `backend-kt/ds-service/runtime/src/main/resources/db/migration/V57__journal_table_analyze_thresholds.sql`. В миграции:
   - `SET LOCAL lock_timeout = '5s'`;
   - блок `DO` по `pg_class`/`pg_attribute` (`relkind = 'r'`, схема `public`, неудалённый столбец `design_system_id`);
-  - `ALTER TABLE … SET (autovacuum_analyze_scale_factor = 0.002, autovacuum_analyze_threshold = 2000)` и `ANALYZE` непустых таблиц через `format('%I')`;
+  - `ALTER TABLE … SET (autovacuum_analyze_scale_factor = 0.002, autovacuum_analyze_threshold = 2000)` и `ANALYZE` таблиц от 64 страниц через `format('%I')`;
   - комментарий о выкатке.
 - [x] 1.2 Интеграционный тест в `ds-service/runtime/src/test`: после всех миграций каждая таблица под тем же фильтром несёт оба параметра в `pg_class.reloptions` в пределах из спеки. Тест падает, если PostgreSQL из testcontainers недоступен.
 
@@ -29,17 +29,20 @@
 - [x] 4.2 Интеграционный тест: после внутреннего чтения журнала (`actions`, его вызывает откат раздела; `hasChanges` публикации лимит не ставит вовсе) запросы той же транзакции видят исходный `statement_timeout`; то же для записывающей транзакции `ExposedTransactionRunner.required`.
 - [x] 4.3 Интеграционный тест: после чтения журнала новая транзакция на том же соединении пула (пул размером 1) видит исходный `statement_timeout`.
 - [x] 4.5 Добавить в `integrationTestApplication` параметр `journalStatistics`: перед запросом `/changes` после записей выполнять `ANALYZE` тестовой базы. Подключить его в тестах журнала, которые падали по лимиту на свежей базе (`JournalProjectionHttp`, `JournalActionList`, `JournalFeedback`, `ColorTokenCreationJournal`, `ColorTokenGradientHttp`, `ComponentBaselineHttp`, `EditorSectionReads`).
-- [x] 4.6 В V57 выполнять `ANALYZE` только у непустых таблиц, чтобы на свежей базе не менялись планы и блокировки SERIALIZABLE (`DraftTransactionMarkersPostgresIntegrationTest`).
+- [x] 4.6 В V57 выполнять `ANALYZE` только у таблиц от 64 страниц (сначала — у непустых), чтобы на свежей базе не менялись планы и блокировки SERIALIZABLE (`DraftTransactionMarkersPostgresIntegrationTest`).
 - [x] 4.4 Прогнать существующие тесты журнала без изменений ожиданий: `JournalSummaryProjectionPostgresIntegrationTest`, `CompactJournalPostgresIntegrationTest`, `JournalProjectionSqlPostgresIntegrationTest` и маршрутные тесты `/changes*`.
 
 ## 6. Фоновый пересбор и замечания ревью
 
 - [x] 6.1 `JournalStatisticsRefresher` и `JournalStatisticsRefresh` в `core/data`: очередь `Channel.CONFLATED`, `ANALYZE (SKIP_LOCKED)` таблиц с `design_system_id`, `statement_timeout = 5min`, лог успеха и сбоя; принадлежит `PostgresDatabasePool` и закрывается с ним.
 - [x] 6.2 Вызвать `JournalStatisticsRefresh.afterCommit()` в `ExposedBaselineSeedScope.begin`, `GeneratedTenantTokenValueInitializer.initialize`, `ExposedTenantTokenValueCopier.copy`.
-- [x] 6.3 Тест: откаченные `required` с отказом и `rollback(block)` не запускают `ANALYZE`, зафиксированная транзакция запускает (`analyze_count` у `token_value_revisions`).
-- [x] 6.4 Тест V57: после миграции с данными непустая таблица проанализирована, пустые — нет.
+- [x] 6.3 Тест: откаченные `required` с отказом и `rollback(block)` не запускают `ANALYZE`, зафиксированная транзакция запускает (`analyze_count` у наполненной `design_system_documents`, проверка после конца прохода).
+- [x] 6.4 Тест V57: после миграции таблица от 64 страниц проанализирована, меньшие — нет.
 - [x] 6.5 `withJournalReadTimeout`: ранний non-local return восстанавливает лимит обычным путём; KDoc и спека говорят о лимите каждого запроса.
 - [x] 6.6 Подключить `journalStatistics` во все маршрутные тесты, читающие `/changes` (кроме измерительного `JournalActionScale`, который анализирует сам).
+- [x] 6.8 Сквозной тест без пересбора в тестовой обвязке: создание ДС и темы через HTTP увеличивает `analyze_count` у `token_value_revisions`, `/changes/summary` отвечает 200; без `afterCommit()` в `GeneratedTenantTokenValueInitializer` тест падает.
+- [x] 6.9 `ComposeBaselineHttp`: значения темы сравниваются по `id`, порядок ответа `token-values` не задан и меняется с планом запроса.
+- [x] 6.10 Фоновый пересбор пропускает таблицы меньше 64 страниц: после `ANALYZE` почти пустой `entity_edit_states` создание темы в `InProcessChatToolsIntegrationTest` шло 9 с вместо 2,6 с и на CI упиралось в таймаут `runTest`. Тесты: большая таблица проанализирована, пустая — нет; сквозной сценарий создаёт ДС и тему и ждёт пересбора `token_value_revisions`.
 - [ ] 6.7 [внешняя проверка] Прогнать `integrationTest` ds-service на CI: раннер в 3–4 раза медленнее локального.
 
 ## 5. Проверки
