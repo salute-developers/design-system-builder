@@ -1,6 +1,7 @@
 package com.dsbuilder.ds.designsystems.application
 
 import com.dsbuilder.ds.core.application.DsRequestContext
+import com.dsbuilder.ds.core.application.SeedPlatforms
 import java.util.UUID
 
 /** Короткие транзакции очереди и фиксация результата внутри транзакции создания. */
@@ -13,6 +14,7 @@ interface CreationQueue {
         hash: String,
         channel: String,
         oauthClient: String?,
+        platforms: SeedPlatforms,
     ): CreationOperation
 
     /** Ищет операцию по проекту и инициатору. */

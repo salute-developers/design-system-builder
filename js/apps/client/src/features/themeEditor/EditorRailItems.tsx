@@ -1,7 +1,7 @@
 import { Visible } from '../../components/rendering';
 import type { ReactElement } from 'react';
 import { IconSettingsOutline } from '@salutejs/plasma-icons';
-import { FileTextOutline, SymbolsOutline } from '@salutejs/sdds-icons/16';
+import { FileTextOutline } from '@salutejs/sdds-icons/16';
 import { IconColorSwatchOutline } from '../../icons';
 import { TyGlyph } from '../../components/TyGlyph';
 import { Separator, StyledIconButton } from '../../pages/Main.styles';
@@ -88,7 +88,24 @@ export const EditorRailItems = ({
             <Visible when={!publicView}>{button('documentation', <FileTextOutline />)}</Visible>
             <Visible when={hasTheme}>
                 <>
-                    {button('icons', <SymbolsOutline color="inherit" />)}
+                    {button(
+                        'icons',
+                        <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.25"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                        >
+                            <circle cx="4" cy="4" r="2.6" />
+                            <path d="m12 1 1 2 2.2.3-1.6 1.6.4 2.1-2-1-2 1 .4-2.1-1.6-1.6L11 3Z" />
+                            <path d="M4 14.8 1.5 12a1.7 1.7 0 0 1 2.5-2.3A1.7 1.7 0 0 1 6.5 12Z" />
+                            <path d="m12 9 3 5.5H9Z" />
+                        </svg>,
+                    )}
                     <Visible when={!publicView}>
                         <>
                             <Separator />

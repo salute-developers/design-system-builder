@@ -54,7 +54,10 @@ export const formatThemeCount = (count: number) => {
 };
 
 /** Данные команды создания. Выбор релиза допустим в настроенном канале проекта. */
+export type SeedPlatform = 'compose' | 'web';
+
 export interface CreateDesignSystemInput {
+    seedPlatforms?: SeedPlatform[];
     name: string;
     projectName: string;
     description?: string;

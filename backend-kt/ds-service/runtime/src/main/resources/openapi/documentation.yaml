@@ -15331,6 +15331,14 @@ components:
     CreateDesignSystem:
       type: object
       properties:
+        seedPlatforms:
+          type: array
+          uniqueItems: true
+          default: [compose, web]
+          items:
+            type: string
+            enum: [compose, web]
+          description: Select starter components. An empty array skips both platforms. An explicit composeCoreReleaseId requires compose.
         composeCoreReleaseId:
           type: string
           format: uuid

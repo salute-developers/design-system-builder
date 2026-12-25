@@ -24,7 +24,7 @@ export type SettingsSection =
     | 'Personal Access Token'
     | 'Общее';
 /** `render` заменяет ссылку сегмента своим элементом, например переключателем тем. */
-export type BreadcrumbSegment = { label: string; to: string; render?: ReactNode };
+export type BreadcrumbSegment = { label: string; to?: string; render?: ReactNode };
 export const settingsSectionIds: Record<SettingsSection, string> = {
     Совместимость: 'compatibility',
     Основное: 'general',
@@ -251,11 +251,11 @@ export const BuilderHierarchyBar = ({
                             : [])
                     ).map((segment, index) => (
                         <span className="hierarchy-linked-segment" key={`${segment.to}:${segment.label}`}>
-                            {segment.render ?? (
+                            {segment.render ?? (segment.to ? (
                                 <Link aria-label={index === 0 ? `Проект ${segment.label}` : undefined} to={segment.to}>
                                     {segment.label}
                                 </Link>
-                            )}
+                            ) : <span className="hierarchy-label">{segment.label}</span>)}
                             <span className="hierarchy-separator">/</span>
                         </span>
                     ))}

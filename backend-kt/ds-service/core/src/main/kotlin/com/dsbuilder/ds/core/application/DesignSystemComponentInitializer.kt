@@ -14,5 +14,6 @@ interface DesignSystemComponentInitializer {
         channel: String?,
         webReleaseId: UUID?,
         webChannel: String?,
+        platforms: SeedPlatforms,
     ) = initialize(designSystemId, composeReleaseId, channel)
 }

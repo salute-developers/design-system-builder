@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { designSystemsApi, projectsApi } from '../../api';
 import { BuilderShell } from '../../components/BuilderShell/BuilderShell';
 import { State } from '../../components/Catalog/Catalog';
-import { any, choose, Visible } from '../../components/rendering';
+import { all, any, choose, Visible } from '../../components/rendering';
 import { can } from '../../features/projectPermissions';
 import { createTheme } from '../../modules/themes/application/createTheme';
 import { themesApi } from '../../modules/themes/data/themesApi';
@@ -48,12 +48,20 @@ export const CreateThemePage = () => {
     // Первая тема создаётся из профиля, следующие — только копией: тема из профиля не получила бы токенов, добавленных
     // в дизайн-систему после первой темы.
     const [chosenSource, setSource] = useState<string>();
+    const from = searchParams.get('from');
     const source =
-        themes.data?.find((theme) => theme.id === (chosenSource ?? searchParams.get('from'))) ?? themes.data?.[0];
+        themes.data?.find((theme) => theme.id === (chosenSource ?? from)) ?? themes.data?.[0];
     const copying = Boolean(source);
+    const root = `/projects/${projectId}/design-systems/${designSystemId}`;
     // Без списка тем неизвестно, копировать или брать профиль: создание ждёт загрузки или успешного повтора. Ошибка
     // повторной загрузки тоже блокирует создание: сохранённый список мог устареть.
-    const themesPending = !themes.data || Boolean(themes.error);
+    const themesPending = any(!themes.data, themes.error, themes.cachePending);
+    // Выбор другой темы для копирования не меняет точку возврата.
+    const returnToOrigin = all(
+        /^[a-zA-Z0-9_-]+$/.test(from ?? ''),
+        any(themesPending, themes.data?.some(({ id }) => id === from)),
+    );
+    const back = returnToOrigin ? `${root}/themes/${from}/colors` : choose(copying, `/projects/${projectId}`, root);
     // Исходная тема из адреса может оказаться ниже видимой части списка.
     useEffect(() => {
         if (!copying) return;
@@ -74,17 +82,17 @@ export const CreateThemePage = () => {
             <State
                 text="Нет доступа"
                 title="Создать Theme"
-                back={`/projects/${projectId}/design-systems/${designSystemId}`}
+                back={back}
                 projectId={projectId}
                 kind="theme"
             />
         );
-    if (project.error || system.error)
+    if (any(project.error, system.error))
         return (
             <State
                 text="Не удалось загрузить проект"
                 title="Создать Theme"
-                back={`/projects/${projectId}/design-systems/${designSystemId}`}
+                back={back}
                 projectId={projectId}
                 kind="theme"
                 retry={() => {
@@ -98,7 +106,7 @@ export const CreateThemePage = () => {
             <State
                 text="Загружаем проект…"
                 title="Создать Theme"
-                back={`/projects/${projectId}/design-systems/${designSystemId}`}
+                back={back}
                 projectId={projectId}
                 kind="theme"
             />
@@ -114,7 +122,7 @@ export const CreateThemePage = () => {
             <State
                 text="Нет доступа"
                 title="Создать Theme"
-                back={`/projects/${projectId}/design-systems/${designSystemId}`}
+                back={back}
                 projectName={project.data.name}
                 projectId={projectId}
                 kind="theme"
@@ -122,7 +130,7 @@ export const CreateThemePage = () => {
         );
     const submit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (customPaletteError) return;
+        if (any(customPaletteError, themesPending)) return;
         const rawName = String(new FormData(event.currentTarget).get('name'));
         setBusy(true);
         try {
@@ -130,7 +138,7 @@ export const CreateThemePage = () => {
                 const normalized = normalizeThemeName(rawName);
                 if (!normalized) throw new Error('Введите название Theme.');
                 const copy = await themesApi.duplicate(projectId, designSystemId, source.id, normalized);
-                navigate(`/projects/${projectId}/design-systems/${designSystemId}/themes/${copy.id}/overview`);
+                navigate(`${root}/themes/${copy.id}/colors`);
                 return;
             }
             const theme = await createTheme(designSystemsApi, {
@@ -140,7 +148,7 @@ export const CreateThemePage = () => {
                 profile,
                 palette,
             });
-            navigate(`/projects/${projectId}/design-systems/${designSystemId}/themes/${theme.id}/overview`);
+            navigate(`${root}/themes/${theme.id}/colors`);
         } catch (caught) {
             setError(getCreateThemeError(caught));
             setBusy(false);
@@ -159,17 +167,29 @@ export const CreateThemePage = () => {
     return (
         <BuilderShell
             title="Создать Theme"
-            back={`/projects/${projectId}/design-systems/${designSystemId}`}
+            back={back}
             projectName={project.data.name}
             projectId={projectId}
             breadcrumbSegments={[
                 { label: project.data.name, to: `/projects/${projectId}` },
-                { label: system.data.name, to: `/projects/${projectId}/design-systems/${designSystemId}` },
+                { label: system.data.name },
             ]}
         >
             <form className="create-theme-workspace" onSubmit={submit} noValidate>
                 <section className="create-theme-panel">
-                    <header>Создать Theme</header>
+                    <header>
+                        Создать Theme
+                        <Visible when={all(!themesPending, !copying)}>
+                            <span className="first-theme-links">
+                                <Link to={`${root}/documentation/design.md`}>Документация</Link>
+                                <Visible when={can(project.data.effectiveRole, 'designSystems:write')}>
+                                    <Link to={`${root}/settings`} aria-label="Настройки дизайн-системы">
+                                        Настройки
+                                    </Link>
+                                </Visible>
+                            </span>
+                        </Visible>
+                    </header>
                     <div className="create-theme-body">
                         <h2>Настройки Theme</h2>
                         <label className="create-theme-name">
@@ -199,7 +219,7 @@ export const CreateThemePage = () => {
                                 </button>
                             </p>
                         </Visible>
-                        <Visible when={themesPending && !themes.error}>
+                        <Visible when={all(themesPending, !themes.error)}>
                             <p className="catalog-meta">Загружаем темы дизайн-системы…</p>
                         </Visible>
                         <Visible when={copying}>
@@ -233,7 +253,7 @@ export const CreateThemePage = () => {
                                 </p>
                             </>
                         </Visible>
-                        <Visible when={!themesPending && !copying}>
+                        <Visible when={all(!themesPending, !copying)}>
                         <>
                         <h2>Стартовая палитра</h2>
                         <div className="theme-options">
@@ -316,13 +336,13 @@ export const CreateThemePage = () => {
                         </Visible>
                     </div>
                     <footer className="create-theme-footer">
-                        <Link className="builder-button" to={`/projects/${projectId}/design-systems/${designSystemId}`}>
+                        <Link className="builder-button" to={back}>
                             Отмена
                         </Link>
                         <button
                             className="builder-button primary"
                             // Пока список тем не загружен (или не загрузился), способ создания ещё не определён.
-                            disabled={busy || !name.trim() || Boolean(customPaletteError) || themesPending}
+                            disabled={any(busy, !name.trim(), customPaletteError, themesPending)}
                         >
                             {choose(busy, copying ? 'Создать копию и открыть' : 'Создать и открыть Theme', 'Создаём…')}
                         </button>

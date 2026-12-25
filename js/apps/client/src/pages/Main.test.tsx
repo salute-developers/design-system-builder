@@ -421,6 +421,7 @@ describe('Theme editor shell', () => {
         );
         const breadcrumbs = screen.getByRole('navigation', { name: 'Навигация темы' });
         expect(breadcrumbs.querySelector('[aria-current="page"]')).toHaveTextContent(label);
+        expect(within(breadcrumbs).getByText('System').closest('a')).toBeNull();
         // Крошка темы — переключатель тем: версию и раздел сохраняет переход (см. ThemeSwitcher.test.tsx).
         expect(within(breadcrumbs).getByRole('button', { name: 'Тема Brand. Переключить тему' })).toHaveAttribute(
             'aria-haspopup',
@@ -452,11 +453,12 @@ describe('Theme editor shell', () => {
         expect(screen.getByRole('button', { name: 'Назад' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Вперёд' })).toBeInTheDocument();
         expect(breadcrumbs.querySelector('a[href="/projects/project-1"]')).toHaveTextContent('Platform');
-        expect(breadcrumbs.querySelector('a[href="/projects/project-1/design-systems/ds-1"]')).toHaveTextContent(
-            'System',
-        );
+        expect(within(breadcrumbs).getByText('System').closest('a')).toBeNull();
         expect(screen.getByRole('button', { name: 'Настройки дизайн-системы' })).toHaveClass('builder-rail-button');
         expect(screen.getByTestId('editor-nav-colors')).toBeInTheDocument();
+        const icons = screen.getByRole('button', { name: 'Иконки' });
+        expect(icons).toHaveAttribute('title', 'Иконки');
+        expect(icons.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
         expect(view.container.querySelector('[data-testid="editor-nav-overview"]')).not.toBeInTheDocument();
         expect(screen.getAllByText('Цветовые токены').length).toBeGreaterThan(0);
         const rail = screen.getByTestId('editor-rail');

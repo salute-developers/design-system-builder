@@ -1,6 +1,7 @@
 package com.dsbuilder.ds.designsystems.data
 
 import com.dsbuilder.ds.core.application.DsRequestContext
+import com.dsbuilder.ds.core.application.SeedPlatforms
 import com.dsbuilder.ds.designsystems.application.CreateDesignSystem
 import com.dsbuilder.ds.designsystems.application.CreationOperation
 import com.dsbuilder.ds.designsystems.application.CreationQueue
@@ -29,6 +30,7 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
         key = rs.getString("request_key"),
         hash = rs.getString("request_hash"),
         command = CreateDesignSystem(rs.getString("name"), rs.getString("project_name"), rs.getString("description")),
+        platforms = SeedPlatforms(rs.getBoolean("seed_compose"), rs.getBoolean("seed_web")),
         channel = rs.getString("channel"),
         after = rs.getObject("cursor_id", UUID::class.java),
         candidate = rs.getObject("candidate_id", UUID::class.java),
@@ -48,6 +50,7 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
         hash: String,
         channel: String,
         oauthClient: String?,
+        platforms: SeedPlatforms,
     ): CreationOperation {
         val existing = query(
             "SELECT * FROM $table WHERE project_id=? AND request_key=?",
@@ -63,17 +66,32 @@ internal class PostgresCreationQueue(private val webChannel: String) : CreationQ
         return requireNotNull(
             query(
                 """INSERT INTO $table (id, project_id, actor_id, is_admin, request_key, request_hash,
-                name, project_name, description, channel, oauth_client, web_channel, state, status, body)
+                name, project_name, description, channel, oauth_client, web_channel,
+                seed_compose, seed_web, state, status, body)
                 SELECT ?::uuid, ?, coalesce(saved.actor_id, ?), ?::boolean, ?,
                     CASE WHEN saved.operation <> 'create-design-system' THEN '' ELSE coalesce(saved.request_hash, ?) END,
-                    ?, ?, ?, ?, ?, ?, CASE WHEN saved.response_status IS NULL THEN 'pending' ELSE 'succeeded' END,
+                    ?, ?, ?, ?, ?, ?, ?::boolean, ?::boolean,
+                    CASE WHEN saved.response_status IS NULL THEN 'pending' ELSE 'succeeded' END,
                     saved.response_status, saved.response_body
                 FROM (SELECT 1) AS seed LEFT JOIN idempotent_requests saved ON saved.project_id=?
                     AND saved.idempotency_key=?
                 ON CONFLICT (project_id, request_key) DO UPDATE SET request_key = EXCLUDED.request_key RETURNING *""",
-                UUID.randomUUID(), context.projectId.value, context.actorId, context.globalAdmin, key, hash,
-                command.name, command.projectName, command.description, channel, oauthClient, webChannel,
-                context.projectId.value, key,
+                UUID.randomUUID(),
+                context.projectId.value,
+                context.actorId,
+                context.globalAdmin,
+                key,
+                hash,
+                command.name,
+                command.projectName,
+                command.description,
+                channel,
+                oauthClient,
+                webChannel,
+                platforms.compose,
+                platforms.web,
+                context.projectId.value,
+                key,
                 read = ::readOperation,
             ),
         )

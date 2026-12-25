@@ -30,8 +30,9 @@ export class DesignSystemSteps {
                     { timeout: systemCreationSettlementTimeoutMs },
                 )
                 .then(async (response) => {
-                    expect(response.status(), 'Создание системы должно вернуть HTTP 201').toBe(201);
-                    const raw: unknown = await response.json();
+                    expect([201, 202]).toContain(response.status());
+                    const body = await response.json();
+                    const raw: unknown = response.status() === 201 ? body : await this.awaitCreation(body);
                     this.data.register(raw); // Подтверждённый ID сохраняется до полной проверки DTO.
                     const system = designSystem(raw);
                     expect(system.isTechnical, 'UI должен создать обычную систему').toBe(false);
@@ -56,6 +57,19 @@ export class DesignSystemSteps {
             if (action.status === 'rejected') throw action.reason;
             return creation.value;
         });
+    }
+    private async awaitCreation(operation: { id: string; state: string; system?: unknown }): Promise<unknown> {
+        const url = this.api.url('/creation-operations/' + encodeURIComponent(operation.id));
+        while (operation.state === 'pending' || operation.state === 'running') {
+            const response = await this.page.waitForResponse(
+                (result) => result.url() === url && result.request().method() === 'GET',
+                { timeout: systemCreationSettlementTimeoutMs },
+            );
+            expect(response.status()).toBe(200);
+            operation = await response.json();
+        }
+        expect(operation.state).toBe('succeeded');
+        return operation.system;
     }
     reload(id: string): Promise<DesignSystem> {
         return test.step('Полная перезагрузка получает свежий GET системы', async () => {

@@ -40,7 +40,7 @@ const project = {
 const designSystem = {
     id: 'ds-1',
     projectId: project.id,
-    name: 'Existing Design System',
+    name: 'System'.repeat(20),
     tenantCount: 1,
     themePreviews: [],
 };
@@ -116,8 +116,13 @@ const server = createServer(async (req, res) => {
             return send(res, []);
         if (path === '/api/projects') return send(res, [project]);
         if (path === '/api/projects/project-1') return send(res, project);
+        if (['components', 'appearances', 'component-deps', 'property-variations', 'property-platform-params', 'token-groups'].some((resource) => path.endsWith('/design-systems/ds-1/' + resource))) return send(res, []);
+        if (path.endsWith('/tenants/theme-1/palette')) return send(res, []);
+        if (path.endsWith('/compatibility')) return send(res, { items: [], blockingCount: 0 });
+        if (path.endsWith('/changes/token-ids')) return send(res, { tokenIds: [] });
+        if (path.endsWith('/changes/summary')) return send(res, { total: 0, sources: {} });
         if (path.endsWith('/design-systems/ds-1/tenants')) return send(res, [theme]);
-        if (path.endsWith('/design-systems/ds-1/tokens')) return send(res, [token]);
+        if (path.endsWith('/design-systems/ds-1/tokens')) return send(res, req.url.includes('type=gradient') ? [] : [token]);
         if (path.endsWith('/design-systems/ds-1')) return send(res, designSystem);
         if (path.endsWith('/tenants/theme-1/token-values')) return send(res, tokenValues);
         if (path.endsWith('/tenants/theme-1')) return send(res, theme);
@@ -142,20 +147,19 @@ const server = createServer(async (req, res) => {
                         const resumesColorNavigation = localStorage.getItem('layout-test-navigate-colors') === '1';
                         if (resumesColorNavigation) localStorage.removeItem('layout-test-navigate-colors');
                         const expectedSection = isEditor ? location.pathname.split('/').filter(Boolean).at(-1) : null;
-                        const checks = { existingTenantRoute: !isEditor || location.pathname.includes('/themes/') };
-                        const card = document.querySelector('.catalog-card');
-                        const title = card?.querySelector('h2');
-                        checks.cardPresent = isEditor || Boolean(card);
-                        checks.cardTitlePresent = isEditor || Boolean(title);
-                        if (!isEditor && card && title) {
-                            const cardRect = card.getBoundingClientRect();
-                            const titleRect = title.getBoundingClientRect();
-                            const titleStyle = getComputedStyle(title);
-                            checks.cardRect = JSON.stringify({ top: cardRect.top, bottom: cardRect.bottom, height: cardRect.height });
-                            checks.titleRect = JSON.stringify({ top: titleRect.top, bottom: titleRect.bottom, height: titleRect.height });
-                            checks.titleInsideCard = titleRect.top >= cardRect.top && titleRect.bottom <= cardRect.bottom;
-                            checks.titleVisible = titleRect.width > 0 && titleRect.height > 0 && titleStyle.visibility !== 'hidden';
-                            checks.titleEllipsis = titleStyle.textOverflow === 'ellipsis' && title.scrollWidth > title.clientWidth;
+                        const checks = {
+                            existingTenantRoute: isEditor,
+                            noThemeCatalog: !document.querySelector('.catalog-card'),
+                        };
+                        const path = document.querySelector('.builder-hierarchy-path');
+                        const label = path?.querySelector('.hierarchy-label');
+                        const trigger = path?.querySelector('.theme-switcher-trigger');
+                        if (path && label && trigger) {
+                            path.style.maxWidth = '400px';
+                            const rect = trigger.getBoundingClientRect();
+                            checks.longSystemName = label.scrollWidth > label.clientWidth && rect.width > 0 &&
+                                rect.right <= path.getBoundingClientRect().right;
+                            path.style.removeProperty('max-width');
                         }
                         // Раздел «Цвета» не использует Workspace: меню — дерево токенов, содержимое — корень экрана,
                         // который начинается от рейла и включает дерево.
@@ -184,7 +188,7 @@ const server = createServer(async (req, res) => {
                             checks.railIconRect = JSON.stringify({ left: railIconRect.left, top: railIconRect.top, width: railIconRect.width, height: railIconRect.height });
                             checks.railGeometry = railRect.left === 0 && railRect.width === 44 && railRect.height === innerHeight;
                             checks.railLogoGeometry = railLogoRect.left === 6 && railLogoRect.top === 6 && railLogoRect.width === 32 && railLogoRect.height === 32;
-                            checks.railButtonGeometry = railButtonRect.left === 6 && railButtonRect.top === 50 && railButtonRect.width === 32 && railButtonRect.height === 32;
+                            checks.railButtonGeometry = railButtonRect.left === 6 && railButtonRect.top === 86 && railButtonRect.width === 32 && railButtonRect.height === 32;
                             checks.railIconGeometry = railIconRect.width === 16 && railIconRect.height === 16 && railIconRect.left === railButtonRect.left + 8 && railIconRect.top === railButtonRect.top + 8;
                         }
                         if (isEditor && rail && railLogo && railButton && menu && content && sectionContent) {
@@ -304,51 +308,44 @@ for (const [route, width, height] of cases) {
     const match = output.match(/<output id="layout-browser-result">([^<]+)<\/output>/);
     if (!match) throw new Error(`${route}: missing layout assertions; DOM tail: ${output.slice(-2000)}`);
     const checks = JSON.parse(match[1].replaceAll('&quot;', '"'));
-    const required = route.includes('/themes/')
-        ? [
-              'railPresent',
-              'railRect',
-              'railLogoRect',
-              'railButtonRect',
-              'railIconRect',
-              'railGeometry',
-              'railLogoGeometry',
-              'railButtonGeometry',
-              'railIconGeometry',
-              ...(route.includes('navigate-colors') ? ['sectionNavigation'] : []),
-              'workspacePresent',
-              'sectionContentPresent',
-              'renderedSectionPresent',
-              'menuFollowsRail',
-              'contentFollowsMenu',
-              'menuRect',
-              'contentRect',
-              'sectionRect',
-              'menuFillsViewport',
-              'contentFillsViewport',
-              'contentVisible',
-              'sectionInsideViewport',
-              'sectionVisible',
-              'loadedExistingTenant',
-              ...(realStackMode
-                  ? [
-                        'readOnlyPreserved',
-                        'nativeReadOnly',
-                        ...(route.includes('/overview')
-                            ? ['editTargetPresent', 'keyboardFocusBlocked', 'editorStateUnchanged']
-                            : []),
-                    ]
-                  : []),
-          ]
-        : [
-              'cardPresent',
-              'cardTitlePresent',
-              'cardRect',
-              'titleRect',
-              'titleInsideCard',
-              'titleVisible',
-              'titleEllipsis',
-          ];
+    const required = [
+        'existingTenantRoute',
+        'noThemeCatalog',
+        ...(realStackMode ? [] : ['longSystemName']),
+        'railPresent',
+        'railRect',
+        'railLogoRect',
+        'railButtonRect',
+        'railIconRect',
+        'railGeometry',
+        'railLogoGeometry',
+        'railButtonGeometry',
+        'railIconGeometry',
+        ...(route.includes('navigate-colors') ? ['sectionNavigation'] : []),
+        'workspacePresent',
+        'sectionContentPresent',
+        'renderedSectionPresent',
+        'menuFollowsRail',
+        'contentFollowsMenu',
+        'menuRect',
+        'contentRect',
+        'sectionRect',
+        'menuFillsViewport',
+        'contentFillsViewport',
+        'contentVisible',
+        'sectionInsideViewport',
+        'sectionVisible',
+        'loadedExistingTenant',
+        ...(realStackMode
+            ? [
+                  'readOnlyPreserved',
+                  'nativeReadOnly',
+                  ...(route.includes('/overview')
+                      ? ['editTargetPresent', 'keyboardFocusBlocked', 'editorStateUnchanged']
+                      : []),
+              ]
+            : []),
+    ];
     const missing = required.filter((name) => !(name in checks));
     if (missing.length)
         throw new Error(`${route}: missing assertions ${missing.join(', ')}; ${JSON.stringify(checks)}`);

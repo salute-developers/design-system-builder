@@ -1,9 +1,10 @@
 package com.dsbuilder.ds.components.data
 
 import com.dsbuilder.ds.core.application.DesignSystemComponentInitializer
+import com.dsbuilder.ds.core.application.SeedPlatforms
 import java.util.UUID
 
-/** Заполняет обе платформы до открытия черновика, используя штатный импортёр Compose. */
+/** Заполняет выбранные платформы до открытия черновика, используя штатный импортёр Compose. */
 internal class BaselineDesignSystemComponentInitializer(
     private val web: GeneratedDesignSystemComponentInitializer,
     private val catalog: ExposedComposeSeedCatalog,
@@ -19,8 +20,11 @@ internal class BaselineDesignSystemComponentInitializer(
         channel: String?,
         webReleaseId: UUID?,
         webChannel: String?,
+        platforms: SeedPlatforms,
     ) {
-        web.initializeWebBaseline(catalog.webReleases(webChannel), designSystemId, webReleaseId)
-        catalog.initializeComposeBaseline(designSystemId, composeReleaseId, channel)
+        if (platforms.web) {
+            web.initializeWebBaseline(catalog.webReleases(webChannel), designSystemId, webReleaseId)
+        }
+        if (platforms.compose) catalog.initializeComposeBaseline(designSystemId, composeReleaseId, channel)
     }
 }

@@ -29,18 +29,24 @@ const changed = async (projectId: string, operation: () => Promise<{ data: Theme
 };
 
 export const themesApi = {
-    /** Темы активного черновика или, с [versionId], опубликованной версии, в натуральном порядке названий. */
-    list: async (projectId: string, designSystemId: string, signal?: AbortSignal, versionId?: string) =>
-        [
-            ...(await apiRequest<ThemeTenant[]>(() =>
-                readEditor<ThemeTenant[]>(
-                    dsPath(projectId, designSystemId, '/tenants'),
-                    versionId ? { signal, params: { versionId } } : { signal },
-                    undefined,
-                    30_000,
-                ),
-            )),
-        ].sort(byThemeName),
+    /** Вход в ДС использует порядок API. Переключатель и настройки сортируют копию по имени. */
+    list: async (
+        projectId: string,
+        designSystemId: string,
+        signal?: AbortSignal,
+        versionId?: string,
+        order: 'name' | 'api' = 'name',
+    ) => {
+        const themes = await apiRequest<ThemeTenant[]>(() =>
+            readEditor<ThemeTenant[]>(
+                dsPath(projectId, designSystemId, '/tenants'),
+                versionId ? { signal, params: { versionId } } : { signal },
+                undefined,
+                30_000,
+            ),
+        );
+        return order === 'api' ? themes : [...themes].sort(byThemeName);
+    },
     create: (projectId: string, body: Record<string, unknown> & { designSystemId: string }) => {
         const { designSystemId, ...data } = body;
         return changed(projectId, () => http.post(dsPath(projectId, designSystemId, '/tenants'), data));

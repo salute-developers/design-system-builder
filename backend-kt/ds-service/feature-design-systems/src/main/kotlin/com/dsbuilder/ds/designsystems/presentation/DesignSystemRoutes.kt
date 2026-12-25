@@ -103,6 +103,8 @@ fun Route.designSystemRoutes(
             )
                 ?: return@post call.respondFailure(DsFailure.Forbidden)
             val request = call.receive<CreateDesignSystemRequest>()
+            val platforms = request.platforms()
+                ?: return@post call.respondFailure(DsFailure.InvalidRequest("invalid_seed_platforms"))
             val command = request.toCommand()
                 ?: return@post call.respondFailure(DsFailure.InvalidRequest("invalid_body"))
             val createContext = context.withIdempotentResponse<DesignSystem> {
@@ -126,6 +128,7 @@ fun Route.designSystemRoutes(
                         command,
                         call.dsTrustedHeaders()["Idempotency-Key"],
                         call.dsTrustedHeaders()["X-Verified-OAuth-Client"],
+                        platforms,
                     )
                 ) {
                     is DsResult.Failure -> call.respondFailure(result.error)
@@ -143,6 +146,7 @@ fun Route.designSystemRoutes(
                     call.dsTrustedHeaders()["Idempotency-Key"],
                     release,
                     call.dsTrustedHeaders()["X-Verified-OAuth-Client"],
+                    platforms,
                 ),
                 HttpStatusCode.Created,
             ) { DesignSystemResponse.from(it) }
@@ -231,9 +235,9 @@ private fun CreateDesignSystemRequest.toCommand(): CreateDesignSystem? {
     val normalizedName = name.trim()
     val normalizedProjectName = projectName.trim()
     val normalizedDescription = description?.trim()
-    if (normalizedName.isEmpty() || normalizedName.length > 255) return null
-    if (normalizedProjectName.isEmpty() || normalizedProjectName.length > 255) return null
-    if (normalizedDescription != null && normalizedDescription.length > 1000) return null
+    if (normalizedName.length !in 1..255) return null
+    if (normalizedProjectName.length !in 1..255) return null
+    if (normalizedDescription.orEmpty().length > 1000) return null
     return CreateDesignSystem(normalizedName, normalizedProjectName, normalizedDescription)
 }
 
@@ -241,8 +245,8 @@ private fun CreateDesignSystemRequest.toCommand(): CreateDesignSystem? {
 private fun UpdateDesignSystemRequest.toCommand(descriptionPresent: Boolean): UpdateDesignSystem? {
     val normalizedName = name?.trim()
     val normalizedDescription = description?.trim()
-    if (normalizedName != null && (normalizedName.isEmpty() || normalizedName.length > 255)) return null
-    if (normalizedDescription != null && normalizedDescription.length > 1000) return null
+    if (normalizedName != null && normalizedName.length !in 1..255) return null
+    if (normalizedDescription.orEmpty().length > 1000) return null
     val visibility = visibility?.let {
         DesignSystemVisibility.parse(it) ?: return null
     }

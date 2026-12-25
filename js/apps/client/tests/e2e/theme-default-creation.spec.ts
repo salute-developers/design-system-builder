@@ -1,5 +1,4 @@
 import { test, expect } from '../fixtures/role-themes.ts';
-import { sectionReadyTimeoutMs } from '../config/timeouts.ts';
 
 test.use({ memberRole: 'editor' });
 
@@ -10,13 +9,8 @@ test(
         expect(await themesApi.list(), 'Первая тема создаётся в пустой ДС').toEqual([]);
         const systemURL = systems.systemURL(createdSystem.id);
         await test.step('Editor открывает форму с Malachite по умолчанию', async () => {
-            await pageReadiness.run('Каталог исходных тем и форма создания', async () => {
-                await page.goto(systemURL, { waitUntil: 'commit' });
-                await pageReadiness.waitFor('Пустой каталог тем готов', systems.emptyThemes, {
-                    timeout: sectionReadyTimeoutMs,
-                });
-                await createTheme.openFromCatalog();
-            });
+            await createTheme.open(systemURL);
+            await expect(page).toHaveURL(systemURL + '/themes/new');
             await expect(page.getByRole('button', { name: 'Malachite', exact: true })).toHaveClass(/\bselected\b/u);
             await expect(
                 page
@@ -67,13 +61,11 @@ test(
             expect(new URL(page.url()).searchParams.has('versionId')).toBe(false);
             expect(detail).not.toHaveProperty('versionId');
         });
-        await test.step('В списке появилась только одна новая тема My Theme', async () => {
-            await page
-                .getByRole('navigation', { name: 'Навигация темы', exact: true })
-                .getByRole('link', { name: createdSystem.name, exact: true })
-                .click();
-            await expect(systems.card('My Theme')).toBeVisible();
-            // Каталог и редактор используют общий кэш тем; серверный результат проверяем независимым чтением.
+        await test.step('В редакторе выбрана единственная созданная тема My Theme', async () => {
+            const path = page.getByRole('navigation', { name: 'Навигация темы', exact: true });
+            await expect(path.getByText(createdSystem.name, { exact: true })).toBeVisible();
+            await expect(path.getByRole('link', { name: createdSystem.name, exact: true })).toHaveCount(0);
+            await expect(path.getByRole('button', { name: 'Тема My Theme. Переключить тему' })).toBeVisible();
             const after = await themesApi.list();
             expect(after).toHaveLength(1);
             expect(after).toEqual(
@@ -81,7 +73,6 @@ test(
                     expect.objectContaining({ id: themeId, designSystemId: createdSystem.id, name: 'My Theme' }),
                 ]),
             );
-            await expect(systems.card('My Theme')).toHaveCount(1);
         });
     },
 );

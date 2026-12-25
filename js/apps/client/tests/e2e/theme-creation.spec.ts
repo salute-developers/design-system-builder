@@ -46,7 +46,7 @@ test(
             await expect(createTheme.createButton).toBeEnabled();
             await createTheme.cancelLink.click();
             await page.reload({ waitUntil: 'commit' });
-            await expect(systems.emptyThemes).toBeVisible();
+            await expect(systems.card(createdSystem.name)).toBeVisible();
             expect(await themesApi.list()).toEqual([]);
             expect(themeCreations()).toBe(0);
         });
@@ -132,7 +132,7 @@ test(
     { annotation: { type: 'zephyr', description: 'PLASMABLDR-T555' } },
     async ({ page, systems, createdSystem, createTheme, themesApi, initialTheme, pendingMutation }) => {
         const systemURL = systems.systemURL(createdSystem.id);
-        await createTheme.open(systemURL);
+        await createTheme.open(systemURL + '/themes/new');
         await createTheme.nameInput.fill('theme a');
         // В дизайн-системе уже есть тема, поэтому новая создаётся копией через маршрут дублирования.
         const response = await pendingMutation.run(
@@ -146,8 +146,8 @@ test(
         await expect(page).toHaveURL(systemURL + '/themes/new');
         await createTheme.cancelLink.click();
         await page.reload({ waitUntil: 'commit' });
-        await expect(systems.card(initialTheme.name)).toBeVisible();
-        await expect(systems.card('theme a')).toHaveCount(0);
+        await expect(page).toHaveURL(systemURL + '/themes/' + initialTheme.id + '/colors');
+        await expect(page.getByRole('button', { name: `Тема ${initialTheme.name}. Переключить тему` })).toBeVisible();
         expect(await themesApi.list(), 'Исходная тема сохранилась без дубликата').toEqual([initialTheme]);
     },
 );

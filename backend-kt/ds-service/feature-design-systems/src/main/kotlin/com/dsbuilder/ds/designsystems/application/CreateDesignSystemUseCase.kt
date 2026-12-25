@@ -11,6 +11,7 @@ import com.dsbuilder.ds.core.application.DsRequestContext
 import com.dsbuilder.ds.core.application.DsResult
 import com.dsbuilder.ds.core.application.IdempotentCreateExecutor
 import com.dsbuilder.ds.core.application.ImportedTokenDefinition
+import com.dsbuilder.ds.core.application.SeedPlatforms
 import com.dsbuilder.ds.core.application.TransactionRunner
 import com.dsbuilder.ds.core.application.seedResult
 import com.dsbuilder.ds.core.application.valueOr
@@ -39,6 +40,7 @@ class CreateDesignSystemUseCase(
         idempotencyKey: String? = null,
         composeReleaseId: UUID? = null,
         oauthClient: String? = null,
+        platforms: SeedPlatforms = SeedPlatforms(),
     ): DsResult<DesignSystem> {
         accessPolicy.require(context, "design-systems:write").valueOr { return it }
         return withCompatibleCore(
@@ -52,7 +54,7 @@ class CreateDesignSystemUseCase(
                 idempotencyKey,
                 composeReleaseId = compose,
                 requestedRelease = composeReleaseId,
-                webSelection = WebSeedSelection(web, null),
+                webSelection = WebSeedSelection(web, null, platforms),
             )
         }
     }
@@ -120,7 +122,7 @@ class CreateDesignSystemUseCase(
             context,
             idempotencyKey,
             "create-design-system",
-            requestedRelease?.let { command to it } ?: command,
+            command.requestBody(webSelection?.platforms ?: SeedPlatforms(), requestedRelease),
             { id -> repository.findAccessible(context.projectId, DesignSystemId(id)) },
             { seedNewSystem(context, command, composeReleaseId, definitions, channel, webSelection) },
             { it.id.value },
@@ -180,6 +182,7 @@ class CreateDesignSystemUseCase(
                     channel,
                     webSelection.id,
                     webSelection.channel,
+                    webSelection.platforms,
                 )
             }
             documents.initializeBaseline(it.id.value, it.name)

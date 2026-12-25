@@ -162,7 +162,7 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
             back={back}
             breadcrumbSegments={[
                 { label: project.data.name, to: `/projects/${projectId}` },
-                { label: system.data.name, to: overview },
+                { label: system.data.name },
             ]}
             sections={sections}
             saveForm={canWriteSystem ? 'settings-general' : false}

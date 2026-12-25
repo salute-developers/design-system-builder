@@ -1,13 +1,6 @@
 import type { Request } from '@playwright/test';
-import { test as base, expect } from '../fixtures/role-themes.ts';
+import { test, expect } from '../fixtures/role-themes.ts';
 import { exactValue } from '../helpers/color-data.ts';
-import { ThemeCatalogPage } from '../pages/theme-catalog.page.ts';
-
-const test = base.extend<{ themeCatalog: ThemeCatalogPage }>({
-    themeCatalog: async ({ page, pageReadiness }, use) => {
-        await use(new ThemeCatalogPage(page, pageReadiness));
-    },
-});
 
 test.use({ memberRole: 'editor' });
 
@@ -25,7 +18,6 @@ test(
         themesApi,
         createdSystem,
         systems,
-        themeCatalog,
     }) => {
         expect(secondTheme.id, 'Подготовлены независимые темы A и B').not.toBe(initialTheme.id);
         const scope = new URL(themesApi.listURL);
@@ -67,28 +59,15 @@ test(
                 );
             });
 
-            await test.step('Меню Theme A доступно Editor, но удалить тему через UI нельзя', async () => {
-                await themeCatalog.openFromEditor(createdSystem.name, initialTheme.name);
-                await expect(page).toHaveURL(systems.systemURL(createdSystem.id));
-                await themeCatalog.openActions(initialTheme.name);
-                await expect(themeCatalog.menu.getByRole('menuitem', { name: 'Настройки', exact: true })).toHaveCount(
-                    0,
+            await test.step('Editor управляет темами в настройках без права удаления', async () => {
+                await page.getByTestId('editor-nav-settings').click();
+                await expect(page).toHaveURL(
+                    systems.systemURL(createdSystem.id) + '/themes/' + initialTheme.id + '/settings',
                 );
-                await expect(
-                    themeCatalog.menu.getByRole('menuitem', { name: 'Дублировать', exact: true }),
-                ).toBeVisible();
-                await expect(
-                    themeCatalog.menu.getByRole('menuitem', { name: 'Переименовать', exact: true }),
-                ).toBeVisible();
-                await expect(themeCatalog.menu.getByRole('menuitem', { name: /Удалить/u })).toHaveCount(0);
-                await themeCatalog.menu.getByRole('menuitem', { name: 'Переименовать', exact: true }).click();
-                await expect(page.getByRole('heading', { name: 'Темы', exact: true })).toBeVisible();
-                await expect(
-                    page.getByRole('textbox', { name: `Название темы ${initialTheme.name}`, exact: true }),
-                ).toBeFocused();
-                await expect(
-                    page.getByRole('textbox', { name: `Название темы ${initialTheme.name}`, exact: true }),
-                ).toBeEditable();
+                await page.getByRole('button', { name: 'Темы', exact: true }).click();
+                const row = page.locator(`[data-theme-id="${initialTheme.id}"]`);
+                await expect(row.getByRole('textbox', { name: `Название темы ${initialTheme.name}` })).toBeEditable();
+                await expect(row.getByRole('button', { name: 'Дублировать' })).toBeVisible();
                 await expect(page.getByRole('button', { name: 'Удалить', exact: true })).toHaveCount(0);
                 const themes = await themesApi.list();
                 expect(themes.map((theme) => theme.id).sort(), 'Обе темы сохранены').toEqual(

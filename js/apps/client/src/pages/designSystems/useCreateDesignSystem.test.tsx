@@ -19,6 +19,26 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+it.each([
+    ['COMPOSE_SEED_NO_COMPATIBLE_CORE', 'Compose', undefined],
+    ['WEB_SEED_INVALID', 'Web', 'Нет токена accent'],
+    ['WEB_SEED_INVALID', 'Web', 'Ошибка Web'],
+])('указывает платформу один раз для %s (%s, %s)', async (code, platform, message) => {
+    vi.spyOn(designSystemsApi, 'startCreation').mockRejectedValue(new ApiError(422, code, message));
+    const { result } = form();
+    await act(() => result.current.submit(event));
+    expect(result.current.error?.split(platform)).toHaveLength(2);
+    if (message) expect(result.current.error).toContain(message);
+});
+
+it('сохраняет канал и не повторяет рекомендацию сервера', async () => {
+    const message = 'В канале stable отсутствует plasma-new-hope. Попросите администратора зарегистрировать релиз.';
+    vi.spyOn(designSystemsApi, 'startCreation').mockRejectedValue(new ApiError(409, 'WEB_SEED_CORE_UNAVAILABLE', message));
+    const { result } = form();
+    await act(() => result.current.submit(event));
+    expect(result.current.error).toBe(`Web — ${message}`);
+});
+
 it('отличает дефект пакета от несовместимости', async () => {
     vi.spyOn(designSystemsApi, 'startCreation').mockRejectedValue(
         new ApiError(422, 'COMPOSE_SEED_INVALID', 'Отсутствует токен accent'),
@@ -26,6 +46,7 @@ it('отличает дефект пакета от несовместимост
     const options = vi.spyOn(designSystemsApi, 'composeCoreOptions');
     const { result } = form();
     await act(() => result.current.submit(event));
+    expect(result.current.error).toContain('Compose');
     expect(result.current.error).toContain('accent');
     expect(options).not.toHaveBeenCalled();
 });
@@ -34,7 +55,9 @@ it('после потери ответа восстанавливает исхо
     const identity = vi.spyOn(authService, 'getUserKey').mockReturnValue('user');
     const create = vi.spyOn(designSystemsApi, 'startCreation').mockRejectedValue(new ApiError(null));
     const first = form();
+    act(() => first.result.current.togglePlatform('compose'));
     await act(() => first.result.current.submit(event));
+    expect(create.mock.calls[0][1].seedPlatforms).toEqual(['web']);
     expect(first.result.current.locked).toBe(true);
     first.unmount();
     identity.mockReturnValue('other');
@@ -43,6 +66,7 @@ it('после потери ответа восстанавливает исхо
     other.unmount();
     identity.mockReturnValue('user');
     const original = renderHook(() => useCreateDesignSystem('project', 'Renamed', vi.fn()));
+    expect(original.result.current.seedPlatforms).toEqual(['web']);
     expect(original.result.current.name).toBe('Новая ДС');
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(create.mock.calls[1].slice(0, 3)).toEqual(create.mock.calls[0].slice(0, 3));
@@ -136,6 +160,7 @@ it('сообщает об исчерпании канала и сохраняе�
     });
     const { result } = form();
     await act(() => result.current.submit(event));
+    expect(result.current.error).toContain('Compose');
     expect(result.current.error).toContain('stable');
     expect(result.current.error).toContain('Button.color');
     expect(result.current.locked).toBe(false);

@@ -36,22 +36,10 @@ export class CreateThemePage {
     }
 
     async open(systemURL: string): Promise<void> {
-        await this.readiness.run('Каталог тем и форма создания', async () => {
+        await this.readiness.run('Форма создания темы', async () => {
             await this.page.goto(systemURL, { timeout: 30_000, waitUntil: 'commit' });
-            await this.openFromCatalog();
+            await this.readiness.waitFor('Форма готова', this.nameInput, { timeout: sectionReadyTimeoutMs });
         });
-    }
-
-    async openFromCatalog(): Promise<void> {
-        const createLink = this.page
-            .getByRole('main')
-            .locator('header')
-            .getByRole('link', { name: 'Создать тему', exact: true });
-        await this.readiness.waitFor('Каталог тем готов к созданию темы', createLink, {
-            timeout: sectionReadyTimeoutMs,
-        });
-        await createLink.click();
-        await this.nameInput.waitFor({ state: 'visible' });
     }
 
     async fillPalette(palette: CustomPalette): Promise<void> {

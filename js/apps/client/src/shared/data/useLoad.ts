@@ -178,7 +178,6 @@ export const useLoad = <T>(
                     entry.updatedAt = Date.now();
                     entry.error = undefined;
                     cacheEntities(cacheKey, data);
-                    notify(entry);
                     return data;
                 })
                 .catch((error: unknown) => {
@@ -188,11 +187,12 @@ export const useLoad = <T>(
                         entry.data = undefined;
                         entry.updatedAt = undefined;
                     }
-                    notify(entry);
                     return undefined;
                 })
                 .finally(() => {
-                    if (entry.requestId === requestId) entry.promise = undefined;
+                    if (entry.requestId !== requestId) return;
+                    entry.promise = undefined;
+                    notify(entry);
                 });
             entry.promise = promise;
             notify(entry);
@@ -220,6 +220,8 @@ export const useLoad = <T>(
         };
     }, [load, cacheKey, enabled, revision]);
 
-    const state = cacheKey ? getEntry<T>(cacheKey) : localState;
-    return { data: state.data, error: enabled ? state.error : undefined, reload };
+    const entry = cacheKey ? getEntry<T>(cacheKey) : undefined;
+    const state = entry ?? localState;
+    const cachePending = enabled && !!entry && (entry.updatedAt === undefined || !!entry.promise);
+    return { data: state.data, error: enabled ? state.error : undefined, reload, cachePending };
 };

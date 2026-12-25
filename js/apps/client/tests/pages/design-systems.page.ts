@@ -5,7 +5,7 @@ export class DesignSystemsPage {
     readonly createLink: Locator;
     readonly nameInput: Locator;
     readonly createButton: Locator;
-    readonly emptyThemes: Locator;
+    readonly firstThemeName: Locator;
     private readonly page: Page;
     private readonly clientBaseURL: string;
     private readonly projectId: string;
@@ -17,7 +17,7 @@ export class DesignSystemsPage {
         this.createLink = page.getByRole('link', { name: 'Создать дизайн-систему', exact: true });
         this.nameInput = dialog.getByLabel('Название', { exact: true });
         this.createButton = dialog.getByRole('button', { name: 'Создать', exact: true });
-        this.emptyThemes = page.getByRole('heading', { name: 'Тем пока нет', exact: true });
+        this.firstThemeName = page.getByPlaceholder('Например, Light Theme');
     }
 
     async openCatalog(): Promise<void> {

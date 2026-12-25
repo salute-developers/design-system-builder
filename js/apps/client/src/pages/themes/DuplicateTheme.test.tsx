@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
@@ -7,7 +7,7 @@ import { themesApi } from '../../modules/themes/data/themesApi';
 import type { ThemeTenant } from '../../modules/themes/domain/theme';
 import { resetQueryCache } from '../../shared/data/useLoad';
 import { CreateThemePage } from './CreateThemePage';
-import { ThemeCard } from './ThemeCard';
+import { DuplicateThemeDialog } from './DuplicateThemeDialog';
 
 const theme = (
     id: string,
@@ -69,16 +69,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('дублирование темы', () => {
-    it('меню карточки открывает окно копии и после создания открывает копию', async () => {
+    it('окно копирования после создания открывает копию', async () => {
         const duplicate = vi.spyOn(themesApi, 'duplicate').mockResolvedValue(theme('copy-1', 'Malachite копия'));
         renderAt(
             '/projects/project-1/design-systems/ds-1',
-            <ThemeCard projectId="project-1" theme={theme('theme-1', 'Malachite')} role="editor" />,
+            <DuplicateThemeDialog projectId="project-1" theme={theme('theme-1', 'Malachite')} onClose={vi.fn()} />,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Действия: Malachite' }));
-        expect(screen.getByRole('menu')).toHaveTextContent('ПереименоватьДублировать');
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Дублировать' }));
         const dialog = screen.getByRole('dialog', { name: 'Дублировать тему Malachite' });
         const name = within(dialog).getByLabelText('Название копии');
         expect(name).toHaveValue('Malachite копия');
@@ -87,7 +84,7 @@ describe('дублирование темы', () => {
 
         await waitFor(() => expect(duplicate).toHaveBeenCalledWith('project-1', 'ds-1', 'theme-1', 'Malachite Promo'));
         expect(await screen.findByTestId('location')).toHaveTextContent(
-            '/projects/project-1/design-systems/ds-1/themes/copy-1/overview',
+            '/projects/project-1/design-systems/ds-1/themes/copy-1/colors',
         );
     });
 
@@ -95,10 +92,8 @@ describe('дублирование темы', () => {
         vi.spyOn(themesApi, 'duplicate').mockRejectedValue(new ApiError(409, 'TENANT_NAME_CONFLICT'));
         renderAt(
             '/projects/project-1/design-systems/ds-1',
-            <ThemeCard projectId="project-1" theme={theme('theme-1', 'Malachite')} role="editor" />,
+            <DuplicateThemeDialog projectId="project-1" theme={theme('theme-1', 'Malachite')} onClose={vi.fn()} />,
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Действия: Malachite' }));
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Дублировать' }));
         fireEvent.click(screen.getByRole('button', { name: 'Дублировать' }));
 
         expect(await screen.findByRole('alert')).toHaveTextContent('Theme с таким названием уже существует.');
@@ -109,10 +104,8 @@ describe('дублирование темы', () => {
         const duplicate = vi.spyOn(themesApi, 'duplicate');
         renderAt(
             '/projects/project-1/design-systems/ds-1',
-            <ThemeCard projectId="project-1" theme={theme('theme-1', 'M'.repeat(76))} role="editor" />,
+            <DuplicateThemeDialog projectId="project-1" theme={theme('theme-1', 'M'.repeat(76))} onClose={vi.fn()} />,
         );
-        fireEvent.click(screen.getByRole('button', { name: /Действия:/ }));
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Дублировать' }));
         fireEvent.click(screen.getByRole('button', { name: 'Дублировать' }));
 
         expect(await screen.findByRole('alert')).toHaveTextContent('Название Theme должно быть не длиннее 80 символов.');
@@ -124,9 +117,14 @@ describe('дублирование темы', () => {
             .spyOn(themesApi, 'list')
             .mockRejectedValueOnce(new Error('network'))
             .mockResolvedValue([theme('theme-1', 'Malachite')]);
-        const view = renderAt('/projects/project-1/design-systems/ds-1/themes/new', <CreateThemePage />);
+        const view = renderAt('/projects/project-1/design-systems/ds-1/themes/new?from=theme-1', <CreateThemePage />);
 
         expect(await screen.findByText(/Не удалось загрузить темы дизайн-системы/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Отмена' })).toHaveAttribute(
+            'href',
+            '/projects/project-1/design-systems/ds-1/themes/theme-1/colors',
+        );
+        expect(screen.queryByText('Документация')).not.toBeInTheDocument();
         expect(screen.queryByText('Стартовая палитра')).not.toBeInTheDocument();
         fireEvent.change(screen.getByPlaceholderText('Например, Light Theme'), { target: { value: 'New' } });
         expect(view.container.querySelector('.create-theme-footer button')).toBeDisabled();
@@ -134,6 +132,54 @@ describe('дублирование темы', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
         expect(await screen.findByRole('radiogroup', { name: 'Исходная тема' })).toBeInTheDocument();
         expect(list).toHaveBeenCalledTimes(2);
+    });
+
+    it('до загрузки тем скрывает ссылки первой темы и сохраняет адрес возврата', async () => {
+        vi.spyOn(projectsApi, 'get').mockResolvedValue(project('owner'));
+        vi.spyOn(themesApi, 'list').mockReturnValue(new Promise(() => {}));
+        renderAt('/projects/project-1/design-systems/ds-1/themes/new?from=theme-3', <CreateThemePage />);
+        await screen.findByText('Загружаем темы дизайн-системы…');
+        expect(screen.queryByText('Документация')).not.toBeInTheDocument();
+        expect(screen.queryByText('Настройки')).not.toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Отмена' })).toHaveAttribute(
+            'href', '/projects/project-1/design-systems/ds-1/themes/theme-3/colors',
+        );
+    });
+
+    it('скрывает ссылки и блокирует профиль при обновлении пустого кеша', async () => {
+        const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+        let resolve!: (value: ThemeTenant[]) => void;
+        const pending = new Promise<ThemeTenant[]>((done) => { resolve = done; });
+        vi.spyOn(themesApi, 'list').mockResolvedValueOnce([]).mockReturnValueOnce(pending);
+        const view = renderAt('/projects/project-1/design-systems/ds-1/themes/new', <CreateThemePage />);
+        await screen.findByText('Документация');
+        fireEvent.change(screen.getByPlaceholderText('Например, Light Theme'), { target: { value: 'New' } });
+        const submit = view.container.querySelector('.create-theme-footer button');
+        expect(submit).toBeEnabled();
+        now.mockReturnValue(131_000);
+        await act(async () => window.dispatchEvent(new Event('focus')));
+        now.mockRestore();
+        expect(screen.queryByText('Документация')).not.toBeInTheDocument();
+        expect(submit).toBeDisabled();
+        await act(async () => resolve([theme('one', 'First')]));
+        expect(await screen.findByRole('radio', { name: /First/ })).toBeVisible();
+        expect(submit).toBeEnabled();
+        expect(screen.queryByText('Документация')).not.toBeInTheDocument();
+    });
+
+    it('отмена возвращает в исходную тему даже после выбора другой для копирования', async () => {
+        vi.spyOn(themesApi, 'list').mockResolvedValue([theme('one', 'First'), theme('two', 'Second')]);
+        renderAt('/projects/project-1/design-systems/ds-1/themes/new?from=two', <CreateThemePage />);
+        fireEvent.click(await screen.findByRole('radio', { name: /First/ }));
+        fireEvent.click(screen.getByRole('link', { name: 'Отмена' }));
+        expect(screen.getByTestId('location')).toHaveTextContent('/projects/project-1/design-systems/ds-1/themes/two/colors');
+    });
+
+    it('при удалённой исходной теме отмена возвращает к доступной ДС', async () => {
+        vi.spyOn(themesApi, 'list').mockResolvedValue([theme('one', 'First')]);
+        renderAt('/projects/project-1/design-systems/ds-1/themes/new?from=deleted', <CreateThemePage />);
+        await screen.findByRole('radio', { name: /First/ });
+        expect(screen.getByRole('link', { name: 'Отмена' })).toHaveAttribute('href', '/projects/project-1/design-systems/ds-1');
     });
 
     it('при существующих темах форма создаёт только копию с исходной темой из адреса', async () => {
@@ -155,6 +201,7 @@ describe('дублирование темы', () => {
 
         await waitFor(() => expect(duplicate).toHaveBeenCalledWith('project-1', 'ds-1', 'theme-2', 'Sber Promo'));
         expect(create).not.toHaveBeenCalled();
+        expect(await screen.findByTestId('location')).toHaveTextContent('/themes/copy-1/colors');
     });
 
     it('превью формы по умолчанию в режиме Dark', async () => {
@@ -172,6 +219,7 @@ describe('дублирование темы', () => {
         renderAt('/projects/project-1/design-systems/ds-1/themes/new', <CreateThemePage />);
 
         expect(await screen.findByText('Стартовая палитра')).toBeInTheDocument();
+        expect(screen.getByText('Документация')).toBeInTheDocument();
         expect(screen.queryByRole('radiogroup', { name: 'Исходная тема' })).not.toBeInTheDocument();
     });
 });
