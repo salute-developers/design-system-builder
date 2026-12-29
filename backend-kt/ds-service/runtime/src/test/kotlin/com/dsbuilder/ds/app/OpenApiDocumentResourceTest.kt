@@ -38,6 +38,30 @@ class OpenApiDocumentResourceTest {
     }
 
     @Test
+    fun `journal selection revert documents its selection plan and confirmation`() {
+        val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
+        val request = schemas.getValue("RevertJournalSelectionRequest").jsonObject
+        assertEquals(
+            setOf("draftId", "draftRevision", "selection"),
+            request.getValue("required").jsonArray.map { it.jsonPrimitive.content }.toSet(),
+        )
+        val selection = schemas.getValue("JournalRevertSelection").jsonObject.getValue("properties").jsonObject
+        assertEquals(
+            setOf("ids", "filter"),
+            selection.getValue("mode").jsonObject.getValue("enum").jsonArray.map { it.jsonPrimitive.content }.toSet(),
+        )
+        assertEquals("200", selection.getValue("actionIds").jsonObject.getValue("maxItems").jsonPrimitive.content)
+        val plan = schemas.getValue("JournalRevertPlanResponse").jsonObject.getValue("properties").jsonObject
+        assertEquals(
+            setOf("draftRevision", "fingerprint", "selectedCount", "related", "affectedSources", "blockedReason"),
+            plan.keys,
+        )
+        val command = paths.getValue("/api/design-systems/{designSystemId}/changes/revert-selection").jsonObject
+            .getValue("post").jsonObject
+        assertTrue("REVERT_SELECTION_STALE" in command.toString())
+    }
+
+    @Test
     fun `journal reset accepts an optional source and describes affected sources for confirmation`() {
         val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
         val request = schemas.getValue("RevertJournalDraftRequest").jsonObject
@@ -422,8 +446,8 @@ class OpenApiDocumentResourceTest {
         val operationCount = paths.values.sumOf { it.jsonObject.size }
 
         // Включая шаблоны компонентов, пакет редактора, полный и адресный откат, цели инспектора, группы типографии,
-        // каталог иконок, дублирование темы и состояния цветового токена.
-        assertEquals(229, operationCount)
+        // каталог иконок, дублирование темы, состояния цветового токена, расчёт и отмену выбора журнала.
+        assertEquals(231, operationCount)
         val options = paths.getValue("/api/design-systems/compose-core-options").jsonObject.getValue("get").jsonObject
         assertEquals("design-systems:write", options.getValue("x-permission").jsonPrimitive.content)
         assertTrue("/api/design-systems/{designSystemId}/color-token-usages" in paths)
@@ -434,6 +458,8 @@ class OpenApiDocumentResourceTest {
         assertTrue("/api/design-systems/{designSystemId}/changes/actions/{actionId}" in paths)
         assertTrue("/api/design-systems/{designSystemId}/changes/actions/{actionId}/revert" in paths)
         assertTrue("/api/design-systems/{designSystemId}/changes/revert-draft" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/revert-selection/preview" in paths)
+        assertTrue("/api/design-systems/{designSystemId}/changes/revert-selection" in paths)
         assertTrue("/api/design-systems/catalog/web-preview/plugin" in paths)
         assertTrue("/api/design-systems" in paths)
         assertTrue("/api/design-systems/{designSystemId}/component-config/import" in paths)

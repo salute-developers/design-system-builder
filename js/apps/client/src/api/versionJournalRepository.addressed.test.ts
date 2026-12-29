@@ -98,6 +98,6 @@ it('uses the same actor label fallback for the owner and project members', async
             { userId: 'anonymous' },
         ] });
     expect(await repository.listProjectActorLabels('project')).toEqual({
-        owner: 'Owner', member: 'member@example.test', anonymous: 'anonymous',
+        system: 'Системное изменение', owner: 'Owner', member: 'member@example.test', anonymous: 'anonymous',
     });
 });

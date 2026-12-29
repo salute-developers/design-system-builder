@@ -13,7 +13,13 @@ import type {
 import { isAxiosError } from 'axios';
 import { readTokenTargetPages } from './tokenTargetPages';
 import { apiRoot, readRequest } from './editorHttp';
-import type { JournalActionPageDto, JournalActionDetailsDto, JournalSource } from './journalActionContracts';
+import type {
+    JournalActionPageDto,
+    JournalActionDetailsDto,
+    JournalRevertPlanDto,
+    JournalRevertSelectionDto,
+    JournalSource,
+} from './journalActionContracts';
 
 const actorLabel = (actor: {
     userId: string;
@@ -81,6 +87,38 @@ export class VersionJournalRepository {
         return response;
     }
 
+    /** Рассчитывает состав отмены выбора без изменения данных. */
+    async planSelectionRevert(
+        context: EditorContextKey,
+        draftId: string,
+        draftRevision: number,
+        selection: JournalRevertSelectionDto,
+    ) {
+        return (
+            await http.post<JournalRevertPlanDto>(
+                `${apiRoot(context.projectId, context.designSystemId)}/changes/revert-selection/preview`,
+                { draftId, draftRevision, selection },
+            )
+        ).data;
+    }
+
+    /** Отменяет выбор вместе со связанными действиями подтверждённого расчёта. */
+    async revertSelection(
+        context: EditorContextKey,
+        draftId: string,
+        draftRevision: number,
+        selection: JournalRevertSelectionDto,
+        fingerprint: string,
+    ) {
+        const response = await http.post(
+            `${apiRoot(context.projectId, context.designSystemId)}/changes/revert-selection`,
+            { draftId, draftRevision, selection, fingerprint },
+            { headers: { 'Idempotency-Key': crypto.randomUUID() } },
+        );
+        invalidateEditorReads(context);
+        return response;
+    }
+
     async listVersions(context: EditorContextKey, signal?: AbortSignal) {
         return (
             await readEditor<DesignSystemVersionDto[]>(
@@ -115,7 +153,8 @@ export class VersionJournalRepository {
             readEditor<ProjectDto>(`${PROJECTS_URL}/${projectId}`, { signal }),
             readEditor<ProjectMemberDto[]>(`${PROJECTS_URL}/${projectId}/members`, { signal }),
         ]);
-        const labels: Record<string, string> = {};
+        // Автора `system` пишут миграции и служебные задачи ds-service.
+        const labels: Record<string, string> = { system: 'Системное изменение' };
         if (projectResult.status === 'fulfilled') {
             const project = projectResult.value.data;
             labels[project.ownerUserId] = actorLabel({

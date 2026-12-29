@@ -55,3 +55,18 @@ export interface JournalActionDetailsDto {
     fingerprint: string | null;
     nextCursor?: string | null;
 }
+
+/** Выбор действий журнала: явные отметки либо все действия фильтра с исключениями. */
+export type JournalRevertSelectionDto =
+    | { mode: 'ids'; actionIds: string[] }
+    | { mode: 'filter'; source: JournalSource | null; excludedActionIds: string[] };
+
+/** Расчёт состава отмены выбора: связанные действия отменяются вместе с выбранными. */
+export interface JournalRevertPlanDto {
+    draftRevision: number;
+    fingerprint: string;
+    selectedCount: number;
+    related: JournalActionDto[];
+    affectedSources: JournalSource[];
+    blockedReason: string | null;
+}

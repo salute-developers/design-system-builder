@@ -153,6 +153,8 @@
         ["GET", "/{designSystemId}/changes/actions/{actionId}", "JournalActionDetailQuery", "JournalActionDetailResponse", 200, "design-systems:read", null],
         ["POST", "/{designSystemId}/changes/actions/{actionId}/revert", "RevertJournalActionRequest", "OkResponse", 200, "design-systems:write", null],
         ["POST", "/{designSystemId}/changes/revert-draft", "RevertJournalDraftRequest", "OkResponse", 200, "design-systems:write", null],
+        ["POST", "/{designSystemId}/changes/revert-selection/preview", "RevertJournalSelectionRequest", "JournalRevertPlanResponse", 200, "design-systems:write", null],
+        ["POST", "/{designSystemId}/changes/revert-selection", "RevertJournalSelectionRequest", "OkResponse", 200, "design-systems:write", null],
         ["GET", "/{designSystemId}/changes/token-ids", "ChangedTokenIdsQuery", "ChangedTokenIdsResponse", 200, "design-systems:read", null],
         ["POST", "/{designSystemId}/changes/revert", "RevertDraftChangesRequest", "OkResponse", 200, "design-systems:write", null],
         ["POST", "/{designSystemId}/changes/revert-by-address", "AddressedRevertRequest", "OkResponse", 200, "design-systems:write", null],

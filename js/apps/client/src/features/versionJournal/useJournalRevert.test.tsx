@@ -6,6 +6,7 @@ import type { JournalActionViewModel } from './journalPresenter';
 const operations = vi.hoisted(() => ({
     revertChange: vi.fn(), revertChanges: vi.fn(), revertAction: vi.fn(), actionDetails: vi.fn(),
     waitForDraftAutosaveIdle: vi.fn(), revertDraft: vi.fn(),
+    planSelectionRevert: vi.fn(), revertSelection: vi.fn(),
 }));
 vi.mock('../../api/versionJournalRepository', () => ({ versionJournalRepository: operations }));
 vi.mock('../../api/draftAutosaveActivity', () => operations);
@@ -35,6 +36,8 @@ beforeEach(() => {
     operations.revertAction.mockReset().mockResolvedValue({});
     operations.revertDraft.mockReset().mockResolvedValue({});
     operations.actionDetails.mockReset();
+    operations.planSelectionRevert.mockReset();
+    operations.revertSelection.mockReset().mockResolvedValue({});
     operations.waitForDraftAutosaveIdle.mockReset().mockResolvedValue(undefined);
 });
 
@@ -164,4 +167,75 @@ it.each(['created', 'deleted'] as const)('legacy %s style pair uses one atomic a
         operation === 'created' ? [link, primary] : [primary, link]);
     expect(operations.revertChange).not.toHaveBeenCalled();
     expect(operations.revertAction).not.toHaveBeenCalled();
+});
+
+const selection = { mode: 'ids' as const, actionIds: ['a', 'b'] };
+const plan = {
+    draftRevision: 8, fingerprint: 'print', selectedCount: 2, related: [], affectedSources: ['colors'],
+    blockedReason: null,
+};
+
+it('ждёт автосохранения до расчёта и отправляет команду с редакцией и отпечатком расчёта', async () => {
+    const order: string[] = [];
+    operations.waitForDraftAutosaveIdle.mockImplementation(async () => { order.push('autosave'); });
+    operations.planSelectionRevert.mockImplementation(async () => { order.push('plan'); return plan; });
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useJournalRevert(context, reload, refresh));
+    await act(async () => result.current.requestSelectionRevert(selection, () => ({ draftId: 'draft', draftRevision: 7 })));
+    expect(order.slice(0, 2)).toEqual(['autosave', 'plan']);
+    expect(operations.planSelectionRevert).toHaveBeenCalledWith(context, 'draft', 7, selection);
+    expect(result.current.confirmation).toMatchObject({ kind: 'selection', plan });
+    await act(() => result.current.confirm());
+    expect(operations.revertSelection).toHaveBeenCalledExactlyOnceWith(context, 'draft', 8, selection, 'print');
+    expect(refresh).toHaveBeenCalledWith([], { outcome: 'unknown' });
+    expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('не подтверждает отмену, пока расчёт не готов или выбор нельзя отменить', async () => {
+    let resolve: (value: typeof plan) => void = () => undefined;
+    operations.planSelectionRevert.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const { result } = renderHook(() => useJournalRevert(context, vi.fn().mockResolvedValue(undefined)));
+    await act(async () => result.current.requestSelectionRevert(selection, () => ({ draftId: 'draft', draftRevision: 7 })));
+    await act(() => result.current.confirm());
+    expect(operations.revertSelection).not.toHaveBeenCalled();
+    expect(result.current.confirmation?.kind).toBe('selection');
+    await act(async () => resolve({ ...plan, blockedReason: 'REVERT_DEPENDENCY_CONFLICT' }));
+    await act(() => result.current.confirm());
+    expect(operations.revertSelection).not.toHaveBeenCalled();
+});
+
+it('устаревший черновик при расчёте закрывает окно, перечитывает журнал и не отправляет команду', async () => {
+    operations.planSelectionRevert
+        .mockRejectedValueOnce({ isAxiosError: true, response: { data: { code: 'DRAFT_CHANGED' } } })
+        .mockResolvedValueOnce(plan);
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useJournalRevert(context, reload));
+    await act(async () => result.current.requestSelectionRevert(selection, () => ({ draftId: 'draft', draftRevision: 7 })));
+    expect(result.current.confirmation).toBeUndefined();
+    expect(result.current.operationError).toContain('Черновик изменился');
+    expect(reload).toHaveBeenCalledTimes(1);
+    await act(async () => result.current.requestSelectionRevert(selection, () => ({ draftId: 'draft', draftRevision: 9 })));
+    expect(operations.planSelectionRevert).toHaveBeenLastCalledWith(context, 'draft', 9, selection);
+    expect(result.current.confirmation).toMatchObject({ plan });
+    expect(operations.revertSelection).not.toHaveBeenCalled();
+});
+
+it('слишком большой выбор объясняет предел, а отказ команды не повторяется', async () => {
+    operations.planSelectionRevert.mockRejectedValueOnce({
+        isAxiosError: true, response: { data: { code: 'REVERT_SELECTION_TOO_LARGE' } },
+    });
+    const reload = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useJournalRevert(context, reload));
+    await act(async () => result.current.requestSelectionRevert(selection, () => ({ draftId: 'draft', draftRevision: 7 })));
+    expect(result.current.confirmation).toMatchObject({ planError: expect.stringContaining('Сузьте выбор') });
+
+    operations.planSelectionRevert.mockResolvedValueOnce(plan);
+    operations.revertSelection.mockRejectedValueOnce({
+        isAxiosError: true, response: { data: { code: 'REVERT_SELECTION_STALE' } },
+    });
+    await act(async () => result.current.requestSelectionRevert(selection, () => ({ draftId: 'draft', draftRevision: 7 })));
+    await act(() => result.current.confirm());
+    expect(operations.revertSelection).toHaveBeenCalledTimes(1);
+    expect(result.current.operationError).toContain('Состав отмены изменился');
 });

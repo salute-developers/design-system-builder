@@ -43,6 +43,7 @@ fun Route.designSystemChangeRoutes(
 ) {
     journalActionListRoute(evaluator, list)
     journalRevertRoutes(evaluator, revertBatch, json)
+    journalSelectionRoutes(evaluator, revertBatch, json)
     listChangeRoute(evaluator, list)
     summaryChangeRoute(evaluator, list)
     tokenIdsRoute(evaluator, list)

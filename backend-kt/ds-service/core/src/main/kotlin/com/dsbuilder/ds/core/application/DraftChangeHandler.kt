@@ -14,6 +14,9 @@ interface DraftChangeHandler {
     /** Необязательный пакетный индекс кандидатов; отсутствие не позволяет пропускать обработчик. */
     val candidateIndex: DraftChangeCandidateIndex? get() = null
 
+    /** Таблицы устойчивой сущности и её редакций; `null` — поиск зависимостей отмены по внешним ключам недоступен. */
+    val tables: DraftChangeTables? get() = null
+
     /** Блокирует предметного родителя до общей блокировки сущности при составной отмене. */
     fun prepareRevert(designSystemId: UUID, entityId: UUID): Boolean = true
 

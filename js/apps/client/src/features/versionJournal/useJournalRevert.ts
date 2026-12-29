@@ -4,7 +4,11 @@ import type { DraftChangeDto, EditorContextKey } from '../../api/editorContracts
 import { waitForDraftAutosaveIdle } from '../../api/draftAutosaveActivity';
 import { versionJournalRepository as repository } from '../../api/versionJournalRepository';
 import type { JournalActionViewModel } from './journalPresenter';
-import type { JournalSource } from '../../api/journalActionContracts';
+import type {
+    JournalRevertPlanDto,
+    JournalRevertSelectionDto,
+    JournalSource,
+} from '../../api/journalActionContracts';
 import { errorCode } from './useJournal';
 
 const revertErrors: Record<string, string> = {
@@ -14,7 +18,22 @@ const revertErrors: Record<string, string> = {
     DRAFT_CHANGED: 'Черновик изменился. Проверьте актуальные данные и повторите действие.',
     GROUP_REVERT_REQUIRED: 'Изменение теперь входит в пакет. Выберите группу в обновлённом журнале.',
     JOURNAL_GROUP_STALE: 'Состав группы изменился. Проверьте актуальные данные.',
+    REVERT_SELECTION_STALE: 'Состав отмены изменился. Журнал обновлён; проверьте выбор ещё раз.',
+    REVERT_SELECTION_TOO_LARGE:
+        'Выбрано слишком много связанных изменений. Сузьте выбор или отмените раздел либо весь черновик.',
 };
+
+/** Черновик, на котором рассчитывается отмена выбора; читается заново при повторе расчёта. */
+export type JournalDraftCursor = () => { draftId: string; draftRevision: number } | undefined;
+
+/** Подтверждение отмены выбора: расчёт загружается, завершился ошибкой или готов. */
+export interface JournalSelectionConfirmation {
+    kind: 'selection';
+    selection: JournalRevertSelectionDto;
+    draftId?: string;
+    plan?: JournalRevertPlanDto;
+    planError?: string;
+}
 const revertError = (cause: unknown) =>
     revertErrors[errorCode(cause) ?? ''] ?? 'Не удалось полностью отменить изменение. Журнал обновлён.';
 
@@ -40,7 +59,10 @@ export const useJournalRevert = (
               count: number;
               affectedSources: JournalSource[];
           }
+        | JournalSelectionConfirmation
     >();
+    const draftCursor = useRef<JournalDraftCursor>();
+    const planRequest = useRef(0);
     const pendingError = useRef<string>();
     const running = useRef(false);
     const unknownOutcome = useRef(false);
@@ -173,11 +195,60 @@ export const useJournalRevert = (
         }
         await finishRefresh(pendingRefresh.current);
     };
+    /** Дожидается автосохранения и рассчитывает состав отмены выбора на актуальной редакции черновика. */
+    const planSelection = async (selection: JournalRevertSelectionDto) => {
+        if (!context) return;
+        const request = ++planRequest.current;
+        setConfirmation({ kind: 'selection', selection });
+        try {
+            await waitForDraftAutosaveIdle(context, 10_000);
+            const draft = draftCursor.current?.();
+            if (!draft) throw new Error('Черновик недоступен');
+            const plan = await repository.planSelectionRevert(context, draft.draftId, draft.draftRevision, selection);
+            if (request !== planRequest.current) return;
+            setConfirmation({ kind: 'selection', selection, draftId: draft.draftId, plan });
+        } catch (cause) {
+            if (request !== planRequest.current) return;
+            const code = errorCode(cause);
+            const planError =
+                revertErrors[code ?? ''] ?? 'Не удалось рассчитать изменения, которые затронет отмена. Повторите расчёт.';
+            // Устаревший журнал перечитывается, а выбор на странице сбрасывается: окно со старым выбором закрываем.
+            if (code !== 'DRAFT_CHANGED') return setConfirmation({ kind: 'selection', selection, planError });
+            setConfirmation(undefined);
+            setOperationError(planError);
+            await reload.current().catch(() => undefined);
+        }
+    };
+    /** Отправляет подтверждённый расчёт; готовность расчёта проверяет `confirm`. */
+    const resetSelection = async (selected: JournalSelectionConfirmation, plan: JournalRevertPlanDto) => {
+        if (!context || running.current || refreshFailed) return;
+        running.current = true;
+        setReverting('selection');
+        setOperationError(undefined);
+        pendingError.current = undefined;
+        unknownOutcome.current = true;
+        pendingRefresh.current = { key: 'selection', changes: [] };
+        try {
+            await waitForDraftAutosaveIdle(context, 10_000);
+            await repository.revertSelection(
+                context,
+                selected.draftId!,
+                plan.draftRevision,
+                selected.selection,
+                plan.fingerprint,
+            );
+        } catch (cause) {
+            pendingError.current = revertError(cause);
+        }
+        await finishRefresh(pendingRefresh.current);
+    };
     const confirm = async () => {
         const selected = confirmation;
+        if (selected?.kind === 'selection' && (!selected.plan || selected.plan.blockedReason)) return;
         setConfirmation(undefined);
         if (!selected) return;
-        if (selected.kind === 'group') await execute(selected.action);
+        if (selected.kind === 'selection') await resetSelection(selected, selected.plan!);
+        else if (selected.kind === 'group') await execute(selected.action);
         else
             await resetDraft(
                 selected.draftId,
@@ -200,7 +271,16 @@ export const useJournalRevert = (
         retryRefresh,
         confirmation,
         confirm,
-        cancelConfirmation: () => setConfirmation(undefined),
+        cancelConfirmation: () => {
+            planRequest.current++;
+            setConfirmation(undefined);
+        },
+        /** Открывает подтверждение отмены выбора и запускает расчёт связанных изменений; повторяет расчёт после ошибки. */
+        requestSelectionRevert: (selection: JournalRevertSelectionDto, cursor: JournalDraftCursor) => {
+            if (running.current || refreshFailed) return;
+            draftCursor.current = cursor;
+            void planSelection(selection);
+        },
         requestDraftReset: (draftId: string, revision: number) => setConfirmation({ kind: 'draft', draftId, revision }),
         requestSourceReset: (
             draftId: string,

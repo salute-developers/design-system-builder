@@ -18,3 +18,4 @@ export { ActionButton } from './ActionButton';
 export { Divider } from './Divider';
 export { EditorLoading } from './EditorLoading';
 export { AutosaveIndicator } from './AutosaveIndicator';
+export { Checkbox } from './Checkbox';

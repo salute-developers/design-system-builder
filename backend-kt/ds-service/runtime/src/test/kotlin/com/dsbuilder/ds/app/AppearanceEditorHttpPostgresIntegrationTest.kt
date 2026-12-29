@@ -31,6 +31,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -1157,6 +1158,48 @@ class AppearanceEditorHttpPostgresIntegrationTest {
         assertEquals(HttpStatusCode.Conflict, reverted.status, reverted.bodyAsText())
         assertEquals("REVERT_DEPENDENCY_CONFLICT", code(reverted))
         assertEquals(listOf("shape", "size", "view"), axisNames(model(fixture.appearance)).sorted())
+    }
+
+    @Test
+    fun `selection revert of an axis creation shows and reverts the values that depend on it`() = withService {
+        val fixture = fixture()
+        val added =
+            post(
+                "/api/design-systems/${fixture.ds}/appearances/${fixture.appearance}/axes",
+                """{"name":"shape","values":["square"]}""",
+            )
+        assertEquals(HttpStatusCode.Created, added.status, added.bodyAsText())
+        val padding = property("padding", "dimension")
+        val square = styleOf(model(fixture.appearance), "shape", "square")
+        assertEquals(HttpStatusCode.OK, setValue(fixture.appearance, padding, listOf(square), value = "4").status)
+        val actions = json.parseToJsonElement(get("/api/design-systems/${fixture.ds}/changes/actions").bodyAsText())
+            .jsonObject.getValue("items").jsonArray.map { it.jsonObject }
+        val creation = actions.first { it.string("entityType") == "appearance-variation" }.string("actionId")
+        val draft = json.parseToJsonElement(get("/api/design-systems/${fixture.ds}").bodyAsText()).jsonObject
+        fun body(fingerprint: String? = null) = JsonObject(
+            mapOf(
+                "draftId" to draft.getValue("draftId"),
+                "draftRevision" to draft.getValue("draftRevision"),
+                "selection" to JsonObject(
+                    mapOf("mode" to JsonPrimitive("ids"), "actionIds" to JsonArray(listOf(JsonPrimitive(creation)))),
+                ),
+            ) + listOfNotNull(fingerprint?.let { "fingerprint" to JsonPrimitive(it) }),
+        ).toString()
+
+        val previewed = post("/api/design-systems/${fixture.ds}/changes/revert-selection/preview", body())
+        assertEquals(HttpStatusCode.OK, previewed.status, previewed.bodyAsText())
+        val plan = json.parseToJsonElement(previewed.bodyAsText()).jsonObject
+        assertEquals(JsonNull, plan.getValue("blockedReason"), plan.toString())
+        assertTrue(plan.getValue("related").jsonArray.isNotEmpty(), plan.toString())
+        assertEquals(listOf("shape", "size", "view"), axisNames(model(fixture.appearance)).sorted())
+
+        val reverted = post(
+            "/api/design-systems/${fixture.ds}/changes/revert-selection",
+            body(plan.string("fingerprint")),
+            "selection-axis",
+        )
+        assertEquals(HttpStatusCode.OK, reverted.status, reverted.bodyAsText())
+        assertEquals(listOf("size", "view"), axisNames(model(fixture.appearance)).sorted())
     }
 
     // ── импорт и права ─────────────────────────────────────────────────────────────────────────────

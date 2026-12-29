@@ -1323,6 +1323,81 @@ paths:
         '409':
           description: DRAFT_CHANGED, JOURNAL_GROUP_STALE, REVERT_DEPENDENCY_CONFLICT или IDEMPOTENCY_KEY_REUSED
       x-permission: design-systems:write
+  "/api/design-systems/{designSystemId}/changes/revert-selection/preview":
+    post:
+      tags: [Design Systems]
+      summary: Рассчитать состав отмены выбранных действий журнала
+      description: >-
+        Вычисляет выбранные действия по снимку активного черновика и все связанные действия, которые будут
+        отменены вместе с ними: зависимости по внешним ключам и адреса, затронутые пробной отменой. Пробная
+        отмена всегда откатывается; данные и записи повторяемости не меняются. blockedReason не null, если
+        состав нельзя отменить. Ответ содержит draftRevision и fingerprint для команды отмены.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevertJournalSelectionRequest'}
+      responses:
+        '200':
+          description: Состав отмены рассчитан
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JournalRevertPlanResponse'}
+        '400':
+          description: Неверное или слишком большое тело, выбор, источник либо опубликованная версия (historical_version_read_only)
+        '403':
+          description: Недостаточно прав на изменение
+        '404':
+          description: Дизайн-система отсутствует
+        '409':
+          description: DRAFT_CHANGED — черновик изменился или выбранного действия нет в снимке
+        '422':
+          description: REVERT_SELECTION_TOO_LARGE — состав больше 2000 действий, 20000 участников или 10 шагов
+      x-permission: design-systems:write
+  "/api/design-systems/{designSystemId}/changes/revert-selection":
+    post:
+      tags: [Design Systems]
+      summary: Отменить выбранные действия журнала вместе со связанными
+      description: >-
+        Под блокировкой заново вычисляет состав по тем же правилам, что расчёт, сверяет draftRevision и
+        fingerprint и отменяет выбранные и связанные действия одной транзакцией. Пакеты отменяются целиком,
+        самостоятельное действие параметра — своими путями.
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevertJournalSelectionRequest'}
+      responses:
+        '200':
+          description: Отмена завершена целиком
+          headers:
+            X-DS-Mutation-Metadata:
+              $ref: '#/components/headers/MutationMetadata'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OkResponse'}
+        '400':
+          description: Неверный запрос, отсутствующий Idempotency-Key или невосстановимые пути частичного участника (invalid_revert_paths)
+        '403':
+          description: Недостаточно прав на изменение
+        '404':
+          description: Дизайн-система отсутствует
+        '409':
+          description: DRAFT_CHANGED, REVERT_SELECTION_STALE (в том числе без fingerprint расчёта), REVERT_DEPENDENCY_CONFLICT или IDEMPOTENCY_KEY_REUSED
+        '422':
+          description: REVERT_SELECTION_TOO_LARGE или отказ проверки перед фиксацией
+      x-permission: design-systems:write
   "/api/design-systems/{designSystemId}/changes":
     get:
       tags:
@@ -17595,6 +17670,57 @@ components:
           nullable: true
           enum: [themes, palette, colors, typography, sizes, components, documentation]
           description: Отсутствие или null означает полный сброс; значение ограничивает выбор действий разделом.
+    RevertJournalSelectionRequest:
+      type: object
+      additionalProperties: false
+      required: [draftId, draftRevision, selection]
+      properties:
+        draftId: {type: string, format: uuid}
+        draftRevision: {type: integer, format: int64, minimum: 0}
+        selection: {$ref: '#/components/schemas/JournalRevertSelection'}
+        fingerprint:
+          type: string
+          maxLength: 128
+          description: Отпечаток из ответа расчёта; без него команда отмены отвечает 409 REVERT_SELECTION_STALE.
+    JournalRevertSelection:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      description: >-
+        mode=ids — 1–200 различных actionIds. mode=filter — все действия раздела source (null — всех разделов)
+        во всём снимке, кроме не более 200 excludedActionIds; исключения вне снимка пропускаются.
+      properties:
+        mode: {type: string, enum: [ids, filter]}
+        actionIds:
+          type: array
+          maxItems: 200
+          items: {type: string, maxLength: 8192}
+        source:
+          type: string
+          nullable: true
+          enum: [themes, palette, colors, typography, sizes, components, documentation]
+        excludedActionIds:
+          type: array
+          maxItems: 200
+          items: {type: string, maxLength: 8192}
+    JournalRevertPlanResponse:
+      type: object
+      required: [draftRevision, fingerprint, selectedCount, related, affectedSources, blockedReason]
+      properties:
+        draftRevision: {type: integer, format: int64}
+        fingerprint: {type: string}
+        selectedCount: {type: integer}
+        related:
+          type: array
+          description: Все связанные действия, которые будут отменены вместе с выбранными, в порядке журнала.
+          items: { $ref: '#/components/schemas/JournalAction' }
+        affectedSources:
+          type: array
+          items: {type: string}
+        blockedReason:
+          type: string
+          nullable: true
+          description: Код неустранимого отказа, например REVERT_DEPENDENCY_CONFLICT.
     JournalActionPage:
       type: object
       required: [items, context, snapshot]

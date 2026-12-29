@@ -2,6 +2,7 @@ package com.dsbuilder.ds.core.data
 
 import com.dsbuilder.ds.core.application.DraftChangeHandler
 import com.dsbuilder.ds.core.application.DraftChangeSnapshot
+import com.dsbuilder.ds.core.application.DraftChangeTables
 import com.dsbuilder.ds.core.application.DraftSubjectChange
 import com.dsbuilder.ds.core.application.JournalProjectionHandler
 import com.dsbuilder.ds.core.application.TenantScopedDraftChangeHandler
@@ -42,6 +43,19 @@ class ExposedDraftChangeHandler(
     private val stableTenantId: Column<UUID>? = null,
 ) : DraftChangeHandler, TenantScopedDraftChangeHandler, JournalProjectionHandler {
     override val supportsAddressedRevert: Boolean = true
+
+    // Имена объявлены в нижнем регистре, как в миграциях; подключение к базе для них не требуется.
+    override val tables by lazy {
+        DraftChangeTables(
+            stableTable.tableName,
+            stableId.name,
+            revisionTable.tableName,
+            revisionEntityId.name,
+            revisionVersionId.name,
+            revisionSequenceNumber.name,
+            revisionDeleted.name,
+        )
+    }
     override val candidateIndex = ExposedDraftCandidateIndex(entityType, revisionTable, revisionSequenceNumber)
 
     override fun describe(
