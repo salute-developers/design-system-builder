@@ -56,6 +56,7 @@ export const StepColorEditor = ({
                 title: 'Цвет изменён',
                 text: `${value.displayName} #${target.step} — ${hex}. Цвет отличается от брендовой палитры.`,
             }),
+            { recompute: { groupId: group.id, slot: ramp.slot, step: target.step } },
         );
         if (done) editor.setStepEditor(null);
     };

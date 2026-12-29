@@ -195,6 +195,7 @@ const RampPopover = ({
                 title: 'Палитра заменена',
                 text: `${value.displayName} заменена только в группе ${group.label}. Связи сохранены.`,
             }),
+            { recompute: { groupId: group.id, slot: ramp.slot } },
         );
         // Как в прототипе, окно остаётся открытым: новая растяжка отмечена «Текущая», можно выбрать другую.
     };
@@ -215,6 +216,7 @@ const RampPopover = ({
                 title: 'Палитра перестроена',
                 text: `${value.displayName} перестроена в текущей группе. Связи семантических токенов сохранены.`,
             }),
+            { recompute: { groupId: group.id, slot: ramp.slot } },
         );
         if (done) editor.setPopover(null);
     };

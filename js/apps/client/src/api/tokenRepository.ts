@@ -244,6 +244,20 @@ export const tokenRepository = {
         };
     },
 
+    /**
+     * Значения выбранных токенов темы с признаками `overridden` и `detached`; цвета разрешены по палитре темы. Чтение
+     * идёт мимо кэша: оно нужно сразу после операции палитры, которая меняет разрешённые цвета.
+     */
+    async loadTenantValues(context: EditorContextKey, tokenIds: string[], signal?: AbortSignal) {
+        const request = readRequest(context, signal);
+        return (
+            await http.get<TenantTokenValueDto[]>(
+                `${apiRoot(context.projectId, context.designSystemId)}/tenants/${context.tenantId}/token-values`,
+                { ...request, params: { ...request.params, tokenIds: tokenIds.join(',') } },
+            )
+        ).data;
+    },
+
     async saveTokenMutation(
         context: EditorContextKey,
         tokenId: string | undefined,

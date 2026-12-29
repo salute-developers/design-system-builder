@@ -134,16 +134,27 @@ const RemoveRampDialog = ({
         (item) => item.id !== group.id && item.ramps.some((other) => sameRamp(other.slot, slot)),
     );
     const remove = async (strategy?: 'replace' | 'detach', replacement?: PaletteRampRef) => {
+        // Связи удаляемого слота для пересчёта читаются прямо перед операцией, а не берутся из списка окна: он мог
+        // ещё не загрузиться. Без связей операция не выполняется.
+        const replacing = strategy === 'replace';
+        const recompute = { groupId: group.id, slot, previousLinks: [] as PaletteLink[] };
         const done = await editor.run(
-            (editRevision) =>
-                paletteRepository.removeRamp(context, group.id, slot, { strategy, replacement, editRevision }),
+            async (editRevision) => {
+                if (replacing)
+                    recompute.previousLinks = await paletteRepository.links(context, { slot, groupId: group.id });
+                return paletteRepository.removeRamp(context, group.id, slot, { strategy, replacement, editRevision });
+            },
             (value) => ({
                 title: 'Палитра убрана из группы',
                 text: value.reassigned
                     ? `${ramp.displayName} убрана из группы ${group.label}. Переназначено связей: ${value.reassigned}.`
                     : `${ramp.displayName} убрана из группы ${group.label}.`,
             }),
-            { tokensChanged: Boolean(strategy) },
+            {
+                tokensChanged: Boolean(strategy),
+                // Состояния пересчитываются только при замене.
+                recompute: replacing ? recompute : undefined,
+            },
         );
         if (done) {
             editor.setSelection(null);

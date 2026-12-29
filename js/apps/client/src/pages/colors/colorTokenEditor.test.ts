@@ -514,3 +514,10 @@ describe('редактор цветовых токенов: состояния',
         expect(viewOf(session).states?.map((item) => item.state)).toEqual(['active']);
     });
 });
+
+describe('stateValue: цвет без правила формулы', () => {
+    it('новое состояние получает значение токена, а не белый', () => {
+        expect(stateValue('#F2F9FD', 'outline', 'default', 'dark', 'hover')).toBe('#F2F9FD');
+        expect(stateValue('#F2F9FD', 'outline', 'default', 'dark', 'active')).toBe('#F2F9FD');
+    });
+});

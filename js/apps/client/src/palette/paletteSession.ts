@@ -193,6 +193,15 @@ export const paletteRepository: PaletteRepository =
     });
 
 /**
+ * Сохранённые цветовые токены открытой темы [context] и те из них, у которых есть запись черновика клиента; `null`,
+ * если тема не открыта в редакторе.
+ */
+export const paletteSessionTokens = (context: PaletteContext) => {
+    const current = sessionFor(context);
+    return current ? { tokens: current.tokens, drafted: draftedTokenIds(current) } : null;
+};
+
+/**
  * Связи растяжки группы по значениям черновика (режим `api`): `added` — пары «токен, режим» новых токенов, которых
  * сервер не знает и не учёл в `linkedCount`; `any` — есть ли черновые связи вообще. В режиме `local` черновик уже
  * учтён в `linkedCount`.
