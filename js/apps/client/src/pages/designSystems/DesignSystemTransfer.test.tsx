@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError, designSystemsApi, projectsApi, type ProjectDto, type ProjectRole } from '../../api';
-import { tokenRepository } from '../../api/tokenRepository';
 import { designSystemsApi as designSystemsData } from '../../modules/designSystems/data/designSystemsApi';
 import { can } from '../../modules/projects/domain/permissions';
 import { themesApi } from '../../modules/themes/data/themesApi';
@@ -21,15 +20,7 @@ const project = (role: ProjectRole, status: ProjectDto['status'] = 'active'): Pr
     updatedAt: '2026-01-01T00:00:00Z',
 });
 
-const themeFile = {
-    meta: {
-        name: 'brand',
-        version: '1.0.0',
-        tokens: [{ type: 'color', name: 'light.text.primary', displayName: 'Primary', tags: ['text'], enabled: true }],
-        color: { mode: [] },
-    },
-    variations: { color: { web: { 'light.text.primary': '#FFFFFF' } } },
-};
+const themeFile = { meta: { name: 'brand', tokens: [] } };
 
 const renderAt = (path: string) =>
     render(
@@ -146,15 +137,15 @@ describe('design system import and export', () => {
         vi.spyOn(designSystemsApi, 'list').mockResolvedValue([
             { id: 'ds-1', projectId: 'project-1', name: 'brand', tenantCount: 2, themePreviews: [] },
         ]);
-        vi.spyOn(themesApi, 'list').mockResolvedValue([
-            { id: 'theme-1', designSystemId: 'ds-1', name: 'other', editRevision: 0, colorConfig: {} },
-            { id: 'theme-2', designSystemId: 'ds-1', name: 'brand_default', editRevision: 0, colorConfig: {} },
-        ] as never);
         const exported = vi
-            .spyOn(tokenRepository, 'loadTokenData')
-            .mockResolvedValue({ themeData: themeFile } as never);
+            .spyOn(designSystemsData, 'exportArchive')
+            .mockResolvedValue({ blob: new Blob(['zip']), fileName: null });
         const createObjectURL = vi.fn(() => 'blob:theme');
         Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+        const names: string[] = [];
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+            names.push(this.download);
+        });
         renderAt('/projects/project-1');
 
         fireEvent.click(await screen.findByRole('button', { name: 'Действия: brand' }));
@@ -164,14 +155,9 @@ describe('design system import and export', () => {
             return;
         }
         fireEvent.click(item!);
-        await waitFor(() =>
-            expect(exported).toHaveBeenCalledWith({
-                projectId: 'project-1',
-                designSystemId: 'ds-1',
-                tenantId: 'theme-2',
-            }),
-        );
+        await waitFor(() => expect(exported).toHaveBeenCalledWith('project-1', 'ds-1', undefined));
         await waitFor(() => expect(createObjectURL).toHaveBeenCalled());
+        expect(names).toEqual(['brand.zip']);
         await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     });
 });

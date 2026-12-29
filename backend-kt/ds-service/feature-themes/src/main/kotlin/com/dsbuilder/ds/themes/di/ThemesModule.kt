@@ -11,6 +11,7 @@ import com.dsbuilder.ds.core.application.JournalValuePresenter
 import com.dsbuilder.ds.core.application.TokenRevertListener
 import com.dsbuilder.ds.core.application.TokenValueReadPolicy
 import com.dsbuilder.ds.core.application.TokenValueWritePolicy
+import com.dsbuilder.ds.themes.application.ArchivedDefinitionWriter
 import com.dsbuilder.ds.themes.application.CreateTenantUseCase
 import com.dsbuilder.ds.themes.application.DeleteTenantUseCase
 import com.dsbuilder.ds.themes.application.DuplicateTenantUseCase
@@ -76,6 +77,7 @@ import com.dsbuilder.ds.themes.application.typography.TypographyTokenValueWriteP
 import com.dsbuilder.ds.themes.application.typography.TypographyUsageRepository
 import com.dsbuilder.ds.themes.application.typography.UpdateTypographyStyleUseCase
 import com.dsbuilder.ds.themes.data.ColorJournalValuePresenter
+import com.dsbuilder.ds.themes.data.ExposedArchivedDefinitionWriter
 import com.dsbuilder.ds.themes.data.ExposedColorTokenRepository
 import com.dsbuilder.ds.themes.data.ExposedLiteralValueBatchReverter
 import com.dsbuilder.ds.themes.data.ExposedSizeTokenRepository
@@ -118,6 +120,7 @@ val themesModule = module {
     single<DraftChangeDependencyValidator>(named("palette-revert")) { PaletteRevertDependencyValidator() }
     single<TenantRepository> { ExposedTenantRepository() }
     single<TenantTokenValueInitializer> { GeneratedTenantTokenValueInitializer() }
+    single<ArchivedDefinitionWriter> { ExposedArchivedDefinitionWriter(get()) }
     factory { ListTenantsUseCase(get(), get(), get()) }
     factory { GetTenantUseCase(get(), get(), get()) }
     factory {

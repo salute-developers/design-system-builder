@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import { ApiError } from '../../api';
+import { downloadDesignSystemArchive } from '../../modules/designSystems/application/downloadDesignSystemArchive';
 import { themesApi } from '../../modules/themes/data/themesApi';
 import type { ThemeProfile, ThemeTenant } from '../../modules/themes/domain/theme';
 import { normalizeThemeName, themeProfileLabels } from '../../modules/themes/domain/themeProfiles';
 import { DuplicateThemeDialog } from '../themes/DuplicateThemeDialog';
 import { getCreateThemeError } from '../themes/createThemeError';
+import { ImportThemesDialog } from './ImportThemesDialog';
 
 const nameError = (error: unknown) =>
     getCreateThemeError(error).replace('Не удалось создать тему', 'Не удалось переименовать тему');
@@ -16,6 +19,8 @@ const ThemeRow = ({
     theme,
     canWrite,
     canDelete,
+    canExport,
+    systemName,
     highlighted,
     focusName,
     confirmDelete,
@@ -26,6 +31,8 @@ const ThemeRow = ({
     theme: ThemeTenant;
     canWrite: boolean;
     canDelete: boolean;
+    canExport: boolean;
+    systemName: string;
     highlighted: boolean;
     focusName: boolean;
     confirmDelete: boolean;
@@ -39,6 +46,7 @@ const ThemeRow = ({
     const [deleting, setDeleting] = useState(confirmDelete);
     const [confirmation, setConfirmation] = useState('');
     const [removing, setRemoving] = useState(false);
+    const [exporting, setExporting] = useState<'idle' | 'busy' | 'failed'>('idle');
     const inputRef = useRef<HTMLInputElement>(null);
     const rowRef = useRef<HTMLDivElement>(null);
     useEffect(() => setName(theme.name), [theme.name]);
@@ -80,6 +88,22 @@ const ThemeRow = ({
         } catch {
             setError('Не удалось удалить тему. Повторите попытку.');
             setRemoving(false);
+        }
+    };
+
+    const exportTheme = async () => {
+        setExporting('busy');
+        try {
+            await downloadDesignSystemArchive(
+                projectId,
+                { id: theme.designSystemId, name: systemName },
+                { id: theme.id, name: theme.name },
+            );
+            setExporting('idle');
+        } catch (failure) {
+            setExporting('failed');
+            // Причина 409 (данные не помещаются в архив) важнее повтора: повтор её не исправит.
+            if (failure instanceof ApiError && failure.status === 409) setError(failure.message);
         }
     };
 
@@ -135,6 +159,16 @@ const ThemeRow = ({
                 {canWrite && (
                     <button type="button" className="ps-button ps-button-neutral" onClick={onDuplicate}>
                         Дублировать
+                    </button>
+                )}
+                {canExport && (
+                    <button
+                        type="button"
+                        className="ps-button ps-button-neutral"
+                        disabled={exporting === 'busy'}
+                        onClick={() => void exportTheme()}
+                    >
+                        {{ idle: 'Экспортировать', busy: 'Экспортируем…', failed: 'Ошибка, повторить' }[exporting]}
                     </button>
                 )}
                 {canDelete && (
@@ -194,6 +228,9 @@ export const ThemesSettingsSection = ({
     themes,
     canWrite,
     canDelete,
+    canExport = false,
+    canImport = false,
+    systemName = '',
     highlightedId,
     focusName,
     confirmDeleteId,
@@ -204,6 +241,12 @@ export const ThemesSettingsSection = ({
     themes: ThemeTenant[];
     canWrite: boolean;
     canDelete: boolean;
+    /** Экспорт темы ZIP-архивом: только владелец активного проекта вне режима опубликованной версии. */
+    canExport?: boolean;
+    /** Импорт тем из ZIP-архива: те же условия, что у экспорта. */
+    canImport?: boolean;
+    /** Имя дизайн-системы для запасного имени файла экспорта. */
+    systemName?: string;
     highlightedId?: string | null;
     focusName?: boolean;
     confirmDeleteId?: string | null;
@@ -213,6 +256,7 @@ export const ThemesSettingsSection = ({
     const navigate = useNavigate();
     const [, setParams] = useSearchParams();
     const [duplicating, setDuplicating] = useState<ThemeTenant | null>(null);
+    const [importing, setImporting] = useState(false);
     /** Копия из настроек остаётся в списке и выделяется. */
     const showCopy = (copy: ThemeTenant) => {
         setDuplicating(null);
@@ -240,6 +284,13 @@ export const ThemesSettingsSection = ({
     };
     return (
         <section id="settings-themes" className="settings-section ds-themes">
+            {canImport && (
+                <div className="ds-themes-actions">
+                    <button type="button" className="ps-button ps-button-neutral" onClick={() => setImporting(true)}>
+                        Импортировать темы
+                    </button>
+                </div>
+            )}
             {!themes.length && <p className="catalog-meta">В дизайн-системе нет тем.</p>}
             {themes.map((theme) => (
                 <ThemeRow
@@ -248,6 +299,8 @@ export const ThemesSettingsSection = ({
                     theme={theme}
                     canWrite={canWrite}
                     canDelete={canDelete}
+                    canExport={canExport}
+                    systemName={systemName}
                     highlighted={theme.id === highlightedId}
                     focusName={Boolean(focusName) && theme.id === highlightedId}
                     confirmDelete={theme.id === confirmDeleteId}
@@ -257,6 +310,15 @@ export const ThemesSettingsSection = ({
             ))}
             {!canWrite && themes.length > 0 && (
                 <p className="catalog-meta">Переименовывать и дублировать темы может Editor, Maintainer или Owner.</p>
+            )}
+            {importing && (
+                <ImportThemesDialog
+                    projectId={projectId}
+                    designSystemId={designSystemId}
+                    existing={themes.map((theme) => theme.name)}
+                    onClose={() => setImporting(false)}
+                    onImported={() => setImporting(false)}
+                />
             )}
             {duplicating && (
                 <DuplicateThemeDialog

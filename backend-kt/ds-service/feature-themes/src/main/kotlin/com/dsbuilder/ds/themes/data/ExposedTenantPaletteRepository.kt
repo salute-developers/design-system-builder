@@ -10,6 +10,7 @@ import com.dsbuilder.ds.themes.domain.TenantTokenValue
 import com.dsbuilder.ds.themes.domain.ThemeTokenType
 import com.dsbuilder.ds.themes.domain.colortokens.ColorTokenFamily
 import com.dsbuilder.ds.themes.domain.colortokens.ValuePaletteReferences
+import com.dsbuilder.ds.themes.domain.palette.ArchivedTenantPalette
 import com.dsbuilder.ds.themes.domain.palette.DefaultPaletteGroups
 import com.dsbuilder.ds.themes.domain.palette.PaletteAnchor
 import com.dsbuilder.ds.themes.domain.palette.PaletteGroupKind
@@ -107,6 +108,40 @@ class ExposedTenantPaletteRepository : TenantPaletteRepository {
             tokenGroups = source.tokenGroups.mapValues { (_, group) -> ids.getValue(group) },
         )
         save(targetTenantId, before, after)
+    }
+
+    override suspend fun initializeFrom(tenantId: UUID, palette: ArchivedTenantPalette, tokenIds: Map<String, UUID>) {
+        // Шаблон берётся из архива: общая палитра могла измениться между экспортом и импортом.
+        val template = palette.template.entries.sortedBy { it.key.key }
+            .flatMap { (ramp, steps) -> steps.entries.sortedBy { it.key }.map { Triple(ramp, it.key, it.value) } }
+        TenantPaletteTemplateTable.batchInsert(template, ignore = true) { (ramp, step, value) ->
+            this[TenantPaletteTemplateTable.tenantId] = tenantId
+            this[TenantPaletteTemplateTable.type] = ramp.type
+            this[TenantPaletteTemplateTable.shade] = ramp.shade
+            this[TenantPaletteTemplateTable.step] = step
+            this[TenantPaletteTemplateTable.value] = value
+        }
+        initialize(tenantId)
+        val before = paletteState(tenantId)
+        val groups = palette.groups.map { group ->
+            val id = group.systemKey?.let(before::systemGroupId) ?: UUID.randomUUID().toString()
+            id to group
+        }
+        val archived = groups.map { (id, group) -> StoredPaletteGroup(id, group.kind, group.systemKey, group.label) }
+        val missing = before.groups.filter { stored -> archived.none { it.id == stored.id } }
+        val byLabel = groups.associate { (id, group) -> group.label.lowercase() to id }
+        val after = before.copy(
+            groups = archived + missing,
+            // Системные группы, которых нет в архиве, сохраняют растяжки по умолчанию: иначе их ссылки не раскрылись бы.
+            ramps = groups.flatMap { (id, group) ->
+                group.ramps.map { StoredPaletteRamp(id, it.slot, it.source, it.added, it.origin, it.anchor, it.steps) }
+            } + before.ramps.filter { ramp -> missing.any { it.id == ramp.groupId } },
+            tokenGroups = palette.tokenGroups.mapNotNull { (token, label) ->
+                val tokenId = tokenIds[token] ?: return@mapNotNull null
+                tokenId.toString() to byLabel.getValue(label.lowercase())
+            }.toMap(),
+        )
+        save(tenantId, before, after)
     }
 
     private fun tokenGroups(tenantId: UUID): Map<String, String> = TenantPaletteTokenGroupsTable.selectAll()

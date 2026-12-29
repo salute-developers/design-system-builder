@@ -20,6 +20,17 @@ interface TenantPaletteRepository {
      */
     suspend fun copy(sourceTenantId: UUID, targetTenantId: UUID)
 
+    /**
+     * Инициализирует палитру новой темы [tenantId] палитрой из архива [palette]: шаблон архива, системные группы по
+     * ключу, пользовательские группы с новыми идентификаторами в порядке архива, растяжки и привязки токенов по
+     * [tokenIds] (имя определения в нижнем регистре → идентификатор).
+     */
+    suspend fun initializeFrom(
+        tenantId: UUID,
+        palette: com.dsbuilder.ds.themes.domain.palette.ArchivedTenantPalette,
+        tokenIds: Map<String, UUID>,
+    )
+
     /** Копия шаблона палитры темы; пустая, если темы ещё не инициализировали. Доступ к теме проверяет вызывающий. */
     suspend fun template(tenantId: UUID): Map<PaletteRampRef, Map<Int, String>>
 

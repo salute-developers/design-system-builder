@@ -12,6 +12,8 @@ data class ThemeImportResponse(
     val tenantId: String,
     /** Выбранное имя системы. */
     val name: String,
+    /** Созданные темы в порядке архива. */
+    val tenants: List<ImportedTenantResponse> = emptyList(),
 ) {
     companion object {
         /** Формирует DTO ответа. */
@@ -19,6 +21,7 @@ data class ThemeImportResponse(
             value.designSystemId.toString(),
             value.tenantId.toString(),
             value.name,
+            value.tenants.map { ImportedTenantResponse(it.id.toString(), it.name) },
         )
     }
 }

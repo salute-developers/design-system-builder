@@ -2,7 +2,8 @@ package com.dsbuilder.ds.designsystems.data.imports
 
 import com.dsbuilder.ds.core.application.DsFailure
 import com.dsbuilder.ds.core.application.DsResult
-import com.dsbuilder.ds.designsystems.application.ParsedThemeArchive
+import com.dsbuilder.ds.designsystems.application.ParsedDesignSystemArchive
+import com.dsbuilder.ds.designsystems.application.ThemeArchiveLimits
 import com.dsbuilder.ds.designsystems.application.ThemeArchiveReader
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -10,7 +11,7 @@ import java.util.zip.ZipInputStream
 
 /** Ограниченно читает ZIP в память без извлечения файлов в файловую систему. */
 class ZipThemeArchiveReader : ThemeArchiveReader {
-    override suspend fun read(archive: ByteArray): DsResult<ParsedThemeArchive> = try {
+    override suspend fun read(archive: ByteArray): DsResult<ParsedDesignSystemArchive> = try {
         require(archive.size <= MAX_ARCHIVE_BYTES) { TOO_LARGE }
         ThemeArchiveParser(readFiles(archive)).parse()
     } catch (failure: IllegalArgumentException) {
@@ -30,11 +31,11 @@ class ZipThemeArchiveReader : ThemeArchiveReader {
             val paths = hashSetOf<String>()
             while (true) {
                 val entry = zip.nextEntry ?: break
-                require(++count <= 256) { TOO_LARGE }
+                require(++count <= MAX_ENTRIES) { TOO_LARGE }
                 val path = entry.name.removeSuffix("/")
                 validatePath(path)
                 require(paths.add(path)) { "Duplicate ZIP path" }
-                val bytes = readEntry(zip, 64 * 1024 * 1024 - total)
+                val bytes = readEntry(zip, MAX_UNPACKED_BYTES - total)
                 directory.verify(entry)
                 total += bytes.size
                 if (!entry.isDirectory) files[entry.name] = bytes
@@ -75,7 +76,13 @@ class ZipThemeArchiveReader : ThemeArchiveReader {
 
     companion object {
         /** Максимальный размер сжатого архива и одной записи. */
-        const val MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
+        const val MAX_ARCHIVE_BYTES = ThemeArchiveLimits.MAX_ARCHIVE_BYTES
+
+        /** Максимальное число записей ZIP. */
+        const val MAX_ENTRIES = ThemeArchiveLimits.MAX_ENTRIES
+
+        /** Максимальный размер распакованных данных. */
+        const val MAX_UNPACKED_BYTES = ThemeArchiveLimits.MAX_UNPACKED_BYTES
 
         /** Стабильный код превышения лимита. */
         const val TOO_LARGE = "THEME_ARCHIVE_TOO_LARGE"

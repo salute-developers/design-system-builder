@@ -252,7 +252,7 @@ internal class GatewayRequestHandler(
         call.response.header(
             HttpHeaders.AccessControlExposeHeaders,
             "X-DS-Journal-Total, X-DS-Mutation-Metadata, X-DS-Mutation-Metadata-Truncated, " +
-                "X-DS-Read-Context, X-DS-Page-Limit, X-DS-Next-Cursor, ETag, Location",
+                "X-DS-Read-Context, X-DS-Page-Limit, X-DS-Next-Cursor, ETag, Location, Content-Disposition",
         )
         call.response.header("X-Request-Id", UUID.randomUUID().toString())
     }

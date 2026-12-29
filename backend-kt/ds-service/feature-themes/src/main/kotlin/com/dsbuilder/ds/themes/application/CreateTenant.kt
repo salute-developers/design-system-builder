@@ -16,4 +16,6 @@ data class CreateTenant(
     val colorConfiguration: ColorConfiguration,
     /** Значения, которые заменяют начальные значения профиля для своих комбинаций `tokenId + platform + mode`. */
     val initialValues: List<TenantTokenValueInput> = emptyList(),
+    /** Палитра, признаки и хранимая форма значений темы, создаваемой из архива дизайн-системы. */
+    val archive: ArchivedTenantInput? = null,
 )

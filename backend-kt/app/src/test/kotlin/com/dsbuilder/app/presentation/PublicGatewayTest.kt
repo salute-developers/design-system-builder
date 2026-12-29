@@ -239,7 +239,13 @@ class PublicGatewayTest {
         application { installPublicGateway(configuration, authorizer) }
         val denied = client.get("/api/projects") { header("Origin", "http://localhost:5173") }
         assertEquals("http://localhost:5173", denied.headers["Access-Control-Allow-Origin"])
-        for (name in listOf("X-DS-Read-Context", "X-DS-Page-Limit", "X-DS-Next-Cursor", "X-DS-Journal-Total")) {
+        for (name in listOf(
+            "X-DS-Read-Context",
+            "X-DS-Page-Limit",
+            "X-DS-Next-Cursor",
+            "X-DS-Journal-Total",
+            "Content-Disposition",
+        )) {
             assertTrue(name in denied.headers["Access-Control-Expose-Headers"].orEmpty())
         }
         repeat(40) {

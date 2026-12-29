@@ -2,7 +2,9 @@ package com.dsbuilder.ds.themes.data
 
 import com.dsbuilder.ds.core.data.JournalStatisticsRefresh
 import com.dsbuilder.ds.core.data.SubjectMutationPaths
+import com.dsbuilder.ds.themes.application.ArchivedValueFlags
 import com.dsbuilder.ds.themes.application.TenantTokenValueInitializer
+import com.dsbuilder.ds.themes.application.TenantValueKey
 import com.dsbuilder.ds.themes.domain.ColorConfiguration
 import com.dsbuilder.ds.themes.domain.Tenant
 import com.dsbuilder.ds.themes.domain.TenantTokenValueInput
@@ -32,10 +34,67 @@ import java.util.UUID
 
 /** Записывает эталонные значения токенов из канонического ресурса ds-service. */
 internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitializer {
-    override suspend fun initialize(tenant: Tenant, values: List<TenantTokenValueInput>): Boolean {
+    override suspend fun initialize(tenant: Tenant, values: List<TenantTokenValueInput>): Boolean =
+        initialize(tenant, values, emptyMap())
+
+    override suspend fun initialize(
+        tenant: Tenant,
+        values: List<TenantTokenValueInput>,
+        flags: Map<TenantValueKey, ArchivedValueFlags>,
+    ): Boolean {
         // Новая тема добавляет значения всех токенов: после фиксации пересобрать статистику журнала.
         JournalStatisticsRefresh.afterCommit()
-        return initialize(tenant.id, tenant.designSystemId, tenant.colorConfiguration, values)
+        return initialize(tenant.id, tenant.designSystemId, tenant.colorConfiguration, values, flags)
+    }
+
+    override suspend fun preparePalette() = ensurePaletteRows()
+
+    override suspend fun initializeTokens(tenantId: UUID, designSystemId: UUID, tokenIds: Set<UUID>) {
+        if (tokenIds.isEmpty()) return
+        ensurePaletteRows()
+        themeDraft(designSystemId) ?: error("Active draft is missing")
+        val tenant = currentTenantRows(tenantId = tenantId).singleOrNull() ?: return
+        // Профиль темы задаёт значения опорных токенов профиля, как у новой темы с тем же профилем.
+        val configuration = ColorConfigurationMapper.fromJson(tenant[TenantRevisionsTable.colorConfig])
+        // Те же начальные значения, что получила бы новая тема, но только для новых определений: старые значения
+        // темы не перечитываются и не переписываются, в отличие от повторной инициализации темы.
+        val values = initialValues(designTokens(designSystemId), paletteIds(), configuration)
+            .filterKeys { it.tokenId in tokenIds }
+        if (values.isEmpty()) return
+        // Как при каноническом создании цветового токена: редакции черновика со всеми путями значения, чтобы ревизия
+        // темы выросла, а откат создания токена в журнале убрал и эти значения.
+        values.entries.sortedBy { "${it.key.tokenId}:${it.key.platform}:${it.key.mode}" }.forEach { (key, payload) ->
+            val entity = UUID.randomUUID()
+            ThemeTokenValuesTable.insert {
+                it[ThemeTokenValuesTable.id] = entity
+                it[ThemeTokenValuesTable.designSystemId] = designSystemId
+                it[ThemeTokenValuesTable.tokenId] = key.tokenId
+                it[ThemeTokenValuesTable.tenantId] = tenantId
+                it[ThemeTokenValuesTable.platform] = key.platform
+                it[ThemeTokenValuesTable.mode] = key.mode
+                it[ThemeTokenValuesTable.createdAt] = java.time.Instant.now()
+            }
+            writeThemeValueRevision(
+                entity,
+                designSystemId,
+                payload.paletteId,
+                payload.value,
+                payload.overridden,
+                paths = setOf("/palette_id", "/value", "/overridden", "/detached"),
+                detached = payload.detached,
+            )
+        }
+    }
+
+    private fun designTokens(designSystemId: UUID): Map<String, Token> = currentThemeTokenRows(designSystemId)
+        .filter { it[ThemeTokensTable.designSystemId] == designSystemId }
+        .associate { row ->
+            row[ThemeTokenRevisionsTable.name] to Token(row[ThemeTokensTable.id], row[ThemeTokenRevisionsTable.type])
+        }
+
+    private fun paletteIds(): Map<PaletteKey, UUID> = ThemePaletteTable.selectAll().associate { row ->
+        PaletteKey(row[ThemePaletteTable.type], row[ThemePaletteTable.shade], row[ThemePaletteTable.saturation]) to
+            row[ThemePaletteTable.id]
     }
 
     @Suppress("ReturnCount")
@@ -44,19 +103,12 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
         designSystemId: UUID,
         configuration: ColorConfiguration,
         values: List<TenantTokenValueInput>,
+        flags: Map<TenantValueKey, ArchivedValueFlags>,
     ): Boolean {
         ensurePaletteRows()
         val draft = themeDraft(designSystemId) ?: error("Active draft is missing")
-        val tokens = currentThemeTokenRows(designSystemId)
-            .filter { it[ThemeTokensTable.designSystemId] == designSystemId }
-            .associate { row ->
-                row[ThemeTokenRevisionsTable.name] to
-                    Token(row[ThemeTokensTable.id], row[ThemeTokenRevisionsTable.type])
-            }
-        val palettes = ThemePaletteTable.selectAll().associate { row ->
-            PaletteKey(row[ThemePaletteTable.type], row[ThemePaletteTable.shade], row[ThemePaletteTable.saturation]) to
-                row[ThemePaletteTable.id]
-        }
+        val tokens = designTokens(designSystemId)
+        val palettes = paletteIds()
         val tokenIds = tokens.values.mapTo(hashSetOf(), Token::id)
         if (values.any { it.tokenId !in tokenIds }) return false
         if (!ThemeTokenValuesTable.selectAll().where { ThemeTokenValuesTable.tenantId eq tenantId }.limit(1).any()) {
@@ -66,7 +118,7 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
                     designSystemId,
                     draft[ThemeVersionBoundariesTable.id],
                     draft[ThemeVersionBoundariesTable.sequenceNumber],
-                    initialValues(tokens, palettes, configuration) + passedValues(values),
+                    initialValues(tokens, palettes, configuration) + passedValues(values, flags),
                 )
             }
             return true
@@ -105,8 +157,17 @@ internal class GeneratedTenantTokenValueInitializer : TenantTokenValueInitialize
     }
 
     /** Переданные значения входят в карту до записи и вместе с ней становятся базовыми значениями создания. */
-    private fun passedValues(values: List<TenantTokenValueInput>) = values.associate { value ->
-        InitialValueKey(value.tokenId, value.platform, value.mode) to InitialValuePayload(value.paletteId, value.value)
+    private fun passedValues(
+        values: List<TenantTokenValueInput>,
+        flags: Map<TenantValueKey, ArchivedValueFlags>,
+    ) = values.associate { value ->
+        val flag = flags[TenantValueKey(value.tokenId, value.platform, value.mode)]
+        InitialValueKey(value.tokenId, value.platform, value.mode) to InitialValuePayload(
+            value.paletteId,
+            value.value,
+            overridden = flag?.overridden ?: false,
+            detached = flag?.detached ?: false,
+        )
     }
 
     private fun initialValues(

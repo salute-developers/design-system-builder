@@ -1,11 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { type DesignSystemDto, type ProjectDto } from '../../api';
+import { ApiError, type DesignSystemDto, type ProjectDto } from '../../api';
 import { CardMenu } from '../../components/Catalog/Catalog';
 import { all, choose, Visible } from '../../components/rendering';
 import { can } from '../../features/projectPermissions';
-import { exportDesignSystemFile } from '../../modules/designSystems/application/exportDesignSystemFile';
+import { downloadDesignSystemArchive } from '../../modules/designSystems/application/downloadDesignSystemArchive';
 import { formatThemeCount } from '../../modules/designSystems/domain/designSystem';
 import emptyDesignSystemPreviewImage from '../../assets/catalog/empty-design-system-preview.svg';
 
@@ -21,15 +21,22 @@ export const DesignSystemCard = ({
     const themePreviews = system.themePreviews ?? [];
     const tenantCount = system.tenantCount ?? 0;
     const [exportState, setExportState] = useState<'idle' | 'busy' | 'failed'>('idle');
-    const exportLabel = { idle: 'Экспортировать', busy: 'Экспортируем…', failed: 'Ошибка, повторить' }[exportState];
+    const [exportReason, setExportReason] = useState('');
+    const exportLabel = {
+        idle: 'Экспортировать',
+        busy: 'Экспортируем…',
+        failed: exportReason || 'Ошибка, повторить',
+    }[exportState];
     const exportFile = async () => {
         setExportState('busy');
         try {
-            await exportDesignSystemFile(projectId, system);
+            await downloadDesignSystemArchive(projectId, system);
             setExportState('idle');
             return true;
-        } catch {
+        } catch (failure) {
             setExportState('failed');
+            // Причину 409 показываем вместо «повторить»: повтор её не исправит.
+            setExportReason(failure instanceof ApiError && failure.status === 409 ? failure.message : '');
             return false;
         }
     };

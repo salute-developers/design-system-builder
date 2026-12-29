@@ -61,7 +61,7 @@ export const ImportDesignSystemForm = ({
         <form onSubmit={submit} noValidate>
             <header>
                 <h1 id="create-design-system-title">Импортировать дизайн-систему</h1>
-                <p>Дизайн-система будет создана из ZIP-архива темы внутри проекта {projectName}.</p>
+                <p>Дизайн-система со всеми темами архива будет создана внутри проекта {projectName}.</p>
             </header>
             <label className="create-design-system-field">
                 <span>Файл темы</span>
@@ -85,7 +85,7 @@ export const ImportDesignSystemForm = ({
                 <input
                     name="name"
                     value={name}
-                    placeholder="Имя из архива"
+                    placeholder="Имя файла архива"
                     disabled={busy}
                     onChange={(event) => {
                         setName(event.target.value);

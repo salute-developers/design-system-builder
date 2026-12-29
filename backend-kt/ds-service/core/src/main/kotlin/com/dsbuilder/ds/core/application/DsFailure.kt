@@ -35,6 +35,8 @@ sealed interface DsFailure {
         val message: String? = null,
         /** Числовые подробности конфликта, например `steps` у `PALETTE_STEP_MISSING`. */
         val details: Map<String, List<Int>> = emptyMap(),
+        /** Строковые подробности конфликта, например `names` у `TENANT_NAME_CONFLICT`; выводятся рядом с [details]. */
+        val textDetails: Map<String, List<String>> = emptyMap(),
         /** Выбранный контекст при несовместимости настроек и Core. */
         val coreContext: ModelReadContext? = null,
         /** Число блокирующих проблем выбранного контекста. */

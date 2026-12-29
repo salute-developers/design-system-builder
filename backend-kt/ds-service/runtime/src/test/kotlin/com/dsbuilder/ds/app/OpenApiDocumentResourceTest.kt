@@ -101,6 +101,8 @@ class OpenApiDocumentResourceTest {
             "/changes/actions", "/changes/actions/{actionId}",
             "/documents/design",
             "/catalog/components", "/component-templates", "/core-settings", "/core-releases",
+            // Экспорт отдаёт весь черновик архивом и требует права проекта, публичным чтением он не является.
+            "/export",
         ).map { "/api/design-systems/{designSystemId}$it" }.toSet()
         val expected = resource.operations().filter {
             it.method == "GET" && "{designSystemId}" in it.path && it.path !in closed ||
@@ -231,7 +233,7 @@ class OpenApiDocumentResourceTest {
             val expose = gateway.lineSequence().single { it.contains("add_header Access-Control-Expose-Headers") }
             assertTrue(
                 expose.contains("X-DS-Read-Context") && expose.contains("X-DS-Page-Limit") &&
-                    expose.contains("X-DS-Next-Cursor"),
+                    expose.contains("X-DS-Next-Cursor") && expose.contains("Content-Disposition"),
                 name,
             )
         }
@@ -446,8 +448,9 @@ class OpenApiDocumentResourceTest {
         val operationCount = paths.values.sumOf { it.jsonObject.size }
 
         // Включая шаблоны компонентов, пакет редактора, полный и адресный откат, цели инспектора, группы типографии,
-        // каталог иконок, дублирование темы, состояния цветового токена, расчёт и отмену выбора журнала.
-        assertEquals(231, operationCount)
+        // каталог иконок, дублирование темы, состояния цветового токена, расчёт и отмену выбора журнала, экспорт и
+        // импорт тем архивом.
+        assertEquals(233, operationCount)
         val options = paths.getValue("/api/design-systems/compose-core-options").jsonObject.getValue("get").jsonObject
         assertEquals("design-systems:write", options.getValue("x-permission").jsonPrimitive.content)
         assertTrue("/api/design-systems/{designSystemId}/color-token-usages" in paths)
