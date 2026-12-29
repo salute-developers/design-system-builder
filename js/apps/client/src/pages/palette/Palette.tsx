@@ -301,6 +301,16 @@ const PaletteScreen = ({
                         <strong>{editor.toast.title}</strong>
                         <span>{editor.toast.text}</span>
                     </div>
+                    {editor.toast.action && (
+                        <button
+                            type="button"
+                            className="tw-action-button is-secondary"
+                            disabled={editor.busy}
+                            onClick={editor.toast.action.run}
+                        >
+                            {editor.toast.action.label}
+                        </button>
+                    )}
                     <button
                         type="button"
                         className="tw-icon-button"

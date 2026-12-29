@@ -33,6 +33,22 @@ vi.mock('../../palette/paletteSession', () => {
     return { paletteRepository: repository, paletteDraftLinks: () => ({ added: 0, any: false }) };
 });
 
+const runs = vi.hoisted(() => [] as Array<Record<string, unknown> | undefined>);
+vi.mock('./usePaletteEditor', async (importOriginal) => {
+    const original = await importOriginal<typeof import('./usePaletteEditor')>();
+    return {
+        ...original,
+        usePaletteEditor: (props: Parameters<typeof original.usePaletteEditor>[0]) => {
+            const editor = original.usePaletteEditor(props);
+            const run: typeof editor.run = (operation, success, options) => {
+                runs.push(options as Record<string, unknown> | undefined);
+                return editor.run(operation, success, options);
+            };
+            return { ...editor, run };
+        },
+    };
+});
+
 import { paletteRepository } from '../../palette/paletteSession';
 import { Palette } from './Palette';
 
@@ -102,6 +118,7 @@ const card = (name: string, group: string) => cards(name, group)[0];
 beforeEach(() => {
     state.canEdit = true;
     state.storage.clear();
+    runs.length = 0;
 });
 
 afterEach(() => {
@@ -451,5 +468,87 @@ describe('раздел «Палитра»', () => {
         expect(screen.queryByRole('button', { name: /Добавить палитру в/ })).toBeNull();
         fireEvent.click(card('Green', 'Neutral'));
         expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    describe('область пересчёта состояний', () => {
+        const lastRun = () => runs[runs.length - 1];
+
+        it('«Поменять» передаёт группу и слот', async () => {
+            await renderPalette();
+            fireEvent.click(card('Green', 'Neutral'));
+            const dialog = await screen.findByRole('dialog', { name: 'Настройка палитры Green' });
+            fireEvent.click(within(dialog).getByText('Azure'));
+            await screen.findByText(/заменена только в группе Neutral/);
+            expect(lastRun()).toEqual({
+                recompute: { groupId: expect.any(String), slot: { type: 'general', shade: 'green' } },
+            });
+        });
+
+        it('«Изменить» передаёт группу и слот', async () => {
+            await renderPalette();
+            fireEvent.click(card('Green', 'Neutral'));
+            const dialog = await screen.findByRole('dialog', { name: 'Настройка палитры Green' });
+            fireEvent.click(within(dialog).getByRole('tab', { name: 'Изменить' }));
+            const apply = within(dialog).getByRole('button', { name: 'Перестроить палитру' });
+            await waitFor(() => expect(apply).toBeEnabled());
+            fireEvent.click(apply);
+            await screen.findByText(/перестроена в текущей группе/);
+            expect(lastRun()).toEqual({
+                recompute: { groupId: expect.any(String), slot: { type: 'general', shade: 'green' } },
+            });
+        });
+
+        it('правка ступени передаёт группу, слот и ступень', async () => {
+            vi.stubGlobal(
+                'ResizeObserver',
+                class {
+                    observe() {}
+                    unobserve() {}
+                    disconnect() {}
+                },
+            );
+            Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve() }, configurable: true });
+            await renderPalette();
+            fireEvent.click(screen.getByRole('tab', { name: 'Цвет' }));
+            fireEvent.doubleClick(screen.getByRole('button', { name: 'Gray, цвет 500' }));
+            const dialog = await screen.findByRole('dialog', { name: 'Цвет Gray 500' });
+            const input = within(dialog)
+                .getAllByRole('textbox')
+                .find((item) => /^#?[0-9a-f]{6}/i.test((item as HTMLInputElement).value)) as HTMLInputElement;
+            fireEvent.change(input, { target: { value: '#123456' } });
+            fireEvent.blur(input);
+            const apply = within(dialog).getByRole('button', { name: 'Применить' });
+            await waitFor(() => expect(apply).toBeEnabled());
+            fireEvent.click(apply);
+            await waitFor(() =>
+                expect(lastRun()).toEqual({
+                    recompute: { groupId: expect.any(String), slot: { type: 'general', shade: 'gray' }, step: 500 },
+                }),
+            );
+        });
+
+        it('удаление с заменой передаёт связи удаляемого слота', async () => {
+            await renderPalette();
+            fireEvent.click(screen.getByRole('button', { name: 'Убрать Gray из группы Neutral' }));
+            const dialog = await screen.findByRole('dialog', { name: 'Убрать Gray из группы?' });
+            fireEvent.click(within(dialog).getAllByRole('option', { name: /^Azure/ })[0]);
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Заменить' }));
+            await screen.findByText(/убрана из группы Neutral/);
+            const replaced = lastRun() as { recompute: { previousLinks: unknown[] } };
+            expect(replaced).toMatchObject({
+                tokensChanged: true,
+                recompute: { groupId: expect.any(String), slot: { type: 'general', shade: 'gray' } },
+            });
+            expect(replaced.recompute.previousLinks.length).toBeGreaterThan(0);
+        });
+
+        it('удаление с «Сохранить как Custom» не передаёт пересчёт', async () => {
+            await renderPalette();
+            fireEvent.click(screen.getByRole('button', { name: 'Убрать Gray из группы Neutral' }));
+            const dialog = await screen.findByRole('dialog', { name: 'Убрать Gray из группы?' });
+            fireEvent.click(within(dialog).getByRole('option', { name: /Сохранить как Custom/ }));
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Убрать из группы' }));
+            await waitFor(() => expect(lastRun()).toEqual({ tokensChanged: true }));
+        });
     });
 });

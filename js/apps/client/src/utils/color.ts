@@ -7,6 +7,7 @@ import {
 } from '@salutejs/plasma-tokens-utils';
 
 import type { ColorFormats, FormulaMode, OperationKind } from '../types';
+import { sectionToFormulaMap } from '../types/constants';
 import { formulas } from './formulas';
 import { inRange, roundTo } from './other';
 import { restorePaletteColor } from '../palette/activePalette';
@@ -63,55 +64,40 @@ export const detectColorFormat = (color: string): ColorFormat => {
     return 'hex';
 };
 
+/**
+ * Значение прозрачного состояния по формуле или `null`, если для альфа-канала в таблице нет правила или у правила нет
+ * операции этого состояния.
+ */
 export const getTransparentColor = (color: string, type: FormulaMode, mode: ThemeMode) => {
     const hsl = getHSLARawColor(color);
     const a = hsl.alpha();
 
-    const result = formulas[type].transparent[mode].find(({ condition }) => {
-        const { alpha } = condition;
+    const result = formulas[type].transparent[mode].find(({ condition }) => inRange(a, condition.alpha));
 
-        return inRange(a, alpha);
-    });
-
-    return (state: OperationKind) => {
-        if (!result) {
-            return '#FFFFFFFF';
-        }
-
-        const newAlpha = result.operation[state]?.(a);
-
-        if (newAlpha === undefined) {
-            return '#FFFFFFFF';
-        }
-
-        return hsl.alpha(newAlpha).round().hexa();
+    return (state: OperationKind): string | null => {
+        const newAlpha = result?.operation[state]?.(a);
+        return newAlpha === undefined ? null : hsl.alpha(newAlpha).round().hexa();
     };
 };
 
+/**
+ * Значение непрозрачного состояния по формуле или `null`, если для цвета в таблице нет правила. Светлота, оттенок и
+ * насыщенность уже округлены `getHSLARawColor` до целого, поэтому дробных промежутков между правилами нет.
+ */
 export const getSolidColor = (color: string, type: FormulaMode, mode: ThemeMode) => {
     const hsl = getHSLARawColor(color);
     const l = hsl.lightness();
     const h = hsl.hue();
     const s = hsl.saturationl();
 
-    const result = formulas[type].solid[mode].find(({ condition }) => {
-        const { lightness, hue, saturation } = condition;
+    const result = formulas[type].solid[mode].find(
+        ({ condition: { lightness, hue, saturation } }) =>
+            inRange(l, lightness) && inRange(h, hue) && inRange(s, saturation),
+    );
 
-        return inRange(l, lightness) && inRange(h, hue) && inRange(s, saturation);
-    });
-
-    return (state: OperationKind) => {
-        if (!result) {
-            return '#FFFFFFFF';
-        }
-
-        const newLightness = result.operation[state]?.(l);
-
-        if (newLightness === undefined) {
-            return '#FFFFFFFF';
-        }
-
-        return hsl.lightness(newLightness).round().hexa();
+    return (state: OperationKind): string | null => {
+        const newLightness = result?.operation[state]?.(l);
+        return newLightness === undefined ? null : hsl.lightness(newLightness).round().hexa();
     };
 };
 
@@ -119,6 +105,43 @@ export const getStateColor = (color: string, type: FormulaMode, mode: ThemeMode)
     const hsl = getHSLARawColor(color);
 
     return hsl.alpha() === 1 ? getSolidColor(color, type, mode) : getTransparentColor(color, type, mode);
+};
+
+/**
+ * Набор формул по фону подтемы: `default` — режим темы, подтемы на тёмном фоне (`on-dark`, `dark` у `background`) —
+ * тёмный, на светлом (`on-light`, `light`) — светлый, `inverse` — противоположный режиму темы. Правило подтверждено
+ * дизайном и совпадает с опубликованной темой sdds_serv.
+ */
+export const stateFormulaMode = (themeMode: ThemeMode, subgroup: string): ThemeMode => {
+    if (subgroup.includes('dark')) return 'dark';
+    if (subgroup.includes('light')) return 'light';
+    if (subgroup === 'inverse') return themeMode === 'light' ? 'dark' : 'light';
+    return themeMode;
+};
+
+/** Состояния значения по формуле; `null` — для цвета нет правила таблицы. */
+export interface StateColorValues {
+    active: string | null;
+    hover: string | null;
+    brightness: string | null;
+}
+
+/**
+ * Состояния `-active`, `-hover` и `-brightness` значения токена группы [groupName] и подгруппы [subgroupName] темы
+ * [themeMode] — `undefined`, если у группы нет формулы. Ссылка на палитру разрешается по группе токена [tokenName].
+ */
+export const getAdditionalColorValues = (
+    value: string,
+    themeMode: string,
+    groupName: string,
+    subgroupName: string,
+    tokenName?: string,
+): StateColorValues | undefined => {
+    const sectionName = sectionToFormulaMap[groupName.toLocaleLowerCase()];
+    if (!sectionName) return undefined;
+    const restoredValue = restorePaletteColor(value, -1, tokenName);
+    const state = getStateColor(restoredValue, sectionName, stateFormulaMode(themeMode as ThemeMode, subgroupName));
+    return { active: state('active'), hover: state('hover'), brightness: state('brightness') };
 };
 
 /** `tokenName` — токен, для которого показывается цвет: ссылка разрешается по его группе палитры. */

@@ -12,7 +12,7 @@ import {
 } from '../../api/subjectRevisions';
 import { authService } from '../../api/authService';
 import { saveTokenEnabled } from '../../api/tokenEnabled';
-import { getAdditionalColorValues } from '../../actions/colors';
+import { getAdditionalColorValues } from '../../utils/color';
 import { storedTokenValue } from '../../api/confirmedTokenValues';
 import { normalizedColorValue } from '../../api/colorValue';
 import type { TenantTokenValueDto } from '../../api/editorContracts';
@@ -112,15 +112,12 @@ export const rgbHex = (value: string) => {
 
 const camel = camelTokenName;
 
-/** Место значения состояния в ответе `getAdditionalColorValues`. */
-const STATE_INDEX: Record<ColorState, number> = { active: 0, hover: 1, brightness: 2 };
-
 /** Значения состояний нового токена: тот же расчёт, что при правке существующего. */
 export const stateValue: StateValue = (value, group, subgroup, mode, state) => {
     // Состояния градиента получают то же значение.
     if (valueKind(webLayers(value)) === 'gradient') return value;
-    const values = getAdditionalColorValues(value, mode, group, subgroup);
-    return values ? values[STATE_INDEX[state]] : value;
+    // Без формулы или без правила для цвета новое состояние получает значение токена.
+    return getAdditionalColorValues(value, mode, group, subgroup)?.[state] ?? value;
 };
 
 /** Цвет стопа в HEX по палитре темы: для цвета шва Conic на Android и нового стопа. */
@@ -142,6 +139,102 @@ const webValue = (value: string): unknown => {
     if (valueKind(layers) === 'gradient') return layers;
     if (!isColorString(trimmed)) return trimmed;
     return withStopOpacity(trimmed, Math.round(stopOpacity(trimmed) * 100) / 100);
+};
+
+/** Хранимое значение в форме экрана. */
+const screenValue = (value: unknown, type: string) => {
+    const stored = storedTokenValue(type as never, value);
+    return type === 'color' ? normalizedColorValue(stored) : stored;
+};
+
+/** Значение определения в теме без режима в форме экрана: ссылка палитры, иначе хранимое значение. */
+const dtoValue = (value: TenantTokenValueDto, type: string) =>
+    value.paletteRef ?? screenValue(value.sourceValue ?? value.value, type);
+
+/** Значения члена токена одного режима для расчёта состояний. */
+export interface StateBaseValues {
+    web: unknown;
+    native: Record<NativePlatform, unknown>;
+    own: Record<NativePlatform, boolean>;
+    /**
+     * Цвета платформ, разрешённые по палитре своей темы: формула другой темы считается от них, а не от ссылки,
+     * которую палитра открытой темы разрешила бы в другой цвет. Без них ссылки разрешает открытая тема.
+     */
+    resolved?: Partial<Record<PaintPlatform, unknown>>;
+}
+
+/**
+ * Значения члена токена режима [mode] из прочитанных значений темы: хранимые значения, цвета, разрешённые сервером
+ * по палитре темы, и признаки своего значения. `undefined`, если у режима нет web-значения.
+ */
+export const stateBaseFromValues = (
+    values: TenantTokenValueDto[],
+    tokenId: string,
+    type: string,
+    mode: ColorMode,
+): StateBaseValues | undefined => {
+    const at = (platform: PaintPlatform) =>
+        values.find((value) => value.tokenId === tokenId && value.platform === platform && value.mode === mode);
+    const web = at('web');
+    if (!web) return undefined;
+    return {
+        resolved: Object.fromEntries(
+            PLATFORMS.map((platform) => [platform, at(platform) && screenValue(at(platform)!.value, type)]),
+        ),
+        web: dtoValue(web, type),
+        native: Object.fromEntries(
+            NATIVE_PLATFORMS.map((platform) => {
+                const value = at(platform);
+                return [platform, value ? dtoValue(value, type) : deriveNative(dtoValue(web, type), platform)];
+            }),
+        ) as Record<NativePlatform, unknown>,
+        own: Object.fromEntries(
+            NATIVE_PLATFORMS.map((platform) => [platform, at(platform)?.overridden === true]),
+        ) as Record<NativePlatform, boolean>,
+    };
+};
+
+/**
+ * Значения члена состояния [state] по значениям члена токена [base] темы: формула для `-hover` и `-active` групп с
+ * формулой, иначе копия значений платформ с признаками своего значения. Режимы без значений [base] пропускаются.
+ * Без правила для цвета создание ([missing] `base`) берёт значение токена, пересчёт (`keep`) даёт `undefined`:
+ * существующее значение состояния сохраняется.
+ */
+export const stateItems = (
+    member: string,
+    state: ColorState,
+    base: (mode: ColorMode) => StateBaseValues | undefined,
+    missing: 'base' | 'keep' = 'base',
+): ColorTokenValueItem[] => {
+    const parsed = parseMemberName(member);
+    if (!parsed) return [];
+    const formula = hasStateFormula(parsed.group);
+    return COLOR_MODES.flatMap((mode) => {
+        const source = base(mode);
+        if (!source) return [];
+        const derive = (value: unknown, platform: PaintPlatform) => {
+            const current = readPaint(source.resolved?.[platform] ?? value, platform);
+            if (!formula || current?.kind !== 'color') return value;
+            const next = getAdditionalColorValues(current.color, mode, parsed.group, parsed.subgroup, member)?.[state];
+            // Без правила для цвета новое состояние получает значение токена, как у группы без формулы.
+            return next ?? (missing === 'keep' ? undefined : value);
+        };
+        const web = derive(source.web, 'web');
+        const natives = NATIVE_PLATFORMS.map((platform) => {
+            const value = source.own[platform]
+                ? derive(source.native[platform], platform)
+                : formula && web !== undefined
+                  ? deriveNative(web, platform, stopResolver(`${mode}.${member}-${state}`))
+                  : formula
+                    ? undefined
+                    : source.native[platform];
+            return { platform, mode, paletteId: null, value: wireValue(value), overridden: source.own[platform] };
+        });
+        return [
+            { platform: 'web' as const, mode, paletteId: null, value: wireValue(web), overridden: false },
+            ...natives,
+        ].map((item) => ({ ...item, detached: false }));
+    });
 };
 
 /** Сессия цветовых токенов темы: живёт дольше экрана, чтобы пережить перезагрузку темы после конфликта. */
@@ -676,7 +769,6 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
         const parsed = parseMemberName(token.getName());
         const target = findColorToken(theme().theme, `${token.getName()}-${state}`);
         if (!parsed || parsed.state || !target) return;
-        const index = STATE_INDEX[state];
         // Без формулы состояния web-цвет состояния не пересчитывается.
         const { web, ...own } = Object.fromEntries(
             Object.entries<unknown>({ web: paint.web, ...paint.own }).map(([platform, value]) => {
@@ -689,11 +781,10 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
                     parsed.subgroup,
                     token.getName(),
                 );
-                // Без формулы своё значение состояния остаётся своим, как и его web-цвет.
-                return [
-                    platform,
-                    values ? values[index] : platform === 'web' ? undefined : target.getValue(platform as never),
-                ];
+                // Без формулы своё значение состояния остаётся своим, как и его web-цвет. Без правила для цвета
+                // состояние сохраняет текущее значение и не получает белый.
+                if (!values) return [platform, platform === 'web' ? undefined : target.getValue(platform as never)];
+                return [platform, values[state] ?? target.getValue(platform as never)];
             }),
         );
         const stateWeb = webChanged ? web : target.getValue('web' as never);
@@ -721,61 +812,6 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
         COLOR_STATES.forEach((state) => {
             if (stateFormula(key, state))
                 recomputeState(token, paint, mode, state, platforms.includes('web') && webChanged, platforms);
-        });
-    };
-
-    /** Хранимое значение в форме экрана. */
-    const screenValue = (value: unknown, type: string) => {
-        const stored = storedTokenValue(type as never, value);
-        return type === 'color' ? normalizedColorValue(stored) : stored;
-    };
-
-    /** Значение определения в теме без режима в форме экрана: ссылка палитры, иначе хранимое значение. */
-    const dtoValue = (value: TenantTokenValueDto, type: string) =>
-        value.paletteRef ?? screenValue(value.sourceValue ?? value.value, type);
-
-    /**
-     * Значения члена состояния [state] по значениям члена токена [base] темы: формула для `-hover` и `-active` групп с
-     * формулой, иначе копия значений платформ с признаками своего значения.
-     */
-    const stateItems = (
-        member: string,
-        state: ColorState,
-        base: (mode: ColorMode) => {
-            web: unknown;
-            native: Record<NativePlatform, unknown>;
-            own: Record<NativePlatform, boolean>;
-            /**
-             * Цвета платформ, разрешённые по палитре своей темы: формула другой темы считается от них, а не от ссылки,
-             * которую палитра открытой темы разрешила бы в другой цвет. Без них ссылки разрешает открытая тема.
-             */
-            resolved?: Partial<Record<PaintPlatform, unknown>>;
-        },
-    ): ColorTokenValueItem[] => {
-        const parsed = parseMemberName(member);
-        if (!parsed) return [];
-        const formula = hasStateFormula(parsed.group);
-        return COLOR_MODES.flatMap((mode) => {
-            const source = base(mode);
-            const derive = (value: unknown, platform: PaintPlatform) => {
-                const current = readPaint(source.resolved?.[platform] ?? value, platform);
-                if (!formula || current?.kind !== 'color') return value;
-                const values = getAdditionalColorValues(current.color, mode, parsed.group, parsed.subgroup, member);
-                return values ? values[STATE_INDEX[state]] : value;
-            };
-            const web = derive(source.web, 'web');
-            const natives = NATIVE_PLATFORMS.map((platform) => {
-                const value = source.own[platform]
-                    ? derive(source.native[platform], platform)
-                    : formula
-                      ? deriveNative(web, platform, stopResolver(`${mode}.${member}-${state}`))
-                      : source.native[platform];
-                return { platform, mode, paletteId: null, value: wireValue(value), overridden: source.own[platform] };
-            });
-            return [
-                { platform: 'web' as const, mode, paletteId: null, value: wireValue(web), overridden: false },
-                ...natives,
-            ].map((item) => ({ ...item, detached: false }));
         });
     };
 
@@ -949,36 +985,9 @@ export const createColorTokenEditor = (session: ColorTokenSession) => {
                 };
             };
             const fromValues =
-                (values: TenantTokenValueDto[], member: string, id: string, type: string) => (mode: ColorMode) => {
-                    const at = (platform: PaintPlatform) =>
-                        values.find(
-                            (value) => value.tokenId === id && value.platform === platform && value.mode === mode,
-                        );
-                    const web = at('web');
+                (values: TenantTokenValueDto[], member: string, id: string, type: string) => (mode: ColorMode) =>
                     // Тема без значений токена получает значения текущей темы.
-                    if (!web) return fromTheme(member)(mode);
-                    return {
-                        resolved: Object.fromEntries(
-                            PLATFORMS.map((platform) => [
-                                platform,
-                                at(platform) && screenValue(at(platform)!.value, type),
-                            ]),
-                        ),
-                        web: dtoValue(web, type),
-                        native: Object.fromEntries(
-                            NATIVE_PLATFORMS.map((platform) => {
-                                const value = at(platform);
-                                return [
-                                    platform,
-                                    value ? dtoValue(value, type) : deriveNative(dtoValue(web, type), platform),
-                                ];
-                            }),
-                        ) as Record<NativePlatform, unknown>,
-                        own: Object.fromEntries(
-                            NATIVE_PLATFORMS.map((platform) => [platform, at(platform)?.overridden === true]),
-                        ) as Record<NativePlatform, boolean>,
-                    };
-                };
+                    stateBaseFromValues(values, id, type, mode) ?? fromTheme(member)(mode);
             const collect = async (): Promise<ColorTokenStateTenantValues[]> => {
                 const { projectId, designSystemId, tenantId } = session.context;
                 const [themes, values] = await Promise.all([

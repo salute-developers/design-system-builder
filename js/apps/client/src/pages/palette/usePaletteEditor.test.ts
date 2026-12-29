@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const repository = vi.hoisted(() => ({ source: 'local' as 'local' | 'api', load: vi.fn() }));
 vi.mock('../../palette/paletteSession', () => ({ paletteRepository: repository }));
+const recompute = vi.hoisted(() => vi.fn());
+vi.mock('./paletteStateRecompute', () => ({ recomputePaletteStates: recompute }));
 
 import type { DesignSystem } from '../../controllers';
 import { PaletteOperationError, type ThemePalette } from '../../modules/palette';
@@ -164,5 +166,88 @@ describe('usePaletteEditor.run', () => {
         expect(props.refreshTokens).toHaveBeenCalledOnce();
         expect(result.current.search).toBe('green');
         expect(result.current.toast).toMatchObject({ tone: 'success', title: 'Растяжка удалена' });
+    });
+
+    describe('пересчёт состояний', () => {
+        const scope = { groupId: 'accent', slot: { type: 'general' as const, shade: 'malachite' } };
+        const replace = (editor: ReturnType<typeof renderEditor>['result']) =>
+            act(() =>
+                editor.current.run(
+                    async (editRevision: number) => ({ editRevision: editRevision + 1, value: 'ok' }),
+                    () => ({ title: 'Палитра заменена', text: 'Связи сохранены.' }),
+                    { recompute: scope },
+                ),
+            );
+
+        it('api: пересчитывает с ревизией операции, записывает ревизию ответа и обновляет токены', async () => {
+            repository.source = 'api';
+            recompute.mockResolvedValue({ saved: 12, editRevision: 9 });
+            const ds = designSystem(7);
+            const { result, props } = renderEditor(ds);
+            await replace(result);
+            expect(recompute).toHaveBeenCalledWith(context, scope, palette, 8);
+            expect(ds.getParameters()?.editRevision).toBe(9);
+            expect(props.refreshTokens).toHaveBeenCalledOnce();
+            expect(result.current.toast).toMatchObject({
+                tone: 'success',
+                text: 'Связи сохранены. Пересчитано состояний: 12.',
+            });
+        });
+
+        it('следующая операция идёт с ревизией после пересчёта', async () => {
+            repository.source = 'api';
+            recompute.mockResolvedValue({ saved: 2, editRevision: 9 });
+            const ds = designSystem(7);
+            const { result, rerender } = renderEditor(ds);
+            await replace(result);
+            rerender();
+            const next = vi.fn(async (editRevision: number) => ({ editRevision: editRevision + 1, value: 'ok' }));
+            await act(() => result.current.run(next, () => ({ title: 'Готово' })));
+            expect(next).toHaveBeenCalledWith(9);
+        });
+
+        it('без изменённых значений уведомление не дополняется, токены не обновляются', async () => {
+            repository.source = 'api';
+            recompute.mockResolvedValue({ saved: 0, editRevision: null });
+            const ds = designSystem(7);
+            const { result, props } = renderEditor(ds);
+            await replace(result);
+            expect(ds.getParameters()?.editRevision).toBe(8);
+            expect(props.refreshTokens).not.toHaveBeenCalled();
+            expect(result.current.toast).toMatchObject({ tone: 'success', text: 'Связи сохранены.' });
+        });
+
+        it('ошибка сохранения показывает уведомление с повтором, повтор пересчитывает заново', async () => {
+            repository.source = 'api';
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            recompute.mockRejectedValueOnce(new Error('Сбой')).mockResolvedValueOnce({ saved: 3, editRevision: 10 });
+            const ds = designSystem(7);
+            const { result, props } = renderEditor(ds);
+            await replace(result);
+            expect(ds.getParameters()?.editRevision).toBe(8);
+            expect(result.current.toast).toMatchObject({
+                tone: 'error',
+                title: 'Палитра изменена, но производные состояния не пересчитаны',
+                action: { label: 'Повторить' },
+            });
+            await act(async () => {
+                result.current.toast?.action?.run();
+                await vi.waitFor(() => expect(recompute).toHaveBeenCalledTimes(2));
+            });
+            await vi.waitFor(() =>
+                expect(result.current.toast).toMatchObject({ tone: 'success', text: 'Пересчитано состояний: 3.' }),
+            );
+            expect(recompute).toHaveBeenLastCalledWith(context, scope, palette, 8);
+            expect(ds.getParameters()?.editRevision).toBe(10);
+            expect(props.refreshTokens).toHaveBeenCalledOnce();
+        });
+
+        it('local: пересчёт не вызывается', async () => {
+            repository.source = 'local';
+            const { result } = renderEditor(designSystem());
+            await replace(result);
+            expect(recompute).not.toHaveBeenCalled();
+            expect(result.current.toast).toMatchObject({ tone: 'success', text: 'Связи сохранены.' });
+        });
     });
 });

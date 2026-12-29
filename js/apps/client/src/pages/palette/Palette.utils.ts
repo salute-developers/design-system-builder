@@ -67,7 +67,8 @@ export const changedSteps = (ramp: PaletteRamp) =>
 /** Все ступени палитры в порядке от светлой к тёмной; отсутствующие у растяжки показываются пустыми. */
 export const displaySteps = (palette: ThemePalette) => {
     const steps = new Set<number>();
-    for (const group of palette.groups) for (const ramp of group.ramps) for (const step of ramp.steps) steps.add(step.step);
+    for (const group of palette.groups)
+        for (const ramp of group.ramps) for (const step of ramp.steps) steps.add(step.step);
     return [...steps].sort((a, b) => a - b);
 };
 
@@ -86,28 +87,30 @@ export const selectionStep = (ramp: Pick<PaletteRamp, 'steps'>, step: number | u
 /** Группы с растяжками после поиска и фильтра. */
 export const filterGroups = (palette: ThemePalette, search: string, filter: PaletteFilter) => {
     const query = search.trim().toLowerCase();
-    return palette.groups
-        .map((group) => ({
-            group,
-            ramps: group.ramps.filter((ramp) => {
-                if (filter === 'linked' && ramp.linkedCount === 0) return false;
-                if (filter === 'changed' && !isChanged(ramp)) return false;
-                if (!query) return true;
-                const haystack = [
-                    group.label,
-                    ramp.displayName,
-                    rampMeta(ramp),
-                    rampKey(ramp.slot),
-                    rampKey(ramp.source),
-                    ...ramp.steps.flatMap((step) => [String(step.step), step.value]),
-                ]
-                    .join(' ')
-                    .toLowerCase();
-                return haystack.includes(query);
-            }),
-        }))
-        // Без поиска и фильтра видны все группы, в том числе пустые: в них можно добавить палитру.
-        .filter(({ ramps }) => ramps.length > 0 || (!query && filter === 'all'));
+    return (
+        palette.groups
+            .map((group) => ({
+                group,
+                ramps: group.ramps.filter((ramp) => {
+                    if (filter === 'linked' && ramp.linkedCount === 0) return false;
+                    if (filter === 'changed' && !isChanged(ramp)) return false;
+                    if (!query) return true;
+                    const haystack = [
+                        group.label,
+                        ramp.displayName,
+                        rampMeta(ramp),
+                        rampKey(ramp.slot),
+                        rampKey(ramp.source),
+                        ...ramp.steps.flatMap((step) => [String(step.step), step.value]),
+                    ]
+                        .join(' ')
+                        .toLowerCase();
+                    return haystack.includes(query);
+                }),
+            }))
+            // Без поиска и фильтра видны все группы, в том числе пустые: в них можно добавить палитру.
+            .filter(({ ramps }) => ramps.length > 0 || (!query && filter === 'all'))
+    );
 };
 
 /** Выбор, если его растяжка видна после поиска и фильтра; иначе `null` — инспектор не показывает скрытую растяжку. */

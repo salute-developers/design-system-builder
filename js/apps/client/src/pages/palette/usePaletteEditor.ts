@@ -10,6 +10,8 @@ import {
     type ThemePalette,
 } from '../../modules/palette';
 import { paletteRepository } from '../../palette/paletteSession';
+import type { RampStatesScope } from '../../palette/recomputeRampStates';
+import { recomputePaletteStates } from './paletteStateRecompute';
 import { stepSwatch, type PaletteFilter, type PaletteMode, type PaletteSelection } from './Palette.utils';
 
 export type PaletteDialog =
@@ -21,7 +23,14 @@ export interface PaletteToast {
     tone: 'success' | 'error';
     title: string;
     text: string;
+    action?: { label: string; run: () => void };
 }
+
+const STATES_FAILED: Omit<PaletteToast, 'action'> = {
+    tone: 'error',
+    title: 'Палитра изменена, но производные состояния не пересчитаны',
+    text: 'Значения hover и active остались от прежних цветов.',
+};
 
 interface UsePaletteEditorProps {
     context: PaletteContext;
@@ -91,7 +100,8 @@ export const usePaletteEditor = ({
     const showToast = useCallback((value: PaletteToast) => {
         setToast(value);
         clearTimeout(toastTimer.current);
-        toastTimer.current = setTimeout(() => setToast(null), 5000);
+        // Уведомление с действием закрывает пользователь: иначе повтор легко пропустить.
+        if (!value.action) toastTimer.current = setTimeout(() => setToast(null), 5000);
     }, []);
 
     useEffect(() => {
@@ -127,17 +137,83 @@ export const usePaletteEditor = ({
         setStepAnchor(swatch ?? fallback);
     }, []);
 
+    const scheduleTokensRefresh = useCallback(() => {
+        delayedTokensRefresh.current?.();
+        delayedTokensRefresh.current = reloadWhenDraftAutosaveIsIdle(context, () => {
+            void refreshTokens().catch(() => {
+                if (activeContext.current === contextKey)
+                    showToast({
+                        tone: 'error',
+                        title: 'Изменения сохранены',
+                        text: 'Не удалось обновить значения токенов.',
+                    });
+            });
+        });
+    }, [context, contextKey, refreshTokens, showToast]);
+
+    /**
+     * Пересчитывает состояния после операции палитры и записывает ревизию темы из ответа. Возвращает число
+     * пересчитанных значений или `null`, если сохранить их не удалось.
+     */
+    const recomputeStates = useCallback(
+        async (scope: RampStatesScope, before: ThemePalette): Promise<number | null> => {
+            const parameters = designSystem?.getParameters();
+            try {
+                const result = await recomputePaletteStates(
+                    context,
+                    scope,
+                    before,
+                    parameters?.editRevision ?? before.editRevision,
+                );
+                if (result.editRevision !== null && parameters) parameters.editRevision = result.editRevision;
+                return result.saved;
+            } catch (error) {
+                console.error('Не удалось пересчитать состояния после операции палитры', error);
+                return null;
+            }
+        },
+        [context, designSystem],
+    );
+
+    /** Уведомление об ошибке пересчёта с повтором: повтор читает значения заново и считает от текущей палитры. */
+    const statesFailed = useCallback(
+        (scope: RampStatesScope, before: ThemePalette): PaletteToast => ({
+            ...STATES_FAILED,
+            action: {
+                label: 'Повторить',
+                run: () => {
+                    setBusy(true);
+                    void recomputeStates(scope, before)
+                        .then((saved) => {
+                            if (activeContext.current !== contextKey) return;
+                            if (saved === null) return showToast(statesFailed(scope, before));
+                            if (saved > 0) scheduleTokensRefresh();
+                            showToast({
+                                tone: 'success',
+                                title: 'Состояния пересчитаны',
+                                text: `Пересчитано состояний: ${saved}.`,
+                            });
+                        })
+                        .finally(() => setBusy(false));
+                },
+            },
+        }),
+        [contextKey, recomputeStates, scheduleTokensRefresh, showToast],
+    );
+
     /**
      * Выполняет операцию; прежний editRevision остаётся полем совместимости, а адресные редакции
-     * передаёт репозиторий. Переписанные ссылки обновляются без размонтирования редактора.
+     * передаёт репозиторий. Переписанные ссылки обновляются без размонтирования редактора. С [options.recompute]
+     * после операции пересчитываются состояния значений, у которых изменился цвет основы (только режим `api`).
      */
     const run = useCallback(
         async <T>(
             operation: (editRevision: number) => Promise<PaletteMutation<T>>,
             success: (value: T) => Omit<PaletteToast, 'tone'>,
-            options: { tokensChanged?: boolean; silent?: boolean } = {},
+            options: { tokensChanged?: boolean; silent?: boolean; recompute?: RampStatesScope } = {},
         ) => {
             setBusy(true);
+            const before = palette;
             try {
                 const result = await operation(revision);
                 const api = paletteRepository.source === 'api';
@@ -156,21 +232,22 @@ export const usePaletteEditor = ({
                     });
                     return result.value;
                 }
-                if (options.tokensChanged && api) {
-                    delayedTokensRefresh.current?.();
-                    delayedTokensRefresh.current = reloadWhenDraftAutosaveIsIdle(context, () => {
-                        void refreshTokens().catch(() => {
-                            if (activeContext.current === contextKey)
-                                showToast({
-                                    tone: 'error',
-                                    title: 'Изменения сохранены',
-                                    text: 'Не удалось обновить значения токенов.',
-                                });
-                        });
-                    });
-                }
+                // Палитра на экране уже новая; пересчёт может ждать простоя автосохранения.
+                const recomputed = options.recompute && api ? await recomputeStates(options.recompute, before) : 0;
+                if ((options.tokensChanged || (recomputed ?? 0) > 0) && api) scheduleTokensRefresh();
                 rerender();
-                if (!options.silent) showToast(notice);
+                if (recomputed === null && options.recompute) showToast(statesFailed(options.recompute, before));
+                else if (!options.silent)
+                    showToast(
+                        recomputed
+                            ? {
+                                  ...notice,
+                                  text: [notice.text, `Пересчитано состояний: ${recomputed}.`]
+                                      .filter(Boolean)
+                                      .join(' '),
+                              }
+                            : notice,
+                    );
                 return result.value;
             } catch (error) {
                 if (error instanceof PaletteOperationError && error.code === 'TENANT_EDIT_CONFLICT') {
@@ -190,7 +267,18 @@ export const usePaletteEditor = ({
                 setBusy(false);
             }
         },
-        [designSystem, refresh, refreshTokens, rerender, revision, showToast],
+        [
+            designSystem,
+            palette,
+            recomputeStates,
+            refresh,
+            refreshTokens,
+            rerender,
+            revision,
+            scheduleTokensRefresh,
+            showToast,
+            statesFailed,
+        ],
     );
 
     return {

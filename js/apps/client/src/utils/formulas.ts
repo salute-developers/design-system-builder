@@ -30,6 +30,7 @@ const lightnessPlus36 = (l: number) => l + 36;
 const lightnessMinus32 = (l: number) => l - 32;
 const lightnessMinus48 = (l: number) => l - 48;
 const lightnessMinus16 = (l: number) => l - 16;
+const lightnessMinus14 = (l: number) => l - 14;
 const opacityPlus0_1 = (a: number) => a + 0.1;
 const opacityTimes0_5 = (a: number) => a * 0.5;
 const lightnessUnchanged = (l: number) => l;
@@ -70,7 +71,7 @@ export const formulas: Formula = {
                 {
                     condition: {
                         lightness: [30, 79],
-                        hue: [0, 179],
+                        hue: [0, 360],
                         saturation: [0, 24],
                     },
                     operation: {
@@ -82,55 +83,7 @@ export const formulas: Formula = {
                 {
                     condition: {
                         lightness: [30, 79],
-                        hue: [0, 179],
-                        saturation: [25, 100],
-                    },
-                    operation: {
-                        brightness: lightnessPlus6,
-                        hover: lightnessPlus8,
-                        active: lightnessMinus8,
-                    },
-                },
-                {
-                    condition: {
-                        lightness: [30, 79],
-                        hue: [180, 279],
-                        saturation: [0, 79],
-                    },
-                    operation: {
-                        brightness: lightnessPlus6,
-                        hover: zero,
-                        active: lightnessTimes0_8,
-                    },
-                },
-                {
-                    condition: {
-                        lightness: [30, 79],
-                        hue: [180, 279],
-                        saturation: [80, 100],
-                    },
-                    operation: {
-                        brightness: lightnessPlus6,
-                        hover: lightnessPlus8,
-                        active: lightnessMinus8,
-                    },
-                },
-                {
-                    condition: {
-                        lightness: [30, 79],
-                        hue: [280, 360],
-                        saturation: [0, 24],
-                    },
-                    operation: {
-                        brightness: lightnessPlus6,
-                        hover: zero,
-                        active: lightnessTimes0_8,
-                    },
-                },
-                {
-                    condition: {
-                        lightness: [30, 79],
-                        hue: [280, 360],
+                        hue: [0, 360],
                         saturation: [25, 100],
                     },
                     operation: {
@@ -142,7 +95,7 @@ export const formulas: Formula = {
                 {
                     condition: {
                         lightness: [80, 100],
-                        hue: [0, 179],
+                        hue: [0, 360],
                         saturation: [0, 24],
                     },
                     operation: {
@@ -154,60 +107,12 @@ export const formulas: Formula = {
                 {
                     condition: {
                         lightness: [80, 100],
-                        hue: [0, 179],
+                        hue: [0, 360],
                         saturation: [25, 100],
                     },
                     operation: {
                         brightness: lightnessPlus6,
-                        hover: lightnessPlus8,
-                        active: lightnessMinus8,
-                    },
-                },
-                {
-                    condition: {
-                        lightness: [80, 100],
-                        hue: [180, 279],
-                        saturation: [0, 39],
-                    },
-                    operation: {
-                        brightness: lightnessPlus6,
-                        hover: zero,
-                        active: lightnessTimes0_8,
-                    },
-                },
-                {
-                    condition: {
-                        lightness: [80, 100],
-                        hue: [180, 279],
-                        saturation: [40, 100],
-                    },
-                    operation: {
-                        brightness: lightnessPlus6,
-                        hover: lightnessPlus8,
-                        active: lightnessMinus8,
-                    },
-                },
-                {
-                    condition: {
-                        lightness: [80, 100],
-                        hue: [280, 360],
-                        saturation: [0, 24],
-                    },
-                    operation: {
-                        brightness: lightnessPlus6,
-                        hover: zero,
-                        active: lightnessTimes0_8,
-                    },
-                },
-                {
-                    condition: {
-                        lightness: [80, 100],
-                        hue: [280, 360],
-                        saturation: [25, 100],
-                    },
-                    operation: {
-                        brightness: lightnessPlus6,
-                        hover: lightnessPlus8,
+                        hover: lightnessMinus14,
                         active: lightnessMinus8,
                     },
                 },
@@ -215,7 +120,7 @@ export const formulas: Formula = {
             dark: [
                 {
                     condition: {
-                        lightness: [0, 29],
+                        lightness: [0, 19],
                         hue: [0, 360],
                         saturation: [0, 24],
                     },
@@ -227,7 +132,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [0, 29],
+                        lightness: [0, 19],
                         hue: [0, 360],
                         saturation: [25, 100],
                     },
@@ -239,7 +144,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [30, 79],
+                        lightness: [20, 79],
                         hue: [0, 179],
                         saturation: [0, 24],
                     },
@@ -251,7 +156,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [30, 79],
+                        lightness: [20, 79],
                         hue: [0, 179],
                         saturation: [25, 100],
                     },
@@ -263,7 +168,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [30, 79],
+                        lightness: [20, 79],
                         hue: [180, 279],
                         saturation: [0, 79],
                     },
@@ -275,7 +180,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [30, 79],
+                        lightness: [20, 79],
                         hue: [180, 279],
                         saturation: [80, 100],
                     },
@@ -287,7 +192,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [30, 79],
+                        lightness: [20, 79],
                         hue: [280, 360],
                         saturation: [0, 24],
                     },
@@ -299,7 +204,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [30, 79],
+                        lightness: [20, 79],
                         hue: [280, 360],
                         saturation: [25, 100],
                     },
@@ -546,7 +451,7 @@ export const formulas: Formula = {
                     operation: {
                         brightness: lightnessPlus6,
                         hover: lightnessPlus20,
-                        active: lightnessMinus8,
+                        active: lightnessUnchanged,
                     },
                 },
                 {
@@ -601,7 +506,7 @@ export const formulas: Formula = {
                     condition: {
                         lightness: [85, 100],
                         hue: [0, 360],
-                        saturation: [0, 25],
+                        saturation: [0, 24],
                     },
                     operation: {
                         brightness: lightnessPlus6,
@@ -697,7 +602,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [25, 40],
+                        lightness: [25, 39],
                         hue: [0, 360],
                         saturation: [0, 24],
                     },
@@ -709,7 +614,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        lightness: [25, 40],
+                        lightness: [25, 39],
                         hue: [0, 360],
                         saturation: [25, 100],
                     },
@@ -853,7 +758,7 @@ export const formulas: Formula = {
                 },
                 {
                     condition: {
-                        alpha: [0.15, 0.5],
+                        alpha: [0.15, 0.49],
                     },
                     operation: {
                         brightness: opacityUnchanged,
