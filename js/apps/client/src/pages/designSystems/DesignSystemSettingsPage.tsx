@@ -235,6 +235,9 @@ export const DesignSystemSettingsPage = ({ embedded = false }: { embedded?: bool
                     themes={loadedThemes}
                     canWrite={allowed('tenants:write')}
                     canDelete={allowed('tenants:delete')}
+                    canExport={allowed('designSystems:export')}
+                    canImport={allowed('designSystems:import')}
+                    systemName={system.data.name}
                     highlightedId={params.get('theme')}
                     focusName={params.get('focus') === 'rename'}
                     confirmDeleteId={params.get('confirm') === 'delete' ? params.get('theme') : null}

@@ -15,24 +15,23 @@ export interface DesignSystem {
 }
 
 /** Определение токена в файле темы: у цвета и градиента имя начинается с режима `light.`/`dark.`. */
-export interface ThemeFileToken {
-    type: string;
+export interface ImportedTenant {
+    id: string;
     name: string;
-    displayName?: string | null;
-    description?: string | null;
-    enabled?: boolean;
 }
 
-/** Файл темы в формате импорта и экспорта: `meta` и значения `variations[тип][платформа][имя]`. */
-export interface ThemeFile {
-    meta: { name: string; version?: string | null; tokens: ThemeFileToken[] };
-    variations: Record<string, Record<string, Record<string, unknown>>>;
-}
-
+/** Результат импорта новой системы: `tenantId` — первая тема архива, её открывает клиент. */
 export interface ImportedDesignSystem {
     designSystemId: string;
     tenantId: string;
     name: string;
+    tenants?: ImportedTenant[];
+}
+
+/** Результат импорта тем в существующую систему. */
+export interface ImportedTenants {
+    designSystemId: string;
+    tenants: ImportedTenant[];
 }
 
 export interface DesignSystemTokenDefinition {

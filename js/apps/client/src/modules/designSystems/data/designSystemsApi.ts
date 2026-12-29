@@ -1,13 +1,15 @@
 import { readEditor } from '../../../api/editorReads';
 import { invalidateQueryCache } from '../../../shared/data/useLoad';
 import { http } from '../../../api/http';
-import { apiRequest } from '../../../shared/data/apiRequest';
+import axios from 'axios';
+import { ApiError, apiRequest } from '../../../shared/data/apiRequest';
 import type {
     ComposeCoreOptionsPage,
     CreateDesignSystemInput,
     DesignSystem,
     DesignSystemTokenDefinition,
     ImportedDesignSystem,
+    ImportedTenants,
 } from '../domain/designSystem';
 
 const projectPath = (suffix = '') => `/api/projects${suffix}`;
@@ -79,6 +81,61 @@ export const designSystemsApi = {
     ) => changed<DesignSystem>(projectId, () => http.patch(dsPath(projectId, `/design-systems/${id}`), body), id),
     remove: (projectId: string, id: string) =>
         changed<void>(projectId, () => http.delete(dsPath(projectId, `/design-systems/${id}`)), id),
+    /** Импорт тем архива в существующую систему; [tenants] — имена отмеченных тем. */
+    importTenants: (projectId: string, id: string, archive: File, tenants: string[], key: string) => {
+        const body = new FormData();
+        body.append('archive', archive, archive.name);
+        body.append('tenants', JSON.stringify(tenants));
+        return apiRequest<ImportedTenants>(() =>
+            http.post(dsPath(projectId, `/design-systems/${id}/tenants/import`), body, {
+                headers: { 'Idempotency-Key': key },
+            }),
+        ).then((value) => {
+            invalidateQueryCache(`themes:${projectId}:${id}`, `system:${projectId}:${id}`, `systems:${projectId}`);
+            return value;
+        });
+    },
+    /** ZIP всей системы или темы [tenantId] и имя файла из `Content-Disposition`. */
+    exportArchive: async (projectId: string, id: string, tenantId?: string) => {
+        try {
+            const response = await http.get<Blob>(dsPath(projectId, `/design-systems/${id}/export`), {
+                params: tenantId ? { tenantId } : undefined,
+                responseType: 'blob',
+            });
+            const disposition = response.headers['content-disposition'];
+            return {
+                blob: response.data,
+                fileName: fileNameFromDisposition(typeof disposition === 'string' ? disposition : undefined),
+            };
+        } catch (error) {
+            throw await blobFailure(error);
+        }
+    },
     tokens: (projectId: string, id: string) =>
         apiRequest<DesignSystemTokenDefinition[]>(() => http.get(dsPath(projectId, `/design-systems/${id}/tokens`))),
+};
+
+/** Имя файла из `Content-Disposition`: `filename*` (RFC 5987) важнее ASCII-запасного `filename`. */
+export const fileNameFromDisposition = (header = ''): string | null =>
+    decoded(/filename\*\s*=\s*[^']*'[^']*'([^;\s]+)/i.exec(header)?.[1]) ??
+    /filename\s*=\s*"?([^";]+)/i.exec(header)?.[1]?.trim() ??
+    null;
+
+/** Значение `filename*`; некорректная последовательность оставляет запасное имя. */
+const decoded = (value: string | undefined) => {
+    try {
+        return value && decodeURIComponent(value);
+    } catch {
+        return undefined;
+    }
+};
+
+/** Ошибка ответа с `responseType: 'blob'`: тело JSON приходит как `Blob`, его разбор — как у [apiRequest]. */
+const blobFailure = async (error: unknown) => {
+    const response = axios.isAxiosError(error) ? error.response : undefined;
+    if (!response) return new ApiError(null);
+    const body: { code?: string; message?: string } = await new Response(response.data)
+        .json()
+        .catch(() => ({}));
+    return new ApiError(response.status, body.code, body.message);
 };

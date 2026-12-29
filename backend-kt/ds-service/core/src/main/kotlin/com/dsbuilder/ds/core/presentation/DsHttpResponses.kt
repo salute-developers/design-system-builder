@@ -124,13 +124,16 @@ fun DsFailure.toErrorResponse() = when (this) {
         coreContext = coreContext?.let(::coreReadContextJson),
         blockingCount = blockingCount,
         compatibilityPath = compatibilityPath,
-        details = details.takeIf { it.isNotEmpty() }?.let { values ->
+        details = (details.isNotEmpty() || textDetails.isNotEmpty()).takeIf { it }?.let {
             buildJsonObject {
-                values.forEach { (name, numbers) ->
+                details.forEach { (name, numbers) ->
                     put(
                         name,
                         buildJsonArray { numbers.forEach { add(JsonPrimitive(it)) } },
                     )
+                }
+                textDetails.forEach { (name, texts) ->
+                    put(name, buildJsonArray { texts.forEach { add(JsonPrimitive(it)) } })
                 }
             }
         },

@@ -28,8 +28,19 @@ internal class FakeTenantPaletteRepository(
     /** Последняя пара «исходная тема → копия», переданная в [copy]. */
     var copied: Pair<UUID, UUID>? = null
 
+    /** Тема и палитра последнего вызова [initializeFrom]. */
+    var archived: Pair<UUID, com.dsbuilder.ds.themes.domain.palette.ArchivedTenantPalette>? = null
+
     override suspend fun copy(sourceTenantId: UUID, targetTenantId: UUID) {
         copied = sourceTenantId to targetTenantId
+    }
+
+    override suspend fun initializeFrom(
+        tenantId: UUID,
+        palette: com.dsbuilder.ds.themes.domain.palette.ArchivedTenantPalette,
+        tokenIds: Map<String, UUID>,
+    ) {
+        archived = tenantId to palette
     }
 
     override suspend fun template(tenantId: UUID): Map<PaletteRampRef, Map<Int, String>> =

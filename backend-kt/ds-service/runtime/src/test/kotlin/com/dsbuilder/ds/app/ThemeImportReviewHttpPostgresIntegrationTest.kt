@@ -100,9 +100,9 @@ class ThemeImportReviewHttpPostgresIntegrationTest {
                 val rejected = upload(client, archive(files))
                 assertEquals(HttpStatusCode.BadRequest, rejected.status)
                 val error = Json.parseToJsonElement(rejected.bodyAsText()).jsonObject
-                assertEquals("web/web_color.json", error.getValue("details").jsonObject.text("path"))
+                assertEquals("theme/web/web_color.json", error.getValue("details").jsonObject.text("path"))
                 assertEquals("dark.review.paint", error.getValue("details").jsonObject.text("token"))
-                assertTrue(error.text("message").contains("web/web_color.json: dark.review.paint"))
+                assertTrue(error.text("message").contains("theme/web/web_color.json: dark.review.paint"))
                 assertEquals(2, api.get("/api/design-systems").jsonArray.size)
             }
         }
@@ -138,7 +138,8 @@ class ThemeImportReviewHttpPostgresIntegrationTest {
                         bytes,
                         Headers.build {
                             append(HttpHeaders.ContentType, "application/zip")
-                            append(HttpHeaders.ContentDisposition, "filename=\"theme.zip\"")
+                            // Без поля имени система называется по имени файла архива: у каждого импорта своё.
+                            append(HttpHeaders.ContentDisposition, "filename=\"theme-${UUID.randomUUID()}.zip\"")
                         },
                     )
                 },
@@ -148,8 +149,9 @@ class ThemeImportReviewHttpPostgresIntegrationTest {
 
     private fun archive(files: Map<String, String>): ByteArray = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { zip ->
+            // Раскладка `theme fetch`: файлы темы лежат в её папке.
             files.forEach { (name, value) ->
-                zip.putNextEntry(ZipEntry(name))
+                zip.putNextEntry(ZipEntry("theme/$name"))
                 zip.write(value.toByteArray())
                 zip.closeEntry()
             }

@@ -13,7 +13,7 @@ internal class ZipDirectory(private val bytes: ByteArray) {
         val end = endRecord()
         require(word(end + 4) == 0 && word(end + 6) == 0) { "Multi-volume ZIP is not supported" }
         val count = word(end + 10)
-        require(count <= 256) { ZipThemeArchiveReader.TOO_LARGE }
+        require(count <= ZipThemeArchiveReader.MAX_ENTRIES) { ZipThemeArchiveReader.TOO_LARGE }
         require(count == word(end + 8)) { "Invalid ZIP entry count" }
         val start = number(end + 16)
         var cursor = start

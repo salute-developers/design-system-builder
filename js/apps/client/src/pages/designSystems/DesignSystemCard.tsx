@@ -1,11 +1,11 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type DesignSystemDto, type ProjectDto } from '../../api';
 import { CardMenu } from '../../components/Catalog/Catalog';
 import { all, choose, Visible } from '../../components/rendering';
 import { can } from '../../features/projectPermissions';
-import { exportDesignSystemFile } from '../../modules/designSystems/application/exportDesignSystemFile';
+import { useArchiveExport } from '../../modules/designSystems/application/archiveTransfer';
+import { downloadDesignSystemArchive } from '../../modules/designSystems/application/downloadDesignSystemArchive';
 import { formatThemeCount } from '../../modules/designSystems/domain/designSystem';
 import emptyDesignSystemPreviewImage from '../../assets/catalog/empty-design-system-preview.svg';
 
@@ -20,19 +20,7 @@ export const DesignSystemCard = ({
 }) => {
     const themePreviews = system.themePreviews ?? [];
     const tenantCount = system.tenantCount ?? 0;
-    const [exportState, setExportState] = useState<'idle' | 'busy' | 'failed'>('idle');
-    const exportLabel = { idle: 'Экспортировать', busy: 'Экспортируем…', failed: 'Ошибка, повторить' }[exportState];
-    const exportFile = async () => {
-        setExportState('busy');
-        try {
-            await exportDesignSystemFile(projectId, system);
-            setExportState('idle');
-            return true;
-        } catch {
-            setExportState('failed');
-            return false;
-        }
-    };
+    const exporting = useArchiveExport(() => downloadDesignSystemArchive(projectId, system));
 
     return (
         <article className="catalog-card clickable-card">
@@ -77,7 +65,7 @@ export const DesignSystemCard = ({
                     actions={choose(
                         all(can(role, 'designSystems:export'), tenantCount > 0),
                         [],
-                        [{ label: exportLabel, onSelect: exportFile, disabled: exportState === 'busy' }],
+                        [{ label: exporting.label, onSelect: exporting.run, disabled: exporting.busy }],
                     )}
                 />
             </Visible>

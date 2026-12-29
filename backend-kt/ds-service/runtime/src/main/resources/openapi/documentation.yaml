@@ -95,8 +95,8 @@ paths:
     post:
       tags:
         - Design Systems
-      summary: Импортировать ZIP темы атомарно
-      description: Сервер разбирает meta.json и значения Web/Android/iOS, создаёт систему и тему в одной транзакции. React Native игнорируется.
+      summary: Импортировать ZIP дизайн-системы атомарно
+      description: Архив повторяет каталог .sdds/tenants/ от dsbuilder theme fetch — папка на тему с meta.json, файлами значений Web/Android/iOS и необязательным tenant.json (описание, профиль цвета, палитра, признаки и хранимая форма значений). Сервер создаёт систему и все темы архива в одной транзакции. Корневой palette.json и React Native игнорируются.
       x-permission: design-systems:write
       parameters:
         - name: Idempotency-Key
@@ -116,23 +116,23 @@ paths:
                 archive:
                   type: string
                   format: binary
-                  description: ZIP до 8 MiB; до 64 MiB в распаковке, до 256 записей по 8 MiB.
+                  description: ZIP до 8 MiB; до 64 MiB в распаковке, до 1024 записей по 8 MiB. Без поля name имя системы берётся из имени файла без .zip.
                 name:
                   type: string
                   maxLength: 255
-                  description: При отсутствии используется meta.name.
+                  description: При отсутствии используется имя файла архива.
                 projectName:
                   type: string
                   maxLength: 255
                   description: Отображаемое имя; не заменяет доверенный проект запроса.
       responses:
         '201':
-          description: Созданы дизайн-система и тема
+          description: Созданы дизайн-система и все темы архива
           content:
             application/json:
               schema:
                 type: object
-                required: [designSystemId, tenantId, name]
+                required: [designSystemId, tenantId, name, tenants]
                 properties:
                   designSystemId:
                     type: string
@@ -140,8 +140,13 @@ paths:
                   tenantId:
                     type: string
                     format: uuid
+                    description: Первая тема архива по порядку имён.
                   name:
                     type: string
+                  tenants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ImportedTenant'
         '400':
           description: Некорректный архив, объявления или значения; частичный импорт не сохранён.
           content:
@@ -152,6 +157,113 @@ paths:
           description: Нет прав создания системы или темы в проекте.
         '409':
           description: Конфликт имени либо Idempotency-Key с другой полезной нагрузкой.
+        '413':
+          description: Превышены ограничения размера архива или распаковки.
+  "/api/design-systems/{designSystemId}/export":
+    get:
+      tags:
+        - Design Systems
+      summary: Экспортировать дизайн-систему или тему ZIP-архивом
+      description: Архив активного черновика в раскладке .sdds/tenants/ от dsbuilder theme fetch с tenant.json у каждой темы. Экспорт не пишет в базу.
+      x-permission: tenants:read
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: tenantId
+          in: query
+          required: false
+          description: Экспортировать только эту тему.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: ZIP; имя файла — в Content-Disposition (filename и filename*).
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Дизайн-система или тема недоступна.
+        '409':
+          description: DESIGN_SYSTEM_HAS_NO_THEMES либо DESIGN_SYSTEM_NOT_EXPORTABLE с именами тем, токенов или групп в details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  "/api/design-systems/{designSystemId}/tenants/import":
+    post:
+      tags:
+        - Tenants
+      summary: Импортировать темы архива в существующую дизайн-систему
+      description: Формат архива — как у импорта дизайн-системы. Недостающие определения создаются, существующие темы получают для них начальные значения. Тема с занятым именем даёт 409 без записи.
+      x-permission: tenants:write
+      parameters:
+        - name: designSystemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archive]
+              properties:
+                archive:
+                  type: string
+                  format: binary
+                  description: ZIP до 8 MiB; до 64 MiB в распаковке, до 1024 записей по 8 MiB.
+                tenants:
+                  type: string
+                  maxLength: 65536
+                  description: JSON-массив имён тем архива; без поля импортируются все темы.
+      responses:
+        '201':
+          description: Темы созданы
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [designSystemId, tenants]
+                properties:
+                  designSystemId:
+                    type: string
+                    format: uuid
+                  tenants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ImportedTenant'
+        '400':
+          description: Некорректный архив, выбор тем или значения; частичный импорт не сохранён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Нет прав tenants:write и tokens:write.
+        '404':
+          description: Дизайн-система недоступна проекту для записи.
+        '409':
+          description: TENANT_NAME_CONFLICT с именами в details.names либо Idempotency-Key с другой полезной нагрузкой.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '413':
           description: Превышены ограничения размера архива или распаковки.
   "/api/design-systems":
@@ -12763,6 +12875,15 @@ components:
     PublicReadUnavailable:
       description: Identity verification is unavailable; no anonymous fallback.
   schemas:
+    ImportedTenant:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
     CreationOperation:
       type: object
       required: [id, state]

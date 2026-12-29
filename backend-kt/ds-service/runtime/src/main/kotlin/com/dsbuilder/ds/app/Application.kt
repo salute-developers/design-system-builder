@@ -225,6 +225,7 @@ import com.dsbuilder.ds.designsystems.di.designSystemsModule
 import com.dsbuilder.ds.designsystems.presentation.designDocumentRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemChangeRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemRoutes
+import com.dsbuilder.ds.designsystems.presentation.designSystemTransferRoutes
 import com.dsbuilder.ds.designsystems.presentation.designSystemVersionRoutes
 import com.dsbuilder.ds.designsystems.presentation.draftInvalidationRoutes
 import com.dsbuilder.ds.designsystems.presentation.themeImportRoutes
@@ -768,6 +769,7 @@ private fun Route.registerHealthRoutes(runtime: DsRuntime) {
 private fun Route.registerDesignSystemFeature(runtime: DsRuntime, json: Json, koin: Koin) {
     designDocumentRoutes(runtime.evaluator, koin.get(), koin.get(), koin.get(), json)
     themeImportRoutes(runtime.evaluator, koin.get(), json)
+    designSystemTransferRoutes(runtime.evaluator, koin.get(), koin.get(), json)
     designSystemRoutes(
         runtime.evaluator,
         koin.get<ListDesignSystemsUseCase>(),

@@ -14,7 +14,6 @@
     -   [Файл `createMetaTokens`](#файл-createmetatokens)
     -   [Файл `createVariationTokens`](#файл-createvariationtokens)
     -   [Импорт ZIP](#импорт-zip)
-    -   [Файл `writeTheme`](#файл-writetheme)
 -   [Директория `tokens`](#директория-tokens)
     -   [Файл `platformToken`](#файл-platformToken)
     -   [Файл `token`](#файл-token)
@@ -205,15 +204,12 @@ type PlatformsVariations = Variations<
 
 ### Импорт ZIP
 
-ZIP темы загружается без разбора через `POST /api/projects/{projectId}/design-systems/import`.
-В части `archive` передаётся исходный файл; необязательное `name` заменяет имя из `meta.json`.
-ds-service проверяет архив и создаёт дизайн-систему, определения и тему со значениями в одной транзакции.
-Ответ содержит `designSystemId`, `tenantId` и `name`. Прямой импорт JSON не поддерживается;
-скачиваемый JSON остаётся снимком данных.
-
-### Файл `writeTheme`
-
-Метод, который создаёт тему в формате zip-архива используя объект с мета информацией (`ThemeMeta`), а так же объект с набором всех типов токенов для всех поддерживаемых платформ (`PlatformsVariations`).
+ZIP дизайн-системы загружается без разбора через `POST /api/projects/{projectId}/design-systems/import`.
+Архив повторяет каталог `.sdds/tenants/` от `dsbuilder theme fetch`: папка на тему с `meta.json`, файлами значений
+и необязательным `tenant.json`. В части `archive` передаётся исходный файл; необязательное `name` заменяет имя
+из имени файла. ds-service проверяет архив и создаёт дизайн-систему, определения и все темы в одной транзакции.
+Ответ содержит `designSystemId`, `tenantId` (первая тема), `name` и `tenants`. Экспорт собирает сервер
+(`GET .../design-systems/{designSystemId}/export`), прямой импорт JSON не поддерживается.
 
 ## Директория `tokens`
 

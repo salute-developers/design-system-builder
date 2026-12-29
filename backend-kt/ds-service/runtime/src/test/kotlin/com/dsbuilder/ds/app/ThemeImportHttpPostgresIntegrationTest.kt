@@ -97,6 +97,9 @@ class ThemeImportHttpPostgresIntegrationTest {
                 val created = Json.parseToJsonElement(body).jsonObject
                 val system = created.getValue("designSystemId").jsonPrimitive.content
                 val tenant = created.getValue("tenantId").jsonPrimitive.content
+                val createdTenants = created.getValue("tenants").jsonArray.map { it.jsonObject }
+                assertEquals(listOf("brand"), createdTenants.map { it.getValue("name").jsonPrimitive.content })
+                assertEquals(tenant, createdTenants.single().getValue("id").jsonPrimitive.content)
                 val api = JournalHttpFixture(client, "import-project")
                 val definitions = api.get("/api/design-systems/$system/tokens").jsonArray
                 assertEquals(
@@ -150,6 +153,14 @@ class ThemeImportHttpPostgresIntegrationTest {
                 assertEquals(1, concurrent.map { it.bodyAsText() }.distinct().size)
                 val rejected = upload(themeImportArchive(true), "bad", "Rollback")
                 assertEquals(HttpStatusCode.BadRequest, rejected.status, rejected.bodyAsText())
+                // Ошибка во второй теме откатывает систему вместе с первой темой; путь указывает папку темы.
+                val second = upload(
+                    themeImportArchive(true, tenants = listOf("alpha", "beta"), invalidTenant = "beta"),
+                    "bad-second",
+                    "Rollback second",
+                )
+                assertEquals(HttpStatusCode.BadRequest, second.status, second.bodyAsText())
+                assertTrue("beta/" in second.bodyAsText(), second.bodyAsText())
                 DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password).use { sql ->
                     sql.createStatement().use { query ->
                         query.executeQuery("SELECT count(*) FROM design_systems").use { rows ->
@@ -174,8 +185,31 @@ class ThemeImportHttpPostgresIntegrationTest {
     )
 }
 
-internal fun themeImportArchive(invalidColor: Boolean, primaryEnabled: Boolean = false): ByteArray {
-    val meta = """{"name":"brand","tokens":[
+internal fun themeImportArchive(
+    invalidColor: Boolean,
+    primaryEnabled: Boolean = false,
+    tenants: List<String> = listOf("brand"),
+    invalidTenant: String? = null,
+): ByteArray {
+    val files = linkedMapOf<String, String>()
+    tenants.forEach { tenant ->
+        themeImportFiles(tenant, invalidColor && (invalidTenant == null || invalidTenant == tenant), primaryEnabled)
+            .forEach { (path, content) -> files["$tenant/$path"] = content }
+    }
+    return ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { zip ->
+            files.forEach { (name, value) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(value.toByteArray())
+                zip.closeEntry()
+            }
+        }
+    }.toByteArray()
+}
+
+/** Файлы одной папки темы в раскладке `theme fetch`. */
+internal fun themeImportFiles(tenant: String, invalidColor: Boolean, primaryEnabled: Boolean): Map<String, String> {
+    val meta = """{"name":"$tenant","tokens":[
         {"name":"dark.surface.default.transparent-card","type":"gradient"},
         {"name":"custom.space","type":"spacing"},
         {"name":"dark.custom.color","type":"color"},
@@ -204,13 +238,5 @@ internal fun themeImportArchive(invalidColor: Boolean, primaryEnabled: Boolean =
         files["$platform/${platform}_color.json"] =
             """{"dark.custom.color":"$color","dark.text.default.primary":"#FFFFFF"}"""
     }
-    return ByteArrayOutputStream().also { out ->
-        ZipOutputStream(out).use { zip ->
-            files.forEach { (name, value) ->
-                zip.putNextEntry(ZipEntry(name))
-                zip.write(value.toByteArray())
-                zip.closeEntry()
-            }
-        }
-    }.toByteArray()
+    return files
 }

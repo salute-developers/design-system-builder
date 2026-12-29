@@ -12,7 +12,8 @@ import kotlinx.serialization.json.Json
 
 /** Ошибка производителя multipart может покинуть обработчик части через родительскую coroutine Ktor. */
 internal suspend fun ApplicationCall.respondThemeImportFailure(cause: Throwable): Boolean {
-    if (!request.path().endsWith("/design-systems/import")) return false
+    val path = request.path()
+    if (!path.endsWith("/design-systems/import") && !path.endsWith("/tenants/import")) return false
     val failures = generateSequence(cause) { it.cause }.take(8).toList()
     return when {
         failures.any { it.isThemeImportLimitFailure() } -> {
