@@ -72,11 +72,15 @@ describe('theme export and import in design system settings', () => {
         expect(exported).toHaveBeenCalledWith('project-1', 'ds-1', 't-light');
     });
 
-    it('shows a retry when the export fails', async () => {
-        vi.spyOn(designSystemsApi, 'exportArchive').mockRejectedValue(new ApiError(409, 'DESIGN_SYSTEM_NOT_EXPORTABLE'));
+    it('shows a retry when the export fails and the server reason for 409', async () => {
+        const exported = vi.spyOn(designSystemsApi, 'exportArchive').mockRejectedValue(new ApiError(500));
         renderSection(true);
         fireEvent.click(screen.getByRole('button', { name: 'Экспортировать' }));
-        expect(await screen.findByRole('button', { name: 'Ошибка, повторить' })).toBeEnabled();
+        const retry = await screen.findByRole('button', { name: 'Ошибка, повторить' });
+        expect(retry).toBeEnabled();
+        exported.mockRejectedValue(new ApiError(409, 'DESIGN_SYSTEM_NOT_EXPORTABLE', 'Подписи групп палитры совпадают'));
+        fireEvent.click(retry);
+        expect(await screen.findByRole('button', { name: 'Подписи групп палитры совпадают' })).toBeInTheDocument();
     });
 
     it('lists archive themes, marks existing ones and sends the checked names', async () => {

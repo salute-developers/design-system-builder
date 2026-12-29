@@ -1,9 +1,9 @@
 import type { ChangeEvent, FormEvent } from 'react';
 import { useRef, useState } from 'react';
 
-import { ApiError } from '../../api';
 import { trapDialogTabKey } from '../../components/Overlay/Overlay';
 import { Visible } from '../../components/rendering';
+import { archiveErrorText } from '../../modules/designSystems/application/archiveTransfer';
 import { designSystemsApi } from '../../modules/designSystems/data/designSystemsApi';
 import {
     normalizeArchiveTenantName,
@@ -12,13 +12,13 @@ import {
 
 const NO_THEMES = 'Архив не содержит тем';
 
-const importErrorText = (error: unknown) => {
-    if (!(error instanceof ApiError)) return 'Не удалось импортировать темы.';
-    if (error.status === 403) return 'Недостаточно прав для импорта тем.';
-    if (error.status === 413) return 'Архив превышает допустимый размер.';
-    if (error.status === 409 || error.status === 400) return error.message;
-    return 'Не удалось импортировать темы.';
-};
+const importErrorText = (error: unknown) =>
+    archiveErrorText(
+        error,
+        'Не удалось импортировать темы.',
+        { 403: 'Недостаточно прав для импорта тем.', 413: 'Архив превышает допустимый размер.' },
+        [400, 409],
+    );
 
 /**
  * Окно импорта тем из ZIP в существующую дизайн-систему: клиент читает только имена тем из `meta.json` папок,
@@ -58,15 +58,10 @@ export const ImportThemesDialog = ({
         setFile(null);
         const attempt = ++reading.current;
         if (!chosen) return;
-        if (!chosen.name.toLowerCase().endsWith('.zip')) return setError('Выберите ZIP-архив.');
         try {
             const found = await readArchiveTenants(chosen);
             if (attempt !== reading.current) return;
             if (!found.length) return setError(NO_THEMES);
-            const repeated = found.find((name, index) =>
-                found.some((other, before) => before < index && other.toLowerCase() === name.toLowerCase()),
-            );
-            if (repeated) return setError(`В архиве повторяется тема ${repeated}`);
             setFile(chosen);
             setNames(found);
             setSelected(new Set(found.filter((name) => !isTaken(name))));
@@ -137,8 +132,8 @@ export const ImportThemesDialog = ({
                             <Visible when={names.length > 0}>
                                 <fieldset className="import-themes-list">
                                     <legend>Темы архива</legend>
-                                    {names.map((name) => (
-                                        <label key={name} className="import-themes-item">
+                                    {names.map((name, index) => (
+                                        <label key={`${index}:${name}`} className="import-themes-item">
                                             <input
                                                 type="checkbox"
                                                 checked={selected.has(name)}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
-import { ApiError } from '../../api';
+import { useArchiveExport } from '../../modules/designSystems/application/archiveTransfer';
 import { downloadDesignSystemArchive } from '../../modules/designSystems/application/downloadDesignSystemArchive';
 import { themesApi } from '../../modules/themes/data/themesApi';
 import type { ThemeProfile, ThemeTenant } from '../../modules/themes/domain/theme';
@@ -46,7 +46,13 @@ const ThemeRow = ({
     const [deleting, setDeleting] = useState(confirmDelete);
     const [confirmation, setConfirmation] = useState('');
     const [removing, setRemoving] = useState(false);
-    const [exporting, setExporting] = useState<'idle' | 'busy' | 'failed'>('idle');
+    const exporting = useArchiveExport(() =>
+        downloadDesignSystemArchive(
+            projectId,
+            { id: theme.designSystemId, name: systemName },
+            { id: theme.id, name: theme.name },
+        ),
+    );
     const inputRef = useRef<HTMLInputElement>(null);
     const rowRef = useRef<HTMLDivElement>(null);
     useEffect(() => setName(theme.name), [theme.name]);
@@ -88,22 +94,6 @@ const ThemeRow = ({
         } catch {
             setError('Не удалось удалить тему. Повторите попытку.');
             setRemoving(false);
-        }
-    };
-
-    const exportTheme = async () => {
-        setExporting('busy');
-        try {
-            await downloadDesignSystemArchive(
-                projectId,
-                { id: theme.designSystemId, name: systemName },
-                { id: theme.id, name: theme.name },
-            );
-            setExporting('idle');
-        } catch (failure) {
-            setExporting('failed');
-            // Причина 409 (данные не помещаются в архив) важнее повтора: повтор её не исправит.
-            if (failure instanceof ApiError && failure.status === 409) setError(failure.message);
         }
     };
 
@@ -165,10 +155,10 @@ const ThemeRow = ({
                     <button
                         type="button"
                         className="ps-button ps-button-neutral"
-                        disabled={exporting === 'busy'}
-                        onClick={() => void exportTheme()}
+                        disabled={exporting.busy}
+                        onClick={() => void exporting.run()}
                     >
-                        {{ idle: 'Экспортировать', busy: 'Экспортируем…', failed: 'Ошибка, повторить' }[exporting]}
+                        {exporting.label}
                     </button>
                 )}
                 {canDelete && (

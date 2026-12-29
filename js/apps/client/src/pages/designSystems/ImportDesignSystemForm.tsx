@@ -1,19 +1,17 @@
 import type { ChangeEvent, FormEvent } from 'react';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiError } from '../../api';
 import { choose } from '../../components/rendering';
+import { archiveErrorText } from '../../modules/designSystems/application/archiveTransfer';
 import { importThemeFile } from '../../modules/designSystems/application/importThemeFile';
 import type { ImportedDesignSystem } from '../../modules/designSystems/domain/designSystem';
 
-const importErrorText = (error: unknown) => {
-    if (!(error instanceof ApiError)) return 'Не удалось импортировать дизайн-систему.';
-    if (error.status === 403) return 'Недостаточно прав для импорта в этот проект.';
-    if (error.status === 409) return 'Конфликт при создании: попробуйте другое название.';
-    if (error.status === 413) return 'Архив темы превышает допустимый размер.';
-    if (error.status === 400) return error.message;
-    return 'Не удалось импортировать дизайн-систему.';
-};
+const importErrorText = (error: unknown) =>
+    archiveErrorText(error, 'Не удалось импортировать дизайн-систему.', {
+        403: 'Недостаточно прав для импорта в этот проект.',
+        409: 'Конфликт при создании: попробуйте другое название.',
+        413: 'Архив темы превышает допустимый размер.',
+    });
 
 /** Загружает ZIP без чтения содержимого; импортом управляет сервер. */
 export const ImportDesignSystemForm = ({
